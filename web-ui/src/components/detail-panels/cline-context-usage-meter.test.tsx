@@ -2,24 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ClineContextUsageMeter, formatTokenCount } from "@/components/detail-panels/cline-context-usage-meter";
-
-describe("formatTokenCount", () => {
-	it("keeps small counts raw", () => {
-		expect(formatTokenCount(0)).toBe("0");
-		expect(formatTokenCount(999)).toBe("999");
-	});
-
-	it("formats thousands with one decimal", () => {
-		expect(formatTokenCount(1000)).toBe("1k");
-		expect(formatTokenCount(12_340)).toBe("12.3k");
-	});
-
-	it("formats millions with one decimal", () => {
-		expect(formatTokenCount(1_000_000)).toBe("1M");
-		expect(formatTokenCount(1_250_000)).toBe("1.3M");
-	});
-});
+import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 
 describe("ClineContextUsageMeter", () => {
 	let container: HTMLDivElement;

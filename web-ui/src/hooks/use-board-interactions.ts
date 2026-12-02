@@ -95,8 +95,8 @@ export interface UseBoardInteractionsResult {
 	handleCancelAutomaticTaskAction: (taskId: string) => void;
 	handleOpenClearTrash: () => void;
 	handleConfirmClearTrash: () => void;
-	handleAddReviewComments: (taskId: string, text: string) => Promise<void>;
-	handleSendReviewComments: (taskId: string, text: string) => Promise<void>;
+	handleAppendSessionPrompt: (taskId: string, text: string) => Promise<void>;
+	handleSendSessionPrompt: (taskId: string, text: string) => Promise<void>;
 	moveToTrashLoadingById: Record<string, boolean>;
 	trashTaskCount: number;
 }
@@ -226,14 +226,14 @@ export function useBoardInteractions({
 		});
 	}, []);
 
-	const handleAddReviewComments = useCallback(
+	const handleAppendSessionPrompt = useCallback(
 		async (taskId: string, text: string) => {
 			const typed = await sendTaskSessionInput(taskId, text, { appendNewline: false, mode: "paste" });
 			if (!typed.ok) {
 				showAppToast({
 					intent: "danger",
 					icon: "warning-sign",
-					message: typed.message ?? "Could not add review comments to the task session.",
+					message: typed.message ?? "Could not add text to the task session.",
 					timeout: 7000,
 				});
 			}
@@ -241,14 +241,14 @@ export function useBoardInteractions({
 		[sendTaskSessionInput],
 	);
 
-	const handleSendReviewComments = useCallback(
+	const handleSendSessionPrompt = useCallback(
 		async (taskId: string, text: string) => {
 			const typed = await sendTaskSessionInput(taskId, text, { appendNewline: false, mode: "paste" });
 			if (!typed.ok) {
 				showAppToast({
 					intent: "danger",
 					icon: "warning-sign",
-					message: typed.message ?? "Could not send review comments to the task session.",
+					message: typed.message ?? "Could not send the prompt to the task session.",
 					timeout: 7000,
 				});
 				return;
@@ -261,7 +261,7 @@ export function useBoardInteractions({
 				showAppToast({
 					intent: "danger",
 					icon: "warning-sign",
-					message: submitted.message ?? "Could not submit review comments to the task session.",
+					message: submitted.message ?? "Could not submit the prompt to the task session.",
 					timeout: 7000,
 				});
 			}
@@ -908,8 +908,8 @@ export function useBoardInteractions({
 		handleCancelAutomaticTaskAction,
 		handleOpenClearTrash,
 		handleConfirmClearTrash,
-		handleAddReviewComments,
-		handleSendReviewComments,
+		handleAppendSessionPrompt,
+		handleSendSessionPrompt,
 		moveToTrashLoadingById,
 		trashTaskCount,
 	};

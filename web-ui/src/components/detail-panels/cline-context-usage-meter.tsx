@@ -2,6 +2,7 @@
 // Both values arrive on the task session summary: `contextTokens` from SDK usage events
 // and `contextWindowTokens` from the resolved catalog entry (or the settings override).
 import { cn } from "@/components/ui/cn";
+import { formatTokenCount } from "@/utils/format-usage";
 
 export interface ClineContextUsageMeterProps {
 	contextTokens: number | null | undefined;
@@ -11,16 +12,6 @@ export interface ClineContextUsageMeterProps {
 
 const WARNING_UTILIZATION = 0.7;
 const DANGER_UTILIZATION = 0.9;
-
-export function formatTokenCount(tokens: number): string {
-	if (tokens >= 1_000_000) {
-		return `${Math.round(tokens / 100_000) / 10}M`;
-	}
-	if (tokens >= 1000) {
-		return `${Math.round(tokens / 100) / 10}k`;
-	}
-	return String(tokens);
-}
 
 function getUtilizationBarClassName(utilization: number): string {
 	if (utilization >= DANGER_UTILIZATION) {

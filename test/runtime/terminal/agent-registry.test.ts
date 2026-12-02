@@ -30,8 +30,12 @@ function createRuntimeConfigState(overrides: Partial<RuntimeConfigState> = {}): 
 		shortcuts: [],
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
+		projectMemoryPromptTemplate: "memory",
+		clineRulesPromptTemplate: "rules",
 		commitPromptTemplateDefault: "commit",
 		openPrPromptTemplateDefault: "pr",
+		projectMemoryPromptTemplateDefault: "memory",
+		clineRulesPromptTemplateDefault: "rules",
 		...overrides,
 	};
 }

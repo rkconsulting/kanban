@@ -53,6 +53,7 @@ interface HookSnapshot {
 	handleOpenEditTask: (task: BoardCard) => void;
 	handleSaveEditedTask: () => string | null;
 	handleSaveAndStartEditedTask: () => void;
+	handleDeleteEditedTask: () => void;
 	setEditTaskPrompt: (value: string) => void;
 	setEditTaskAutoReviewEnabled: (value: boolean) => void;
 	setEditTaskAutoReviewMode: (value: TaskAutoReviewMode) => void;
@@ -110,6 +111,7 @@ function HookHarness({
 			handleOpenEditTask: editor.handleOpenEditTask,
 			handleSaveEditedTask: editor.handleSaveEditedTask,
 			handleSaveAndStartEditedTask: editor.handleSaveAndStartEditedTask,
+			handleDeleteEditedTask: editor.handleDeleteEditedTask,
 			setEditTaskPrompt: editor.setEditTaskPrompt,
 			setEditTaskAutoReviewEnabled: editor.setEditTaskAutoReviewEnabled,
 			setEditTaskAutoReviewMode: editor.setEditTaskAutoReviewMode,
@@ -127,6 +129,7 @@ function HookHarness({
 		editor.handleOpenEditTask,
 		editor.handleSaveEditedTask,
 		editor.handleSaveAndStartEditedTask,
+		editor.handleDeleteEditedTask,
 		editor.isEditTaskStartInPlanModeDisabled,
 		editor.isInlineTaskCreateOpen,
 		editor.newTaskPrompt,
@@ -474,5 +477,41 @@ describe("useTaskEditor", () => {
 				reasoningEffort: "medium",
 			});
 		}
+	});
+
+	it("permanently removes the edited task instead of moving it to Done", async () => {
+		let latestSnapshot: HookSnapshot | null = null;
+		const initialBoard = createBoard([createTask("task-1", "Initial prompt", 1)]);
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					initialBoard={initialBoard}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+		});
+
+		const task = requireSnapshot(latestSnapshot).board.columns[0]?.cards[0];
+		if (!task) {
+			throw new Error("Expected a backlog task.");
+		}
+
+		await act(async () => {
+			requireSnapshot(latestSnapshot).handleOpenEditTask(task);
+		});
+
+		await act(async () => {
+			requireSnapshot(latestSnapshot).handleDeleteEditedTask();
+		});
+
+		const snapshot = requireSnapshot(latestSnapshot);
+		expect(snapshot.editingTaskId).toBeNull();
+		const backlog = snapshot.board.columns.find((column) => column.id === "backlog");
+		const done = snapshot.board.columns.find((column) => column.id === "trash");
+		expect(backlog?.cards.some((card) => card.id === "task-1")).toBe(false);
+		expect(done?.cards.some((card) => card.id === "task-1")).toBe(false);
 	});
 });

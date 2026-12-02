@@ -45,6 +45,17 @@ function getMessageList(container: HTMLElement): HTMLDivElement {
 	return messageList;
 }
 
+function getActionRowButton(container: HTMLElement, label: string): HTMLButtonElement {
+	const button = Array.from(container.querySelectorAll("button")).find(
+		(candidate) => candidate.textContent?.trim() === label,
+	);
+	expect(button).toBeInstanceOf(HTMLButtonElement);
+	if (!(button instanceof HTMLButtonElement)) {
+		throw new Error(`Expected action-row button "${label}".`);
+	}
+	return button;
+}
+
 function mockScrollMetrics(
 	element: HTMLDivElement,
 	initialValues: { scrollHeight: number; clientHeight: number; scrollTop: number },
@@ -1096,7 +1107,7 @@ describe("ClineAgentChatPanel", () => {
 					taskId="task-1"
 					summary={createSummary("awaiting_review")}
 					onLoadMessages={async () => messages}
-					showMoveToTrash={false}
+					showActionRow={false}
 				/>,
 			);
 			await Promise.resolve();
@@ -1117,11 +1128,10 @@ describe("ClineAgentChatPanel", () => {
 					taskId="task-1"
 					summary={createSummary("awaiting_review")}
 					onLoadMessages={async () => messages}
-					taskColumnId="review"
 					onCommit={() => {}}
 					onOpenPr={() => {}}
 					onMoveToTrash={() => {}}
-					showMoveToTrash
+					showActionRow
 				/>,
 			);
 			await Promise.resolve();
@@ -1130,7 +1140,7 @@ describe("ClineAgentChatPanel", () => {
 		expect(scroll.getScrollTop()).toBe(240);
 	});
 
-	it("does not show commit actions when the review workspace is clean", async () => {
+	it("keeps action-row buttons visible when the review workspace is clean", async () => {
 		setTaskWorkspaceSnapshot({
 			taskId: "task-1",
 			path: "/tmp/worktree",
@@ -1149,18 +1159,90 @@ describe("ClineAgentChatPanel", () => {
 					taskId="task-1"
 					summary={createSummary("awaiting_review")}
 					onLoadMessages={async () => []}
-					taskColumnId="review"
 					onCommit={() => {}}
 					onOpenPr={() => {}}
 					onMoveToTrash={() => {}}
-					showMoveToTrash
+					showActionRow
 				/>,
 			);
 			await Promise.resolve();
 		});
 
-		expect(container.textContent).not.toContain("Commit");
-		expect(container.textContent).not.toContain("Open PR");
+		expect(container.textContent).toContain("Commit");
+		expect(container.textContent).toContain("Open PR");
+		expect(container.textContent).toContain("Create Project Memory");
+		expect(container.textContent).toContain("Add to .clinerules");
 		expect(container.textContent).toContain("Move Card To Done");
+		expect(getActionRowButton(container, "Commit").disabled).toBe(false);
+		expect(getActionRowButton(container, "Open PR").disabled).toBe(false);
+	});
+
+	it("disables action-row buttons that have no handler instead of hiding them", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("awaiting_review")}
+					onLoadMessages={async () => []}
+					onSendMessage={async () => ({ ok: true })}
+					showActionRow
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(getActionRowButton(container, "Commit").disabled).toBe(true);
+		expect(getActionRowButton(container, "Open PR").disabled).toBe(true);
+		expect(getActionRowButton(container, "Move Card To Done").disabled).toBe(true);
+		expect(getActionRowButton(container, "Create Project Memory").disabled).toBe(false);
+	});
+
+	it("greys out prompt actions while the agent owns the turn but keeps Move Card To Done usable", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("running")}
+					onLoadMessages={async () => []}
+					onSendMessage={async () => ({ ok: true })}
+					onCancelTurn={async () => ({ ok: true })}
+					onCommit={() => {}}
+					onOpenPr={() => {}}
+					onMoveToTrash={() => {}}
+					showActionRow
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(getActionRowButton(container, "Commit").disabled).toBe(true);
+		expect(getActionRowButton(container, "Open PR").disabled).toBe(true);
+		expect(getActionRowButton(container, "Create Project Memory").disabled).toBe(true);
+		expect(getActionRowButton(container, "Add to .clinerules").disabled).toBe(true);
+		expect(getActionRowButton(container, "Move Card To Done").disabled).toBe(false);
+	});
+
+	it("disables knowledge prompt buttons when the composer cannot send", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("awaiting_review")}
+					onLoadMessages={async () => []}
+					onCommit={() => {}}
+					onOpenPr={() => {}}
+					onMoveToTrash={() => {}}
+					showActionRow
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(getActionRowButton(container, "Commit").disabled).toBe(false);
+		expect(getActionRowButton(container, "Create Project Memory").disabled).toBe(true);
+		expect(getActionRowButton(container, "Add to .clinerules").disabled).toBe(true);
 	});
 });

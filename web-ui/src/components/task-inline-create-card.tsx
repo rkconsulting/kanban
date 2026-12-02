@@ -1,6 +1,6 @@
 import * as RadixCheckbox from "@radix-ui/react-checkbox";
 import { deriveTaskTitleFromPrompt } from "@runtime-task-title";
-import { ArrowBigUp, Check, Command, CornerDownLeft, Maximize2 } from "lucide-react";
+import { ArrowBigUp, Check, Command, CornerDownLeft, Maximize2, Trash2 } from "lucide-react";
 import { type Dispatch, type ReactElement, type SetStateAction, useCallback, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
@@ -54,6 +54,7 @@ export function TaskInlineCreateCard({
 	onCreateAndStart,
 	onCancel,
 	onExpandToModal,
+	onDelete,
 	startInPlanMode,
 	onStartInPlanModeChange,
 	autoReviewEnabled,
@@ -88,6 +89,8 @@ export function TaskInlineCreateCard({
 	onCancel?: () => void;
 	/** When provided in edit mode, shows an "expand to dialog" action. */
 	onExpandToModal?: () => void;
+	/** When provided in edit mode, shows a "delete task permanently" action. */
+	onDelete?: () => void;
 	startInPlanMode: boolean;
 	onStartInPlanModeChange: (value: boolean) => void;
 	autoReviewEnabled: boolean;
@@ -347,6 +350,17 @@ export function TaskInlineCreateCard({
 					<Button variant="default" size="sm" className="whitespace-nowrap" onClick={onCancel}>
 						{cancelLabel}
 					</Button>
+				) : null}
+				{mode === "edit" && onDelete ? (
+					<Button
+						variant="ghost"
+						size="sm"
+						icon={<Trash2 size={14} />}
+						onClick={onDelete}
+						aria-label="Delete task permanently"
+						title="Delete task permanently"
+						className="text-status-red hover:text-status-red hover:bg-status-red/10"
+					/>
 				) : null}
 				{mode === "edit" && onExpandToModal ? (
 					<Button

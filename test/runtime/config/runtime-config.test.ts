@@ -298,6 +298,8 @@ describe.sequential("runtime-config auto agent selection", () => {
 					shortcuts: [],
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
+					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
+					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
 				});
 
 				const globalPayload = JSON.parse(
@@ -345,6 +347,8 @@ describe.sequential("runtime-config auto agent selection", () => {
 					shortcuts: [],
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
+					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
+					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
 				};
 				const readGlobalPayload = () =>
 					JSON.parse(readFileSync(join(tempHome, ".cline", "kanban", "config.json"), "utf8")) as {
@@ -424,6 +428,8 @@ describe.sequential("runtime-config auto agent selection", () => {
 					shortcuts: [],
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
+					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
+					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
 				});
 
 				expect(existsSync(join(tempProject, ".cline", "kanban", "config.json"))).toBe(false);
@@ -455,6 +461,8 @@ describe.sequential("runtime-config auto agent selection", () => {
 					shortcuts: [{ label: "Ship", command: "npm run ship", icon: "rocket" }],
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
+					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
+					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
 				});
 				expect(existsSync(join(tempProject, ".cline", "kanban", "config.json"))).toBe(true);
 
@@ -554,6 +562,49 @@ describe.sequential("runtime-config auto agent selection", () => {
 				const reloaded = await loadRuntimeConfig(tempProject);
 				expect(reloaded.selectedAgentId).toBe("codex");
 				expect(reloaded.agentAutonomousModeEnabled).toBe(false);
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("persists and resets the action prompt templates", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-action-prompts-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-action-prompts-",
+		);
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const current = await loadRuntimeConfig(tempProject);
+				const customMemoryPrompt = "Remember {{memory_path}} for {{repo_path}}";
+				const customRulesPrompt = "Teach .clinerules one lesson";
+
+				const updated = await updateRuntimeConfig(tempProject, {
+					projectMemoryPromptTemplate: customMemoryPrompt,
+					clineRulesPromptTemplate: customRulesPrompt,
+				});
+				expect(updated.projectMemoryPromptTemplate).toBe(customMemoryPrompt);
+				expect(updated.clineRulesPromptTemplate).toBe(customRulesPrompt);
+				expect(updated.commitPromptTemplate).toBe(current.commitPromptTemplate);
+
+				const reloaded = await loadRuntimeConfig(tempProject);
+				expect(reloaded.projectMemoryPromptTemplate).toBe(customMemoryPrompt);
+				expect(reloaded.clineRulesPromptTemplate).toBe(customRulesPrompt);
+				expect(reloaded.projectMemoryPromptTemplateDefault).toBe(current.projectMemoryPromptTemplateDefault);
+				expect(reloaded.clineRulesPromptTemplateDefault).toBe(current.clineRulesPromptTemplateDefault);
+
+				const reset = await updateRuntimeConfig(tempProject, {
+					projectMemoryPromptTemplate: reloaded.projectMemoryPromptTemplateDefault,
+					clineRulesPromptTemplate: reloaded.clineRulesPromptTemplateDefault,
+				});
+				expect(reset.projectMemoryPromptTemplate).toBe(reloaded.projectMemoryPromptTemplateDefault);
+				expect(reset.clineRulesPromptTemplate).toBe(reloaded.clineRulesPromptTemplateDefault);
+
+				const persistedRaw = readFileSync(join(tempHome, ".cline", "kanban", "config.json"), "utf8");
+				expect(persistedRaw).not.toContain(customMemoryPrompt);
+				expect(persistedRaw).not.toContain(customRulesPrompt);
 			});
 		} finally {
 			cleanupProject();

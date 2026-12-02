@@ -26,6 +26,8 @@ interface RuntimeGlobalConfigFileShape {
 	compactionStrategy?: RuntimeCompactionStrategy | null;
 	commitPromptTemplate?: string;
 	openPrPromptTemplate?: string;
+	projectMemoryPromptTemplate?: string;
+	clineRulesPromptTemplate?: string;
 }
 
 interface RuntimeProjectConfigFileShape {
@@ -46,8 +48,12 @@ export interface RuntimeConfigState {
 	shortcuts: RuntimeProjectShortcut[];
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
+	projectMemoryPromptTemplate: string;
+	clineRulesPromptTemplate: string;
 	commitPromptTemplateDefault: string;
 	openPrPromptTemplateDefault: string;
+	projectMemoryPromptTemplateDefault: string;
+	clineRulesPromptTemplateDefault: string;
 }
 
 export interface RuntimeConfigUpdateInput {
@@ -62,6 +68,8 @@ export interface RuntimeConfigUpdateInput {
 	shortcuts?: RuntimeProjectShortcut[];
 	commitPromptTemplate?: string;
 	openPrPromptTemplate?: string;
+	projectMemoryPromptTemplate?: string;
+	clineRulesPromptTemplate?: string;
 }
 
 const RUNTIME_HOME_PARENT_DIR = ".cline";
@@ -126,6 +134,36 @@ Steps:
    - Base branch
    - Head branch
    - Any follow-up needed`;
+const DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE = `Update the project memory with the durable knowledge from this task.
+
+- Repository root (main checkout, not this task worktree): {{repo_path}}
+- Memory file: {{memory_path}}
+
+Rules:
+- Keep only knowledge that helps future tasks in this repository: architecture, conventions, commands, gotchas, decisions, important file locations, and user preferences.
+- Skip anything task-specific, obvious from the code, or already captured in the existing memory.
+- Never include secrets, tokens, or raw transcripts. Keep bullets short.
+- Merge into the existing content: add new bullets, refine stale ones, and do not rewrite unrelated entries.
+
+Steps:
+1. Review what this task changed, discovered, and got wrong.
+2. Add 1-5 concise bullets to {{memory_path}} under a fitting heading (create the file if it does not exist).
+3. Report exactly what you added and where.`;
+const DEFAULT_CLINE_RULES_PROMPT_TEMPLATE = `Capture the most reusable lesson from this task as Cline rules, so future agents avoid repeating the same mistake.
+
+- Write them inside this task worktree (your working directory), in \`.clinerules\` at its root.
+- \`.clinerules\` may be a file or a directory: append to the most relevant existing markdown file, or create a focused file such as \`.clinerules/<topic>.md\`.
+
+Rules:
+- The entry must be procedural and reusable: a how-to, an exact command sequence, a file to check first, or a pitfall to avoid.
+- Skip anything already covered by existing rules, docs, or obvious project structure.
+- Short imperative bullets with exact paths and commands. No task narrative, no secrets.
+- Keep the change minimal and focused on one lesson.
+
+Steps:
+1. Pick the single most valuable lesson from this task - something that required reading many files, a command that failed first, or a correction you received.
+2. Add it to the rules (create \`.clinerules/<topic>.md\` when nothing fits).
+3. Report which file you changed and the rule you added.`;
 
 export function pickBestInstalledAgentIdFromDetected(detectedCommands: readonly string[]): RuntimeAgentId | null {
 	const detected = new Set(detectedCommands);
@@ -347,8 +385,18 @@ function toRuntimeConfigState({
 			globalConfig?.openPrPromptTemplate,
 			DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
 		),
+		projectMemoryPromptTemplate: normalizePromptTemplate(
+			globalConfig?.projectMemoryPromptTemplate,
+			DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
+		),
+		clineRulesPromptTemplate: normalizePromptTemplate(
+			globalConfig?.clineRulesPromptTemplate,
+			DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
+		),
 		commitPromptTemplateDefault: DEFAULT_COMMIT_PROMPT_TEMPLATE,
 		openPrPromptTemplateDefault: DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
+		projectMemoryPromptTemplateDefault: DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
+		clineRulesPromptTemplateDefault: DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
 	};
 }
 
@@ -374,6 +422,8 @@ async function writeRuntimeGlobalConfigFile(
 		compactionStrategy?: RuntimeCompactionStrategy | null;
 		commitPromptTemplate?: string;
 		openPrPromptTemplate?: string;
+		projectMemoryPromptTemplate?: string;
+		clineRulesPromptTemplate?: string;
 	},
 ): Promise<void> {
 	const existing = await readRuntimeConfigFile<RuntimeGlobalConfigFileShape>(configPath);
@@ -402,6 +452,14 @@ async function writeRuntimeGlobalConfigFile(
 		config.openPrPromptTemplate === undefined
 			? DEFAULT_OPEN_PR_PROMPT_TEMPLATE
 			: normalizePromptTemplate(config.openPrPromptTemplate, DEFAULT_OPEN_PR_PROMPT_TEMPLATE);
+	const projectMemoryPromptTemplate =
+		config.projectMemoryPromptTemplate === undefined
+			? DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE
+			: normalizePromptTemplate(config.projectMemoryPromptTemplate, DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE);
+	const clineRulesPromptTemplate =
+		config.clineRulesPromptTemplate === undefined
+			? DEFAULT_CLINE_RULES_PROMPT_TEMPLATE
+			: normalizePromptTemplate(config.clineRulesPromptTemplate, DEFAULT_CLINE_RULES_PROMPT_TEMPLATE);
 	const autoCompactEnabled =
 		config.autoCompactEnabled === undefined
 			? hasOwnKey(existing, "autoCompactEnabled")
@@ -459,6 +517,18 @@ async function writeRuntimeGlobalConfigFile(
 	}
 	if (hasOwnKey(existing, "openPrPromptTemplate") || openPrPromptTemplate !== DEFAULT_OPEN_PR_PROMPT_TEMPLATE) {
 		payload.openPrPromptTemplate = openPrPromptTemplate;
+	}
+	if (
+		hasOwnKey(existing, "projectMemoryPromptTemplate") ||
+		projectMemoryPromptTemplate !== DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE
+	) {
+		payload.projectMemoryPromptTemplate = projectMemoryPromptTemplate;
+	}
+	if (
+		hasOwnKey(existing, "clineRulesPromptTemplate") ||
+		clineRulesPromptTemplate !== DEFAULT_CLINE_RULES_PROMPT_TEMPLATE
+	) {
+		payload.clineRulesPromptTemplate = clineRulesPromptTemplate;
 	}
 	if (hasOwnKey(existing, "autoCompactEnabled") || autoCompactEnabled !== DEFAULT_AUTO_COMPACT_ENABLED) {
 		payload.autoCompactEnabled = autoCompactEnabled;
@@ -560,6 +630,8 @@ function createRuntimeConfigStateFromValues(input: {
 	shortcuts: RuntimeProjectShortcut[];
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
+	projectMemoryPromptTemplate: string;
+	clineRulesPromptTemplate: string;
 }): RuntimeConfigState {
 	return {
 		globalConfigPath: input.globalConfigPath,
@@ -581,8 +653,18 @@ function createRuntimeConfigStateFromValues(input: {
 		shortcuts: normalizeShortcuts(input.shortcuts),
 		commitPromptTemplate: normalizePromptTemplate(input.commitPromptTemplate, DEFAULT_COMMIT_PROMPT_TEMPLATE),
 		openPrPromptTemplate: normalizePromptTemplate(input.openPrPromptTemplate, DEFAULT_OPEN_PR_PROMPT_TEMPLATE),
+		projectMemoryPromptTemplate: normalizePromptTemplate(
+			input.projectMemoryPromptTemplate,
+			DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
+		),
+		clineRulesPromptTemplate: normalizePromptTemplate(
+			input.clineRulesPromptTemplate,
+			DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
+		),
 		commitPromptTemplateDefault: DEFAULT_COMMIT_PROMPT_TEMPLATE,
 		openPrPromptTemplateDefault: DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
+		projectMemoryPromptTemplateDefault: DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
+		clineRulesPromptTemplateDefault: DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
 	};
 }
 
@@ -601,6 +683,8 @@ export function toGlobalRuntimeConfigState(current: RuntimeConfigState): Runtime
 		shortcuts: [],
 		commitPromptTemplate: current.commitPromptTemplate,
 		openPrPromptTemplate: current.openPrPromptTemplate,
+		projectMemoryPromptTemplate: current.projectMemoryPromptTemplate,
+		clineRulesPromptTemplate: current.clineRulesPromptTemplate,
 	});
 }
 
@@ -640,6 +724,8 @@ export async function saveRuntimeConfig(
 		shortcuts: RuntimeProjectShortcut[];
 		commitPromptTemplate: string;
 		openPrPromptTemplate: string;
+		projectMemoryPromptTemplate: string;
+		clineRulesPromptTemplate: string;
 	},
 ): Promise<RuntimeConfigState> {
 	const { globalConfigPath, projectConfigPath } = resolveRuntimeConfigPaths(cwd);
@@ -655,6 +741,8 @@ export async function saveRuntimeConfig(
 			compactionStrategy: config.compactionStrategy,
 			commitPromptTemplate: config.commitPromptTemplate,
 			openPrPromptTemplate: config.openPrPromptTemplate,
+			projectMemoryPromptTemplate: config.projectMemoryPromptTemplate,
+			clineRulesPromptTemplate: config.clineRulesPromptTemplate,
 		});
 		await writeRuntimeProjectConfigFile(projectConfigPath, { shortcuts: config.shortcuts });
 		return createRuntimeConfigStateFromValues({
@@ -671,6 +759,8 @@ export async function saveRuntimeConfig(
 			shortcuts: config.shortcuts,
 			commitPromptTemplate: config.commitPromptTemplate,
 			openPrPromptTemplate: config.openPrPromptTemplate,
+			projectMemoryPromptTemplate: config.projectMemoryPromptTemplate,
+			clineRulesPromptTemplate: config.clineRulesPromptTemplate,
 		});
 	});
 }
@@ -698,6 +788,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			shortcuts: projectConfigPath ? (updates.shortcuts ?? current.shortcuts) : current.shortcuts,
 			commitPromptTemplate: updates.commitPromptTemplate ?? current.commitPromptTemplate,
 			openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
+			projectMemoryPromptTemplate: updates.projectMemoryPromptTemplate ?? current.projectMemoryPromptTemplate,
+			clineRulesPromptTemplate: updates.clineRulesPromptTemplate ?? current.clineRulesPromptTemplate,
 		};
 
 		const hasChanges =
@@ -711,6 +803,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			nextConfig.compactionStrategy !== current.compactionStrategy ||
 			nextConfig.commitPromptTemplate !== current.commitPromptTemplate ||
 			nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate ||
+			nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
+			nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate ||
 			!areRuntimeProjectShortcutsEqual(nextConfig.shortcuts, current.shortcuts);
 
 		if (!hasChanges) {
@@ -728,6 +822,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			compactionStrategy: nextConfig.compactionStrategy,
 			commitPromptTemplate: nextConfig.commitPromptTemplate,
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+			projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
+			clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 		});
 		await writeRuntimeProjectConfigFile(projectConfigPath, {
 			shortcuts: nextConfig.shortcuts,
@@ -746,6 +842,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			shortcuts: nextConfig.shortcuts,
 			commitPromptTemplate: nextConfig.commitPromptTemplate,
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+			projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
+			clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 		});
 	});
 }
@@ -783,6 +881,8 @@ export async function updateGlobalRuntimeConfig(
 				shortcuts: current.shortcuts,
 				commitPromptTemplate: updates.commitPromptTemplate ?? current.commitPromptTemplate,
 				openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
+				projectMemoryPromptTemplate: updates.projectMemoryPromptTemplate ?? current.projectMemoryPromptTemplate,
+				clineRulesPromptTemplate: updates.clineRulesPromptTemplate ?? current.clineRulesPromptTemplate,
 			};
 
 			const hasChanges =
@@ -795,7 +895,9 @@ export async function updateGlobalRuntimeConfig(
 				nextConfig.contextWindowOverride !== current.contextWindowOverride ||
 				nextConfig.compactionStrategy !== current.compactionStrategy ||
 				nextConfig.commitPromptTemplate !== current.commitPromptTemplate ||
-				nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate;
+				nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate ||
+				nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
+				nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate;
 
 			if (!hasChanges) {
 				return current;
@@ -812,6 +914,8 @@ export async function updateGlobalRuntimeConfig(
 				compactionStrategy: nextConfig.compactionStrategy,
 				commitPromptTemplate: nextConfig.commitPromptTemplate,
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+				projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
+				clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 			});
 
 			return createRuntimeConfigStateFromValues({
@@ -828,6 +932,8 @@ export async function updateGlobalRuntimeConfig(
 				shortcuts: nextConfig.shortcuts,
 				commitPromptTemplate: nextConfig.commitPromptTemplate,
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+				projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
+				clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 			});
 		},
 	);

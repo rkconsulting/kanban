@@ -116,8 +116,12 @@ function createRuntimeConfig(overrides: Partial<RuntimeConfigResponse> = {}): Ru
 		},
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
+		projectMemoryPromptTemplate: "pr",
+		clineRulesPromptTemplate: "pr",
 		commitPromptTemplateDefault: "commit",
 		openPrPromptTemplateDefault: "pr",
+		projectMemoryPromptTemplateDefault: "pr",
+		clineRulesPromptTemplateDefault: "pr",
 		...overrides,
 	};
 }

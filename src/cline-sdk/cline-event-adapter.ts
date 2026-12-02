@@ -195,6 +195,42 @@ function extractAgentErrorMessage(error: unknown): string | null {
 	return null;
 }
 
+function readNonNegativeNumber(record: Record<string, unknown> | null, key: string): number | null {
+	const value = record?.[key];
+	if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+		return null;
+	}
+	return value;
+}
+
+/**
+ * The SDK's `usage` agent event carries per-call deltas (`inputTokens`, `cost`) next to
+ * cumulative session totals (`totalInputTokens`, `totalCost`, ...). The context meter wants the
+ * per-call prompt size, which is the context size; the cost readout wants the running totals.
+ * Providers that do not report a cost leave `totalCost` undefined, so `totalCostUsd` stays null.
+ */
+function buildUsageSummaryPatch(agentEvent: RawClineSdkAgentEvent): Partial<RuntimeTaskSessionSummary> {
+	const record = asRecord(agentEvent);
+	const contextTokens = readNonNegativeNumber(record, "inputTokens");
+	const patch: Partial<RuntimeTaskSessionSummary> =
+		contextTokens === null ? {} : { contextTokens: Math.floor(contextTokens) };
+	const totalInputTokens = readNonNegativeNumber(record, "totalInputTokens");
+	const totalOutputTokens = readNonNegativeNumber(record, "totalOutputTokens");
+	if (totalInputTokens === null || totalOutputTokens === null) {
+		return patch;
+	}
+	return {
+		...patch,
+		usage: {
+			inputTokens: Math.floor(totalInputTokens),
+			outputTokens: Math.floor(totalOutputTokens),
+			cacheReadTokens: Math.floor(readNonNegativeNumber(record, "totalCacheReadTokens") ?? 0),
+			cacheWriteTokens: Math.floor(readNonNegativeNumber(record, "totalCacheWriteTokens") ?? 0),
+			totalCostUsd: readNonNegativeNumber(record, "totalCost"),
+		},
+	};
+}
+
 function emitAssistantTextSummary(input: ApplyClineSessionEventInput, text: string | null): void {
 	const fullPreviewText = normalizePreviewText(text);
 	const previewText = toPreviewText(fullPreviewText);
@@ -270,9 +306,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	const statusEvent = readStatusEvent(event);
 
 	if (agentEvent?.type === "usage") {
-		const inputTokens = typeof agentEvent.inputTokens === "number" ? agentEvent.inputTokens : null;
-		if (inputTokens !== null && Number.isFinite(inputTokens) && inputTokens >= 0) {
-			emitSummary(input, { contextTokens: Math.floor(inputTokens) });
+		const usagePatch = buildUsageSummaryPatch(agentEvent);
+		if (Object.keys(usagePatch).length > 0) {
+			emitSummary(input, usagePatch);
 		}
 		return;
 	}

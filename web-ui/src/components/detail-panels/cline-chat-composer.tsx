@@ -20,6 +20,7 @@ import {
 	type ClineComposerCompletionSuggestion,
 	detectActiveClineComposerToken,
 } from "@/components/detail-panels/cline-chat-composer-completion";
+import { ClineChatCostIndicator } from "@/components/detail-panels/cline-chat-cost-indicator";
 import { ClineChatModelSelector } from "@/components/detail-panels/cline-chat-model-selector";
 import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 import { type InlineCompletionItem, InlineCompletionPicker } from "@/components/inline-completion-picker";
@@ -31,7 +32,12 @@ import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
-import type { RuntimeClineReasoningEffort, RuntimeSlashCommand, RuntimeTaskSessionMode } from "@/runtime/types";
+import type {
+	RuntimeClineReasoningEffort,
+	RuntimeSlashCommand,
+	RuntimeTaskSessionMode,
+	RuntimeTaskSessionUsage,
+} from "@/runtime/types";
 import type { TaskImage } from "@/types";
 import { isMacPlatform } from "@/utils/platform";
 import { useDebouncedEffect } from "@/utils/react-use";
@@ -73,6 +79,7 @@ export function ClineChatComposer({
 	workspaceId = null,
 	contextTokens = null,
 	contextWindowTokens = null,
+	usage = null,
 }: {
 	taskId: string;
 	draft: string;
@@ -105,6 +112,8 @@ export function ClineChatComposer({
 	workspaceId?: string | null;
 	contextTokens?: number | null;
 	contextWindowTokens?: number | null;
+	/** Cumulative session usage; drives the cost readout beside the send button. */
+	usage?: RuntimeTaskSessionUsage | null;
 }): ReactElement {
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const mentionSearchRequestIdRef = useRef(0);
@@ -571,10 +580,11 @@ export function ClineChatComposer({
 							</div>
 						</Tooltip>
 					) : null}
+					<ClineChatCostIndicator usage={usage} />
 					<Button
 						variant="default"
 						size="sm"
-						className="h-7 w-7 rounded-full border-border-bright bg-surface-4 p-0 text-text-primary hover:bg-surface-3"
+						className="h-7 rounded-full border-border-bright bg-surface-4 text-text-primary hover:bg-surface-3"
 						aria-label={canCancel ? "Cancel request" : "Send message"}
 						disabled={canCancel ? false : !canSubmit}
 						onClick={() => {
@@ -587,7 +597,9 @@ export function ClineChatComposer({
 						icon={
 							isSending ? <Spinner size={12} /> : canCancel ? <Pause size={14} /> : <SendHorizontal size={14} />
 						}
-					/>
+					>
+						{canCancel ? "Stop" : "Send"}
+					</Button>
 				</div>
 			</div>
 			{warningMessage ? (

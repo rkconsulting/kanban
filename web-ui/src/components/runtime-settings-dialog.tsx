@@ -18,14 +18,19 @@ import {
 	ExternalLink,
 	FolderOpen,
 	Gauge,
-	GitCommit,
 	Palette,
 	Plus,
 	Settings,
 	SlidersHorizontal,
+	Wand2,
 	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	TASK_KNOWLEDGE_ACTION_LABELS,
+	TASK_KNOWLEDGE_PROMPT_VARIABLES,
+	type TaskKnowledgeAction,
+} from "@/agent-actions/task-knowledge-prompts";
 import { AccountOrganizationSection } from "@/components/shared/account-organization-section";
 import { ClineSetupSection } from "@/components/shared/cline-setup-section";
 import { ContextManagementSection } from "@/components/shared/context-management-section";
@@ -45,6 +50,7 @@ import { TASK_GIT_BASE_REF_PROMPT_VARIABLE, type TaskGitAction } from "@/git-act
 import { useRuntimeSettingsClineController } from "@/hooks/use-runtime-settings-cline-controller";
 import { useRuntimeSettingsClineMcpController } from "@/hooks/use-runtime-settings-cline-mcp-controller";
 import { previewThemeId, readStoredThemeId, saveThemeId, THEME_GROUPS, THEMES, type ThemeId } from "@/hooks/use-theme";
+import type { PromptTemplateVariable } from "@/prompts/action-prompt-template";
 import { useLayoutCustomizations } from "@/resize/layout-customizations";
 import { openFileOnHost } from "@/runtime/runtime-config-query";
 import type {
@@ -91,9 +97,40 @@ function normalizeTemplateForComparison(value: string): string {
 	return value.replaceAll("\r\n", "\n").trim();
 }
 
-const GIT_PROMPT_VARIANT_OPTIONS: Array<{ value: TaskGitAction; label: string }> = [
-	{ value: "commit", label: "Commit" },
-	{ value: "pr", label: "Make PR" },
+type ActionPromptVariant = TaskGitAction | TaskKnowledgeAction;
+
+interface ActionPromptVariantOption {
+	value: ActionPromptVariant;
+	label: string;
+	placeholder: string;
+	variables: readonly PromptTemplateVariable[];
+}
+
+const ACTION_PROMPT_VARIANT_OPTIONS: readonly ActionPromptVariantOption[] = [
+	{
+		value: "commit",
+		label: "Commit",
+		placeholder: "Commit prompt template",
+		variables: [TASK_GIT_BASE_REF_PROMPT_VARIABLE],
+	},
+	{
+		value: "pr",
+		label: "Make PR",
+		placeholder: "PR prompt template",
+		variables: [TASK_GIT_BASE_REF_PROMPT_VARIABLE],
+	},
+	{
+		value: "project_memory",
+		label: TASK_KNOWLEDGE_ACTION_LABELS.project_memory,
+		placeholder: "Project memory prompt template",
+		variables: TASK_KNOWLEDGE_PROMPT_VARIABLES.project_memory,
+	},
+	{
+		value: "cline_rules",
+		label: TASK_KNOWLEDGE_ACTION_LABELS.cline_rules,
+		placeholder: ".clinerules prompt template",
+		variables: TASK_KNOWLEDGE_PROMPT_VARIABLES.cline_rules,
+	},
 ];
 
 export type RuntimeSettingsSection = "shortcuts";
@@ -104,7 +141,7 @@ type SettingsNavId =
 	| "general"
 	| "cline"
 	| "context"
-	| "git-prompts"
+	| "action-prompts"
 	| "notifications"
 	| "appearance"
 	| "memory"
@@ -119,7 +156,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	{ id: "general", label: "General", icon: <SlidersHorizontal size={16} /> },
 	{ id: "cline", label: "Cline", icon: <Bot size={16} />, clineOnly: true },
 	{ id: "context", label: "Context", icon: <Gauge size={16} />, clineOnly: true },
-	{ id: "git-prompts", label: "Git Prompts", icon: <GitCommit size={16} /> },
+	{ id: "action-prompts", label: "Action Prompts", icon: <Wand2 size={16} /> },
 	{ id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
 	{ id: "appearance", label: "Appearance", icon: <Palette size={16} /> },
 	{ id: "memory", label: "Memory", icon: <Brain size={16} /> },
@@ -395,7 +432,9 @@ export function RuntimeSettingsDialog({
 	const [shortcuts, setShortcuts] = useState<RuntimeProjectShortcut[]>([]);
 	const [commitPromptTemplate, setCommitPromptTemplate] = useState("");
 	const [openPrPromptTemplate, setOpenPrPromptTemplate] = useState("");
-	const [selectedPromptVariant, setSelectedPromptVariant] = useState<TaskGitAction>("commit");
+	const [projectMemoryPromptTemplate, setProjectMemoryPromptTemplate] = useState("");
+	const [clineRulesPromptTemplate, setClineRulesPromptTemplate] = useState("");
+	const [selectedPromptVariant, setSelectedPromptVariant] = useState<ActionPromptVariant>("commit");
 	const [copiedVariableToken, setCopiedVariableToken] = useState<string | null>(null);
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const [pendingShortcutScrollIndex, setPendingShortcutScrollIndex] = useState<number | null>(null);
@@ -406,21 +445,37 @@ export function RuntimeSettingsDialog({
 	const isScrollingProgrammatically = useRef(false);
 	const [activeSection, setActiveSection] = useState<SettingsNavId>("general");
 	const controlsDisabled = isLoading || isSaving || config === null;
-	const commitPromptTemplateDefault = config?.commitPromptTemplateDefault ?? "";
-	const openPrPromptTemplateDefault = config?.openPrPromptTemplateDefault ?? "";
-	const isCommitPromptAtDefault =
-		normalizeTemplateForComparison(commitPromptTemplate) ===
-		normalizeTemplateForComparison(commitPromptTemplateDefault);
-	const isOpenPrPromptAtDefault =
-		normalizeTemplateForComparison(openPrPromptTemplate) ===
-		normalizeTemplateForComparison(openPrPromptTemplateDefault);
-	const selectedPromptValue = selectedPromptVariant === "commit" ? commitPromptTemplate : openPrPromptTemplate;
-	const selectedPromptDefaultValue =
-		selectedPromptVariant === "commit" ? commitPromptTemplateDefault : openPrPromptTemplateDefault;
+	const promptTemplateByVariant: Record<ActionPromptVariant, string> = {
+		commit: commitPromptTemplate,
+		pr: openPrPromptTemplate,
+		project_memory: projectMemoryPromptTemplate,
+		cline_rules: clineRulesPromptTemplate,
+	};
+	const promptTemplateDefaultByVariant: Record<ActionPromptVariant, string> = {
+		commit: config?.commitPromptTemplateDefault ?? "",
+		pr: config?.openPrPromptTemplateDefault ?? "",
+		project_memory: config?.projectMemoryPromptTemplateDefault ?? "",
+		cline_rules: config?.clineRulesPromptTemplateDefault ?? "",
+	};
+	const setPromptTemplateByVariant: Record<ActionPromptVariant, (value: string) => void> = {
+		commit: setCommitPromptTemplate,
+		pr: setOpenPrPromptTemplate,
+		project_memory: setProjectMemoryPromptTemplate,
+		cline_rules: setClineRulesPromptTemplate,
+	};
+	const selectedPromptOption =
+		ACTION_PROMPT_VARIANT_OPTIONS.find((option) => option.value === selectedPromptVariant) ??
+		ACTION_PROMPT_VARIANT_OPTIONS[0]!;
+	const selectedPromptValue = promptTemplateByVariant[selectedPromptVariant];
+	const selectedPromptDefaultValue = promptTemplateDefaultByVariant[selectedPromptVariant];
 	const isSelectedPromptAtDefault =
-		selectedPromptVariant === "commit" ? isCommitPromptAtDefault : isOpenPrPromptAtDefault;
-	const selectedPromptPlaceholder =
-		selectedPromptVariant === "commit" ? "Commit prompt template" : "PR prompt template";
+		normalizeTemplateForComparison(selectedPromptValue) ===
+		normalizeTemplateForComparison(selectedPromptDefaultValue);
+	const hasPromptTemplateChanges = ACTION_PROMPT_VARIANT_OPTIONS.some(
+		(option) =>
+			normalizeTemplateForComparison(promptTemplateByVariant[option.value]) !==
+			normalizeTemplateForComparison(initialPromptTemplateByVariant[option.value]),
+	);
 	const bypassPermissionsCheckboxId = "runtime-settings-bypass-permissions";
 	const refreshNotificationPermission = useCallback(() => {
 		setNotificationPermission(getBrowserNotificationPermission());
@@ -467,8 +522,12 @@ export function RuntimeSettingsDialog({
 	const initialCompactionStrategy = config?.compactionStrategy ?? null;
 	const initialContextWindowOverride = config?.contextWindowOverride ?? null;
 	const initialShortcuts = config?.shortcuts ?? [];
-	const initialCommitPromptTemplate = config?.commitPromptTemplate ?? "";
-	const initialOpenPrPromptTemplate = config?.openPrPromptTemplate ?? "";
+	const initialPromptTemplateByVariant: Record<ActionPromptVariant, string> = {
+		commit: config?.commitPromptTemplate ?? "",
+		pr: config?.openPrPromptTemplate ?? "",
+		project_memory: config?.projectMemoryPromptTemplate ?? "",
+		cline_rules: config?.clineRulesPromptTemplate ?? "",
+	};
 	const clineSettings = useRuntimeSettingsClineController({
 		open,
 		workspaceId,
@@ -514,39 +573,27 @@ export function RuntimeSettingsDialog({
 		if (!areRuntimeProjectShortcutsEqual(shortcuts, initialShortcuts)) {
 			return true;
 		}
-		if (
-			normalizeTemplateForComparison(commitPromptTemplate) !==
-			normalizeTemplateForComparison(initialCommitPromptTemplate)
-		) {
-			return true;
-		}
-		return (
-			normalizeTemplateForComparison(openPrPromptTemplate) !==
-			normalizeTemplateForComparison(initialOpenPrPromptTemplate)
-		);
+		return hasPromptTemplateChanges;
 	}, [
 		agentAutonomousModeEnabled,
 		autoCompactEnabled,
 		clineMcpSettings.hasUnsavedChanges,
 		clineSettings.hasUnsavedChanges,
-		commitPromptTemplate,
 		compactAggressiveness,
 		compactionStrategy,
 		config,
 		contextWindowOverride,
 		draftThemeId,
+		hasPromptTemplateChanges,
 		initialAgentAutonomousModeEnabled,
 		initialAutoCompactEnabled,
-		initialCommitPromptTemplate,
 		initialCompactAggressiveness,
 		initialCompactionStrategy,
 		initialContextWindowOverride,
-		initialOpenPrPromptTemplate,
 		initialReadyForReviewNotificationsEnabled,
 		initialSelectedAgentId,
 		initialShortcuts,
 		initialThemeId,
-		openPrPromptTemplate,
 		readyForReviewNotificationsEnabled,
 		selectedAgentId,
 		shortcuts,
@@ -566,15 +613,19 @@ export function RuntimeSettingsDialog({
 		setShortcuts(config?.shortcuts ?? []);
 		setCommitPromptTemplate(config?.commitPromptTemplate ?? "");
 		setOpenPrPromptTemplate(config?.openPrPromptTemplate ?? "");
+		setProjectMemoryPromptTemplate(config?.projectMemoryPromptTemplate ?? "");
+		setClineRulesPromptTemplate(config?.clineRulesPromptTemplate ?? "");
 		setSaveError(null);
 	}, [
 		config?.agentAutonomousModeEnabled,
 		config?.autoCompactEnabled,
+		config?.clineRulesPromptTemplate,
 		config?.commitPromptTemplate,
 		config?.compactAggressiveness,
 		config?.compactionStrategy,
 		config?.contextWindowOverride,
 		config?.openPrPromptTemplate,
+		config?.projectMemoryPromptTemplate,
 		config?.readyForReviewNotificationsEnabled,
 		config?.selectedAgentId,
 		config?.shortcuts,
@@ -699,11 +750,7 @@ export function RuntimeSettingsDialog({
 	};
 
 	const handleSelectedPromptChange = (value: string) => {
-		if (selectedPromptVariant === "commit") {
-			setCommitPromptTemplate(value);
-			return;
-		}
-		setOpenPrPromptTemplate(value);
+		setPromptTemplateByVariant[selectedPromptVariant](value);
 	};
 
 	const handleResetSelectedPrompt = () => {
@@ -756,6 +803,8 @@ export function RuntimeSettingsDialog({
 			shortcuts,
 			commitPromptTemplate,
 			openPrPromptTemplate,
+			projectMemoryPromptTemplate,
+			clineRulesPromptTemplate,
 		});
 		if (!saved) {
 			setSaveError("Could not save runtime settings. Check runtime logs and try again.");
@@ -924,26 +973,27 @@ export function RuntimeSettingsDialog({
 						</>
 					) : null}
 
-					{/* ---- Git Prompts ---- */}
-					<div data-settings-section="git-prompts" />
+					{/* ---- Action Prompts ---- */}
+					<div data-settings-section="action-prompts" />
 					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
 						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<GitCommit size={16} className="text-text-secondary" />
-							Git Prompts
+							<Wand2 size={16} className="text-text-secondary" />
+							Action Prompts
 						</h2>
 					</div>
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<p className="text-text-secondary text-[13px] mt-0 mb-2">
-							Modify the prompts sent to the agent when using Commit or Make PR on tasks in Review.
+							Modify the prompts sent to the agent by the task action buttons: Commit, Make PR, Create Project
+							Memory, and Add to .clinerules.
 						</p>
 						<div className="flex items-center justify-between gap-2 mb-2">
 							<NativeSelect
 								value={selectedPromptVariant}
-								onChange={(event) => setSelectedPromptVariant(event.target.value as TaskGitAction)}
+								onChange={(event) => setSelectedPromptVariant(event.target.value as ActionPromptVariant)}
 								disabled={controlsDisabled}
 								style={{ minWidth: 220 }}
 							>
-								{GIT_PROMPT_VARIANT_OPTIONS.map((option) => (
+								{ACTION_PROMPT_VARIANT_OPTIONS.map((option) => (
 									<option key={option.value} value={option.value}>
 										{option.label}
 									</option>
@@ -962,27 +1012,25 @@ export function RuntimeSettingsDialog({
 							rows={5}
 							value={selectedPromptValue}
 							onChange={(event) => handleSelectedPromptChange(event.target.value)}
-							placeholder={selectedPromptPlaceholder}
+							placeholder={selectedPromptOption.placeholder}
 							disabled={controlsDisabled}
 							className="w-full rounded-md border border-border bg-surface-2 p-3 text-[13px] text-text-primary font-mono placeholder:text-text-tertiary focus:border-border-focus focus:outline-none resize-none disabled:opacity-40"
 						/>
-						<p className="text-text-secondary text-[13px] mt-2 mb-0">
-							Use{" "}
-							<InlineUtilityButton
-								text={
-									copiedVariableToken === TASK_GIT_BASE_REF_PROMPT_VARIABLE.token
-										? "Copied!"
-										: TASK_GIT_BASE_REF_PROMPT_VARIABLE.token
-								}
-								monospace
-								widthCh={Math.max(TASK_GIT_BASE_REF_PROMPT_VARIABLE.token.length, "Copied!".length) + 2}
-								onClick={() => {
-									handleCopyVariableToken(TASK_GIT_BASE_REF_PROMPT_VARIABLE.token);
-								}}
-								disabled={controlsDisabled}
-							/>{" "}
-							to reference {TASK_GIT_BASE_REF_PROMPT_VARIABLE.description}
-						</p>
+						{selectedPromptOption.variables.map((variable) => (
+							<p key={variable.token} className="text-text-secondary text-[13px] mt-2 mb-0">
+								Use{" "}
+								<InlineUtilityButton
+									text={copiedVariableToken === variable.token ? "Copied!" : variable.token}
+									monospace
+									widthCh={Math.max(variable.token.length, "Copied!".length) + 2}
+									onClick={() => {
+										handleCopyVariableToken(variable.token);
+									}}
+									disabled={controlsDisabled}
+								/>{" "}
+								to reference {variable.description}
+							</p>
+						))}
 					</div>
 
 					{/* ---- Notifications ---- */}

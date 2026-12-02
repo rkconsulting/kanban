@@ -844,6 +844,88 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.contextTokens).toBeNull();
 	});
 
+	it("records cumulative token and cost totals alongside the context size", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "usage",
+						inputTokens: 4_000,
+						outputTokens: 320,
+						cost: 0.0002,
+						totalInputTokens: 42_123,
+						totalOutputTokens: 3_500,
+						totalCacheReadTokens: 12_000,
+						totalCacheWriteTokens: 800,
+						totalCost: 0.4213,
+					},
+				},
+			},
+		});
+
+		// The context meter wants the per-call prompt size; the cost readout wants the totals.
+		expect(result.summaries.at(-1)?.contextTokens).toBe(4_000);
+		expect(result.summaries.at(-1)?.usage).toEqual({
+			inputTokens: 42_123,
+			outputTokens: 3_500,
+			cacheReadTokens: 12_000,
+			cacheWriteTokens: 800,
+			totalCostUsd: 0.4213,
+		});
+	});
+
+	it("leaves the cost null for providers that do not report one", () => {
+		const entry = createEntry("task-1");
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "usage",
+						inputTokens: 1_000,
+						totalInputTokens: 1_000,
+						totalOutputTokens: 200,
+					},
+				},
+			},
+		});
+
+		expect(result.summaries.at(-1)?.usage).toEqual({
+			inputTokens: 1_000,
+			outputTokens: 200,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: null,
+		});
+	});
+
+	it("keeps the totals when the per-call context size is missing", () => {
+		const entry = createEntry("task-1");
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "usage", totalInputTokens: 900, totalOutputTokens: 90, totalCost: 0.02 },
+				},
+			},
+		});
+
+		expect(result.summaries.at(-1)?.contextTokens).toBeNull();
+		expect(result.summaries.at(-1)?.usage?.totalCostUsd).toBe(0.02);
+	});
+
 	it("turns auto-compaction notices into a status message with the SDK token numbers", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";

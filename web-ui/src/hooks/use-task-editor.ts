@@ -9,7 +9,13 @@ import {
 	TASK_START_IN_PLAN_MODE_STORAGE_KEY,
 } from "@/hooks/app-utils";
 import type { RuntimeAgentId, RuntimeTaskClineSettings } from "@/runtime/types";
-import { addTaskToColumnWithResult, findCardSelection, updateTask, updateTaskTitle } from "@/state/board-state";
+import {
+	addTaskToColumnWithResult,
+	findCardSelection,
+	removeTask,
+	updateTask,
+	updateTaskTitle,
+} from "@/state/board-state";
 import { toTelemetrySelectedAgentId, trackTaskCreated } from "@/telemetry/events";
 import type { BoardCard, BoardData, TaskAutoReviewMode, TaskImage } from "@/types";
 import { resolveTaskAutoReviewMode } from "@/types";
@@ -79,6 +85,8 @@ export interface UseTaskEditorResult {
 	handleCancelEditTask: () => void;
 	handleExpandTaskEditToModal: () => void;
 	handleEditTaskDialogOpenChange: (open: boolean) => void;
+	/** Permanently removes the task currently being edited from the board. */
+	handleDeleteEditedTask: () => void;
 	handleSaveEditedTask: () => string | null;
 	handleSaveAndStartEditedTask: () => void;
 	handleSaveTaskTitle: (taskId: string, title: string) => void;
@@ -279,6 +287,31 @@ export function useTaskEditor({
 		},
 		[handleCancelEditTask],
 	);
+
+	// Permanently remove the task being edited. Unlike move-to-trash ("Done"),
+	// this drops the card from the board entirely — appropriate for a brand-new
+	// backlog task that was never started (so there is no worktree to clean up).
+	const handleDeleteEditedTask = useCallback(() => {
+		const taskId = editingTaskId;
+		if (!taskId) {
+			return;
+		}
+		setBoard((currentBoard) => {
+			const result = removeTask(currentBoard, taskId);
+			return result.removed ? result.board : currentBoard;
+		});
+		setSelectedTaskId((current) => (current === taskId ? null : current));
+		setEditingTaskId(null);
+		setIsEditTaskDialogOpen(false);
+		setEditTaskPrompt("");
+		setEditTaskStartInPlanMode(false);
+		setEditTaskAutoReviewEnabled(false);
+		setEditTaskAutoReviewMode("commit");
+		setEditTaskImages([]);
+		setEditTaskBranchRef("");
+		setEditTaskAgentId(undefined);
+		setEditTaskClineSettings(undefined);
+	}, [editingTaskId, setBoard, setSelectedTaskId]);
 
 	const handleSaveEditedTask = useCallback((): string | null => {
 		if (!editingTaskId) {
@@ -554,6 +587,7 @@ export function useTaskEditor({
 		handleCancelEditTask,
 		handleExpandTaskEditToModal,
 		handleEditTaskDialogOpenChange,
+		handleDeleteEditedTask,
 		handleSaveEditedTask,
 		handleSaveAndStartEditedTask,
 		handleSaveTaskTitle,

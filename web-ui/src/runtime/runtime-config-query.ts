@@ -52,6 +52,8 @@ export async function saveRuntimeConfig(
 		compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
 		commitPromptTemplate?: string;
 		openPrPromptTemplate?: string;
+		projectMemoryPromptTemplate?: string;
+		clineRulesPromptTemplate?: string;
 	},
 ): Promise<RuntimeConfigResponse> {
 	const trpcClient = getRuntimeTrpcClient(workspaceId);

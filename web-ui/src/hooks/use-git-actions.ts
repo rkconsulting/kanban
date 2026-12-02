@@ -237,16 +237,8 @@ export function useGitActions({
 					});
 					return false;
 				}
-				if (selection.column.id !== "review") {
-					showAppToast({
-						intent: "warning",
-						icon: "warning-sign",
-						message: "Commit and PR actions are only available for tasks in Review.",
-						timeout: 5000,
-					});
-					return false;
-				}
-
+				// Commit/PR prompts are user-driven: a task can be committed from the CLI at any
+				// point, so the column is never used to block firing these prompts.
 				const snapshot = getTaskWorkspaceSnapshot(taskId);
 				const snapshotWorkspaceInfo = snapshot
 					? {

@@ -6,12 +6,10 @@ import { useCallback, useState } from "react";
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
 import { type ClineChatMessage, useClineChatSession } from "@/hooks/use-cline-chat-session";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode, RuntimeTaskSessionSummary } from "@/runtime/types";
-import { useTaskWorkspaceSnapshotValue } from "@/stores/workspace-metadata-store";
 
 interface UseClineChatPanelControllerInput {
 	taskId: string;
 	summary: RuntimeTaskSessionSummary | null;
-	taskColumnId?: string;
 	onSendMessage?: (
 		taskId: string,
 		text: string,
@@ -26,7 +24,7 @@ interface UseClineChatPanelControllerInput {
 	onMoveToTrash?: () => void;
 	onCancelAutomaticAction?: () => void;
 	cancelAutomaticActionLabel?: string | null;
-	showMoveToTrash?: boolean;
+	showActionRow?: boolean;
 }
 
 interface UseClineChatPanelControllerResult {
@@ -38,9 +36,8 @@ interface UseClineChatPanelControllerResult {
 	isCanceling: boolean;
 	canSend: boolean;
 	canCancel: boolean;
-	showReviewActions: boolean;
 	showAgentProgressIndicator: boolean;
-	showActionFooter: boolean;
+	showActionRow: boolean;
 	showCancelAutomaticAction: boolean;
 	handleSendText: (text: string, mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<boolean>;
 	handleSendDraft: (mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<boolean>;
@@ -50,7 +47,6 @@ interface UseClineChatPanelControllerResult {
 export function useClineChatPanelController({
 	taskId,
 	summary,
-	taskColumnId = "in_progress",
 	onSendMessage,
 	onCancelTurn,
 	onLoadMessages,
@@ -61,10 +57,9 @@ export function useClineChatPanelController({
 	onMoveToTrash,
 	onCancelAutomaticAction,
 	cancelAutomaticActionLabel,
-	showMoveToTrash = false,
+	showActionRow: showActionRowRequested = false,
 }: UseClineChatPanelControllerInput): UseClineChatPanelControllerResult {
 	const [draft, setDraft] = useState("");
-	const reviewWorkspaceSnapshot = useTaskWorkspaceSnapshotValue(taskId);
 	const { messages, isSending, isCanceling, error, sendMessage, cancelTurn } = useClineChatSession({
 		taskId,
 		onSendMessage,
@@ -75,13 +70,10 @@ export function useClineChatPanelController({
 	});
 	const canSend = Boolean(onSendMessage) && !isSending && !isCanceling;
 	const canCancel = Boolean(onCancelTurn) && summary?.state === "running" && !isCanceling;
-	const showReviewActions =
-		taskColumnId === "review" &&
-		(reviewWorkspaceSnapshot?.changedFiles ?? 0) > 0 &&
-		Boolean(onCommit) &&
-		Boolean(onOpenPr);
 	const showAgentProgressIndicator = summary?.state === "running";
-	const showActionFooter = showMoveToTrash && Boolean(onMoveToTrash);
+	// The action row is never hidden because a task happens to look clean: a commit or
+	// PR can also have been produced from the CLI, so the user decides when to fire.
+	const showActionRow = showActionRowRequested && Boolean(onCommit || onOpenPr || onMoveToTrash || onSendMessage);
 	const showCancelAutomaticAction = Boolean(cancelAutomaticActionLabel && onCancelAutomaticAction);
 
 	const handleSendText = useCallback(
@@ -123,9 +115,8 @@ export function useClineChatPanelController({
 		isCanceling,
 		canSend,
 		canCancel,
-		showReviewActions,
 		showAgentProgressIndicator,
-		showActionFooter,
+		showActionRow,
 		showCancelAutomaticAction,
 		handleSendText,
 		handleSendDraft,

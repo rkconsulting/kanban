@@ -17,9 +17,8 @@ interface HookSnapshot {
 	lastMessageContent: string | null;
 	canSend: boolean;
 	canCancel: boolean;
-	showReviewActions: boolean;
+	showActionRow: boolean;
 	showAgentProgressIndicator: boolean;
-	showActionFooter: boolean;
 	showCancelAutomaticAction: boolean;
 	setDraft: (draft: string) => void;
 	handleSendDraft: (mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<boolean>;
@@ -69,14 +68,14 @@ function requireSnapshot(snapshot: HookSnapshot | null): HookSnapshot {
 
 function HookHarness({
 	summary,
-	taskColumnId,
+	showActionRow = true,
 	onSendMessage,
 	incomingMessages,
 	incomingMessage,
 	onSnapshot,
 }: {
 	summary: RuntimeTaskSessionSummary | null;
-	taskColumnId?: string;
+	showActionRow?: boolean;
 	onSendMessage?: (
 		taskId: string,
 		text: string,
@@ -127,7 +126,6 @@ function HookHarness({
 	const state = useClineChatPanelController({
 		taskId: "task-1",
 		summary,
-		taskColumnId,
 		onSendMessage,
 		onLoadMessages: loadMessages,
 		incomingMessages,
@@ -137,7 +135,7 @@ function HookHarness({
 		onMoveToTrash: handleMoveToTrash,
 		onCancelAutomaticAction: handleCancelAutomaticAction,
 		cancelAutomaticActionLabel: "Cancel auto review",
-		showMoveToTrash: true,
+		showActionRow,
 	});
 
 	useEffect(() => {
@@ -148,9 +146,8 @@ function HookHarness({
 			lastMessageContent: lastMessage?.content ?? null,
 			canSend: state.canSend,
 			canCancel: state.canCancel,
-			showReviewActions: state.showReviewActions,
+			showActionRow: state.showActionRow,
 			showAgentProgressIndicator: state.showAgentProgressIndicator,
-			showActionFooter: state.showActionFooter,
 			showCancelAutomaticAction: state.showCancelAutomaticAction,
 			setDraft: state.setDraft,
 			handleSendDraft: state.handleSendDraft,
@@ -233,22 +230,11 @@ describe("useClineChatPanelController", () => {
 
 	it("derives footer and action flags from the panel inputs", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
-		setTaskWorkspaceSnapshot({
-			taskId: "task-1",
-			path: "/tmp/worktree",
-			branch: "task-1",
-			isDetached: false,
-			headCommit: "abc1234",
-			changedFiles: 2,
-			additions: 4,
-			deletions: 1,
-		});
 
 		await act(async () => {
 			root.render(
 				<HookHarness
 					summary={createSummary("running")}
-					taskColumnId="review"
 					onSendMessage={async () => ({ ok: true })}
 					onSnapshot={(snapshot) => {
 						latestSnapshot = snapshot;
@@ -260,13 +246,12 @@ describe("useClineChatPanelController", () => {
 
 		expect(requireSnapshot(latestSnapshot).canSend).toBe(true);
 		expect(requireSnapshot(latestSnapshot).canCancel).toBe(false);
-		expect(requireSnapshot(latestSnapshot).showReviewActions).toBe(true);
+		expect(requireSnapshot(latestSnapshot).showActionRow).toBe(true);
 		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
-		expect(requireSnapshot(latestSnapshot).showActionFooter).toBe(true);
 		expect(requireSnapshot(latestSnapshot).showCancelAutomaticAction).toBe(true);
 	});
 
-	it("hides review actions after the workspace becomes clean", async () => {
+	it("keeps the action row visible after the workspace becomes clean", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
 		setTaskWorkspaceSnapshot({
 			taskId: "task-1",
@@ -283,7 +268,6 @@ describe("useClineChatPanelController", () => {
 			root.render(
 				<HookHarness
 					summary={createSummary("awaiting_review")}
-					taskColumnId="review"
 					onSnapshot={(snapshot) => {
 						latestSnapshot = snapshot;
 					}}
@@ -292,7 +276,7 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showReviewActions).toBe(true);
+		expect(requireSnapshot(latestSnapshot).showActionRow).toBe(true);
 
 		await act(async () => {
 			setTaskWorkspaceSnapshot({
@@ -308,7 +292,26 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showReviewActions).toBe(false);
+		expect(requireSnapshot(latestSnapshot).showActionRow).toBe(true);
+	});
+
+	it("hides the action row when the panel surface does not request it", async () => {
+		let latestSnapshot: HookSnapshot | null = null;
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={createSummary("idle")}
+					showActionRow={false}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).showActionRow).toBe(false);
 	});
 
 	it("keeps the thinking indicator visible while assistant text is streaming", async () => {

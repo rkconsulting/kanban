@@ -115,8 +115,12 @@ function createRuntimeConfig(selectedAgentId: RuntimeConfigResponse["selectedAge
 		},
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
+		projectMemoryPromptTemplate: "pr",
+		clineRulesPromptTemplate: "pr",
 		commitPromptTemplateDefault: "commit",
 		openPrPromptTemplateDefault: "pr",
+		projectMemoryPromptTemplateDefault: "pr",
+		clineRulesPromptTemplateDefault: "pr",
 	};
 }
 

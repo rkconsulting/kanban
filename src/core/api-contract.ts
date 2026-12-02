@@ -279,6 +279,20 @@ export const runtimeTaskTurnCheckpointSchema = z.object({
 });
 export type RuntimeTaskTurnCheckpoint = z.infer<typeof runtimeTaskTurnCheckpointSchema>;
 
+/**
+ * Cumulative token and cost totals for a session, as reported by the agent runtime.
+ * These are session running totals, not per-call values. `totalCostUsd` stays null for
+ * providers that do not report a cost.
+ */
+export const runtimeTaskSessionUsageSchema = z.object({
+	inputTokens: z.number().nonnegative(),
+	outputTokens: z.number().nonnegative(),
+	cacheReadTokens: z.number().nonnegative().default(0),
+	cacheWriteTokens: z.number().nonnegative().default(0),
+	totalCostUsd: z.number().nonnegative().nullable().default(null),
+});
+export type RuntimeTaskSessionUsage = z.infer<typeof runtimeTaskSessionUsageSchema>;
+
 export const runtimeTaskSessionSummarySchema = z.object({
 	taskId: z.string(),
 	state: runtimeTaskSessionStateSchema,
@@ -298,6 +312,8 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	contextTokens: z.number().int().nonnegative().nullable().optional(),
 	/** Resolved model context window for the session, when known. */
 	contextWindowTokens: z.number().int().positive().nullable().optional(),
+	/** Cumulative token and cost totals for the session; from SDK usage events. */
+	usage: runtimeTaskSessionUsageSchema.nullable().optional(),
 	latestTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 	previousTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 });
@@ -967,8 +983,12 @@ export const runtimeConfigResponseSchema = z.object({
 	clineProviderSettings: runtimeClineProviderSettingsSchema,
 	commitPromptTemplate: z.string(),
 	openPrPromptTemplate: z.string(),
+	projectMemoryPromptTemplate: z.string(),
+	clineRulesPromptTemplate: z.string(),
 	commitPromptTemplateDefault: z.string(),
 	openPrPromptTemplateDefault: z.string(),
+	projectMemoryPromptTemplateDefault: z.string(),
+	clineRulesPromptTemplateDefault: z.string(),
 });
 export type RuntimeConfigResponse = z.infer<typeof runtimeConfigResponseSchema>;
 
@@ -984,6 +1004,8 @@ export const runtimeConfigSaveRequestSchema = z.object({
 	compactionStrategy: runtimeCompactionStrategySchema.nullable().optional(),
 	commitPromptTemplate: z.string().optional(),
 	openPrPromptTemplate: z.string().optional(),
+	projectMemoryPromptTemplate: z.string().optional(),
+	clineRulesPromptTemplate: z.string().optional(),
 });
 export type RuntimeConfigSaveRequest = z.infer<typeof runtimeConfigSaveRequestSchema>;
 

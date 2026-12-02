@@ -62,8 +62,12 @@ function createRuntimeConfigResponse(selectedAgentId: RuntimeConfigResponse["sel
 		},
 		commitPromptTemplate: "",
 		openPrPromptTemplate: "",
+		projectMemoryPromptTemplate: "",
+		clineRulesPromptTemplate: "",
 		commitPromptTemplateDefault: "",
 		openPrPromptTemplateDefault: "",
+		projectMemoryPromptTemplateDefault: "",
+		clineRulesPromptTemplateDefault: "",
 	};
 }
 

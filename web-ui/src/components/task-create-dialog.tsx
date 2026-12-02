@@ -13,6 +13,7 @@ import {
 	Option,
 	PencilLine,
 	Plus,
+	Trash2,
 	X,
 } from "lucide-react";
 import type { Dispatch, ReactElement, SetStateAction } from "react";
@@ -107,6 +108,7 @@ export function TaskCreateDialog({
 	onCreateMultiple,
 	onCreateAndStartMultiple,
 	onCreateStartAndOpen,
+	onDelete,
 	startInPlanMode,
 	onStartInPlanModeChange,
 	autoReviewEnabled,
@@ -139,6 +141,8 @@ export function TaskCreateDialog({
 	onCreateMultiple: (prompts: string[], options?: { keepDialogOpen?: boolean }) => string[];
 	onCreateAndStartMultiple?: (prompts: string[], options?: { keepDialogOpen?: boolean }) => string[];
 	onCreateStartAndOpen?: (options?: { keepDialogOpen?: boolean }) => string | null;
+	/** When provided in edit variant, shows a "delete task permanently" action. */
+	onDelete?: () => void;
 	startInPlanMode: boolean;
 	onStartInPlanModeChange: (value: boolean) => void;
 	autoReviewEnabled: boolean;
@@ -608,6 +612,17 @@ export function TaskCreateDialog({
 			<DialogFooter>
 				{isEdit ? (
 					<>
+						{onDelete ? (
+							<Button
+								variant="danger"
+								size="sm"
+								className="mr-auto"
+								icon={<Trash2 size={14} />}
+								onClick={onDelete}
+							>
+								Delete
+							</Button>
+						) : null}
 						<Button size="sm" onClick={() => onOpenChange(false)}>
 							Cancel
 						</Button>

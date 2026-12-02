@@ -126,7 +126,11 @@ export function buildRuntimeConfigResponse(
 		clineProviderSettings,
 		commitPromptTemplate: runtimeConfig.commitPromptTemplate,
 		openPrPromptTemplate: runtimeConfig.openPrPromptTemplate,
+		projectMemoryPromptTemplate: runtimeConfig.projectMemoryPromptTemplate,
+		clineRulesPromptTemplate: runtimeConfig.clineRulesPromptTemplate,
 		commitPromptTemplateDefault: runtimeConfig.commitPromptTemplateDefault,
 		openPrPromptTemplateDefault: runtimeConfig.openPrPromptTemplateDefault,
+		projectMemoryPromptTemplateDefault: runtimeConfig.projectMemoryPromptTemplateDefault,
+		clineRulesPromptTemplateDefault: runtimeConfig.clineRulesPromptTemplateDefault,
 	};
 }

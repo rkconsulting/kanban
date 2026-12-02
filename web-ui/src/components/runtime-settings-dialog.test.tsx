@@ -176,8 +176,12 @@ const savedClineOauthConfig = {
 	shortcuts: [],
 	commitPromptTemplate: "",
 	openPrPromptTemplate: "",
+	projectMemoryPromptTemplate: "",
+	clineRulesPromptTemplate: "",
 	commitPromptTemplateDefault: "",
 	openPrPromptTemplateDefault: "",
+	projectMemoryPromptTemplateDefault: "",
+	clineRulesPromptTemplateDefault: "",
 	globalConfigPath: null,
 	projectConfigPath: null,
 	agents: [

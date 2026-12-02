@@ -4,11 +4,11 @@ import { Command, Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import type { MutableRefObject, ReactElement } from "react";
 import { useMemo } from "react";
 
+import type { TaskKnowledgePromptTemplates } from "@/agent-actions/task-knowledge-prompts";
+import { TaskActionRow } from "@/components/detail-panels/task-action-row";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
-import { useTaskWorkspaceSnapshotValue } from "@/stores/workspace-metadata-store";
 import { usePersistentTerminalSession } from "@/terminal/use-persistent-terminal-session";
 import { isMacPlatform } from "@/utils/platform";
 
@@ -30,12 +30,18 @@ export interface AgentTerminalPanelProps {
 	onOpenPr?: () => void;
 	isCommitLoading?: boolean;
 	isOpenPrLoading?: boolean;
-	taskColumnId?: string;
+	/** Main repo root, used by the action row to build knowledge prompts. */
+	projectRepoPath?: string | null;
+	/** Editable action prompt templates from the runtime config. */
+	actionPromptTemplates?: TaskKnowledgePromptTemplates | null;
+	/** Transport for action-row prompts; typing into the terminal session. */
+	onSendPrompt?: (prompt: string) => Promise<boolean>;
 	onMoveToTrash?: () => void;
 	isMoveToTrashLoading?: boolean;
 	onCancelAutomaticAction?: () => void;
 	cancelAutomaticActionLabel?: string | null;
-	showMoveToTrash?: boolean;
+	/** Renders the shared action row; the row itself decides which buttons are usable. */
+	showActionRow?: boolean;
 	showSessionToolbar?: boolean;
 	onClose?: () => void;
 	autoFocus?: boolean;
@@ -96,66 +102,21 @@ const statusTagColors: Record<StatusTagStyle, string> = {
 	danger: "bg-status-red/15 text-status-red",
 };
 
-function AgentTerminalReviewActions({
-	taskId,
-	taskColumnId,
-	onCommit,
-	onOpenPr,
-	isCommitLoading,
-	isOpenPrLoading,
-}: {
-	taskId: string;
-	taskColumnId: string;
-	onCommit?: () => void;
-	onOpenPr?: () => void;
-	isCommitLoading: boolean;
-	isOpenPrLoading: boolean;
-}): ReactElement | null {
-	const reviewWorkspaceSnapshot = useTaskWorkspaceSnapshotValue(taskId);
-	const showReviewGitActions = taskColumnId === "review" && (reviewWorkspaceSnapshot?.changedFiles ?? 0) > 0;
-
-	if (!showReviewGitActions) {
-		return null;
-	}
-
-	return (
-		<div style={{ display: "flex", gap: 6 }}>
-			<Button
-				variant="primary"
-				size="sm"
-				style={{ flex: "1 1 0" }}
-				disabled={isCommitLoading || isOpenPrLoading}
-				onClick={onCommit}
-			>
-				{isCommitLoading ? "..." : "Commit"}
-			</Button>
-			<Button
-				variant="primary"
-				size="sm"
-				style={{ flex: "1 1 0" }}
-				disabled={isCommitLoading || isOpenPrLoading}
-				onClick={onOpenPr}
-			>
-				{isOpenPrLoading ? "..." : "Open PR"}
-			</Button>
-		</div>
-	);
-}
-
 function AgentTerminalPanelLayout({
-	taskId,
 	summary,
 	onSummary: _onSummary,
 	onCommit,
 	onOpenPr,
 	isCommitLoading = false,
 	isOpenPrLoading = false,
-	taskColumnId = "in_progress",
+	projectRepoPath = null,
+	actionPromptTemplates = null,
+	onSendPrompt,
 	onMoveToTrash,
 	isMoveToTrashLoading = false,
 	onCancelAutomaticAction,
 	cancelAutomaticActionLabel,
-	showMoveToTrash,
+	showActionRow,
 	showSessionToolbar = true,
 	onClose,
 	autoFocus: _autoFocus = false,
@@ -314,24 +275,21 @@ function AgentTerminalPanelLayout({
 					{lastError}
 				</div>
 			) : null}
-			{showMoveToTrash && onMoveToTrash ? (
-				<div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 12px" }}>
-					<AgentTerminalReviewActions
-						taskId={taskId}
-						taskColumnId={taskColumnId}
+			{showActionRow ? (
+				<div style={{ paddingTop: 4 }}>
+					<TaskActionRow
+						projectRepoPath={projectRepoPath}
+						promptTemplates={actionPromptTemplates}
 						onCommit={onCommit}
 						onOpenPr={onOpenPr}
 						isCommitLoading={isCommitLoading}
 						isOpenPrLoading={isOpenPrLoading}
+						onSendPrompt={onSendPrompt}
+						onMoveToTrash={onMoveToTrash}
+						isMoveToTrashLoading={isMoveToTrashLoading}
+						onCancelAutomaticAction={onCancelAutomaticAction}
+						cancelAutomaticActionLabel={cancelAutomaticActionLabel}
 					/>
-					{cancelAutomaticActionLabel && onCancelAutomaticAction ? (
-						<Button variant="default" fill onClick={onCancelAutomaticAction}>
-							{cancelAutomaticActionLabel}
-						</Button>
-					) : null}
-					<Button variant="danger" fill disabled={isMoveToTrashLoading} onClick={onMoveToTrash}>
-						{isMoveToTrashLoading ? <Spinner size={14} /> : "Move Card To Done"}
-					</Button>
 				</div>
 			) : null}
 		</div>

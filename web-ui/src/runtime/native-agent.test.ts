@@ -59,8 +59,12 @@ function createRuntimeConfigResponse(
 		},
 		commitPromptTemplate: "",
 		openPrPromptTemplate: "",
+		projectMemoryPromptTemplate: "",
+		clineRulesPromptTemplate: "",
 		commitPromptTemplateDefault: "",
 		openPrPromptTemplateDefault: "",
+		projectMemoryPromptTemplateDefault: "",
+		clineRulesPromptTemplateDefault: "",
 	};
 	return {
 		...nextConfig,

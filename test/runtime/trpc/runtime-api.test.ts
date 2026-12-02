@@ -189,8 +189,12 @@ function createRuntimeConfigState(): RuntimeConfigState {
 		shortcuts: [],
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
+		projectMemoryPromptTemplate: "memory",
+		clineRulesPromptTemplate: "rules",
 		commitPromptTemplateDefault: "commit",
 		openPrPromptTemplateDefault: "pr",
+		projectMemoryPromptTemplateDefault: "memory",
+		clineRulesPromptTemplateDefault: "rules",
 		globalConfigPath: "/tmp/global-config.json",
 		projectConfigPath: "/tmp/project-config.json",
 	};

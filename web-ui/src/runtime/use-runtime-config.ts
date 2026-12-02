@@ -21,6 +21,8 @@ export interface UseRuntimeConfigResult {
 		compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
 		commitPromptTemplate?: string;
 		openPrPromptTemplate?: string;
+		projectMemoryPromptTemplate?: string;
+		clineRulesPromptTemplate?: string;
 	}) => Promise<RuntimeConfigResponse | null>;
 }
 

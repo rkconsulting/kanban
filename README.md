@@ -65,7 +65,9 @@ Click a card to view the agent's TUI and a diff of all the changes in that workt
 To easily test and debug your app, create a Script Shortcut in settings. Use a command like `npm run dev` so that all you have to do is hit a play button in the navbar instead of remembering commands or asking your agent to do it.
 
 ### 6. Ship it
-When the work looks good, hit **Commit** or **Open PR**. Kanban sends a dynamic prompt to the agent to convert the worktree into a commit on your base ref or a new PR branch, and work through any merge conflicts intelligently. Or skip review by enabling auto-commit / auto-PR and the agent ships as soon as it's done. Move the card to trash to clean up the worktree (you can always resume later since Kanban tracks the resume ID).
+When the work looks good, hit **Commit** or **Open PR** in the action row under the chat input. Kanban sends a dynamic prompt to the agent to convert the worktree into a commit on your base ref or a new PR branch, and work through any merge conflicts intelligently. Or skip review by enabling auto-commit / auto-PR and the agent ships as soon as it's done. Move the card to trash to clean up the worktree (you can always resume later since Kanban tracks the resume ID).
+
+The same row also has **Create Project Memory** and **Add to .clinerules**: the first asks the agent to distill durable, project-relevant knowledge from the task into `.kanban/memory.md` (which is injected into every future session), the second asks it to capture a reusable how-to or gotcha in `.clinerules`. Every button stays visible for the whole task and only disables while its action is running, so you can fire a prompt whenever it makes sense — including after committing from the CLI. All of these prompts (including Commit and Open PR) can be rewritten in Settings → **Action Prompts**.
 
 ### 7. Keep track with git interface
 Click the branch name in the navbar to open a full git interface to browse commit history, switch branches, fetch, pull, push, and visualize your git all without leaving Kanban. Keep track of everything your agents are doing across branches as work is completed.

@@ -151,4 +151,33 @@ describe("TaskInlineCreateCard edit-mode outside-click", () => {
 
 		expect(onCreate).toHaveBeenCalledTimes(1);
 	});
+
+	it("renders a permanent-delete action in edit mode and calls onDelete without saving", async () => {
+		const onDelete = vi.fn();
+		const onCreate = vi.fn();
+
+		await act(async () => {
+			root.render(renderEditor({ idPrefix: "editor", onDelete, onCreate }));
+		});
+
+		const deleteButton = container.querySelector<HTMLButtonElement>("button[aria-label='Delete task permanently']");
+		expect(deleteButton).not.toBeNull();
+
+		await act(async () => {
+			// Clicking delete is inside the editor, so it must not trigger the outside-click save.
+			deleteButton?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+			deleteButton?.click();
+		});
+
+		expect(onDelete).toHaveBeenCalledTimes(1);
+		expect(onCreate).not.toHaveBeenCalled();
+	});
+
+	it("does not render a delete action when onDelete is not provided", async () => {
+		await act(async () => {
+			root.render(renderEditor({ idPrefix: "editor" }));
+		});
+
+		expect(container.querySelector("button[aria-label='Delete task permanently']")).toBeNull();
+	});
 });
