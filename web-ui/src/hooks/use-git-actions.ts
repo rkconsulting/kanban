@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { showAppToast } from "@/components/app-toaster";
 import { type UseGitHistoryDataResult, useGitHistoryData } from "@/components/git-history/use-git-history-data";
 import { buildTaskGitActionPrompt, type TaskGitAction } from "@/git-actions/build-task-git-action-prompt";
+import { useBaseBranchAutosync } from "@/hooks/use-base-branch-autosync";
 import { isNativeClineAgentSelected } from "@/runtime/native-agent";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import type { RuntimeConfigResponse, RuntimeGitSyncAction, RuntimeTaskWorkspaceInfoResponse } from "@/runtime/types";
@@ -148,6 +149,14 @@ export function useGitActions({
 		enabled: isGitHistoryOpen,
 	});
 	const refreshGitHistory = gitHistory.refresh;
+
+	// Task agents push to origin, so the home checkout drifts behind. Sync it
+	// automatically instead of asking the agent to touch the main worktree.
+	useBaseBranchAutosync({
+		currentProjectId,
+		homeGitSummary,
+		refreshGitHistory,
+	});
 
 	const setTaskGitActionLoading = useCallback(
 		(taskId: string, action: TaskGitAction, source: TaskGitActionSource | null) => {

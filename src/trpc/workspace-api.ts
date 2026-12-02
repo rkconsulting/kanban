@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import type { ClineTaskSessionService } from "../cline-sdk/cline-task-session-service";
 import type {
+	RuntimeBaseBranchSyncResponse,
 	RuntimeGitCheckoutResponse,
 	RuntimeGitDiscardResponse,
 	RuntimeGitSummaryResponse,
@@ -12,12 +13,19 @@ import type {
 	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
 import {
+	parseBaseBranchSyncRequest,
 	parseGitCheckoutRequest,
 	parseWorktreeDeleteRequest,
 	parseWorktreeEnsureRequest,
 } from "../core/api-validation";
-import { invalidateGitRepositoryInfo, saveWorkspaceState, WorkspaceStateConflictError } from "../state/workspace-state";
+import {
+	invalidateGitRepositoryInfo,
+	loadWorkspaceContext,
+	saveWorkspaceState,
+	WorkspaceStateConflictError,
+} from "../state/workspace-state";
 import type { TerminalSessionManager } from "../terminal/session-manager";
+import { syncBaseBranchCheckout } from "../workspace/base-branch-sync";
 import {
 	createEmptyWorkspaceChangesResponse,
 	getWorkspaceChanges,
@@ -326,6 +334,20 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				taskId: body.taskId,
 				baseRef: body.baseRef,
 			});
+		},
+		syncBaseBranch: async (workspaceScope, input): Promise<RuntimeBaseBranchSyncResponse> => {
+			const body = parseBaseBranchSyncRequest(input);
+			// Default to the branch the workspace is on, so callers never need to know it.
+			const context = await loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null);
+			const response = await syncBaseBranchCheckout({
+				repoPath: workspaceScope.workspacePath,
+				baseRef: body.baseRef ?? context?.git.currentBranch ?? "",
+			});
+			const summary = await getGitSyncSummary(workspaceScope.workspacePath).catch(() => null);
+			return {
+				...response,
+				summary,
+			};
 		},
 		deleteWorktree: async (workspaceScope, input) => {
 			const body = parseWorktreeDeleteRequest(input);

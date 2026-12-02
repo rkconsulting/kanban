@@ -30,6 +30,35 @@ Steps:
    - Whether stash was used
    - Whether conflicts were resolved
    - Any remaining manual follow-up needed`,
+	`You are in a task worktree on a detached HEAD. Commit the task work here, then land that commit on {{base_ref}}.
+
+Hard rules:
+- Never run git checkout, git switch, git reset, git stash, or git clean in this worktree. This directory is the live working copy of a running Kanban task: moving its HEAD silently rewinds files and destroys in-progress work.
+- Do not run destructive commands anywhere: no git reset --hard, no git clean -fdx, no git worktree remove on other worktrees, no rm/mv of repository paths.
+- Never force-push and never rewrite published history.
+- Never leave this worktree on a branch, and never cherry-pick into another worktree's working copy.
+
+Steps:
+1. In this worktree, stage and create a commit for the pending task changes. Record the commit hash C.
+2. Publish C onto {{base_ref}}:
+   - git fetch origin
+   - git push origin C:refs/heads/{{base_ref}}
+   - If the push is rejected as non-fast-forward, land it from a scratch checkout instead of re-pointing this worktree:
+     - git worktree add --detach ../kanban-commit-<unique> origin/{{base_ref}}
+     - git -C ../kanban-commit-<unique> cherry-pick C
+     - git -C ../kanban-commit-<unique> push origin HEAD:refs/heads/{{base_ref}}
+     - git worktree remove --force ../kanban-commit-<unique>
+     - Resolve any conflicts in that scratch checkout, never in this worktree.
+3. If the local {{base_ref}} branch is behind origin, fast-forward it only where it is already checked out and clean:
+   - git worktree list --porcelain to find the checkout path P of {{base_ref}} (never this worktree)
+   - git -C P status --porcelain
+   - If that output is empty: git -C P merge --ff-only origin/{{base_ref}}
+   - If it is not empty, leave P alone and report that it still needs git pull --ff-only.
+4. Report:
+   - Task commit hash C
+   - Final commit hash on {{base_ref}} and whether it was pushed directly or cherry-picked
+   - Whether the local {{base_ref}} checkout was fast-forwarded, skipped, or absent
+   - Any remaining manual follow-up needed`,
 ];
 
 export const LEGACY_DEFAULT_OPEN_PR_PROMPT_TEMPLATES: readonly string[] = [

@@ -13,6 +13,7 @@ import type {
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { resolveProjectMemoryInjection } from "../memory/project-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
+import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import {
@@ -90,6 +91,8 @@ export interface StartClineTaskSessionRequest {
 	systemPrompt?: string | null;
 	/** Canonical main repo root (not the task worktree) for repo-local project memory. */
 	workspacePath?: string;
+	/** Branch the worktree was created from; used by the worktree contract prompt. */
+	baseRef?: string;
 	/** Proactive context compaction config forwarded to the SDK session. */
 	compaction?: KanbanClineCompactionConfig;
 }
@@ -464,6 +467,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				const projectMemoryPrompt = await resolveProjectMemoryInjection({ repoPath: request.workspacePath });
 				if (projectMemoryPrompt) {
 					systemPrompt = `${systemPrompt}\n\n${projectMemoryPrompt}`;
+				}
+				const worktreeContract = buildTaskWorktreeContract({
+					worktreePath: request.cwd,
+					repoPath: request.workspacePath ?? null,
+					baseRef: request.baseRef ?? "",
+				});
+				if (worktreeContract) {
+					systemPrompt = `${systemPrompt}\n\n${worktreeContract}`;
 				}
 
 				const startResult = await this.sessionRuntime.startTaskSession({

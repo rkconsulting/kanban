@@ -229,6 +229,20 @@ describe.sequential("runtime-config auto agent selection", () => {
 				expect(migrated.commitPromptTemplate).not.toContain("checking out {{base_ref}} there");
 			});
 
+			// Every registered legacy default has to migrate; this is what keeps
+			// "change the default, add the previous text to the list" honest.
+			for (const legacyPrompt of LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES) {
+				writeFileSync(
+					join(runtimeConfigDir, "config.json"),
+					JSON.stringify({ commitPromptTemplate: legacyPrompt }, null, 2),
+					"utf8",
+				);
+				await withTemporaryEnv({ home: tempHome }, async () => {
+					const migrated = await loadRuntimeConfig(tempProject);
+					expect(migrated.commitPromptTemplate).toBe(migrated.commitPromptTemplateDefault);
+				});
+			}
+
 			const customPrompt = "Commit my way onto {{base_ref}}.";
 			writeFileSync(
 				join(runtimeConfigDir, "config.json"),
@@ -239,6 +253,25 @@ describe.sequential("runtime-config auto agent selection", () => {
 			await withTemporaryEnv({ home: tempHome }, async () => {
 				const custom = await loadRuntimeConfig(tempProject);
 				expect(custom.commitPromptTemplate).toBe(customPrompt);
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("tells the agent to retry when Kanban's own git polling holds the index lock", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-index-lock-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir("kanban-project-runtime-config-index-lock-");
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const current = await loadRuntimeConfig(tempProject);
+				// The agent has to know the lock is usually ours, and must not delete it
+				// or reach for --no-verify.
+				expect(current.commitPromptTemplateDefault).toContain("index.lock");
+				expect(current.commitPromptTemplateDefault).toContain("Wait a few seconds and retry");
+				expect(current.commitPromptTemplateDefault).toContain("Never delete the lock file");
 			});
 		} finally {
 			cleanupProject();

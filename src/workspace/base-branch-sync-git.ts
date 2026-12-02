@@ -1,0 +1,113 @@
+// Git plumbing and response shaping for base-branch syncing.
+//
+// Separated from the policy ladder in `base-branch-sync.ts` so that file reads as
+// decisions (fast-forward, diverge, stash) rather than git command choreography.
+
+import { resolve } from "node:path";
+
+import type { RuntimeBaseBranchSyncResponse } from "../core/api-contract";
+import type { LockRequest } from "../fs/locked-file-system";
+import { listGitWorktrees, resolveGitCommonDir, runGit } from "./git-utils";
+
+export const BASE_BRANCH_SYNC_LOCKFILE_NAME = "kanban-base-branch-sync.lock";
+export const STASH_MESSAGE_PREFIX = "kanban-base-branch-sync";
+
+// Git refuses with these before it writes anything when local edits are in the way.
+export const MERGE_OVERWRITE_ERROR_PATTERNS = [
+	"would be overwritten by merge",
+	"your local changes to the following files",
+	"please commit your changes or stash them",
+];
+export const NOT_FAST_FORWARD_ERROR_PATTERN = "not possible to fast-forward";
+
+export interface SyncState {
+	baseRef: string;
+	path: string | null;
+	branch: string | null;
+	aheadCount: number;
+	behindCount: number;
+	preservedLocalEdits: boolean;
+	stashRef: string | null;
+}
+
+export function buildResponse(
+	state: SyncState,
+	outcome: RuntimeBaseBranchSyncResponse["outcome"],
+	message: string,
+	error?: string,
+): RuntimeBaseBranchSyncResponse {
+	return {
+		ok: outcome === "up-to-date" || outcome === "fast-forwarded" || outcome === "fast-forwarded-stashed",
+		outcome,
+		baseRef: state.baseRef,
+		path: state.path,
+		branch: state.branch,
+		aheadCount: state.aheadCount,
+		behindCount: state.behindCount,
+		preservedLocalEdits: state.preservedLocalEdits,
+		stashRef: state.stashRef,
+		// The caller fills this in from the workspace checkout; the sync itself
+		// only knows about the base-ref worktree.
+		summary: null,
+		message,
+		...(error ? { error } : {}),
+	};
+}
+
+export function matchesAnyPattern(text: string, patterns: readonly string[]): boolean {
+	const normalized = text.toLowerCase();
+	return patterns.some((pattern) => normalized.includes(pattern));
+}
+
+export async function getSyncLock(repoPath: string): Promise<LockRequest> {
+	return {
+		path: await resolveGitCommonDir(repoPath),
+		type: "directory",
+		lockfileName: BASE_BRANCH_SYNC_LOCKFILE_NAME,
+	};
+}
+
+/** Path of the worktree that has `baseRef` checked out, if there is one. */
+export async function findBranchCheckoutPath(options: {
+	repoPath: string;
+	baseRef: string;
+	excludePath?: string | null;
+}): Promise<string | null> {
+	const expectedRef = `refs/heads/${options.baseRef}`;
+	const excluded = options.excludePath?.trim() ? resolve(options.excludePath.trim()) : null;
+	for (const worktree of await listGitWorktrees(options.repoPath)) {
+		if (worktree.isBare || worktree.branchRef !== expectedRef) {
+			continue;
+		}
+		if (excluded && resolve(worktree.path) === excluded) {
+			continue;
+		}
+		return worktree.path;
+	}
+	return null;
+}
+
+/**
+ * Behind/ahead of `remoteRef` for the checkout at `path`. Resolved through
+ * `rev-list` rather than the status branch header so a branch without upstream
+ * tracking configuration still reports correct counts.
+ */
+export async function readAheadBehind(
+	path: string,
+	remoteRef: string,
+): Promise<{ ahead: number; behind: number } | null> {
+	const result = await runGit(path, ["rev-list", "--left-right", "--count", `${remoteRef}...HEAD`]);
+	if (!result.ok) {
+		return null;
+	}
+	const match = /^(\d+)\s+(\d+)$/.exec(result.stdout.trim());
+	if (!match) {
+		return null;
+	}
+	return { behind: Number(match[1]), ahead: Number(match[2]) };
+}
+
+export async function hasDirtyWorkTree(path: string): Promise<boolean> {
+	const result = await runGit(path, ["status", "--porcelain=v1", "--untracked-files=normal"]);
+	return result.ok && result.stdout.length > 0;
+}

@@ -9,6 +9,7 @@ import type { BoardData } from "@/types";
 
 const showAppToastMock = vi.hoisted(() => vi.fn());
 const useGitHistoryDataMock = vi.hoisted(() => vi.fn());
+const getRuntimeTrpcClientMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/components/app-toaster", () => ({
 	showAppToast: showAppToastMock,
@@ -16,6 +17,11 @@ vi.mock("@/components/app-toaster", () => ({
 
 vi.mock("@/components/git-history/use-git-history-data", () => ({
 	useGitHistoryData: useGitHistoryDataMock,
+}));
+
+// The hook now also runs the base-branch autosync on mount; keep it off the network.
+vi.mock("@/runtime/trpc-client", () => ({
+	getRuntimeTrpcClient: getRuntimeTrpcClientMock,
 }));
 
 interface HookSnapshot {
@@ -174,7 +180,27 @@ describe("useGitActions", () => {
 	beforeEach(() => {
 		showAppToastMock.mockReset();
 		useGitHistoryDataMock.mockReset();
+		getRuntimeTrpcClientMock.mockReset();
 		useGitHistoryDataMock.mockReturnValue(createGitHistoryResult());
+		getRuntimeTrpcClientMock.mockReturnValue({
+			workspace: {
+				syncBaseBranch: {
+					mutate: vi.fn(async () => ({
+						ok: true,
+						outcome: "up-to-date",
+						baseRef: "main",
+						path: "/tmp/repo",
+						branch: "main",
+						aheadCount: 0,
+						behindCount: 0,
+						preservedLocalEdits: false,
+						stashRef: null,
+						summary: null,
+						message: "main is already up to date.",
+					})),
+				},
+			},
+		});
 		clearTaskWorkspaceInfo("task-1");
 		clearTaskWorkspaceSnapshot("task-1");
 		previousActEnvironment = (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })

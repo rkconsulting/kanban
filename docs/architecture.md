@@ -218,6 +218,42 @@ The integration layer exists so the rest of Kanban does not need to understand t
 
 `src/workspace/` owns worktree creation, lookup, cleanup, and turn checkpoints.
 
+Task worktrees are created with `git worktree add --detach`, so a task agent always
+runs on a detached HEAD based on its card's base ref. The base branch itself stays
+checked out in the user's main checkout, which is why `git checkout <base ref>`
+fails inside a task worktree. That failure is expected, and every task agent is told
+so at session start by the worktree contract block appended to its system prompt
+(`src/prompts/task-worktree-contract.ts`).
+
+Publishing is therefore a push, not a cherry-pick: the agent commits in its own
+worktree and pushes that commit to `refs/heads/<base ref>`. If the push is rejected
+as non-fast-forward it lands the commit from a temporary scratch checkout instead of
+re-pointing the live worktree, because moving a task worktree's HEAD rewinds its files
+and destroys in-progress work. Kanban never needs the agent to touch the user's
+checkout. Configs still holding the retired "check out the base ref inside the
+worktree" prompt text are migrated to the current default on load
+(`src/config/legacy-default-prompt-templates.ts`).
+
+Keeping the user's checkout current is Kanban's job.
+`src/workspace/base-branch-sync.ts` finds the worktree that has the base ref
+checked out, fetches it, and decides what is safe from two independent signals:
+
+- local commits on the branch (`git rev-list --left-right --count`) decide whether a
+  fast-forward is even possible; local commits mean `diverged`, and Kanban leaves the
+  branch alone rather than rewriting user history.
+- uncommitted edits decide how to move the working tree. Git's own pre-flight refuses
+  a fast-forward that would overwrite them, so the plain attempt runs first (it either
+  succeeds and keeps them, or aborts without touching anything). Only a real collision
+  falls back to a stash ladder that re-reads the stash by commit SHA, and a conflicting
+  re-apply rolls the tree back to the new tip while keeping the stash entry and
+  reporting its ref.
+
+`use-base-branch-autosync` in the web UI triggers this once per (branch, behind count)
+signature — including on project load, where it sends no branch and lets the runtime
+resolve the workspace's current branch, because the home git summary only exists after
+a manual fetch. Only outcomes worth interrupting for are surfaced as a toast; "up to
+date" and "not checked out" stay silent.
+
 `src/config/runtime-config.ts` owns Kanban preferences such as selected agents, shortcuts, and prompt templates. It should not become a second source of truth for Cline secrets, OAuth tokens, or SDK provider state.
 
 ### State streaming

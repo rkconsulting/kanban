@@ -10,6 +10,8 @@ import type {
 	RuntimeAutoContinueEvaluateResponse,
 	RuntimeAutoContinueSettings,
 	RuntimeAutoContinueSettingsSaveRequest,
+	RuntimeBaseBranchSyncRequest,
+	RuntimeBaseBranchSyncResponse,
 	RuntimeClineAccountBalanceResponse,
 	RuntimeClineAccountOrganizationsResponse,
 	RuntimeClineAccountProfileResponse,
@@ -109,6 +111,8 @@ import {
 	runtimeAutoContinueEvaluateResponseSchema,
 	runtimeAutoContinueSettingsSaveRequestSchema,
 	runtimeAutoContinueSettingsSchema,
+	runtimeBaseBranchSyncRequestSchema,
+	runtimeBaseBranchSyncResponseSchema,
 	runtimeClineAccountBalanceResponseSchema,
 	runtimeClineAccountOrganizationsResponseSchema,
 	runtimeClineAccountProfileResponseSchema,
@@ -336,6 +340,10 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeGitCheckoutRequest,
 		) => Promise<RuntimeGitCheckoutResponse>;
+		syncBaseBranch: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeBaseBranchSyncRequest,
+		) => Promise<RuntimeBaseBranchSyncResponse>;
 		discardGitChanges: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskWorkspaceInfoRequest | null,
@@ -678,6 +686,12 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeGitDiscardResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.discardGitChanges(ctx.workspaceScope, input ?? null);
+			}),
+		syncBaseBranch: workspaceProcedure
+			.input(runtimeBaseBranchSyncRequestSchema)
+			.output(runtimeBaseBranchSyncResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.syncBaseBranch(ctx.workspaceScope, input);
 			}),
 		getChanges: workspaceProcedure
 			.input(runtimeWorkspaceChangesRequestSchema)

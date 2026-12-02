@@ -1,0 +1,172 @@
+// Fast-forward the user's local checkout of a task base branch after a task
+// agent pushed its commit to origin.
+//
+// Two independent axes decide what is safe, and conflating them is what makes
+// this look harder than it is:
+//
+//   1. History. `ahead` counts local commits that are not on origin. This is the
+//      only thing that can make a fast-forward impossible.
+//   2. Working tree. Uncommitted edits can collide with the incoming commit.
+//      They never require a rebase - they are a checkout problem, not a history
+//      problem - and git's own pre-flight refuses without touching anything when
+//      they do collide, so the plain fast-forward attempt is always safe first.
+//
+// Only a real collision falls back to the stash ladder in
+// `base-branch-sync-stash.ts`, which can never lose uncommitted work.
+
+import type { RuntimeBaseBranchSyncResponse } from "../core/api-contract";
+import { lockedFileSystem } from "../fs/locked-file-system";
+import { invalidateGitRepositoryInfo } from "../state/workspace-state";
+import {
+	buildResponse,
+	findBranchCheckoutPath,
+	getSyncLock,
+	hasDirtyWorkTree,
+	MERGE_OVERWRITE_ERROR_PATTERNS,
+	matchesAnyPattern,
+	NOT_FAST_FORWARD_ERROR_PATTERN,
+	readAheadBehind,
+	type SyncState,
+} from "./base-branch-sync-git";
+import { fastForwardWithStash } from "./base-branch-sync-stash";
+import { runGit } from "./git-utils";
+
+/**
+ * Fast-forward the local checkout of `baseRef` to `origin/<baseRef>`.
+ *
+ * Never rewrites local commits and never leaves the checkout in a state that
+ * loses uncommitted work: a conflicting re-apply keeps the stash and reports it.
+ */
+export async function syncBaseBranchCheckout(options: {
+	repoPath: string;
+	baseRef: string;
+	/** Task worktree to ignore, so a task never syncs its own checkout. */
+	excludePath?: string | null;
+}): Promise<RuntimeBaseBranchSyncResponse> {
+	const repoPath = options.repoPath.trim();
+	const baseRef = options.baseRef.trim();
+	const state: SyncState = {
+		baseRef,
+		path: null,
+		branch: baseRef || null,
+		aheadCount: 0,
+		behindCount: 0,
+		preservedLocalEdits: false,
+		stashRef: null,
+	};
+
+	if (!repoPath) {
+		return buildResponse(state, "failed", "A repository path is required.", "Invalid sync request.");
+	}
+
+	if (!baseRef) {
+		// Detached or unpushed workspace: there is no branch checkout to keep current.
+		return buildResponse(
+			state,
+			"not-checked-out",
+			"No branch is checked out in this project, so there is nothing to sync.",
+		);
+	}
+
+	try {
+		const checkoutPath = await findBranchCheckoutPath({
+			repoPath,
+			baseRef,
+			excludePath: options.excludePath ?? null,
+		});
+		if (!checkoutPath) {
+			return buildResponse(
+				state,
+				"not-checked-out",
+				`${baseRef} is not checked out locally, so there is nothing to update.`,
+			);
+		}
+		state.path = checkoutPath;
+
+		return await lockedFileSystem.withLock(await getSyncLock(repoPath), async () => {
+			const remoteRef = `origin/${baseRef}`;
+			const fetchResult = await runGit(checkoutPath, ["fetch", "origin", baseRef]);
+			if (!fetchResult.ok) {
+				return buildResponse(
+					state,
+					"failed",
+					`Could not fetch ${baseRef} from origin; the local checkout was left untouched.`,
+					fetchResult.error ?? undefined,
+				);
+			}
+
+			const remoteExists = await runGit(checkoutPath, ["rev-parse", "--verify", "--quiet", remoteRef]);
+			if (!remoteExists.ok) {
+				return buildResponse(
+					state,
+					"up-to-date",
+					`origin/${baseRef} does not exist yet, so there is nothing to fast-forward to.`,
+				);
+			}
+
+			const counts = await readAheadBehind(checkoutPath, remoteRef);
+			if (!counts) {
+				return buildResponse(state, "failed", `Could not compare ${remoteRef} with the local ${baseRef}.`);
+			}
+			state.aheadCount = counts.ahead;
+			state.behindCount = counts.behind;
+
+			if (counts.behind === 0) {
+				return buildResponse(state, "up-to-date", `${baseRef} is already up to date with origin.`);
+			}
+
+			if (counts.ahead > 0) {
+				return buildResponse(
+					state,
+					"diverged",
+					`${baseRef} has ${counts.ahead} local commit(s) that are not on origin, so it cannot be fast-forwarded. Left untouched - rebase or merge it by hand.`,
+				);
+			}
+
+			// Safe first attempt: git refuses without writing anything when the local
+			// edits are in the way, and succeeds while keeping them when they are not.
+			const isDirty = await hasDirtyWorkTree(checkoutPath);
+			const fastForward = await runGit(checkoutPath, ["merge", "--ff-only", remoteRef]);
+			if (fastForward.ok) {
+				state.preservedLocalEdits = isDirty;
+				invalidateGitRepositoryInfo(repoPath);
+				return buildResponse(
+					state,
+					"fast-forwarded",
+					isDirty
+						? `Updated ${baseRef} to origin and kept your uncommitted changes.`
+						: `Updated ${baseRef} to origin.`,
+				);
+			}
+
+			const failureOutput = `${fastForward.stderr}\n${fastForward.stdout}`;
+			if (matchesAnyPattern(failureOutput, [NOT_FAST_FORWARD_ERROR_PATTERN])) {
+				return buildResponse(
+					state,
+					"diverged",
+					`${baseRef} cannot be fast-forwarded onto origin. Left untouched - rebase or merge it by hand.`,
+					fastForward.error ?? undefined,
+				);
+			}
+
+			if (!isDirty || !matchesAnyPattern(failureOutput, MERGE_OVERWRITE_ERROR_PATTERNS)) {
+				return buildResponse(
+					state,
+					"failed",
+					`Could not fast-forward ${baseRef}; the local checkout was left untouched.`,
+					fastForward.error ?? undefined,
+				);
+			}
+
+			return await fastForwardWithStash({
+				path: checkoutPath,
+				repoPath,
+				remoteRef,
+				state,
+			});
+		});
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		return buildResponse(state, "failed", `Could not sync ${baseRef}. ${message}`, message);
+	}
+}

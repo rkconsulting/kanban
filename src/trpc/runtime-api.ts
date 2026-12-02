@@ -352,6 +352,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						taskId: body.taskId,
 						cwd: taskCwd,
 						workspacePath: workspaceScope.workspacePath,
+						baseRef: body.baseRef,
 						prompt: taskPrompt,
 						taskTitle: resolvedClineTitle.length > 0 ? resolvedClineTitle : undefined,
 						images: body.images,

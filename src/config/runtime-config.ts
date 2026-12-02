@@ -103,6 +103,7 @@ Hard rules:
 
 Steps:
 1. In this worktree, stage and create a commit for the pending task changes. Record the commit hash C.
+   - If git refuses because index.lock already exists (.git/index.lock, or .git/worktrees/<id>/index.lock in a worktree), Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
 2. Publish C onto {{base_ref}}:
    - git fetch origin
    - git push origin C:refs/heads/{{base_ref}}

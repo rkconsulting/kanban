@@ -8,7 +8,7 @@ import type {
 } from "../core/api-contract";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { getRuntimeHomePath, getTaskWorktreesHomePath, loadWorkspaceContext } from "../state/workspace-state";
-import { getGitCommandErrorMessage, getGitStdout, readGitHeadInfo, runGit } from "./git-utils";
+import { getGitCommandErrorMessage, getGitStdout, readGitHeadInfo, resolveGitCommonDir, runGit } from "./git-utils";
 import { getWorkspaceFolderLabelForWorktreePath, normalizeTaskIdForWorktreePath } from "./task-worktree-path";
 import {
 	deleteTaskWorktreeState,
@@ -97,14 +97,9 @@ async function tryRunGit(cwd: string, args: string[]): Promise<string | null> {
 	return result.ok ? result.stdout : null;
 }
 
-async function getGitCommonDir(repoPath: string): Promise<string> {
-	const gitCommonDir = await getGitStdout(["rev-parse", "--git-common-dir"], repoPath);
-	return isAbsolute(gitCommonDir) ? gitCommonDir : join(repoPath, gitCommonDir);
-}
-
 async function getTaskWorktreeSetupLock(repoPath: string): Promise<LockRequest> {
 	return {
-		path: await getGitCommonDir(repoPath),
+		path: await resolveGitCommonDir(repoPath),
 		type: "directory",
 		lockfileName: KANBAN_TASK_WORKTREE_SETUP_LOCKFILE_NAME,
 	};

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { createGitProcessEnv } from "../core/git-process-env";
 
@@ -116,4 +117,76 @@ export function getGitCommandErrorMessage(error: unknown): string {
 		}
 	}
 	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Absolute path to the repository's shared `.git` directory, which is where
+ * repository-wide locks have to live because worktrees share it.
+ */
+export async function resolveGitCommonDir(cwd: string): Promise<string> {
+	const output = await getGitStdout(["rev-parse", "--git-common-dir"], cwd);
+	return isAbsolute(output) ? output : join(cwd, output);
+}
+
+export interface GitWorktreeEntry {
+	path: string;
+	head: string | null;
+	/** Full ref (e.g. `refs/heads/main`) when a branch is checked out here. */
+	branchRef: string | null;
+	isBare: boolean;
+	isDetached: boolean;
+}
+
+/**
+ * Parse `git worktree list --porcelain`. Returns an empty list when git fails so
+ * callers can treat "not a repository" and "no worktrees" the same way.
+ */
+export async function listGitWorktrees(cwd: string): Promise<GitWorktreeEntry[]> {
+	const result = await runGit(cwd, ["worktree", "list", "--porcelain"]);
+	if (!result.ok) {
+		return [];
+	}
+
+	const entries: GitWorktreeEntry[] = [];
+	let current: GitWorktreeEntry | null = null;
+	const flush = () => {
+		if (current) {
+			entries.push(current);
+			current = null;
+		}
+	};
+
+	for (const rawLine of result.stdout.split("\n")) {
+		const line = rawLine.trim();
+		if (line.length === 0) {
+			flush();
+			continue;
+		}
+		if (line.startsWith("worktree ")) {
+			flush();
+			current = {
+				path: line.slice("worktree ".length),
+				head: null,
+				branchRef: null,
+				isBare: false,
+				isDetached: false,
+			};
+			continue;
+		}
+		if (!current) {
+			continue;
+		}
+		if (line.startsWith("HEAD ")) {
+			current.head = line.slice("HEAD ".length);
+		} else if (line.startsWith("branch ")) {
+			current.branchRef = line.slice("branch ".length);
+		} else if (line === "bare") {
+			current.isBare = true;
+		} else if (line === "detached") {
+			current.isDetached = true;
+		}
+	}
+	flush();
+
+	return entries;
 }

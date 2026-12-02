@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+	type RuntimeBaseBranchSyncRequest,
 	type RuntimeClineAccountSwitchRequest,
 	type RuntimeClineAddProviderRequest,
 	type RuntimeClineDeviceAuthCompleteRequest,
@@ -33,6 +34,7 @@ import {
 	type RuntimeWorkspaceStateSaveRequest,
 	type RuntimeWorktreeDeleteRequest,
 	type RuntimeWorktreeEnsureRequest,
+	runtimeBaseBranchSyncRequestSchema,
 	runtimeClineAccountSwitchRequestSchema,
 	runtimeClineAddProviderRequestSchema,
 	runtimeClineDeviceAuthCompleteRequestSchema,
@@ -145,6 +147,13 @@ export function parseGitCheckoutRequest(value: unknown): RuntimeGitCheckoutReque
 	return {
 		branch,
 	};
+}
+
+export function parseBaseBranchSyncRequest(value: unknown): RuntimeBaseBranchSyncRequest {
+	const parsed = parseWithSchema(runtimeBaseBranchSyncRequestSchema, value);
+	const baseRef = parsed.baseRef?.trim();
+	// Absent baseRef means "whatever branch the workspace is on right now".
+	return baseRef ? { baseRef } : {};
 }
 
 export function parseWorktreeEnsureRequest(value: unknown): RuntimeWorktreeEnsureRequest {

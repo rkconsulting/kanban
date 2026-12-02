@@ -249,6 +249,51 @@ export const runtimeGitDiscardResponseSchema = z.object({
 });
 export type RuntimeGitDiscardResponse = z.infer<typeof runtimeGitDiscardResponseSchema>;
 
+/*
+	Outcomes of fast-forwarding the local checkout of a task base branch after a
+	task agent pushed to origin.
+
+	`diverged` means the local branch has its own commits on top of origin, and
+	`conflicted` means the user's uncommitted changes could not be re-applied on
+	top of the new tip. Both leave the checkout untouched (or restored) and are
+	for a human or a task agent to resolve - Kanban never rewrites user commits.
+*/
+export const runtimeBaseBranchSyncOutcomeSchema = z.enum([
+	"up-to-date",
+	"fast-forwarded",
+	"fast-forwarded-stashed",
+	"diverged",
+	"not-checked-out",
+	"conflicted",
+	"failed",
+]);
+export type RuntimeBaseBranchSyncOutcome = z.infer<typeof runtimeBaseBranchSyncOutcomeSchema>;
+
+export const runtimeBaseBranchSyncRequestSchema = z.object({
+	/** Defaults to the workspace's current branch when omitted. */
+	baseRef: z.string().optional(),
+});
+export type RuntimeBaseBranchSyncRequest = z.infer<typeof runtimeBaseBranchSyncRequestSchema>;
+
+export const runtimeBaseBranchSyncResponseSchema = z.object({
+	ok: z.boolean(),
+	outcome: runtimeBaseBranchSyncOutcomeSchema,
+	baseRef: z.string(),
+	path: z.string().nullable(),
+	branch: z.string().nullable(),
+	aheadCount: z.number(),
+	behindCount: z.number(),
+	/** True when uncommitted work in the checkout survived the fast-forward. */
+	preservedLocalEdits: z.boolean(),
+	/** Stash entry holding the user's uncommitted work when it could not be re-applied. */
+	stashRef: z.string().nullable(),
+	/** Fresh home-checkout git summary, so the caller can refresh its state. */
+	summary: runtimeGitSyncSummarySchema.nullable(),
+	message: z.string(),
+	error: z.string().optional(),
+});
+export type RuntimeBaseBranchSyncResponse = z.infer<typeof runtimeBaseBranchSyncResponseSchema>;
+
 export const runtimeTaskSessionStateSchema = z.enum(["idle", "running", "awaiting_review", "failed", "interrupted"]);
 export type RuntimeTaskSessionState = z.infer<typeof runtimeTaskSessionStateSchema>;
 
