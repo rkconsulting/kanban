@@ -997,7 +997,7 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.state).toBe("running");
 	});
 
-	it("ignores usage events without a usable input token count", () => {
+	it("still counts a partial usage event that has no input token count", () => {
 		const entry = createEntry("task-1");
 
 		const result = applyEvent({
@@ -1008,11 +1008,18 @@ describe("applyClineSessionEvent", () => {
 			},
 		});
 
-		expect(result.summaries).toHaveLength(0);
+		// Only the context meter needs `inputTokens`; the totals take whatever the event reports.
 		expect(result.entry.summary.contextTokens).toBeNull();
+		expect(result.summaries.at(-1)?.usage).toEqual({
+			inputTokens: 0,
+			outputTokens: 10,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: null,
+		});
 	});
 
-	it("records cumulative token and cost totals alongside the context size", () => {
+	it("accumulates the per-call deltas and keeps the per-call context size", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";
 
@@ -1027,24 +1034,51 @@ describe("applyClineSessionEvent", () => {
 						inputTokens: 4_000,
 						outputTokens: 320,
 						cost: 0.0002,
-						totalInputTokens: 42_123,
-						totalOutputTokens: 3_500,
-						totalCacheReadTokens: 12_000,
-						totalCacheWriteTokens: 800,
-						totalCost: 0.4213,
+						totalInputTokens: 4_000,
+						totalOutputTokens: 320,
+						totalCost: 0.0002,
 					},
 				},
 			},
 		});
 
-		// The context meter wants the per-call prompt size; the cost readout wants the totals.
+		// The context meter wants the per-call prompt size; the readout wants the task's totals.
 		expect(result.summaries.at(-1)?.contextTokens).toBe(4_000);
 		expect(result.summaries.at(-1)?.usage).toEqual({
-			inputTokens: 42_123,
-			outputTokens: 3_500,
-			cacheReadTokens: 12_000,
-			cacheWriteTokens: 800,
-			totalCostUsd: 0.4213,
+			inputTokens: 4_000,
+			outputTokens: 320,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: 0.0002,
+		});
+	});
+
+	it("adds a later turn to the running totals instead of restarting them", () => {
+		// The SDK builds a fresh agent runtime per turn, so its `totalCost` starts at zero again even
+		// though the task already spent money. Accumulating the deltas is what stops the readout from
+		// resetting on every message.
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		const usageEvent = (payload: Record<string, unknown>) => ({
+			type: "agent_event",
+			payload: { sessionId: "session-1", event: { type: "usage", ...payload } },
+		});
+
+		applyEvent({
+			entry,
+			event: usageEvent({ inputTokens: 4_000, outputTokens: 320, cost: 0.4, totalCost: 0.4 }),
+		});
+		applyEvent({
+			entry,
+			event: usageEvent({ inputTokens: 5_000, outputTokens: 400, cost: 0.25, totalCost: 0.25 }),
+		});
+
+		expect(entry.summary.usage).toEqual({
+			inputTokens: 9_000,
+			outputTokens: 720,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: 0.65,
 		});
 	});
 
@@ -1057,12 +1091,7 @@ describe("applyClineSessionEvent", () => {
 				type: "agent_event",
 				payload: {
 					sessionId: "session-1",
-					event: {
-						type: "usage",
-						inputTokens: 1_000,
-						totalInputTokens: 1_000,
-						totalOutputTokens: 200,
-					},
+					event: { type: "usage", inputTokens: 1_000, outputTokens: 200 },
 				},
 			},
 		});
@@ -1076,6 +1105,33 @@ describe("applyClineSessionEvent", () => {
 		});
 	});
 
+	it("does not blank a known cost when an event omits it", () => {
+		const entry = createEntry("task-1");
+		entry.summary.usage = {
+			inputTokens: 1_000,
+			outputTokens: 100,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: 0.5,
+		};
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: { sessionId: "session-1", event: { type: "usage", inputTokens: 900, outputTokens: 90 } },
+			},
+		});
+
+		expect(result.summaries.at(-1)?.usage).toEqual({
+			inputTokens: 1_900,
+			outputTokens: 190,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: 0.5,
+		});
+	});
+
 	it("keeps the totals when the per-call context size is missing", () => {
 		const entry = createEntry("task-1");
 
@@ -1083,15 +1139,42 @@ describe("applyClineSessionEvent", () => {
 			entry,
 			event: {
 				type: "agent_event",
-				payload: {
-					sessionId: "session-1",
-					event: { type: "usage", totalInputTokens: 900, totalOutputTokens: 90, totalCost: 0.02 },
-				},
+				payload: { sessionId: "session-1", event: { type: "usage", cost: 0.02 } },
 			},
 		});
 
 		expect(result.summaries.at(-1)?.contextTokens).toBeNull();
 		expect(result.summaries.at(-1)?.usage?.totalCostUsd).toBe(0.02);
+	});
+
+	it("never lets a run total pull the accumulated total backwards", () => {
+		const entry = createEntry("task-1");
+		entry.summary.usage = {
+			inputTokens: 50_000,
+			outputTokens: 5_000,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: 2,
+		};
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "usage", totalInputTokens: 900, totalOutputTokens: 90, totalCost: 0.4 },
+				},
+			},
+		});
+
+		expect(result.summaries.at(-1)?.usage).toEqual({
+			inputTokens: 50_000,
+			outputTokens: 5_000,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalCostUsd: 2,
+		});
 	});
 
 	it("turns auto-compaction notices into a status message with the SDK token numbers", () => {

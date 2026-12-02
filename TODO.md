@@ -64,6 +64,33 @@ Future improvements:
   early history still reports a status.
 - A system-prompt seam for PTY agents would let prompt scaffolding stop riding inside the user's
   message at all.
+## Shipped — one honest, monotonic cost readout on every surface
+
+- [x] Root cause #1: the SDK reports `usage` per **agent run** (the core builds a fresh agent
+      runtime per turn), so `totalCost` restarted at zero on every message and the readout reset
+      mid-session. Only `cost` / token-delta fields are per-call
+- [x] Root cause #2: the composer rendered `usage.totalCostUsd` alone while the card and detail
+      sidebar rendered carried + session + auto-continue — two formulas, two numbers
+- [x] `src/cline-sdk/cline-event-adapter.ts` — `accumulateUsage` sums the per-call deltas onto the
+      summary's totals, keeps a known figure when an event omits a field, and clamps a run total to
+      `Math.max(previous, reported)`; `contextTokens` stays the per-call prompt size
+- [x] `src/cline-sdk/task-spend-carry.ts` + `src/core/api-contract.ts` — carry/`usage` docs now
+      describe run-scoped events and delta accumulation; carrying a replaced summary keeps the whole
+      task spend instead of only the last turn's
+- [x] `web-ui/src/utils/task-cost.ts` — `resolveTaskCostFromSummary`, `buildTaskCostTooltip` and
+      `resolveTaskCostDisplay` own the derivation, the tooltip and the "is it displayable" rule
+- [x] `web-ui/src/components/shared/task-cost-pill.tsx` — one pill rendered by the board card, the
+      detail sidebar and `ClineChatComposer` (`cline-chat-cost-indicator.tsx` deleted)
+- [x] Tests: delta accumulation across turns, missing-cost no-blank, monotonic clamp, whole-spend
+      carry on restore; `task-cost` display/tooltip, `task-cost-pill`, card tooltip assertions
+- [x] `npm run typecheck`, `npm run web:typecheck`, `npm run test:fast` (790), `web-ui` vitest (607),
+      biome clean
+
+Future improvements:
+- Decide whether the composer should also surface a per-turn figure (e.g. on hover) now that the
+  headline number is the task total.
+- A restored card's `carriedCostUsd` and a resumed session's own totals could be reconciled against
+  the SDK's persisted `metadata.totalCost` once a run reports usage, to catch drift after a crash.
 
 ## Shipped — a paused turn can no longer throw the card into Done
 

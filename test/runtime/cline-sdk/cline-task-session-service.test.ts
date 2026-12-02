@@ -770,6 +770,52 @@ describe("InMemoryClineTaskSessionService", () => {
 		expect(restored.autoContinueCostUsd).toBeCloseTo(0.008);
 	});
 
+	it("keeps the task's whole spend across turns before it is carried", async () => {
+		const { service, runtime } = createTrackedService();
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Original prompt",
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+		// The SDK reports usage for one run at a time and rebuilds the agent runtime per turn, so
+		// `totalCost` starts over on the second turn. Kanban accumulates the per-call deltas.
+		runtime.emitAgentEvent(sessionId, {
+			type: "usage",
+			inputTokens: 1_000,
+			outputTokens: 100,
+			cost: 0.4,
+			totalCost: 0.4,
+		});
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.usage?.totalCostUsd).toBeCloseTo(0.4, 6);
+		});
+		runtime.emitAgentEvent(sessionId, {
+			type: "usage",
+			inputTokens: 2_000,
+			outputTokens: 200,
+			cost: 0.85,
+			totalCost: 0.85,
+		});
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.usage?.totalCostUsd).toBeCloseTo(1.25, 6);
+		});
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(null);
+
+		const restored = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
+		});
+
+		// Restoring replaces the summary, so the whole task spend has to survive as carried spend
+		// instead of only what the last turn happened to cost.
+		expect(restored.usage).toBeNull();
+		expect(restored.carriedCostUsd).toBeCloseTo(1.25, 6);
+	});
+
 	it("keeps the carried spend when the task is resumed from trash a second time", async () => {
 		const { service, runtime } = createTrackedService();
 

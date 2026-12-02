@@ -407,36 +407,41 @@ Key invariants:
 ### Session usage readout
 
 ```text
-SDK usage agent event (per-call deltas + cumulative totals)
-   -> cline-event-adapter     contextTokens  <- inputTokens        (per-call prompt size)
-                              usage           <- totalInputTokens / totalOutputTokens /
-                                                 totalCacheReadTokens / totalCacheWriteTokens /
-                                                 totalCost
+SDK usage agent event (one agent run: per-call deltas + that run's totals)
+   -> cline-event-adapter     contextTokens  <- inputTokens          (per-call prompt size)
+                              usage           <- accumulated from cost / inputTokens /
+                                                 outputTokens / cacheReadTokens / cacheWriteTokens
+                                                 (run totals only as a monotonic fallback)
    -> task session summary    (usage + carriedCostUsd + autoContinueCostUsd / autoContinueCount)
    -> ClineChatComposer       ClineContextUsageMeter  (context window bar)
-                              ClineChatCostIndicator  (running $ cost, left of Send)
-   -> BoardCard               task cost pill          (carried + run + auto-continue, corner)
+                              TaskCostPill            (task total, left of Send)
+   -> BoardCard               TaskCostPill            (same task total, card corner)
 ```
 
 Key invariants:
 
-- Kanban never computes cost. `totalCost` is whatever the provider reported; it stays `null` when
-  a provider does not report one, and the readout then renders nothing rather than `$0.00`.
+- Kanban never computes cost. `cost` deltas are summed and the figures stay `null` when a provider
+  does not report a cost, and the readout then renders nothing rather than `$0.00`.
 - `contextTokens` is the **per-call** prompt size (which is the context size); `usage.*` are
   **session running totals**. Do not mix them up when touching `buildUsageSummaryPatch`.
+- The SDK emits `usage` per **agent run** — the core builds a fresh agent runtime for every turn, so
+  `totalCost` / `totalInputTokens` restart at zero on the next turn and only `cost` / `inputTokens`
+  and friends are deltas. Kanban accumulates those deltas (`accumulateUsage`), keeps a known figure
+  when an event omits it, and clamps a run total to `Math.max(previous, reported)`, so the task total
+  never resets mid-session.
+- A rebuilt summary (restore from Done, rebind after a restart, `/clear`) starts `usage` from nothing
+  and carries the earlier spend as `carriedCostUsd` (`src/cline-sdk/task-spend-carry.ts`), which
+  `utils/task-cost.ts` adds on top: task total = carried + session `usage` + auto-continue.
 - Shared display formatting lives in `web-ui/src/utils/format-usage.ts`
-  (`formatTokenCount`, `formatCostUsd`, `formatCostUsdDetailed`).
-- `usage.*` only covers the run in the current runtime process — the SDK's accumulator starts at
-  zero when a persisted session is resumed. A rebuilt summary therefore carries the earlier spend
-  as `carriedCostUsd` (`src/cline-sdk/task-spend-carry.ts`), which `utils/task-cost.ts` adds on
-  top: task total = carried + this run's `usage` + auto-continue. Without the carry, restoring a
-  task from Done made its cost readout drop to nothing (and later show only the new run).
-- Both cost readouts are the same outlined pill (`components/shared/cost-pill.tsx`), so a spend
-  figure looks identical in the composer and on the card. On a card the pill sits in an absolutely
-  positioned bottom-right corner group, deliberately hovering over whatever text ends there; rows
-  that would otherwise sit under it (Commit / Open PR, the automatic-action cancel) reserve
-  `cornerReserveClass` (`pr-16`, or `pr-24` once the git chip shares the corner) so the pills never
-  cover a button.
+  (`formatTokenCount`, `formatCostUsd`, `formatCostUsdDetailed`); the task cost derivation and its
+  tooltip live in `web-ui/src/utils/task-cost.ts` (`resolveTaskCostDisplay`).
+- Every surface that shows spend renders `components/shared/task-cost-pill.tsx`: the board card, the
+  detail sidebar (both `BoardCard`) and the chat composer. One component reading one summary is what
+  keeps the composer and the card from quoting different numbers. On a card the pill sits in an
+  absolutely positioned bottom-right corner group, deliberately hovering over whatever text ends
+  there; rows that would otherwise sit under it (Commit / Open PR, the automatic-action cancel)
+  reserve `cornerReserveClass` (`pr-16`, or `pr-24` once the git chip shares the corner) so the pills
+  never cover a button.
 
 ### Chat streaming (performance-sensitive)
 

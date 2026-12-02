@@ -366,13 +366,17 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	contextTokens: z.number().int().nonnegative().nullable().optional(),
 	/** Resolved model context window for the session, when known. */
 	contextWindowTokens: z.number().int().positive().nullable().optional(),
-	/** Cumulative token and cost totals for the session; from SDK usage events. */
+	/**
+	 * The task's running session totals. The SDK reports `usage` per agent run (a fresh agent
+	 * runtime per turn, so its `totalCost` / `totalInputTokens` restart every turn); Kanban
+	 * accumulates the per-call deltas onto these fields, so they only ever grow.
+	 */
 	usage: runtimeTaskSessionUsageSchema.nullable().optional(),
 	/**
-	 * Spend this task already incurred before the current session run. The SDK's `usage` totals
-	 * only describe the run in the current runtime process, so replacing a summary (restore from
-	 * Done, rebinding a persisted session after a restart, `/clear`) carries the earlier figure
-	 * here instead of dropping it. Task spend is carried + `usage.totalCostUsd` + auto-continue.
+	 * Spend this task already incurred before the current session run. Replacing a summary (restore
+	 * from Done, rebinding a persisted session after a restart, `/clear`) starts `usage` from
+	 * nothing, so the earlier figure is carried here instead of being dropped. Task spend is
+	 * carried + `usage.totalCostUsd` + auto-continue.
 	 */
 	carriedCostUsd: z.number().nonnegative().nullable().optional(),
 	/**

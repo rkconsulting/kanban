@@ -443,7 +443,7 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 						workspaceId={workspaceId}
 						contextTokens={summary?.contextTokens ?? null}
 						contextWindowTokens={summary?.contextWindowTokens ?? null}
-						usage={summary?.usage ?? null}
+						summary={summary ?? null}
 					/>
 				</div>
 				{shouldShowActionRow ? (

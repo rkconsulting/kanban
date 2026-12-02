@@ -25,14 +25,19 @@
 
 ## Session usage & cost
 
-- The Cline SDK's `usage` agent event carries per-call deltas (`inputTokens`, `outputTokens`,
-  `cost`) **and** cumulative session totals (`totalInputTokens`, `totalOutputTokens`,
-  `totalCacheReadTokens`, `totalCacheWriteTokens`, `totalCost`). Context size = per-call
-  `inputTokens`; session cost = `totalCost`. See `buildUsageSummaryPatch` in
-  `src/cline-sdk/cline-event-adapter.ts`.
+- The Cline SDK's `usage` agent event is scoped to **one agent run**, not the session: the core
+  builds a fresh agent runtime for every turn, so `totalCost` / `totalInputTokens` restart at zero
+  on the next turn while `cost` / `inputTokens` / `outputTokens` / cache fields are per-call
+  deltas. The real session total only exists in the core's `usageBySession` (persisted as
+  `metadata.totalCost`) and is never emitted. `buildUsageSummaryPatch` in
+  `src/cline-sdk/cline-event-adapter.ts` therefore accumulates the deltas; context size stays the
+  per-call `inputTokens`.
 - Kanban never computes cost from a pricing table. `usage.totalCostUsd` stays `null` when the
-  provider reports none, and `ClineChatCostIndicator` hides entirely rather than showing `$0.00`
-  (sub-cent spend renders as `<$0.01`).
+  provider reports none, and `components/shared/task-cost-pill.tsx` hides entirely rather than
+  showing `$0.00` (sub-cent spend renders as `<$0.01`). Every surface that shows spend — board
+  card, detail sidebar, chat composer — renders that one pill from `resolveTaskCostDisplay`
+  (`web-ui/src/utils/task-cost.ts`) so they all quote the same carried + session + auto-continue
+  task total.
 
 ## web-ui styling
 

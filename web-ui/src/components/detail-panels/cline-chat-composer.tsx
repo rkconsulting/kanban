@@ -20,12 +20,12 @@ import {
 	type ClineComposerCompletionSuggestion,
 	detectActiveClineComposerToken,
 } from "@/components/detail-panels/cline-chat-composer-completion";
-import { ClineChatCostIndicator } from "@/components/detail-panels/cline-chat-cost-indicator";
 import { ClineChatErrorRow } from "@/components/detail-panels/cline-chat-error-row";
 import { ClineChatModelSelector } from "@/components/detail-panels/cline-chat-model-selector";
 import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 import { type InlineCompletionItem, InlineCompletionPicker } from "@/components/inline-completion-picker";
 import type { SearchSelectOption } from "@/components/search-select-dropdown";
+import { TaskCostPill } from "@/components/shared/task-cost-pill";
 import { collectImageFilesFromDataTransfer, extractImagesFromDataTransfer } from "@/components/task-image-input-utils";
 import { TaskImageStrip } from "@/components/task-image-strip";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ import type {
 	RuntimeClineReasoningEffort,
 	RuntimeSlashCommand,
 	RuntimeTaskSessionMode,
-	RuntimeTaskSessionUsage,
+	RuntimeTaskSessionSummary,
 } from "@/runtime/types";
 import type { TaskImage } from "@/types";
 import { isMacPlatform } from "@/utils/platform";
@@ -80,7 +80,7 @@ export function ClineChatComposer({
 	workspaceId = null,
 	contextTokens = null,
 	contextWindowTokens = null,
-	usage = null,
+	summary = null,
 }: {
 	taskId: string;
 	draft: string;
@@ -113,8 +113,8 @@ export function ClineChatComposer({
 	workspaceId?: string | null;
 	contextTokens?: number | null;
 	contextWindowTokens?: number | null;
-	/** Cumulative session usage; drives the cost readout beside the send button. */
-	usage?: RuntimeTaskSessionUsage | null;
+	/** Drives the task cost readout beside the send button; same figure as the card. */
+	summary?: RuntimeTaskSessionSummary | null;
 }): ReactElement {
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const mentionSearchRequestIdRef = useRef(0);
@@ -585,7 +585,7 @@ export function ClineChatComposer({
 							</div>
 						</Tooltip>
 					) : null}
-					<ClineChatCostIndicator usage={usage} />
+					<TaskCostPill summary={summary} />
 					<Button
 						variant="default"
 						size="sm"

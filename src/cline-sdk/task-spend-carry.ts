@@ -2,9 +2,9 @@
 //
 // Spend lives on the session summary, but the summary is rebuilt from scratch whenever the session
 // is replaced: restore from Done, a runtime restart that rebinds the persisted SDK session, or
-// `/clear`. The SDK's `usage` totals describe the run in the *current* runtime process, so a
-// rebuilt summary starts at zero and a task that has already cost money suddenly looks free — the
-// cost pill on the card disappears until the agent runs again and then only shows the new run.
+// `/clear`. The SDK's `usage` events only describe the run they came from, so a rebuilt summary
+// starts at zero and a task that has already cost money suddenly looks free — the cost pill on the
+// card disappears until the agent runs again and then only shows the new run.
 //
 // The earlier figure is therefore kept on the summary as `carriedCostUsd` instead of being folded
 // into `usage`, so nothing is counted twice: the task total is carried + this run's `usage`.

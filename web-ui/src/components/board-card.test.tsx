@@ -755,9 +755,11 @@ describe("BoardCard", () => {
 			);
 		});
 
-		const costPill = container.querySelector<HTMLElement>('[title^="Agent:"]');
+		const costPill = container.querySelector<HTMLElement>('[title^="Task total:"]');
 		expect(costPill?.textContent).toBe("$0.42");
 		expect(costPill?.getAttribute("title")).toContain("Task total: $0.4221");
+		// The card quotes the same task total the chat composer shows, never just this session.
+		expect(costPill?.getAttribute("title")).toContain("This session: $0.4200");
 		// The pills are pinned as one corner group so a git chip can sit next to the cost.
 		expect(costPill?.parentElement?.className).toContain("absolute");
 		expect(costPill?.parentElement?.className).toContain("bottom-1.5");
@@ -849,7 +851,7 @@ describe("BoardCard", () => {
 		// Pinned in the corner group, left of the cost pill.
 		expect(findChip()?.parentElement?.className).toContain("absolute");
 		expect(findChip()?.parentElement?.className).toContain("bottom-1.5");
-		expect(container.querySelector('[title^="Agent:"]')).not.toBeNull();
+		expect(container.querySelector('[title^="Task total:"]')).not.toBeNull();
 
 		await renderCard("pushed");
 		expect(findChip()?.querySelectorAll("svg")).toHaveLength(2);

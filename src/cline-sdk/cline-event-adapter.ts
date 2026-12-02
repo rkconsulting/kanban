@@ -2,7 +2,7 @@
 // Keep protocol-specific parsing here so the runtime and repository can stay
 // focused on lifecycle, storage, and task-facing orchestration.
 import { parseGitStatusMarker } from "../auto-continue/task-status-marker";
-import type { RuntimeTaskSessionSummary } from "../core/api-contract";
+import type { RuntimeTaskSessionSummary, RuntimeTaskSessionUsage } from "../core/api-contract";
 import {
 	type ContextOverflowMessageVariant,
 	formatContextOverflowMessage,
@@ -224,32 +224,89 @@ function readNonNegativeNumber(record: Record<string, unknown> | null, key: stri
 	return value;
 }
 
+/** Adds a token delta to the running total; the run total only ever moves it forwards. */
+function addTokenTotal(previous: number | undefined, delta: number | null, runTotal: number | null): number {
+	const base = previous ?? 0;
+	if (delta !== null) {
+		return base + Math.floor(delta);
+	}
+	return runTotal === null ? base : Math.max(base, Math.floor(runTotal));
+}
+
+function addCostTotal(
+	previous: number | null | undefined,
+	delta: number | null,
+	runTotal: number | null,
+): number | null {
+	if (delta !== null) {
+		return (previous ?? 0) + delta;
+	}
+	if (runTotal !== null) {
+		return Math.max(previous ?? 0, runTotal);
+	}
+	return previous ?? null;
+}
+
 /**
- * The SDK's `usage` agent event carries per-call deltas (`inputTokens`, `cost`) next to
- * cumulative session totals (`totalInputTokens`, `totalCost`, ...). The context meter wants the
- * per-call prompt size, which is the context size; the cost readout wants the running totals.
- * Providers that do not report a cost leave `totalCost` undefined, so `totalCostUsd` stays null.
+ * The SDK's `usage` agent event is scoped to one agent *run*: the core builds a fresh agent runtime
+ * for every turn, so `totalCost` / `totalInputTokens` are that run's totals and restart at zero on
+ * the next turn. Only `cost` / `inputTokens` and friends are per-call deltas. The session's real
+ * total lives in the SDK's own accumulator (`usageBySession`, persisted as `metadata.totalCost`) and
+ * is never emitted as an event, so Kanban rebuilds it by summing the deltas onto what the summary
+ * already carries.
+ *
+ * Two rules keep the readout from ever going backwards: a missing delta keeps the figure we already
+ * have (a provider that stops reporting a cost must not blank the pill), and a run total is only
+ * used as a fallback, clamped to the total we have already accumulated.
  */
-function buildUsageSummaryPatch(agentEvent: RawClineSdkAgentEvent): Partial<RuntimeTaskSessionSummary> {
+function accumulateUsage(
+	previousUsage: RuntimeTaskSessionUsage | null | undefined,
+	record: Record<string, unknown> | null,
+): RuntimeTaskSessionUsage | null {
+	const deltaInput = readNonNegativeNumber(record, "inputTokens");
+	const deltaOutput = readNonNegativeNumber(record, "outputTokens");
+	const deltaCacheRead = readNonNegativeNumber(record, "cacheReadTokens");
+	const deltaCacheWrite = readNonNegativeNumber(record, "cacheWriteTokens");
+	const deltaCost = readNonNegativeNumber(record, "cost");
+	const runInput = readNonNegativeNumber(record, "totalInputTokens");
+	const runOutput = readNonNegativeNumber(record, "totalOutputTokens");
+	const runCost = readNonNegativeNumber(record, "totalCost");
+	const hasUsageField = [
+		deltaInput,
+		deltaOutput,
+		deltaCacheRead,
+		deltaCacheWrite,
+		deltaCost,
+		runInput,
+		runOutput,
+		runCost,
+	].some((value) => value !== null);
+	if (!hasUsageField) {
+		return previousUsage ?? null;
+	}
+	return {
+		inputTokens: addTokenTotal(previousUsage?.inputTokens, deltaInput, runInput),
+		outputTokens: addTokenTotal(previousUsage?.outputTokens, deltaOutput, runOutput),
+		cacheReadTokens: addTokenTotal(previousUsage?.cacheReadTokens, deltaCacheRead, null),
+		cacheWriteTokens: addTokenTotal(previousUsage?.cacheWriteTokens, deltaCacheWrite, null),
+		totalCostUsd: addCostTotal(previousUsage?.totalCostUsd, deltaCost, runCost),
+	};
+}
+
+/**
+ * `contextTokens` stays the per-call prompt size — that is the context size the meter wants — while
+ * `usage` accumulates into the task's running session totals.
+ */
+function buildUsageSummaryPatch(
+	agentEvent: RawClineSdkAgentEvent,
+	previousUsage: RuntimeTaskSessionUsage | null | undefined,
+): Partial<RuntimeTaskSessionSummary> {
 	const record = asRecord(agentEvent);
 	const contextTokens = readNonNegativeNumber(record, "inputTokens");
 	const patch: Partial<RuntimeTaskSessionSummary> =
 		contextTokens === null ? {} : { contextTokens: Math.floor(contextTokens) };
-	const totalInputTokens = readNonNegativeNumber(record, "totalInputTokens");
-	const totalOutputTokens = readNonNegativeNumber(record, "totalOutputTokens");
-	if (totalInputTokens === null || totalOutputTokens === null) {
-		return patch;
-	}
-	return {
-		...patch,
-		usage: {
-			inputTokens: Math.floor(totalInputTokens),
-			outputTokens: Math.floor(totalOutputTokens),
-			cacheReadTokens: Math.floor(readNonNegativeNumber(record, "totalCacheReadTokens") ?? 0),
-			cacheWriteTokens: Math.floor(readNonNegativeNumber(record, "totalCacheWriteTokens") ?? 0),
-			totalCostUsd: readNonNegativeNumber(record, "totalCost"),
-		},
-	};
+	const usage = accumulateUsage(previousUsage, record);
+	return usage === null ? patch : { ...patch, usage };
 }
 
 /**
@@ -354,7 +411,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	const statusEvent = readStatusEvent(event);
 
 	if (agentEvent?.type === "usage") {
-		const usagePatch = buildUsageSummaryPatch(agentEvent);
+		const usagePatch = buildUsageSummaryPatch(agentEvent, entry.summary.usage);
 		if (Object.keys(usagePatch).length > 0) {
 			emitSummary(input, usagePatch);
 		}

@@ -11,8 +11,8 @@ import {
 	formatClineSelectedModelButtonText,
 	resolveClineModelDisplayName,
 } from "@/components/detail-panels/cline-model-picker-options";
-import { CostPill } from "@/components/shared/cost-pill";
 import { GitStatusPill } from "@/components/shared/git-status-pill";
+import { TaskCostPill } from "@/components/shared/task-cost-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,10 +21,9 @@ import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { useTaskWorkspaceSnapshotValue } from "@/stores/workspace-metadata-store";
 import type { BoardCard as BoardCardModel, BoardColumnId } from "@/types";
 import { getTaskAutoReviewCancelButtonLabel } from "@/types";
-import { formatCostUsd, formatCostUsdDetailed } from "@/utils/format-usage";
 import { formatPathForDisplay } from "@/utils/path-display";
 import { useMeasure } from "@/utils/react-use";
-import { resolveTaskCost } from "@/utils/task-cost";
+import { resolveTaskCostDisplay } from "@/utils/task-cost";
 import {
 	clampTextWithInlineSuffix,
 	getTaskPromptDescription,
@@ -471,39 +470,18 @@ export const BoardCard = memo(function BoardCard({
 				? "border-status-green/40"
 				: "border-border-bright";
 	const isAnyGitActionLoading = isCommitLoading || isOpenPrLoading;
-	// Task total = what the provider charged for the agent session plus Kanban's own auxiliary
-	// spend (auto-continue judgements), tallied the way Cline reports a task. `null` when nothing
-	// is priced, so an unpriced task never renders a confident `$0.00`.
+	// Task total = what the provider charged for this task's agent session plus Kanban's own
+	// auxiliary spend (auto-continue judgements). The pill itself is shared with the chat composer
+	// so both quote the same figure; here we only need to know whether anything is shown, so the
+	// corner can reserve room for it.
 	const autoContinueCount = sessionSummary?.autoContinueCount ?? 0;
-	const taskCost = resolveTaskCost({
-		// Spend from runs before the session was replaced (restore from Done, runtime restart).
-		carriedCostUsd: sessionSummary?.carriedCostUsd ?? null,
-		agentCostUsd: sessionSummary?.usage?.totalCostUsd ?? null,
-		auxiliaryCostUsd: sessionSummary?.autoContinueCostUsd ?? null,
-	});
-	const taskTotalCostLabel = formatCostUsd(taskCost.totalCostUsd);
-	const taskCostTooltip = [
-		taskCost.carriedCostUsd ? `Earlier runs: ${formatCostUsdDetailed(taskCost.carriedCostUsd)}` : null,
-		`Agent: ${formatCostUsdDetailed(taskCost.agentCostUsd)}`,
-		taskCost.auxiliaryCostUsd
-			? `Auto-continue: ${formatCostUsdDetailed(taskCost.auxiliaryCostUsd)}`
-			: "Auto-continue: none",
-		`Task total: ${formatCostUsdDetailed(taskCost.totalCostUsd)}`,
-	]
-		.filter((line): line is string => line !== null)
-		.join("\n");
+	const hasTaskCost = resolveTaskCostDisplay(sessionSummary) !== null;
 	// The card corner shows the published state next to the cost total; an uncommitted card shows
 	// the Commit / Open PR buttons instead, so the two never compete for the same pixels.
 	const cornerGitStatus =
 		reportedGitStatus === "committed" || reportedGitStatus === "pushed" ? reportedGitStatus : null;
 	// Rows that would sit under the corner reserve room for whichever pills are there.
-	const cornerReserveClass = taskTotalCostLabel
-		? cornerGitStatus
-			? "pr-24"
-			: "pr-16"
-		: cornerGitStatus
-			? "pr-16"
-			: "";
+	const cornerReserveClass = hasTaskCost ? (cornerGitStatus ? "pr-24" : "pr-16") : cornerGitStatus ? "pr-16" : "";
 	const cancelAutomaticActionLabel =
 		!isTrashCard && card.autoReviewEnabled ? getTaskAutoReviewCancelButtonLabel(card.autoReviewMode) : null;
 	const agentOverrideLabel = useMemo(
@@ -939,12 +917,10 @@ export const BoardCard = memo(function BoardCard({
 								ends there, with the publication chip to its left. Rows that would otherwise
 								sit under them reserve the space (`cornerReserveClass`).
 							*/}
-							{taskTotalCostLabel || cornerGitStatus ? (
+							{hasTaskCost || cornerGitStatus ? (
 								<div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
 									<GitStatusPill status={cornerGitStatus} />
-									{taskTotalCostLabel ? (
-										<CostPill label={taskTotalCostLabel} title={taskCostTooltip} className="shadow-sm" />
-									) : null}
+									<TaskCostPill summary={sessionSummary} className="shadow-sm" />
 								</div>
 							) : null}
 						</div>
