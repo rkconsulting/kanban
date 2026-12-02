@@ -444,6 +444,53 @@ describe("ClineAgentChatPanel", () => {
 		expect(scroll.getScrollTop()).toBe(260);
 	});
 
+	it("keeps the message list pinned while the last message keeps streaming", async () => {
+		const streamingMessage: ClineChatMessage = {
+			id: "assistant-1",
+			role: "assistant",
+			content: "First reply",
+			createdAt: 1,
+		};
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={null}
+					onLoadMessages={async () => []}
+					incomingMessage={streamingMessage}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const messageList = getMessageList(container);
+		const scroll = mockScrollMetrics(messageList, {
+			scrollHeight: 200,
+			clientHeight: 100,
+			scrollTop: 100,
+		});
+		// Deltas grow the message already on screen, so the bottom moves without the
+		// transcript ever seeing a new message.
+		scroll.setScrollHeight(460);
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={null}
+					onLoadMessages={async () => []}
+					incomingMessage={{ ...streamingMessage, content: "First reply, now much longer" }}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(scroll.getScrollTop()).toBe(460);
+	});
+
 	it("stops auto-scroll while the user is reading older messages and re-enables it at the bottom", async () => {
 		const initialMessages: ClineChatMessage[] = [
 			{

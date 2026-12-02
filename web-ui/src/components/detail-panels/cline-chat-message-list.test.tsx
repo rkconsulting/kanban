@@ -1,0 +1,115 @@
+// Covers the virtualized transcript the browser actually renders: the plain fallback
+// is exercised through ClineAgentChatPanel. jsdom has no ResizeObserver, so the list
+// only takes the react-virtuoso branch once one is stubbed in.
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+
+import { ClineChatMessageList } from "@/components/detail-panels/cline-chat-message-list";
+import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
+
+class StubResizeObserver {
+	observe(): void {}
+	unobserve(): void {}
+	disconnect(): void {}
+}
+
+const MESSAGES: ClineChatMessage[] = [
+	{ id: "msg-1", role: "assistant", content: "First reply", createdAt: 1 },
+	{ id: "msg-2", role: "assistant", content: "Second reply", createdAt: 2 },
+];
+
+function mockScrollGeometry(
+	element: HTMLElement,
+	geometry: { scrollHeight: number; viewportHeight: number; scrollTop: number },
+): void {
+	Object.defineProperty(element, "scrollHeight", { configurable: true, get: () => geometry.scrollHeight });
+	Object.defineProperty(element, "clientHeight", { configurable: true, get: () => geometry.viewportHeight });
+	Object.defineProperty(element, "offsetHeight", { configurable: true, get: () => geometry.viewportHeight });
+	Object.defineProperty(element, "scrollTop", {
+		configurable: true,
+		get: () => geometry.scrollTop,
+		set: (value: number) => {
+			geometry.scrollTop = value;
+		},
+	});
+}
+
+describe("ClineChatMessageList (virtualized)", () => {
+	let container: HTMLDivElement;
+	let root: Root;
+	let previousActEnvironment: boolean | undefined;
+	let scrollToSpy: Mock<(options: ScrollToOptions) => void>;
+
+	beforeEach(() => {
+		previousActEnvironment = (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
+			.IS_REACT_ACT_ENVIRONMENT;
+		(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+		Object.defineProperty(globalThis, "ResizeObserver", {
+			configurable: true,
+			writable: true,
+			value: StubResizeObserver,
+		});
+		scrollToSpy = vi.fn<(options: ScrollToOptions) => void>();
+		Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+			configurable: true,
+			writable: true,
+			value: scrollToSpy,
+		});
+		container = document.createElement("div");
+		document.body.appendChild(container);
+		root = createRoot(container);
+	});
+
+	afterEach(() => {
+		act(() => {
+			root.unmount();
+		});
+		container.remove();
+		Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+		Reflect.deleteProperty(globalThis, "ResizeObserver");
+		if (previousActEnvironment === undefined) {
+			delete (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+		} else {
+			(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+				previousActEnvironment;
+		}
+	});
+
+	function getScroller(): HTMLElement {
+		const scroller = container.querySelector('[data-testid="virtuoso-scroller"]');
+		if (!(scroller instanceof HTMLElement)) {
+			throw new Error("Expected the virtuoso scroller.");
+		}
+		return scroller;
+	}
+
+	async function renderList(messages: ClineChatMessage[], footer: ReactNode = null): Promise<void> {
+		await act(async () => {
+			root.render(<ClineChatMessageList messages={messages} scrollKey="progress:false" footer={footer} />);
+			await Promise.resolve();
+		});
+	}
+
+	it("renders the footer below the scroller so the transcript ends at its true bottom", async () => {
+		await renderList(MESSAGES, <div>Thinking...</div>);
+
+		const scroller = getScroller();
+		expect(scroller.textContent).not.toContain("Thinking...");
+		expect(container.textContent).toContain("Thinking...");
+	});
+
+	it("scrolls the scroller to its true end when streamed content arrives", async () => {
+		await renderList(MESSAGES);
+		// Just above the bottom, i.e. still pinned within the stick threshold.
+		mockScrollGeometry(getScroller(), { scrollHeight: 1000, viewportHeight: 400, scrollTop: 590 });
+		scrollToSpy.mockClear();
+
+		await renderList([...MESSAGES, { id: "msg-3", role: "assistant", content: "Third reply", createdAt: 3 }]);
+
+		// jsdom reports a zero-height viewport, so the end the scroller is asked for is
+		// its full scroll height rather than scrollHeight - clientHeight.
+		const lastScroll = scrollToSpy.mock.calls.at(-1);
+		expect(lastScroll?.[0]?.top).toBeGreaterThanOrEqual(600);
+	});
+});
