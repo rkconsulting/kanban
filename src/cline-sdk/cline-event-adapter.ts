@@ -80,6 +80,12 @@ export interface ApplyClineSessionEventInput {
 	entry: ClineTaskSessionEntry;
 	pendingTurnCancelTaskIds: Set<string>;
 	isClineProvider: boolean;
+	/**
+	 * Invoked when the event ends the current agent turn (completed, aborted or
+	 * failed). Callers use this to know an interrupted turn has actually stopped
+	 * instead of guessing from reason strings.
+	 */
+	onTurnEnded?: () => void;
 	emitSummary: (summary: RuntimeTaskSessionSummary) => void;
 	emitMessage: (taskId: string, message: ClineTaskMessage) => void;
 }
@@ -325,6 +331,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		if (!recoverable) {
 			clearActiveTurnState(entry);
+			input.onTurnEnded?.();
 		}
 		if (recoverable && errorMessage) {
 			const retryMsg = createMessage(taskId, "system", `Retrying: ${displayMessage}`);
@@ -355,6 +362,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "run-failed") {
+		input.onTurnEnded?.();
 		if (input.pendingTurnCancelTaskIds.has(taskId)) {
 			emitTurnCanceled(input);
 			return;
@@ -471,6 +479,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "run-finished") {
+		input.onTurnEnded?.();
 		const result = asRecord(agentEvent.result);
 		const finalText = typeof result?.outputText === "string" ? result.outputText.trim() : "";
 		if (finalText) {
@@ -521,6 +530,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "done") {
+		input.onTurnEnded?.();
 		const finalText = typeof agentEvent.text === "string" ? agentEvent.text.trim() : "";
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
@@ -852,6 +862,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (endedEvent) {
+		// Interactive sessions emit `ended` at the end of *every* turn, not only when the
+		// session dies, so this is a turn boundary for callers waiting on an interrupt.
+		input.onTurnEnded?.();
 		const interrupted =
 			endedEvent.payload.reason.includes("abort") || endedEvent.payload.reason.includes("interrupt");
 		if (interrupted && input.pendingTurnCancelTaskIds.has(taskId)) {

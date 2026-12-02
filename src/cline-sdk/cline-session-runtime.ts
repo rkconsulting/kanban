@@ -111,7 +111,6 @@ export interface ClineSessionRuntime {
 		prompt: string,
 		mode?: RuntimeTaskSessionMode,
 		images?: RuntimeTaskImage[],
-		delivery?: "queue" | "steer",
 	): Promise<unknown>;
 	resumeTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null>;
 	stopTaskSession(taskId: string): Promise<void>;
@@ -310,7 +309,6 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		prompt: string,
 		mode?: RuntimeTaskSessionMode,
 		images?: RuntimeTaskImage[],
-		delivery?: "queue" | "steer",
 	): Promise<unknown> {
 		const sessionId = this.sessionIdByTaskId.get(taskId);
 		if (!sessionId) {
@@ -321,12 +319,16 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			this.updateActiveSessionMode(sessionHost, sessionId, mode);
 			this.updateLastStartRequestMode(taskId, mode);
 		}
-		return await sessionHost.send({
-			sessionId,
-			prompt,
-			userImages: toSdkUserImages(images),
-			...(delivery ? { delivery } : {}),
-		});
+		try {
+			return await sessionHost.send({
+				sessionId,
+				prompt,
+				userImages: toSdkUserImages(images),
+			});
+		} catch (error) {
+			await this.discardDeadSessionBinding(taskId, sessionId, error);
+			throw error;
+		}
 	}
 
 	async resumeTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null> {
@@ -372,16 +374,12 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		}
 		const sessionHost = await this.ensureSessionHost();
 		try {
+			// The SDK aborts the in-flight run but keeps the interactive session alive, so
+			// the task stays bound and the next message continues on the same session.
 			await sessionHost.abort(sessionId);
-			this.clearTaskSessionBinding(taskId, sessionId);
 		} catch (error) {
-			const persistedRecord = await sessionHost.get(sessionId).catch(() => undefined);
-			if (!persistedRecord) {
-				this.clearTaskSessionBinding(taskId, sessionId);
-			}
+			await this.discardDeadSessionBinding(taskId, sessionId, error);
 			throw error;
-		} finally {
-			await this.releaseTaskMcpToolBundle(taskId);
 		}
 	}
 
@@ -566,16 +564,30 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		if (!taskId) {
 			return;
 		}
-		const eventRecord = event && typeof event === "object" ? (event as { type?: unknown }) : null;
-		const ended = eventRecord?.type === "ended";
+		// `ended` marks the end of a turn for interactive sessions; the SDK keeps the
+		// session (and its MCP tool bundle) alive so follow-up messages share history.
 		if (this.onTaskEvent) {
 			this.onTaskEvent(taskId, event);
 		}
-		if (ended) {
-			this.clearTaskSessionBinding(taskId, sessionId);
-			void this.releaseTaskMcpToolBundle(taskId);
-		}
 	}
+
+	/**
+	 * Drops a task binding whose SDK session no longer exists. The SDK surfaces this as a
+	 * plain `session not found` error instead of a typed one, so the message is matched and
+	 * the next send rebinds from the persisted session instead of failing forever.
+	 */
+	private async discardDeadSessionBinding(taskId: string, sessionId: string, error: unknown): Promise<void> {
+		if (!isMissingClineSessionError(error)) {
+			return;
+		}
+		this.clearTaskSessionBinding(taskId, sessionId);
+		await this.releaseTaskMcpToolBundle(taskId);
+	}
+}
+
+function isMissingClineSessionError(error: unknown): boolean {
+	const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+	return /session not found|no active cline session|unknown session/i.test(message);
 }
 
 export function createInMemoryClineSessionRuntime(

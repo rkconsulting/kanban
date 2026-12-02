@@ -199,26 +199,11 @@ export async function shutdownRuntimeServer(deps: RuntimeShutdownCoordinatorDepe
 	}
 
 	const indexedWorkspaces = await listWorkspaceIndexEntries();
-	for (const workspace of indexedWorkspaces) {
-		if (managedWorkspacePaths.has(workspace.repoPath)) {
-			continue;
-		}
-		try {
-			const workspaceState = await loadWorkspaceState(workspace.repoPath);
-			const interruptedTaskIds = collectWorkColumnTaskIds(workspaceState);
-			if (interruptedTaskIds.length === 0) {
-				continue;
-			}
-			interruptedByWorkspace.push({
-				workspacePath: workspace.repoPath,
-				interruptedTaskIds,
-				workspaceState,
-			});
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			deps.warn(`Could not load workspace state for ${workspace.repoPath} during shutdown cleanup. ${message}`);
-		}
-	}
+	// Indexed workspaces that this runtime does not manage belong to another Kanban
+	// instance (or to a previous run that already cleaned up). Their cards and worktrees
+	// are left untouched: interrupting, trashing and deleting them from here destroyed
+	// live task worktrees whenever a second runtime was stopped. Only the setup locks are
+	// cleared below, which is safe for any workspace.
 
 	await Promise.all(
 		interruptedByWorkspace.map(async (workspace) => {

@@ -46,6 +46,11 @@ import {
 	updateSummary,
 } from "./cline-session-state";
 import {
+	CLINE_TURN_INTERRUPT_SETTLE_TIMEOUT_MS,
+	type ClineTurnSettleTracker,
+	createClineTurnSettleTracker,
+} from "./cline-turn-settle";
+import {
 	type ClineRuntimeSetupLease,
 	type ClineWatcherRegistry,
 	createClineWatcherRegistry,
@@ -114,6 +119,8 @@ export interface CreateInMemoryClineTaskSessionServiceOptions {
 	createMessageRepository?: () => ClineMessageRepository;
 	createRuntimeSetup?: (workspacePath: string) => Promise<ClineRuntimeSetup>;
 	watcherRegistry?: ClineWatcherRegistry;
+	/** How long a mid-turn reply waits for the interrupted turn to report back. */
+	turnInterruptSettleTimeoutMs?: number;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -174,10 +181,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private readonly messageRepository: ClineMessageRepository;
 	private readonly watcherRegistry: ClineWatcherRegistry;
 	private readonly runtimeSetupLeaseByWorkspacePath = new Map<string, Promise<ClineRuntimeSetupLease>>();
+	private readonly turnSettleTracker: ClineTurnSettleTracker = createClineTurnSettleTracker();
+	private readonly turnInterruptSettleTimeoutMs: number;
 
 	constructor(options: CreateInMemoryClineTaskSessionServiceOptions = {}) {
 		const createSessionRuntime = options.createSessionRuntime ?? createInMemoryClineSessionRuntime;
 		const createMessageRepository = options.createMessageRepository ?? createInMemoryClineMessageRepository;
+		this.turnInterruptSettleTimeoutMs =
+			options.turnInterruptSettleTimeoutMs ?? CLINE_TURN_INTERRUPT_SETTLE_TIMEOUT_MS;
 		this.watcherRegistry =
 			options.watcherRegistry ??
 			createClineWatcherRegistry({
@@ -255,12 +266,29 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.emitSummary(errorSummary);
 	}
 
+	/**
+	 * Stops the turn the agent currently owns so a freshly typed reply can be delivered
+	 * instead of being queued. The SDK drops prompts that arrive while a session is still
+	 * aborting (and wipes its queue on abort), so the wait for the turn's terminal event is
+	 * what makes the difference between a real send and a message that only looks sent.
+	 */
+	private async interruptInFlightTurn(taskId: string, entry: ClineTaskSessionEntry): Promise<void> {
+		if (entry.summary.state !== "running") {
+			return;
+		}
+		const settled = this.turnSettleTracker.waitForSettle(taskId, this.turnInterruptSettleTimeoutMs);
+		this.pendingTurnCancelTaskIds.add(taskId);
+		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
+		await settled;
+		this.pendingTurnCancelTaskIds.delete(taskId);
+		clearActiveTurnState(entry);
+	}
+
 	private async dispatchResolvedTaskInput(input: {
 		taskId: string;
 		prompt: string;
 		mode?: RuntimeTaskSessionMode;
 		images?: RuntimeTaskImage[];
-		delivery?: "queue" | "steer";
 	}): Promise<{
 		result: unknown;
 		warnings?: string[];
@@ -272,7 +300,6 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					input.prompt,
 					input.mode,
 					input.images,
-					input.delivery,
 				),
 			};
 		}
@@ -492,6 +519,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			}
 		}
 		this.pendingTurnCancelTaskIds.delete(taskId);
+		this.turnSettleTracker.abandon(taskId);
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		if (entry.summary.state === "idle") {
 			return cloneSummary(entry.summary);
@@ -584,12 +612,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				return null;
 			}
 		}
+		// A reply typed while the agent owns the turn interrupts it. The SDK drops prompts
+		// that arrive mid-abort, so the message is only dispatched once the interrupted turn
+		// has reported back (see interruptInFlightTurn).
+		await this.interruptInFlightTurn(taskId, entry);
 		{
 			const message = createMessage(taskId, "user", normalized, images);
 			entry.messages.push(message);
 			this.emitMessage(taskId, message);
 			clearActiveTurnState(entry);
-			const queueDelivery = entry.summary.state === "running";
 			const waitingSummary = updateSummary(entry, {
 				state: "running",
 				mode: effectiveMode,
@@ -618,7 +649,6 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 							prompt: resolvedPrompt,
 							mode: effectiveMode,
 							images,
-							delivery: queueDelivery ? "queue" : undefined,
 						});
 					} catch (error) {
 						const recovered = await this.retryAfterContextOverflow({
@@ -719,6 +749,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	async clearTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null> {
 		const existingEntry = this.messageRepository.getTaskEntry(taskId);
 		this.pendingTurnCancelTaskIds.delete(taskId);
+		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
 		await this.sessionRuntime.clearTaskSessions(taskId).catch(() => undefined);
 		this.messageRepository.clearHydratedTaskMessages(taskId);
@@ -897,6 +928,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			entry,
 			pendingTurnCancelTaskIds: this.pendingTurnCancelTaskIds,
 			isClineProvider: this.isClineProviderForTask(taskId),
+			onTurnEnded: () => {
+				this.turnSettleTracker.settle(taskId);
+			},
 			emitSummary: (summary: RuntimeTaskSessionSummary) => {
 				latestSummary = summary;
 				this.emitSummary(summary);

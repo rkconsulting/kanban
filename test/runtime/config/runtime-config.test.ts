@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { delimiter, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES } from "../../../src/config/legacy-default-prompt-templates";
 import {
 	loadGlobalRuntimeConfig,
 	loadRuntimeConfig,
@@ -202,6 +202,46 @@ describe.sequential("runtime-config auto agent selection", () => {
 				expect(state.shortcuts).toEqual([]);
 			});
 		} finally {
+			cleanupHome();
+		}
+	});
+
+	it("migrates an untouched legacy commit prompt and keeps customized prompts", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-legacy-prompt-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-legacy-prompt-",
+		);
+
+		try {
+			const runtimeConfigDir = join(tempHome, ".cline", "kanban");
+			mkdirSync(runtimeConfigDir, { recursive: true });
+			const legacyCommitPrompt = LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES[0] as string;
+			writeFileSync(
+				join(runtimeConfigDir, "config.json"),
+				JSON.stringify({ commitPromptTemplate: legacyCommitPrompt }, null, 2),
+				"utf8",
+			);
+
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const migrated = await loadRuntimeConfig(tempProject);
+				expect(migrated.commitPromptTemplate).toBe(migrated.commitPromptTemplateDefault);
+				expect(migrated.commitPromptTemplate).not.toBe(legacyCommitPrompt);
+				expect(migrated.commitPromptTemplate).not.toContain("checking out {{base_ref}} there");
+			});
+
+			const customPrompt = "Commit my way onto {{base_ref}}.";
+			writeFileSync(
+				join(runtimeConfigDir, "config.json"),
+				JSON.stringify({ commitPromptTemplate: customPrompt }, null, 2),
+				"utf8",
+			);
+
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const custom = await loadRuntimeConfig(tempProject);
+				expect(custom.commitPromptTemplate).toBe(customPrompt);
+			});
+		} finally {
+			cleanupProject();
 			cleanupHome();
 		}
 	});

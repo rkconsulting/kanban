@@ -214,6 +214,16 @@ const savedClineOauthConfig = {
 	},
 } as unknown as RuntimeConfigResponse;
 
+const configWithActionPrompts = {
+	...savedClineOauthConfig,
+	commitPromptTemplate: "commit current prompt",
+	projectMemoryPromptTemplate: "memory current prompt",
+	clineRulesPromptTemplate: "rules current prompt",
+	commitPromptTemplateDefault: "commit current prompt",
+	projectMemoryPromptTemplateDefault: "memory default prompt",
+	clineRulesPromptTemplateDefault: "rules default prompt",
+} as unknown as RuntimeConfigResponse;
+
 describe("RuntimeSettingsDialog", () => {
 	let container: HTMLDivElement;
 	let root: Root;
@@ -391,5 +401,61 @@ describe("RuntimeSettingsDialog", () => {
 		});
 
 		expect(handleSaved).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows the current action prompt content and switches variants", async () => {
+		await act(async () => {
+			root.render(
+				<RuntimeSettingsDialog
+					open={true}
+					workspaceId={"workspace-1"}
+					initialConfig={configWithActionPrompts}
+					onOpenChange={() => {}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const promptEditor = Array.from(document.body.querySelectorAll("textarea")).find((candidate) =>
+			candidate.placeholder.includes("prompt template"),
+		);
+		expect(promptEditor).toBeInstanceOf(HTMLTextAreaElement);
+		if (!(promptEditor instanceof HTMLTextAreaElement)) {
+			throw new Error("Expected the action prompt editor.");
+		}
+		expect(promptEditor.value).toBe("commit current prompt");
+
+		const variantSelect = Array.from(document.body.querySelectorAll("select")).find((candidate) =>
+			Array.from(candidate.options).some((option) => option.textContent?.trim() === "Create Project Memory"),
+		);
+		expect(variantSelect).toBeInstanceOf(HTMLSelectElement);
+		if (!(variantSelect instanceof HTMLSelectElement)) {
+			throw new Error("Expected the action prompt variant select.");
+		}
+
+		await act(async () => {
+			const valueSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+			valueSetter?.call(variantSelect, "project_memory");
+			variantSelect.dispatchEvent(new Event("change", { bubbles: true }));
+			await Promise.resolve();
+		});
+
+		expect(promptEditor.value).toBe("memory current prompt");
+	});
+
+	it("explains when the runtime has not reported a default prompt yet", async () => {
+		await act(async () => {
+			root.render(
+				<RuntimeSettingsDialog
+					open={true}
+					workspaceId={"workspace-1"}
+					initialConfig={savedClineOauthConfig}
+					onOpenChange={() => {}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(document.body.textContent).toContain("has not reported a default for this prompt");
 	});
 });

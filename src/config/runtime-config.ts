@@ -13,6 +13,7 @@ import type {
 } from "../core/api-contract";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { detectInstalledCommands } from "../terminal/agent-registry";
+import { LEGACY_DEFAULT_PROMPT_TEMPLATES } from "./legacy-default-prompt-templates";
 import { areRuntimeProjectShortcutsEqual } from "./shortcut-utils";
 
 interface RuntimeGlobalConfigFileShape {
@@ -92,41 +93,47 @@ const COMPACT_AGGRESSIVENESS_VALUES: readonly RuntimeCompactAggressiveness[] = [
 	"aggressive",
 ];
 const COMPACTION_STRATEGY_VALUES: readonly RuntimeCompactionStrategy[] = ["basic", "agentic"];
-const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a worktree on a detached HEAD. When you are finished with the task, commit the working changes onto {{base_ref}}.
+const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Commit the task work here, then land that commit on {{base_ref}}.
 
-- Do not run destructive commands: git reset --hard, git clean -fdx, git worktree remove, rm/mv on repository paths.
-- Do not edit files outside git workflows unless required for conflict resolution.
-- Preserve any pre-existing user uncommitted changes in the base worktree.
+Hard rules:
+- Never run git checkout, git switch, git reset, git stash, or git clean in this worktree. This directory is the live working copy of a running Kanban task: moving its HEAD silently rewinds files and destroys in-progress work.
+- Do not run destructive commands anywhere: no git reset --hard, no git clean -fdx, no git worktree remove on other worktrees, no rm/mv of repository paths.
+- Never force-push and never rewrite published history.
+- Never leave this worktree on a branch, and never cherry-pick into another worktree's working copy.
 
 Steps:
-1. In the current task worktree, stage and create a commit for the pending task changes.
-2. Find where {{base_ref}} is checked out:
-   - Run: git worktree list --porcelain
-   - If branch {{base_ref}} is checked out in path P, use that P.
-   - If not checked out anywhere, use current worktree as P by checking out {{base_ref}} there.
-3. In P, verify current branch is {{base_ref}}.
-4. If P has uncommitted changes, stash them: git -C P stash push -u -m "kanban-pre-cherry-pick"
-5. Cherry-pick the task commit into P. If this fails because .git/index.lock exists, wait briefly for any active git process to finish. If the lock remains and no git process is active, treat the lock as stale, remove it, and retry.
-6. If cherry-pick conflicts, resolve carefully, preserving both the intended task changes and existing user edits.
-7. If step 4 created a new stash entry, restore that stash with: git -C P stash pop <stash-ref>
-8. If stash pop conflicts, resolve them while preserving pre-existing user edits.
-9. Report:
-   - Final commit hash
-   - Final commit message
-   - Whether stash was used
-   - Whether conflicts were resolved
+1. In this worktree, stage and create a commit for the pending task changes. Record the commit hash C.
+2. Publish C onto {{base_ref}}:
+   - git fetch origin
+   - git push origin C:refs/heads/{{base_ref}}
+   - If the push is rejected as non-fast-forward, land it from a scratch checkout instead of re-pointing this worktree:
+     - git worktree add --detach ../kanban-commit-<unique> origin/{{base_ref}}
+     - git -C ../kanban-commit-<unique> cherry-pick C
+     - git -C ../kanban-commit-<unique> push origin HEAD:refs/heads/{{base_ref}}
+     - git worktree remove --force ../kanban-commit-<unique>
+     - Resolve any conflicts in that scratch checkout, never in this worktree.
+3. If the local {{base_ref}} branch is behind origin, fast-forward it only where it is already checked out and clean:
+   - git worktree list --porcelain to find the checkout path P of {{base_ref}} (never this worktree)
+   - git -C P status --porcelain
+   - If that output is empty: git -C P merge --ff-only origin/{{base_ref}}
+   - If it is not empty, leave P alone and report that it still needs git pull --ff-only.
+4. Report:
+   - Task commit hash C
+   - Final commit hash on {{base_ref}} and whether it was pushed directly or cherry-picked
+   - Whether the local {{base_ref}} checkout was fast-forwarded, skipped, or absent
    - Any remaining manual follow-up needed`;
-const DEFAULT_OPEN_PR_PROMPT_TEMPLATE = `You are in a worktree on a detached HEAD. When you are finished with the task, open a pull request against {{base_ref}}.
+const DEFAULT_OPEN_PR_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Open a pull request for the task work against {{base_ref}}.
 
-- Do not run destructive commands: git reset --hard, git clean -fdx, git worktree remove, rm/mv on repository paths.
-- Do not modify the base worktree.
-- Keep all PR preparation in the current task worktree.
+Hard rules:
+- Never run git checkout, git switch, git reset, git stash, or git clean in this worktree, and never check out {{base_ref}} here. This directory is the live working copy of a running Kanban task.
+- Do not modify any other worktree or the base branch checkout.
+- Never force-push and never rewrite published history.
 
 Steps:
-1. Ensure all intended changes are committed in the current task worktree.
-2. If currently on detached HEAD, create a branch at the current commit in this worktree.
-3. Push the branch to origin and set upstream.
-4. Create a pull request with base {{base_ref}} and head as the pushed branch (use gh CLI if available).
+1. Ensure all intended changes are committed in this worktree on the current detached HEAD. Record the commit hash C.
+2. Create a branch ref at C without checking it out: git branch <branch-name> C (for example kanban/task-<short-sha>).
+3. Push it: git push -u origin <branch-name>
+4. Create a pull request with base {{base_ref}} and head <branch-name> (use the gh CLI when available).
 5. If a pull request already exists for the same head and base, return that existing PR URL instead of creating a duplicate.
 6. If PR creation is blocked, explain exactly why and provide the exact commands to complete it manually.
 7. Report:
@@ -164,6 +171,16 @@ Steps:
 1. Pick the single most valuable lesson from this task - something that required reading many files, a command that failed first, or a correction you received.
 2. Add it to the rules (create \`.clinerules/<topic>.md\` when nothing fits).
 3. Report which file you changed and the rule you added.`;
+
+function normalizePromptTemplateValue(value: unknown, fallback: string): string {
+	if (typeof value === "string") {
+		const normalizedValue = value.trim();
+		if (LEGACY_DEFAULT_PROMPT_TEMPLATES.some((legacy) => legacy.trim() === normalizedValue)) {
+			return fallback;
+		}
+	}
+	return normalizePromptTemplate(value, fallback);
+}
 
 export function pickBestInstalledAgentIdFromDetected(detectedCommands: readonly string[]): RuntimeAgentId | null {
 	const detected = new Set(detectedCommands);
@@ -380,8 +397,11 @@ function toRuntimeConfigState({
 		contextWindowOverride: normalizeContextWindowOverride(globalConfig?.contextWindowOverride),
 		compactionStrategy: normalizeCompactionStrategy(globalConfig?.compactionStrategy),
 		shortcuts: normalizeShortcuts(projectConfig?.shortcuts),
-		commitPromptTemplate: normalizePromptTemplate(globalConfig?.commitPromptTemplate, DEFAULT_COMMIT_PROMPT_TEMPLATE),
-		openPrPromptTemplate: normalizePromptTemplate(
+		commitPromptTemplate: normalizePromptTemplateValue(
+			globalConfig?.commitPromptTemplate,
+			DEFAULT_COMMIT_PROMPT_TEMPLATE,
+		),
+		openPrPromptTemplate: normalizePromptTemplateValue(
 			globalConfig?.openPrPromptTemplate,
 			DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
 		),

@@ -105,6 +105,15 @@ Misc. tribal knowledge
   Pause when `summary.state` is `running`, so `promptActionsDisabled` greys out Commit /
   Open PR / knowledge prompts then too. Never gate `Move Card To Done` (or the
   automatic-action cancel) on that flag - they are the escape hatches while a turn runs.
+- A chat message typed while the agent owns the turn interrupts that turn and is then sent for
+  real (`interruptInFlightTurn` in `cline-task-session-service.ts`). Do not put it back on the
+  SDK's pending-prompt queue: `PendingPromptsController.enqueue` returns silently while a
+  session is `aborting`, and `abort` calls `clearAborted`, so a queued reply after a Pause is
+  dropped while Kanban still shows it in the transcript. `CoreSessionConfig`'s `ended` event is
+  a *turn* boundary for interactive sessions (`completeInteractiveTurn`), not session death: the
+  runtime must keep the task→session binding and the MCP tool bundle across turns, or every
+  follow-up message restarts the SDK session from persisted history and the drained turn's
+  events can no longer be routed to the task.
 - All four agent action prompts (commit, PR, project memory, .clinerules) are editable in
   Settings -> Action Prompts and stored in `~/.cline/kanban/config.json` as
   `<name>PromptTemplate`, with the built-in text shipped as `<name>PromptTemplateDefault` from
@@ -118,3 +127,7 @@ Misc. tribal knowledge
 - `ColumnContextPanel` renders one collapsible section per column and mounts a section's cards only while it is open (`{open ? <Droppable…/> : null}`). Rendering closed sections and hiding them with `display:none` mounts every card in Done on every task open. Very large columns additionally render a head slice via `useIncrementalCardList`.
 - Workspace hydration in `use-workspace-sync.ts` runs inside `startTransition` on purpose: it is the heaviest update in the app, and a transition keeps it interruptible so the project-switch spinner and sidebar clicks stay responsive. `ProjectSwitchingOverlay` covers only the workspace area for the same reason — the sidebar must remain clickable so picking another project aborts the load, and `handleCancelProjectSwitch` returns to the already-loaded project.
 - `runtime-state-hub.ts` dedupes broadcasts (`projects_updated` by a task-count signature, `workspace_state_updated` by workspace revision plus git state) and re-seeds those signatures on every snapshot send. Removing the dedupe re-introduces full-board frames on every checkpoint change, which shows up as a frozen UI even though no data changed.
+- Task worktrees are **disposable, and a rebuild must be lossless**. `deleteTaskWorktree` saves the dirty diff (`~/.cline/kanban/trashed-task-patches/<task>.<head>.patch`) *and* always records the worktree HEAD commit (`~/.cline/kanban/task-worktree-state/<task>.json`); `ensureTaskWorktreeIfDoesntExist` rebuilds at patch commit → saved head → task base ref, in that order. Saving only the dirty diff was how a card whose worktree was clean (work committed but not pushed, or just committed and pushed) came back silently re-pointed at its base commit with its files rewound — the trailing symptom is a worktree HEAD reflog containing a single blank `0000… → <base>` entry, i.e. a fresh `git worktree add --detach`, not a reset.
+- `ensureTaskWorktreeIfDoesntExist` may only rebuild when the probe proves the directory is unusable (`isRebuildableWorktreeProbeError`: "not a git repository" / "must be run in a work tree" / unborn HEAD). Every other `rev-parse` failure returns `ok:false` and touches nothing: the old code force-removed and `rm -rf`'d the worktree on any probe error, so one transient git hiccup could destroy a healthy worktree full of uncommitted work. Rebuilds are reported through the response `warning` (surfaced as a toast), never silently.
+- Shutdown cleanup deletes the worktrees of running/awaiting-review cards, but only for workspaces this runtime **manages**. Indexed workspaces it never opened belong to another Kanban instance, and there is no single-instance lock, so cleaning those up used to trash another instance's live cards and delete their worktrees. Use `--skip-shutdown-cleanup` for dogfood/second-instance runs.
+- The commit/PR prompt defaults must never `git checkout` the base ref inside the task worktree — that re-points the agent's own working copy and reverts its files. They publish via `git push origin HEAD:refs/heads/<base>` or a scratch `git worktree add --detach`, and only fast-forward the base checkout when it is clean. Untouched copies of the old defaults are migrated on load via `src/config/legacy-default-prompt-templates.ts`; customized prompts are left alone.

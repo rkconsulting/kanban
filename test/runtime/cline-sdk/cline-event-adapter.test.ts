@@ -30,6 +30,7 @@ function applyEvent(input: {
 	const summaries: RuntimeTaskSessionSummary[] = [];
 	const messages: ClineTaskMessage[] = [];
 	const pendingTurnCancelTaskIds = input.pendingTurnCancelTaskIds ?? new Set<string>();
+	let turnEndedCount = 0;
 
 	applyClineSessionEvent({
 		event: input.event,
@@ -37,6 +38,9 @@ function applyEvent(input: {
 		entry,
 		pendingTurnCancelTaskIds,
 		isClineProvider: input.isClineProvider ?? true,
+		onTurnEnded: () => {
+			turnEndedCount += 1;
+		},
 		emitSummary: (summary) => {
 			summaries.push(summary);
 		},
@@ -50,6 +54,7 @@ function applyEvent(input: {
 		summaries,
 		messages,
 		pendingTurnCancelTaskIds,
+		turnEndedCount,
 	};
 }
 
@@ -1027,5 +1032,55 @@ describe("applyClineSessionEvent", () => {
 
 		expect(result.entry.summary.warningMessage).toContain("could not be compacted");
 		expect(result.entry.summary.warningMessage).not.toMatch(/retrying/i);
+	});
+
+	it("reports turn endings so callers can tell when an interrupted run stopped", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const streamingPass = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "assistant-text-delta",
+						snapshot: runtimeSnapshot(),
+						iteration: 1,
+						text: "Still working",
+						accumulatedText: "Still working",
+					},
+				},
+			},
+		});
+		const donePass = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "aborted",
+					},
+				},
+			},
+		});
+		const endedPass = applyEvent({
+			entry,
+			event: {
+				type: "ended",
+				payload: {
+					sessionId: "session-1",
+					reason: "aborted",
+					ts: Date.now(),
+				},
+			},
+		});
+
+		expect(streamingPass.turnEndedCount).toBe(0);
+		expect(donePass.turnEndedCount).toBe(1);
+		expect(endedPass.turnEndedCount).toBe(1);
 	});
 });

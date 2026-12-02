@@ -1018,6 +1018,12 @@ export function RuntimeSettingsDialog({
 							disabled={controlsDisabled}
 							className="w-full rounded-md border border-border bg-surface-2 p-3 text-[13px] text-text-primary font-mono placeholder:text-text-tertiary focus:border-border-focus focus:outline-none resize-none disabled:opacity-40"
 						/>
+						{config && selectedPromptDefaultValue.length === 0 ? (
+							<p className="text-status-orange text-[13px] mt-2 mb-0">
+								This runtime has not reported a default for this prompt yet, so there is nothing to show or
+								reset. Restart Kanban (the runtime process) so the updated runtime can serve it.
+							</p>
+						) : null}
 						{selectedPromptOption.variables.map((variable) => (
 							<p key={variable.token} className="text-text-secondary text-[13px] mt-2 mb-0">
 								Use{" "}

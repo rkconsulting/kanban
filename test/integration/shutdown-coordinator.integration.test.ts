@@ -95,7 +95,7 @@ function createSession(taskId: string, state: "running" | "awaiting_review" | "i
 }
 
 describe.sequential("shutdown coordinator integration", () => {
-	it("moves all in-progress and review cards to trash for every indexed project on shutdown", async () => {
+	it("only interrupts and trashes cards for workspaces this runtime manages", async () => {
 		await withTemporaryHome(async () => {
 			const { path: sandboxRoot, cleanup } = createTempDir("kanban-shutdown-scope-");
 			try {
@@ -172,13 +172,17 @@ describe.sequential("shutdown coordinator integration", () => {
 				expect(managedAfter.sessions["managed-idle"]?.state).toBe("interrupted");
 				expect(managedAfter.sessions["managed-missing-session"]).toBeUndefined();
 
+				// A project this runtime does not manage belongs to another Kanban instance:
+				// its cards, sessions and worktrees must be left exactly as they were.
 				const indexedAfter = await loadWorkspaceState(indexedProjectPath);
 				const indexedTrash = indexedAfter.board.columns.find((column) => column.id === "trash")?.cards ?? [];
-				expect(indexedTrash.map((card) => card.id).sort()).toEqual(
-					["indexed-awaiting-review", "indexed-missing-session"].sort(),
-				);
-				expect(indexedAfter.sessions["indexed-awaiting-review"]?.state).toBe("interrupted");
-				expect(indexedAfter.sessions["indexed-missing-session"]).toBeUndefined();
+				expect(indexedTrash).toEqual([]);
+				const indexedInProgress =
+					indexedAfter.board.columns.find((column) => column.id === "in_progress")?.cards ?? [];
+				expect(indexedInProgress.map((card) => card.id)).toEqual(["indexed-missing-session"]);
+				const indexedReview = indexedAfter.board.columns.find((column) => column.id === "review")?.cards ?? [];
+				expect(indexedReview.map((card) => card.id)).toEqual(["indexed-awaiting-review"]);
+				expect(indexedAfter.sessions["indexed-awaiting-review"]?.state).toBe("awaiting_review");
 			} finally {
 				cleanup();
 			}

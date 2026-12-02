@@ -46,13 +46,7 @@ type StartTaskSessionMock = Mock<
 	(request: StartClineSessionRuntimeRequest & { sessionId: string }) => Promise<StartClineSessionRuntimeResult>
 >;
 type SendTaskSessionInputMock = Mock<
-	(
-		taskId: string,
-		prompt: string,
-		mode?: RuntimeTaskSessionMode,
-		images?: RuntimeTaskImage[],
-		delivery?: "queue" | "steer",
-	) => Promise<unknown>
+	(taskId: string, prompt: string, mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<unknown>
 >;
 type StopTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
 type AbortTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
@@ -180,7 +174,6 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 				prompt: string,
 				mode?: RuntimeTaskSessionMode,
 				images?: RuntimeTaskImage[],
-				delivery?: "queue" | "steer",
 			): Promise<unknown> {
 				if (mode) {
 					const lastStartRequest = lastStartRequestByTaskId.get(taskId);
@@ -190,9 +183,6 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 							mode,
 						});
 					}
-				}
-				if (delivery) {
-					return await sendTaskSessionInputMock(taskId, prompt, mode, images, delivery);
 				}
 				return await sendTaskSessionInputMock(taskId, prompt, mode, images);
 			},
@@ -208,8 +198,8 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 				clearTaskSessionBinding(taskId);
 			},
 			async abortTaskSession(taskId: string): Promise<void> {
+				// Matches the real runtime: aborting a turn keeps the SDK session bound.
 				await abortTaskSessionMock(taskId);
-				clearTaskSessionBinding(taskId);
 			},
 			async clearTaskSessions(taskId: string): Promise<void> {
 				await clearTaskSessionsMock(taskId);
@@ -367,15 +357,18 @@ describe("InMemoryClineTaskSessionService", () => {
 		turnCheckpointMocks.deleteTaskTurnCheckpointRef.mockResolvedValue(undefined);
 	});
 
-	function createTrackedService(): TaskSessionServiceHarness {
+	function createTrackedService(options: { turnInterruptSettleTimeoutMs?: number } = {}): TaskSessionServiceHarness {
 		const runtime = createFakeClineSessionRuntime();
 		const runtimeSetup = createFakeRuntimeSetup();
 		// Keep this suite fully in-process. Earlier Node 22 GitHub runner hangs
 		// came from the real SDK session runtime booting a live child process
 		// before Vitest could report a single test result from this file.
 		const service = createInMemoryClineTaskSessionService({
-			createSessionRuntime: (options) => runtime.createRuntime(options),
+			createSessionRuntime: (runtimeOptions) => runtime.createRuntime(runtimeOptions),
 			createRuntimeSetup: vi.fn(async (_workspacePath: string) => runtimeSetup.setup),
+			// Interrupt awaits in this suite settle through emitted events, except where a
+			// test deliberately exercises the timeout path.
+			turnInterruptSettleTimeoutMs: options.turnInterruptSettleTimeoutMs ?? 20,
 		});
 		services.push(service);
 		return {
@@ -785,24 +778,56 @@ describe("InMemoryClineTaskSessionService", () => {
 		]);
 
 		await vi.waitFor(() => {
-			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
-				"task-1",
-				"resolved:Continue",
-				"act",
-				[
-					{
-						id: "img-1",
-						data: "abc123",
-						mimeType: "image/png",
-					},
-				],
-				"queue",
-			);
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith("task-1", "resolved:Continue", "act", [
+				{
+					id: "img-1",
+					data: "abc123",
+					mimeType: "image/png",
+				},
+			]);
 		});
 	});
 
-	it("queues follow-up chat input while the agent is still running", async () => {
-		const { service, runtime } = createTrackedService();
+	it("interrupts the running turn before delivering a reply typed mid-turn", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		const sendPromise = service.sendTaskSessionInput("task-1", "One more thing");
+
+		await vi.waitFor(() => {
+			expect(runtime.abortTaskSessionMock).toHaveBeenCalledWith("task-1");
+		});
+		// The SDK drops prompts that arrive while a session is still aborting, so the reply
+		// must wait for the interrupted turn to report back.
+		expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
+
+		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+
+		const nextSummary = await sendPromise;
+		expect(nextSummary?.state).toBe("running");
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
+				"task-1",
+				"resolved:One more thing",
+				"act",
+				undefined,
+			);
+		});
+		expect(runtime.getTaskSessionId("task-1")).toBe(sessionId);
+		expect(service.listMessages("task-1").map((message) => message.content)).toContain("One more thing");
+	});
+
+	it("still delivers the reply when the interrupted turn never reports back", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5 });
 
 		await service.startTaskSession({
 			taskId: "task-1",
@@ -816,18 +841,15 @@ describe("InMemoryClineTaskSessionService", () => {
 		const nextSummary = await service.sendTaskSessionInput("task-1", "One more thing");
 
 		expect(nextSummary?.state).toBe("running");
+		expect(runtime.abortTaskSessionMock).toHaveBeenCalledWith("task-1");
 		await vi.waitFor(() => {
 			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
 				"task-1",
 				"resolved:One more thing",
 				"act",
 				undefined,
-				"queue",
 			);
 		});
-		expect(service.listMessages("task-1").some((message) => message.content.includes("Cline SDK send failed"))).toBe(
-			false,
-		);
 	});
 
 	it("reuses the current task mode when follow-up input does not provide a mode override", async () => {
@@ -850,7 +872,6 @@ describe("InMemoryClineTaskSessionService", () => {
 				"resolved:Continue",
 				"plan",
 				undefined,
-				"queue",
 			);
 		});
 		expect(service.getSummary("task-1")?.mode).toBe("plan");
@@ -905,7 +926,6 @@ describe("InMemoryClineTaskSessionService", () => {
 				"resolved:Switch mode",
 				"plan",
 				undefined,
-				"queue",
 			);
 			expect(runtime.sendTaskSessionInputMock).toHaveBeenNthCalledWith(
 				2,
@@ -913,7 +933,6 @@ describe("InMemoryClineTaskSessionService", () => {
 				"resolved:Keep going",
 				"plan",
 				undefined,
-				"queue",
 			);
 		});
 		expect(service.getSummary("task-1")?.mode).toBe("plan");
@@ -940,19 +959,13 @@ describe("InMemoryClineTaskSessionService", () => {
 		]);
 
 		await vi.waitFor(() => {
-			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
-				"task-1",
-				"resolved:",
-				"act",
-				[
-					{
-						id: "img-1",
-						data: "abc123",
-						mimeType: "image/png",
-					},
-				],
-				"queue",
-			);
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith("task-1", "resolved:", "act", [
+				{
+					id: "img-1",
+					data: "abc123",
+					mimeType: "image/png",
+				},
+			]);
 		});
 	});
 
@@ -1115,6 +1128,7 @@ describe("InMemoryClineTaskSessionService", () => {
 		const service = createInMemoryClineTaskSessionService({
 			createSessionRuntime: (options) => runtime.createRuntime(options),
 			createRuntimeSetup: createRuntimeSetupMock,
+			turnInterruptSettleTimeoutMs: 20,
 		});
 		services.push(service);
 
@@ -1133,7 +1147,6 @@ describe("InMemoryClineTaskSessionService", () => {
 				"workflow:/continue",
 				"act",
 				undefined,
-				"queue",
 			);
 		});
 	});

@@ -10,6 +10,12 @@ import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { getRuntimeHomePath, getTaskWorktreesHomePath, loadWorkspaceContext } from "../state/workspace-state";
 import { getGitCommandErrorMessage, getGitStdout, readGitHeadInfo, runGit } from "./git-utils";
 import { getWorkspaceFolderLabelForWorktreePath, normalizeTaskIdForWorktreePath } from "./task-worktree-path";
+import {
+	deleteTaskWorktreeState,
+	readTaskWorktreeState,
+	refreshTaskWorktreeState,
+	saveTaskWorktreeState,
+} from "./task-worktree-state";
 import { listTurbopackNodeModulesSymlinkSkipPaths } from "./task-worktree-turbopack";
 
 const KANBAN_MANAGED_EXCLUDE_BLOCK_START = "# kanban-managed-symlinked-ignored-paths:start";
@@ -194,7 +200,11 @@ async function listUntrackedPaths(worktreePath: string): Promise<string[]> {
 		.filter((path) => path.length > 0);
 }
 
-async function captureTaskPatch(options: { repoPath: string; taskId: string; worktreePath: string }): Promise<void> {
+async function captureTaskPatch(options: {
+	repoPath: string;
+	taskId: string;
+	worktreePath: string;
+}): Promise<{ headCommit: string; patchWritten: boolean }> {
 	const headCommit = await getGitStdout(["rev-parse", "--verify", "HEAD"], options.worktreePath);
 
 	const trackedResult = await runGit(options.worktreePath, ["diff", "--binary", "HEAD", "--"], { trimStdout: false });
@@ -221,7 +231,7 @@ async function captureTaskPatch(options: { repoPath: string; taskId: string; wor
 
 	await deleteTaskPatchFiles(options.taskId);
 	if (patchChunks.length === 0) {
-		return;
+		return { headCommit, patchWritten: false };
 	}
 
 	const patchesRootPath = getTrashedTaskPatchesRootPath();
@@ -231,10 +241,114 @@ async function captureTaskPatch(options: { repoPath: string; taskId: string; wor
 		`${normalizeTaskIdForWorktreePath(options.taskId)}.${headCommit}${TASK_PATCH_FILE_SUFFIX}`,
 	);
 	await lockedFileSystem.writeTextFileAtomic(patchPath, patchChunks.join(""));
+	return { headCommit, patchWritten: true };
 }
 
 async function applyTaskPatch(patchPath: string, worktreePath: string): Promise<void> {
 	await getGitStdout(["apply", "--binary", "--whitespace=nowarn", patchPath], worktreePath);
+}
+
+/**
+ * Persist everything needed to rebuild a task worktree exactly as it is now.
+ *
+ * The patch only carries *dirty* working-tree changes, so the worktree HEAD commit is
+ * recorded separately. Without it, rebuilding a clean worktree rewinds it to the task
+ * base ref and silently drops the task's own commits.
+ */
+async function preserveTaskWorktreeState(options: {
+	repoPath: string;
+	taskId: string;
+	baseRef: string;
+	worktreePath: string;
+}): Promise<{ headCommit: string | null; patchSaved: boolean; headSaved: boolean }> {
+	let headCommit: string | null = null;
+	let patchSaved = false;
+	try {
+		const captured = await captureTaskPatch({
+			repoPath: options.repoPath,
+			taskId: options.taskId,
+			worktreePath: options.worktreePath,
+		});
+		headCommit = captured.headCommit;
+		patchSaved = captured.patchWritten;
+	} catch {
+		headCommit = await tryRunGit(options.worktreePath, ["rev-parse", "--verify", "HEAD"]);
+	}
+
+	let headSaved = false;
+	if (headCommit) {
+		try {
+			await saveTaskWorktreeState({
+				taskId: options.taskId,
+				baseRef: options.baseRef,
+				headCommit,
+			});
+			headSaved = true;
+		} catch {
+			headSaved = false;
+		}
+	}
+
+	return { headCommit, patchSaved, headSaved };
+}
+
+type TaskWorktreeProbe =
+	| { state: "ready"; headCommit: string }
+	| { state: "missing" }
+	| { state: "broken"; message: string }
+	| { state: "unavailable"; message: string };
+
+/**
+ * Classify a failed `git rev-parse HEAD` probe inside a task worktree.
+ *
+ * Only errors that prove the directory is not a usable worktree may trigger a rebuild.
+ * Anything else (git could not run, permissions, transient exec failures) must leave the
+ * directory untouched, otherwise one transient git hiccup force-removes a healthy
+ * worktree full of uncommitted task work.
+ */
+export function isRebuildableWorktreeProbeError(message: string): boolean {
+	const normalizedMessage = message.trim().toLowerCase();
+	if (!normalizedMessage) {
+		return false;
+	}
+	return (
+		normalizedMessage.includes("not a git repository") ||
+		normalizedMessage.includes("not a working tree") ||
+		normalizedMessage.includes("must be run in a work tree") ||
+		// A worktree with an unborn HEAD has no task work to lose.
+		normalizedMessage.includes("needed a single revision")
+	);
+}
+
+async function probeTaskWorktree(worktreePath: string): Promise<TaskWorktreeProbe> {
+	if (!(await pathExists(worktreePath))) {
+		return { state: "missing" };
+	}
+	const result = await runGit(worktreePath, ["rev-parse", "--verify", "HEAD"]);
+	if (result.ok && result.stdout) {
+		return { state: "ready", headCommit: result.stdout };
+	}
+	const message = result.output || result.error || "git rev-parse --verify HEAD failed";
+	if (isRebuildableWorktreeProbeError(message)) {
+		return { state: "broken", message };
+	}
+	return { state: "unavailable", message };
+}
+
+function buildWorktreeProbeUnavailableError(worktreePath: string, message: string): string {
+	return `Could not inspect the task worktree at "${worktreePath}", so Kanban left it untouched. ${message}`;
+}
+
+/**
+ * Best-effort bookkeeping: remember the head commit of a healthy worktree so a later
+ * rebuild can restore it even if the directory is removed without a Kanban delete.
+ */
+async function rememberHealthyWorktreeHead(taskId: string, baseRef: string, headCommit: string): Promise<void> {
+	try {
+		await refreshTaskWorktreeState({ taskId, baseRef, headCommit });
+	} catch {
+		// Bookkeeping only; never fail an ensure because the record could not be written.
+	}
 }
 
 function shouldSkipSymlink(relativePath: string): boolean {
@@ -443,34 +557,55 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 		const context = await loadWorkspaceContext(options.cwd);
 		const taskId = normalizeTaskIdForWorktreePath(options.taskId);
 		const worktreePath = getTaskWorktreePath(context.repoPath, taskId);
-		// Investigation note: ensure is called on every task start. The previous implementation
-		// compared the worktree HEAD to the latest baseRef commit and recreated the worktree
-		// when the base branch advanced, which could destroy valid task progress. Existing
-		// worktrees are now treated as authoritative and only missing worktrees are created.
-		const existingResult = await runGit(worktreePath, ["rev-parse", "HEAD"]);
-		if (existingResult.ok && existingResult.stdout) {
+		const requestedBaseRef = options.baseRef.trim();
+
+		// Ensure is called on every task start. Existing worktrees are authoritative: the
+		// worktree HEAD is never compared to the base ref, so a base branch advancing can
+		// not discard task progress. Only a missing or structurally broken directory is
+		// (re)built, and a broken one is preserved before it is touched.
+		const probe = await probeTaskWorktree(worktreePath);
+		if (probe.state === "ready") {
+			await rememberHealthyWorktreeHead(taskId, requestedBaseRef, probe.headCommit);
 			await syncIgnoredPathsIntoWorktree(context.repoPath, worktreePath);
 			return {
 				ok: true,
 				path: worktreePath,
-				baseRef: options.baseRef.trim(),
-				baseCommit: existingResult.stdout,
+				baseRef: requestedBaseRef,
+				baseCommit: probe.headCommit,
+			};
+		}
+		if (probe.state === "unavailable") {
+			return {
+				ok: false,
+				path: null,
+				baseRef: requestedBaseRef,
+				baseCommit: null,
+				error: buildWorktreeProbeUnavailableError(worktreePath, probe.message),
 			};
 		}
 
 		return await withTaskWorktreeSetupLock(context.repoPath, async () => {
-			const lockedExistingCommit = await tryRunGit(worktreePath, ["rev-parse", "HEAD"]);
-			if (lockedExistingCommit) {
+			const lockedProbe = await probeTaskWorktree(worktreePath);
+			if (lockedProbe.state === "ready") {
+				await rememberHealthyWorktreeHead(taskId, requestedBaseRef, lockedProbe.headCommit);
 				await syncIgnoredPathsIntoWorktree(context.repoPath, worktreePath);
 				return {
 					ok: true,
 					path: worktreePath,
-					baseRef: options.baseRef.trim(),
-					baseCommit: lockedExistingCommit,
+					baseRef: requestedBaseRef,
+					baseCommit: lockedProbe.headCommit,
+				};
+			}
+			if (lockedProbe.state === "unavailable") {
+				return {
+					ok: false,
+					path: null,
+					baseRef: requestedBaseRef,
+					baseCommit: null,
+					error: buildWorktreeProbeUnavailableError(worktreePath, lockedProbe.message),
 				};
 			}
 
-			const requestedBaseRef = options.baseRef.trim();
 			if (!requestedBaseRef) {
 				return {
 					ok: false,
@@ -500,13 +635,25 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 			}
 			const requestedBaseCommit = baseRefResult.stdout;
 
-			const storedPatch = await findTaskPatch(taskId);
-			let baseCommit = storedPatch?.commit ?? requestedBaseCommit;
-			let warning: string | undefined;
-
-			if (await pathExists(worktreePath)) {
+			let rebuiltBrokenWorktree = false;
+			let rebuiltWithSavedChanges = false;
+			if (lockedProbe.state === "broken") {
+				const preserved = await preserveTaskWorktreeState({
+					repoPath: context.repoPath,
+					taskId,
+					baseRef: requestedBaseRef,
+					worktreePath,
+				});
 				await removeTaskWorktreeInternal(context.repoPath, worktreePath);
+				rebuiltBrokenWorktree = true;
+				rebuiltWithSavedChanges = preserved.patchSaved;
 			}
+
+			const storedPatch = await findTaskPatch(taskId);
+			const storedState = storedPatch ? null : await readTaskWorktreeState(taskId);
+			let baseCommit = storedPatch?.commit ?? storedState?.headCommit ?? requestedBaseCommit;
+			const restoringSavedTaskState = baseCommit !== requestedBaseCommit;
+			let warning: string | undefined;
 
 			// Clean up stale worktree registrations that can linger when git
 			// worktree remove fails or the process is interrupted. Without this,
@@ -516,7 +663,7 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 			await mkdir(dirname(worktreePath), { recursive: true });
 			const addResult = await runGit(context.repoPath, ["worktree", "add", "--detach", worktreePath, baseCommit]);
 			if (!addResult.ok) {
-				if (!storedPatch) {
+				if (!storedPatch && !storedState) {
 					return {
 						ok: false,
 						path: null,
@@ -528,7 +675,7 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 
 				baseCommit = requestedBaseCommit;
 				warning =
-					"Could not restore the saved task patch onto its original commit. Started from the task base ref instead.";
+					"Could not restore the saved task state onto its original commit. Started from the task base ref instead.";
 				await getGitStdout(["worktree", "add", "--detach", worktreePath, baseCommit], context.repoPath);
 			}
 			await prepareNewTaskWorktree(context.repoPath, worktreePath);
@@ -539,6 +686,15 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 					await rm(storedPatch.path, { force: true });
 				} catch (error) {
 					warning = `Saved task changes could not be reapplied automatically. ${getGitCommandErrorMessage(error)}`;
+				}
+			}
+			if (!warning) {
+				if (rebuiltBrokenWorktree) {
+					warning = restoringSavedTaskState
+						? `Kanban rebuilt the task worktree at "${worktreePath}" because it was no longer a valid git worktree. Restored it at the last saved commit ${baseCommit}${rebuiltWithSavedChanges ? " with its saved uncommitted changes" : ""}.`
+						: `Kanban rebuilt the task worktree at "${worktreePath}" because it was no longer a valid git worktree. Its previous HEAD and uncommitted changes could not be recovered.`;
+				} else if (restoringSavedTaskState) {
+					warning = `Restored the task worktree at its last saved commit ${baseCommit}.`;
 				}
 			}
 
@@ -572,6 +728,7 @@ export async function deleteTaskWorktree(options: {
 		const worktreePath = getTaskWorktreePath(options.repoPath, taskId);
 		if (!(await pathExists(worktreePath))) {
 			await deleteTaskPatchFiles(taskId);
+			await deleteTaskWorktreeState(taskId);
 			await pruneEmptyParents(rootPath, dirname(worktreePath));
 			return {
 				ok: true,
@@ -579,16 +736,16 @@ export async function deleteTaskWorktree(options: {
 			};
 		}
 
-		try {
-			await captureTaskPatch({
-				repoPath: options.repoPath,
-				taskId,
-				worktreePath,
-			});
-		} catch {
-			// Patch capture is best-effort. A corrupted or partially-created
-			// worktree (e.g. plain directory, no git init) should still be removed.
-		}
+		// Preservation is best-effort: a corrupted or partially-created worktree
+		// (e.g. plain directory, no git init) should still be removed, but the head
+		// commit is always recorded when it can be resolved so a later rebuild does
+		// not rewind the worktree to the task base ref.
+		await preserveTaskWorktreeState({
+			repoPath: options.repoPath,
+			taskId,
+			baseRef: "",
+			worktreePath,
+		});
 		const removed = await removeTaskWorktreeInternal(options.repoPath, worktreePath);
 		await pruneEmptyParents(rootPath, dirname(worktreePath));
 

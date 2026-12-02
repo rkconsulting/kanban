@@ -435,7 +435,8 @@ describe("InMemoryClineSessionRuntime", () => {
 		);
 	});
 
-	it("forwards queued delivery when sending follow-up input", async () => {
+	it("keeps the live binding after the SDK ends a turn and reuses that session", async () => {
+		let subscribedListener: ((event: unknown) => void) | null = null;
 		const fakeHost = {
 			start: vi.fn(async (input: { config?: { sessionId?: string } }) => ({
 				sessionId: input.config?.sessionId ?? "session-1",
@@ -449,7 +450,10 @@ describe("InMemoryClineSessionRuntime", () => {
 			get: vi.fn(async () => undefined),
 			list: vi.fn(async () => []),
 			readMessages: vi.fn(async () => []),
-			subscribe: vi.fn(() => () => {}),
+			subscribe: vi.fn((listener: (event: unknown) => void) => {
+				subscribedListener = listener;
+				return () => {};
+			}),
 		};
 
 		const runtime = createInMemoryClineSessionRuntime({
@@ -466,13 +470,27 @@ describe("InMemoryClineSessionRuntime", () => {
 			systemPrompt: "You are a helpful coding assistant.",
 		});
 
-		await runtime.sendTaskSessionInput("task-1", "Queue this", undefined, undefined, "queue");
+		const liveSessionId = runtime.getTaskSessionId("task-1");
+		if (!subscribedListener) {
+			throw new Error("Expected runtime to subscribe to host events.");
+		}
+		// Interactive sessions emit `ended` at the end of every turn, not when the session dies.
+		(subscribedListener as (event: unknown) => void)({
+			type: "ended",
+			payload: {
+				sessionId: liveSessionId,
+				reason: "stop",
+				ts: Date.now(),
+			},
+		});
 
+		await runtime.sendTaskSessionInput("task-1", "Follow up");
+
+		expect(runtime.getTaskSessionId("task-1")).toBe(liveSessionId);
 		expect(fakeHost.send).toHaveBeenCalledWith({
-			sessionId: expect.stringMatching(/^task-1-/),
-			prompt: "Queue this",
+			sessionId: liveSessionId,
+			prompt: "Follow up",
 			userImages: undefined,
-			delivery: "queue",
 		});
 	});
 
@@ -598,9 +616,7 @@ describe("InMemoryClineSessionRuntime", () => {
 		expect(runtime.getTaskSessionId("task-1")).toBeNull();
 	});
 
-	it("clears the live task binding after the SDK emits ended", async () => {
-		let subscribedListener: ((event: unknown) => void) | null = null;
-
+	it("keeps the live task binding when an agent turn is aborted", async () => {
 		const fakeHost = {
 			start: vi.fn(async (input: { config?: { sessionId?: string } }) => ({
 				sessionId: input.config?.sessionId ?? "session-1",
@@ -614,10 +630,50 @@ describe("InMemoryClineSessionRuntime", () => {
 			get: vi.fn(async () => undefined),
 			list: vi.fn(async () => []),
 			readMessages: vi.fn(async () => []),
-			subscribe: vi.fn((listener: (event: unknown) => void) => {
-				subscribedListener = listener;
-				return () => {};
-			}),
+			subscribe: vi.fn(() => () => {}),
+		};
+
+		const runtime = createInMemoryClineSessionRuntime({
+			createSessionHost: async () => fakeHost,
+			createMcpRuntimeService: createNoopMcpRuntimeService,
+		});
+
+		await runtime.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+			providerId: "anthropic",
+			modelId: "claude-sonnet-4-6",
+			systemPrompt: "You are a helpful coding assistant.",
+		});
+		const liveSessionId = runtime.getTaskSessionId("task-1");
+
+		await runtime.abortTaskSession("task-1");
+
+		// Abort only ends the run; the SDK keeps the session so the reply can continue on it.
+		expect(fakeHost.abort).toHaveBeenCalledWith(liveSessionId);
+		expect(runtime.getTaskSessionId("task-1")).toBe(liveSessionId);
+	});
+
+	it("clears the live task binding when a send finds the session gone", async () => {
+		const fakeHost = {
+			start: vi.fn(async (input: { config?: { sessionId?: string } }) => ({
+				sessionId: input.config?.sessionId ?? "session-1",
+				result: {},
+			})),
+			send: vi
+				.fn<() => Promise<unknown>>()
+				// The initial turn runs; the follow-up send discovers the session is gone.
+				.mockResolvedValueOnce(undefined)
+				.mockRejectedValue(new Error("session not found: task-1-abc")),
+			stop: vi.fn(async () => {}),
+			abort: vi.fn(async () => {}),
+			delete: vi.fn(async () => true),
+			dispose: vi.fn(async () => {}),
+			get: vi.fn(async () => undefined),
+			list: vi.fn(async () => []),
+			readMessages: vi.fn(async () => []),
+			subscribe: vi.fn(() => () => {}),
 		};
 
 		const runtime = createInMemoryClineSessionRuntime({
@@ -634,21 +690,7 @@ describe("InMemoryClineSessionRuntime", () => {
 			systemPrompt: "You are a helpful coding assistant.",
 		});
 
-		expect(runtime.getTaskSessionId("task-1")).toBeTruthy();
-
-		if (!subscribedListener) {
-			throw new Error("Expected runtime to subscribe to host events.");
-		}
-
-		const liveSessionId = runtime.getTaskSessionId("task-1");
-		(subscribedListener as (event: unknown) => void)({
-			type: "ended",
-			payload: {
-				sessionId: liveSessionId,
-				reason: "error",
-				ts: Date.now(),
-			},
-		});
+		await expect(runtime.sendTaskSessionInput("task-1", "Continue")).rejects.toThrow("session not found: task-1-abc");
 
 		expect(runtime.getTaskSessionId("task-1")).toBeNull();
 	});

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -438,6 +438,132 @@ describe.sequential("task-worktree integration", () => {
 
 				expect(restored.warning).toContain("Saved task changes could not be reapplied automatically.");
 				expect(runGit(restored.path, ["rev-parse", "HEAD"])).toBe(createdCommit);
+			} finally {
+				cleanup();
+			}
+		});
+	});
+
+	it("keeps a committed task worktree at its own commit across delete and rebuild", async () => {
+		await withTemporaryHome(async () => {
+			const { path: sandboxRoot, cleanup } = createTempDir("kanban-task-worktree-head-");
+			try {
+				const repoPath = join(sandboxRoot, "repo");
+				mkdirSync(repoPath, { recursive: true });
+
+				runGit(repoPath, ["init"]);
+				runGit(repoPath, ["config", "user.name", "Kanban Test"]);
+				runGit(repoPath, ["config", "user.email", "kanban-test@example.com"]);
+
+				writeFileSync(join(repoPath, "README.md"), "hello\n", "utf8");
+				runGit(repoPath, ["add", "README.md"]);
+				runGit(repoPath, ["commit", "-m", "init"]);
+
+				const taskId = `task-head-${Date.now()}`;
+				const ensured = await ensureTaskWorktreeIfDoesntExist({
+					cwd: repoPath,
+					taskId,
+					baseRef: "HEAD",
+				});
+				expect(ensured.ok).toBe(true);
+				if (!ensured.ok || !ensured.path) {
+					throw new Error("Task worktree was not created");
+				}
+
+				// Agent committed its work in the worktree but left the tree clean (no push, no dirty diff).
+				writeFileSync(join(ensured.path, "feature.txt"), "task work\n", "utf8");
+				runGit(ensured.path, ["add", "feature.txt"]);
+				runGit(ensured.path, ["commit", "-m", "task commit"]);
+				const taskCommit = runGit(ensured.path, ["rev-parse", "HEAD"]);
+
+				const deleted = await deleteTaskWorktree({ repoPath, taskId });
+				expect(deleted.ok).toBe(true);
+				expect(deleted.removed).toBe(true);
+
+				// Advance the base branch: a rebuild from the base ref would visibly rewind the worktree.
+				writeFileSync(join(repoPath, "README.md"), "hello again\n", "utf8");
+				runGit(repoPath, ["add", "README.md"]);
+				runGit(repoPath, ["commit", "-m", "advance"]);
+				expect(runGit(repoPath, ["rev-parse", "HEAD"])).not.toBe(taskCommit);
+
+				const rebuilt = await ensureTaskWorktreeIfDoesntExist({
+					cwd: repoPath,
+					taskId,
+					baseRef: "HEAD",
+				});
+				expect(rebuilt.ok).toBe(true);
+				if (!rebuilt.ok || !rebuilt.path) {
+					throw new Error("Task worktree was not rebuilt");
+				}
+
+				expect(rebuilt.baseCommit).toBe(taskCommit);
+				expect(runGit(rebuilt.path, ["rev-parse", "HEAD"])).toBe(taskCommit);
+				expect(readFileSync(join(rebuilt.path, "feature.txt"), "utf8")).toBe("task work\n");
+				expect(rebuilt.warning).toContain("last saved commit");
+			} finally {
+				cleanup();
+			}
+		});
+	});
+
+	it("rebuilds a corrupted worktree directory from its saved commit and warns", async () => {
+		await withTemporaryHome(async () => {
+			const { path: sandboxRoot, cleanup } = createTempDir("kanban-task-worktree-corrupt-");
+			try {
+				const repoPath = join(sandboxRoot, "repo");
+				mkdirSync(repoPath, { recursive: true });
+
+				runGit(repoPath, ["init"]);
+				runGit(repoPath, ["config", "user.name", "Kanban Test"]);
+				runGit(repoPath, ["config", "user.email", "kanban-test@example.com"]);
+
+				writeFileSync(join(repoPath, "README.md"), "hello\n", "utf8");
+				runGit(repoPath, ["add", "README.md"]);
+				runGit(repoPath, ["commit", "-m", "init"]);
+
+				const taskId = `task-corrupt-${Date.now()}`;
+				const ensured = await ensureTaskWorktreeIfDoesntExist({
+					cwd: repoPath,
+					taskId,
+					baseRef: "HEAD",
+				});
+				expect(ensured.ok).toBe(true);
+				if (!ensured.ok || !ensured.path) {
+					throw new Error("Task worktree was not created");
+				}
+
+				writeFileSync(join(ensured.path, "feature.txt"), "task work\n", "utf8");
+				runGit(ensured.path, ["add", "feature.txt"]);
+				runGit(ensured.path, ["commit", "-m", "task commit"]);
+				const taskCommit = runGit(ensured.path, ["rev-parse", "HEAD"]);
+
+				// Ensure runs on every task start, so this records the commit the agent just made.
+				const healthy = await ensureTaskWorktreeIfDoesntExist({
+					cwd: repoPath,
+					taskId,
+					baseRef: "HEAD",
+				});
+				expect(healthy.ok).toBe(true);
+
+				// Simulate an externally corrupted worktree: the directory survives, its .git link does not.
+				rmSync(join(ensured.path, ".git"), { force: true });
+				writeFileSync(join(ensured.path, "notes.txt"), "untracked\n", "utf8");
+
+				const rebuilt = await ensureTaskWorktreeIfDoesntExist({
+					cwd: repoPath,
+					taskId,
+					baseRef: "HEAD",
+				});
+				expect(rebuilt.ok).toBe(true);
+				if (!rebuilt.ok || !rebuilt.path) {
+					throw new Error("Corrupted task worktree was not rebuilt");
+				}
+
+				expect(rebuilt.baseCommit).toBe(taskCommit);
+				expect(rebuilt.warning).toContain("rebuilt the task worktree");
+				expect(runGit(rebuilt.path, ["rev-parse", "HEAD"])).toBe(taskCommit);
+				expect(existsSync(join(rebuilt.path, ".git"))).toBe(true);
+				expect(readFileSync(join(rebuilt.path, "feature.txt"), "utf8")).toBe("task work\n");
 			} finally {
 				cleanup();
 			}

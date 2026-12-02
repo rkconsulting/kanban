@@ -52,7 +52,11 @@ vi.mock("../../src/workspace/task-worktree-path.js", () => ({
 	normalizeTaskIdForWorktreePath: taskWorktreePathMocks.normalizeTaskIdForWorktreePath,
 }));
 
-import { ensureTaskWorktreeIfDoesntExist, removeTaskWorktreeSetupLock } from "../../src/workspace/task-worktree";
+import {
+	ensureTaskWorktreeIfDoesntExist,
+	isRebuildableWorktreeProbeError,
+	removeTaskWorktreeSetupLock,
+} from "../../src/workspace/task-worktree";
 
 type ExecFileOptions = {
 	cwd?: string;
@@ -273,6 +277,29 @@ describe.sequential("task-worktree serialization", () => {
 			expect(maxConcurrentSubmoduleUpdates).toBe(1);
 		} finally {
 			cleanup();
+		}
+	});
+
+	it("only rebuilds a worktree when the probe failure proves it is unusable", () => {
+		const rebuildable = [
+			"fatal: not a git repository (or any of the parent directories): .git",
+			"fatal: not a git repository: /repo/.git/worktrees/kanban1",
+			"fatal: this operation must be run in a work tree",
+			"fatal: Needed a single revision",
+		];
+		for (const message of rebuildable) {
+			expect(isRebuildableWorktreeProbeError(message), message).toBe(true);
+		}
+
+		const notRebuildable = [
+			"",
+			"fatal: unable to create '/repo/.git/index.lock': File exists.",
+			"error: cannot spawn git: No such file or directory",
+			"fatal: unable to read tree 0f1e2d3c",
+			"warning: ignoring broken ref refs/heads/main",
+		];
+		for (const message of notRebuildable) {
+			expect(isRebuildableWorktreeProbeError(message), message).toBe(false);
 		}
 	});
 
