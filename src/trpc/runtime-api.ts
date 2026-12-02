@@ -298,8 +298,8 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				if (body.resumeFromTrash) {
 					deps.broadcastTaskChatCleared?.(workspaceScope.workspaceId, body.taskId);
 				}
-				// Every task turn closes with a KANBAN_STATUS line so auto-continue can tell
-				// "finished" apart from "out of turn".
+				// Every task prompt opens with the task status protocol block so auto-continue can
+				// tell "finished" apart from "out of turn"; the user's own request stays last.
 				const taskPrompt = resolveTaskSessionPrompt({ taskId: body.taskId, prompt: body.prompt });
 				const requestedClineTaskMode = body.mode ?? "act";
 				const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);

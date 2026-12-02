@@ -13,6 +13,7 @@ import type {
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { resolveProjectMemoryInjection } from "../memory/project-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
+import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
@@ -186,18 +187,6 @@ function formatStartWarnings(warnings: readonly string[] | undefined): string | 
 	return `${normalized[0]} (+${normalized.length - 1} more MCP warning${normalized.length === 2 ? "" : "s"})`;
 }
 
-function buildClineStartPrompt(prompt: string, startInPlanMode?: boolean): string {
-	if (!startInPlanMode) {
-		return prompt;
-	}
-	const trimmedPrompt = prompt.trim();
-	return [
-		"First, inspect the codebase and produce a clear implementation plan only.",
-		"Do not modify files, do not use write tools, and do not implement anything yet.",
-		"After you present the plan, ask for approval before making changes.",
-		trimmedPrompt ? `\n\nTask:\n${trimmedPrompt}` : " Ask the user what they want planned if the task is unclear.",
-	].join(" ");
-}
 export class InMemoryClineTaskSessionService implements ClineTaskSessionService {
 	private readonly pendingTurnCancelTaskIds = new Set<string>();
 	/**
@@ -530,7 +519,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			try {
 				const runtimeSetup = await this.ensureRuntimeSetup(request.cwd);
 				const runtimePrompt = runtimeSetup.resolvePrompt(
-					buildClineStartPrompt(request.prompt, request.startInPlanMode),
+					request.startInPlanMode ? buildPlanModePrompt(request.prompt) : request.prompt,
 				);
 				let systemPrompt =
 					request.systemPrompt?.trim() ||

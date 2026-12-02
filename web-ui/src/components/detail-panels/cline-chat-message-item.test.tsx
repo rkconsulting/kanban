@@ -1,3 +1,5 @@
+import { buildPlanModePrompt } from "@runtime-plan-mode-prompt";
+import { renderTaskStatusProtocol } from "@runtime-task-status-marker";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -58,5 +60,30 @@ describe("ClineChatMessageItem", () => {
 		);
 
 		expect(container.textContent).toContain("KANBAN_STATUS: complete");
+	});
+
+	it("shows only the user's request in a task prompt", async () => {
+		await renderMessage(
+			createMessage({ role: "user", content: `${renderTaskStatusProtocol()}\n\nShip the endpoint.` }),
+		);
+
+		expect(container.textContent).toBe("Ship the endpoint.");
+	});
+
+	it("hides the plan-mode preamble of a resumed task prompt", async () => {
+		await renderMessage(
+			createMessage({
+				role: "user",
+				content: buildPlanModePrompt(`${renderTaskStatusProtocol()}\n\nShip the endpoint.`),
+			}),
+		);
+
+		expect(container.textContent).toBe("Ship the endpoint.");
+	});
+
+	it("keeps a plain user message untouched", async () => {
+		await renderMessage(createMessage({ role: "user", content: "Ship the endpoint." }));
+
+		expect(container.textContent).toBe("Ship the endpoint.");
 	});
 });

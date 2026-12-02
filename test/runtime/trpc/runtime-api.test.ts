@@ -1121,6 +1121,12 @@ describe("createRuntimeApi startTaskSession", () => {
 				prompt: expect.stringContaining("Investigate startup freeze"),
 			}),
 		);
+		// The protocol block is a preamble: the user's own request is the last thing the agent reads.
+		expect(terminalManager.startTaskSession).toHaveBeenCalledWith(
+			expect.objectContaining({
+				prompt: expect.stringMatching(/# Task status protocol[\s\S]*Investigate startup freeze$/u),
+			}),
+		);
 	});
 
 	it("forwards task images to CLI task sessions", async () => {

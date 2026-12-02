@@ -1,61 +1,62 @@
 import { describe, expect, it } from "vitest";
 
 import {
-	appendTaskStatusCloser,
-	hasTaskStatusCloser,
+	hasTaskStatusProtocol,
 	parseGitStatusMarker,
 	parseTaskStatusMarker,
-	renderTaskStatusCloser,
+	prependTaskStatusProtocol,
+	renderTaskStatusProtocol,
 	resolveTaskSessionPrompt,
 	stripTaskStatusMarkers,
+	stripTaskStatusProtocol,
 } from "../../../src/auto-continue/task-status-marker";
 
-describe("renderTaskStatusCloser", () => {
+describe("renderTaskStatusProtocol", () => {
 	it("documents the marker and every status word", () => {
-		const closer = renderTaskStatusCloser();
-		expect(closer).toContain("# Task status protocol");
-		expect(closer).toContain("KANBAN_STATUS: complete");
-		expect(closer).toContain("`partial`");
-		expect(closer).toContain("`blocked`");
+		const protocol = renderTaskStatusProtocol();
+		expect(protocol).toContain("# Task status protocol");
+		expect(protocol).toContain("KANBAN_STATUS: complete");
+		expect(protocol).toContain("`partial`");
+		expect(protocol).toContain("`blocked`");
 	});
 
 	it("documents the publication marker and every git status word", () => {
-		const closer = renderTaskStatusCloser();
-		expect(closer).toContain("GIT_STATUS: pushed");
-		expect(closer).toContain("`uncommitted`");
-		expect(closer).toContain("`committed`");
-		expect(closer).toContain("`pushed`");
+		const protocol = renderTaskStatusProtocol();
+		expect(protocol).toContain("GIT_STATUS: pushed");
+		expect(protocol).toContain("`uncommitted`");
+		expect(protocol).toContain("`committed`");
+		expect(protocol).toContain("`pushed`");
 	});
 });
 
-describe("appendTaskStatusCloser", () => {
-	it("appends the closer after the task prompt", () => {
-		const prompt = appendTaskStatusCloser("Add a health check endpoint.");
-		expect(prompt.startsWith("Add a health check endpoint.")).toBe(true);
-		expect(prompt).toContain(renderTaskStatusCloser());
+describe("prependTaskStatusProtocol", () => {
+	it("prepends the block so the user's request stays last", () => {
+		const prompt = prependTaskStatusProtocol("Add a health check endpoint.");
+		expect(prompt.startsWith(renderTaskStatusProtocol())).toBe(true);
+		expect(prompt.endsWith("Add a health check endpoint.")).toBe(true);
 	});
 
 	it("trims surrounding whitespace from the prompt", () => {
-		expect(appendTaskStatusCloser("  Do the thing \n\n")).toBe(`Do the thing\n\n${renderTaskStatusCloser()}`);
+		expect(prependTaskStatusProtocol("  Do the thing \n\n")).toBe(`${renderTaskStatusProtocol()}\n\nDo the thing`);
 	});
 
 	it("leaves empty prompts untouched", () => {
-		expect(appendTaskStatusCloser("")).toBe("");
-		expect(appendTaskStatusCloser("   \n ")).toBe("   \n ");
+		expect(prependTaskStatusProtocol("")).toBe("");
+		expect(prependTaskStatusProtocol("   \n ")).toBe("   \n ");
 	});
 
 	it("is idempotent so re-sends and trash restores never stack duplicates", () => {
-		const once = appendTaskStatusCloser("Task prompt");
-		expect(appendTaskStatusCloser(once)).toBe(once);
-		expect(hasTaskStatusCloser(once)).toBe(true);
+		const once = prependTaskStatusProtocol("Task prompt");
+		expect(prependTaskStatusProtocol(once)).toBe(once);
+		expect(hasTaskStatusProtocol(once)).toBe(true);
 	});
 });
 
 describe("resolveTaskSessionPrompt", () => {
-	it("adds the closer to task sessions", () => {
+	it("adds the protocol block to task sessions", () => {
 		const prompt = resolveTaskSessionPrompt({ taskId: "task-1", prompt: "Ship the feature." });
-		expect(prompt).toContain("Ship the feature.");
-		expect(hasTaskStatusCloser(prompt)).toBe(true);
+		expect(prompt.endsWith("Ship the feature.")).toBe(true);
+		expect(hasTaskStatusProtocol(prompt)).toBe(true);
 	});
 
 	it("leaves home sidebar prompts verbatim", () => {
@@ -171,5 +172,45 @@ describe("stripTaskStatusMarkers", () => {
 
 	it("keeps the body of the message intact", () => {
 		expect(stripTaskStatusMarkers("Line one\n\nLine two\nGIT_STATUS: committed")).toBe("Line one\n\nLine two");
+	});
+});
+
+describe("stripTaskStatusProtocol", () => {
+	it("removes the block from the prepended task prompt", () => {
+		const prompt = prependTaskStatusProtocol("Ship the endpoint.");
+		expect(stripTaskStatusProtocol(prompt)).toBe("Ship the endpoint.");
+	});
+
+	it("removes the block from the older appended shape", () => {
+		const legacy = `Ship the endpoint.\n\n${renderTaskStatusProtocol()}`;
+		expect(stripTaskStatusProtocol(legacy)).toBe("Ship the endpoint.");
+	});
+
+	it("removes a block in the middle of a message", () => {
+		const text = `Ship it.\n\n${renderTaskStatusProtocol()}\n\nThen push.`;
+		expect(stripTaskStatusProtocol(text)).toBe("Ship it.\n\n\n\nThen push.");
+	});
+
+	it("falls back to the heading and closing lines when the block drifted", () => {
+		const drifted = [
+			"# Task status protocol",
+			"",
+			"Kanban wants to know how it went.",
+			"",
+			"Report both honestly and only once the turn's work is finished. Do not ask the user whether to continue: report `partial` and keep working.",
+			"",
+			"Ship the endpoint.",
+		].join("\n");
+		expect(stripTaskStatusProtocol(drifted)).toBe("Ship the endpoint.");
+	});
+
+	it("returns prompts without the block untouched", () => {
+		expect(stripTaskStatusProtocol("Ship the endpoint.")).toBe("Ship the endpoint.");
+		expect(stripTaskStatusProtocol("")).toBe("");
+	});
+
+	it("leaves a prompt that only mentions the heading alone", () => {
+		const text = "# Task status protocol\n\nShip the endpoint.";
+		expect(stripTaskStatusProtocol(text)).toBe(text);
 	});
 });

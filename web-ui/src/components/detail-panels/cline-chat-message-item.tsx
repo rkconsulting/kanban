@@ -1,5 +1,6 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { stripTaskStatusMarkers } from "@runtime-task-status-marker";
+import { stripPlanModePrompt } from "@runtime-plan-mode-prompt";
+import { stripTaskStatusMarkers, stripTaskStatusProtocol } from "@runtime-task-status-marker";
 import { Brain, ChevronDown, ChevronRight, XCircle } from "lucide-react";
 import { memo, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -188,11 +189,15 @@ export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 		return <ReasoningMessageBlock message={message} />;
 	}
 	if (message.role === "user") {
-		const hasText = message.content.trim().length > 0;
+		// Kanban wraps the task prompt in its own instructions (the plan-mode preamble and the task
+		// status protocol block). They are addressed to the agent, and a resumed session rehydrates
+		// them from the prompt the SDK persisted, so the transcript shows only what the user typed.
+		const normalizedUserContent = stripTaskStatusProtocol(stripPlanModePrompt(message.content));
+		const hasText = normalizedUserContent.trim().length > 0;
 		const hasImages = Boolean(message.images && message.images.length > 0);
 		return (
 			<div className="ml-auto max-w-[85%] rounded-md bg-accent/10 border border-accent/20 px-3 py-2 text-sm text-text-primary">
-				{hasText ? <div className="whitespace-pre-wrap break-words">{message.content}</div> : null}
+				{hasText ? <div className="whitespace-pre-wrap break-words">{normalizedUserContent}</div> : null}
 				{hasImages ? (
 					<TaskImageStrip images={message.images ?? []} className={hasText ? "mt-2" : undefined} />
 				) : null}

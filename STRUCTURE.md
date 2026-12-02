@@ -32,7 +32,7 @@ kanban/
 | `workspace/` | worktrees, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, local raw-history archive, consolidation/compaction, automatic memory commits |
-| `auto-continue/` | task status protocol (prompt closer + marker parser), the pure auto-continue decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
+| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
 
 ### Native Cline boundary (`src/cline-sdk/`)
 
@@ -238,8 +238,14 @@ badge.
 
 ```text
 runtime-api.startTaskSession
-   -> resolveTaskSessionPrompt        task sessions get the closer, home sidebar sessions do not
-   -> agent prompt: <task prompt> + "# Task status protocol"
+   -> resolveTaskSessionPrompt        task sessions get the block, home sidebar sessions do not
+   -> agent prompt: "# Task status protocol" + <task prompt>    (user request last)
+
+Cline session / Kiro adapter
+   -> buildPlanModePrompt             plan mode wraps that in the preamble (prompts/plan-mode-prompt.ts)
+
+user message in the transcript
+   -> stripTaskStatusProtocol + stripPlanModePrompt              only what the user typed
 
 any agent message
    -> parseTaskStatusMarker           complete | partial | blocked | null
@@ -275,17 +281,22 @@ Key invariants:
   reports nothing clears it. It is the agent's claim, not a git probe — the card chip
   (`components/shared/git-status-pill.tsx`) says so in its tooltip, and PTY agents never produce one
   because they have no final message to parse.
-- The markers are **not shown in the chat transcript**: `stripTaskStatusMarkers` drops the trailer
-  lines at render time (`cline-chat-message-item`), so the stored message stays faithful and
-  auto-continue still reads the raw text. The web-ui pulls that helper through the
-  `@runtime-task-status-marker` alias, which has to be declared in `web-ui/tsconfig.json`,
+- Neither the protocol block nor the plan-mode preamble is **shown in a chat message**:
+  `cline-chat-message-item` renders a user message as
+  `stripTaskStatusProtocol(stripPlanModePrompt(content))` and an assistant message through
+  `stripTaskStatusMarkers` (which drops the `GIT_STATUS:` / `KANBAN_STATUS:` trailer lines). The
+  stored messages stay faithful, so auto-continue still reads the raw text; a rehydrated
+  transcript carries the scaffolding because the SDK persists the prompt it was handed. The web-ui
+  pulls all three helpers through the `@runtime-task-status-marker` and
+  `@runtime-plan-mode-prompt` aliases, which have to be declared in `web-ui/tsconfig.json`,
   `vite.config.ts` **and** `vitest.config.ts` — a value import is not erased like the type-only
   `@runtime-contract` one, so tsconfig paths alone are not enough.
-- The closer is added at the session start boundary, so the Cline SDK and PTY paths share it.
-  Home sidebar sessions reuse that handler and are deliberately excluded, and the card's own
-  `prompt`/derived title are left untouched.
-- `appendTaskStatusCloser` is idempotent; re-sends and trash restores never stack duplicate
-  closers.
+- The block is prepended at the session start boundary, so the Cline SDK and PTY paths share it,
+  and the user's own request stays the last thing the agent reads. Home sidebar sessions reuse
+  that handler and are deliberately excluded, and the card's own `prompt`/derived title are left
+  untouched.
+- `prependTaskStatusProtocol` is idempotent; re-sends and trash restores never stack duplicate
+  blocks.
 - A turn that produced no new checkpoint (same commit as the previous turn) counts as stalled and
   stops the loop even when the agent claims `partial`.
 - Tier 1 is a **probability decision**, not a chat completion: `decisions-client.ts` posts the
@@ -546,6 +557,9 @@ Key invariants:
   session start. It states that the worktree is a detached HEAD, that checking out the
   base ref fails by design, and that sibling `~/.cline/worktrees/<id>/` directories
   belong to other tasks.
+- `src/prompts/plan-mode-prompt.ts` owns the plan-mode preamble for the two paths that cannot
+  take a plan-mode flag (the native Cline session and the Kiro adapter), so the wording lives in
+  one place; `stripPlanModePrompt` hides it again when the transcript renders the prompt.
 - `src/workspace/base-branch-sync.ts` fast-forwards the user's checkout of a base
   branch after a task pushes to origin. Local commits make it report `diverged` and
   stop; uncommitted edits are preserved through a plain fast-forward when git allows

@@ -2,6 +2,37 @@
 
 Current track: none.
 
+## Shipped — the status protocol block is prepended, prompt scaffolding stays out of the transcript
+
+- [x] `src/auto-continue/task-status-marker.ts`: the block is a preamble now —
+      `renderTaskStatusProtocol` / `hasTaskStatusProtocol` / `prependTaskStatusProtocol` (was
+      `…Closer` / `append…`), still idempotent and still a no-op for an empty prompt, so the user's
+      own request is the last thing the agent reads. New `stripTaskStatusProtocol` cuts the block
+      out for display (byte-exact block, line-based fallback for a drifted one, blank-line
+      normalisation) and handles the legacy appended shape as well
+- [x] `src/trpc/runtime-api.ts`: the seam comment says what the seam now does (prepend, request
+      last); nothing else about the seam changed
+- [x] `src/prompts/plan-mode-prompt.ts`: `buildPlanModePrompt` + `stripPlanModePrompt` —
+      the plan-mode preamble the native Cline session and the Kiro adapter each carried a verbatim
+      copy of now lives in one module (`buildClineStartPrompt` and the Kiro inline block are gone)
+- [x] web-ui: a user message renders `stripTaskStatusProtocol(stripPlanModePrompt(content))`, so
+      neither the protocol block nor the plan preamble shows up — the live message is recorded from
+      the decorated prompt and a rehydrated one comes from the SDK's persisted dispatch prompt, so
+      the strip has to happen at render. New `@runtime-plan-mode-prompt` alias in
+      `web-ui/tsconfig.json`, `vite.config.ts` and `vitest.config.ts`
+- [x] Tests: prepend/idempotency/trim, strip for prepended + legacy + drifted + mid-message,
+      plan-mode build/strip, user-message rendering (plain, prepended, plan-wrapped), "request last"
+      in `runtime-api`; `npm run test:fast` (799), `web-ui` vitest (606), both typechecks and biome
+      clean
+- [x] Docs: `STRUCTURE.md` (protocol flow, plan-mode module, alias rule), `AGENTS.md` (prepend,
+      user-message strip, plan-mode preamble ownership)
+
+Future improvements:
+- Ask for the block on **every** turn instead of only the first, so a resumed session that lost the
+  early history still reports a status.
+- A system-prompt seam for PTY agents would let prompt scaffolding stop riding inside the user's
+  message at all.
+
 ## Shipped — a paused turn can no longer throw the card into Done
 
 - [x] Root cause: the SDK reports every run ending twice (agent `done`, then session `ended`), both
