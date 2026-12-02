@@ -58,6 +58,8 @@ export interface UseProjectNavigationResult {
 	hasNoProjects: boolean;
 	isProjectSwitching: boolean;
 	handleSelectProject: (projectId: string) => void;
+	/** Aborts an in-flight project switch and stays on the currently loaded project. */
+	handleCancelProjectSwitch: () => void;
 	handleAddProject: () => void;
 	handleAddProjectSuccess: (projectId: string) => void;
 	handleRemoveProject: (projectId: string) => Promise<boolean>;
@@ -103,6 +105,15 @@ export function useProjectNavigation({ onProjectSwitchStart }: UseProjectNavigat
 		},
 		[currentProjectId, onProjectSwitchStart],
 	);
+
+	const handleCancelProjectSwitch = useCallback(() => {
+		if (requestedProjectId === null || requestedProjectId === currentProjectId) {
+			return;
+		}
+		// Re-requesting the already loaded project tears down the in-flight stream
+		// connection, which aborts the pending switch.
+		setRequestedProjectId(currentProjectId);
+	}, [currentProjectId, requestedProjectId]);
 
 	const handleAddProjectSuccess = useCallback(
 		(projectId: string) => {
@@ -277,6 +288,7 @@ export function useProjectNavigation({ onProjectSwitchStart }: UseProjectNavigat
 		hasNoProjects,
 		isProjectSwitching,
 		handleSelectProject,
+		handleCancelProjectSwitch,
 		handleAddProject,
 		handleAddProjectSuccess,
 		handleRemoveProject,

@@ -91,6 +91,15 @@ export interface WorkspaceRegistry {
 	}>;
 }
 
+/*
+	`hasGitRepository` shells out to git synchronously, and `resolveWorkspaceForStream`
+	probes every known project on each websocket (re)connect — that is, on every project
+	switch. The answer changes only when a project is deleted or de-git-ified, so a short
+	TTL cache keeps switching projects cheap; directory existence is deliberately never
+	cached because missing folders are how removals are detected.
+*/
+const GIT_REPOSITORY_PROBE_TTL_MS = 15_000;
+
 function createEmptyProjectTaskCounts(): RuntimeProjectTaskCounts {
 	return {
 		backlog: 0,
@@ -204,6 +213,21 @@ export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDepen
 	const projectTaskCountsByWorkspaceId = new Map<string, RuntimeProjectTaskCounts>();
 	const terminalManagersByWorkspaceId = new Map<string, TerminalSessionManager>();
 	const terminalManagerLoadPromises = new Map<string, Promise<TerminalSessionManager>>();
+	const gitRepositoryProbeCache = new Map<string, { isRepository: boolean; expiresAt: number }>();
+
+	const hasGitRepositoryCached = (repoPath: string): boolean => {
+		const now = Date.now();
+		const cached = gitRepositoryProbeCache.get(repoPath);
+		if (cached && cached.expiresAt > now) {
+			return cached.isRepository;
+		}
+		const isRepository = deps.hasGitRepository(repoPath);
+		gitRepositoryProbeCache.set(repoPath, {
+			isRepository,
+			expiresAt: now + GIT_REPOSITORY_PROBE_TTL_MS,
+		});
+		return isRepository;
+	};
 
 	const rememberWorkspace = (workspaceId: string, repoPath: string): void => {
 		workspacePathsById.set(workspaceId, repoPath);
@@ -282,6 +306,9 @@ export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDepen
 		projectTaskCountsByWorkspaceId.delete(workspaceId);
 		const workspacePath = workspacePathsById.get(workspaceId) ?? null;
 		workspacePathsById.delete(workspaceId);
+		if (workspacePath) {
+			gitRepositoryProbeCache.delete(workspacePath);
+		}
 		return {
 			terminalManager,
 			workspacePath,
@@ -365,7 +392,7 @@ export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDepen
 			let removalMessage: string | null = null;
 			if (!(await deps.pathIsDirectory(project.repoPath))) {
 				removalMessage = `Project no longer exists on disk and was removed: ${project.repoPath}`;
-			} else if (!deps.hasGitRepository(project.repoPath)) {
+			} else if (!hasGitRepositoryCached(project.repoPath)) {
 				removalMessage = `Project is not a git repository and was removed: ${project.repoPath}`;
 			}
 

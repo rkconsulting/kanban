@@ -19,6 +19,7 @@ import type {
 	RuntimeStateStreamWorkspaceMetadataMessage,
 	RuntimeStateStreamWorkspaceStateMessage,
 	RuntimeTaskSessionSummary,
+	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
 import type { TerminalSessionManager } from "../terminal/session-manager";
 import { createWorkspaceMetadataMonitor } from "./workspace-metadata-monitor";
@@ -76,6 +77,11 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 	const runtimeStateClients = new Set<WebSocket>();
 	const runtimeStateWorkspaceIdByClient = new Map<WebSocket, string>();
 	let clineSessionContextVersion = 0;
+	// Broadcasts are rebuilt from disk state and re-rendered by every client, so
+	// identical payloads must not be re-sent. Project counts change far less often
+	// than the session summaries that trigger the rebuild.
+	let lastProjectsPayloadSignature: string | null = null;
+	const lastWorkspaceStateSignatureByWorkspaceId = new Map<string, string>();
 	const runtimeStateWebSocketServer = new WebSocketServer({ noServer: true });
 	const workspaceMetadataMonitor = createWorkspaceMetadataMonitor({
 		onMetadataUpdated: (workspaceId, workspaceMetadata) => {
@@ -105,18 +111,39 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		}
 	};
 
+	const buildProjectsSignature = (payload: RuntimeStateStreamProjectsMessage): string => {
+		const counts = payload.projects
+			.map(
+				(project) =>
+					`${project.id}:${project.taskCounts.backlog}:${project.taskCounts.in_progress}:${project.taskCounts.review}:${project.taskCounts.trash}`,
+			)
+			.join("|");
+		return `${payload.currentProjectId ?? ""}#${counts}`;
+	};
+
+	// Revision alone is not enough: a branch checkout changes the reported git state
+	// without bumping the board revision.
+	const buildWorkspaceStateSignature = (workspaceState: RuntimeWorkspaceStateResponse): string =>
+		`${workspaceState.revision}#${workspaceState.git.currentBranch ?? ""}#${workspaceState.git.defaultBranch ?? ""}#${workspaceState.git.branches.join(",")}`;
+
 	const broadcastRuntimeProjectsUpdated = async (preferredCurrentProjectId: string | null): Promise<void> => {
 		if (runtimeStateClients.size === 0) {
 			return;
 		}
 		try {
 			const payload = await deps.workspaceRegistry.buildProjectsPayload(preferredCurrentProjectId);
+			const message: RuntimeStateStreamProjectsMessage = {
+				type: "projects_updated",
+				currentProjectId: payload.currentProjectId,
+				projects: payload.projects,
+			};
+			const signature = buildProjectsSignature(message);
+			if (signature === lastProjectsPayloadSignature) {
+				return;
+			}
+			lastProjectsPayloadSignature = signature;
 			for (const client of runtimeStateClients) {
-				sendRuntimeStateMessage(client, {
-					type: "projects_updated",
-					currentProjectId: payload.currentProjectId,
-					projects: payload.projects,
-				} satisfies RuntimeStateStreamProjectsMessage);
+				sendRuntimeStateMessage(client, message);
 			}
 		} catch {
 			// Ignore transient project summary failures; next update will resync.
@@ -316,6 +343,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		clineMessageUnsubscribeByWorkspaceId.delete(workspaceId);
 		disposeTaskSessionSummaryBroadcast(workspaceId);
 		disposeTaskChatBroadcast(workspaceId);
+		lastWorkspaceStateSignatureByWorkspaceId.delete(workspaceId);
 		workspaceMetadataMonitor.disposeWorkspace(workspaceId);
 
 		if (!options?.disconnectClients) {
@@ -352,6 +380,13 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		}
 		try {
 			const workspaceState = await deps.workspaceRegistry.buildWorkspaceStateSnapshot(workspaceId, workspacePath);
+			// Checkpoint-driven refreshes re-read the whole board even though only the
+			// session summaries moved, and those stream on their own channel.
+			const signature = buildWorkspaceStateSignature(workspaceState);
+			if (lastWorkspaceStateSignatureByWorkspaceId.get(workspaceId) === signature) {
+				return;
+			}
+			lastWorkspaceStateSignatureByWorkspaceId.set(workspaceId, signature);
 			const payload: RuntimeStateStreamWorkspaceStateMessage = {
 				type: "workspace_state_updated",
 				workspaceId,
@@ -479,14 +514,28 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 					cleanupRuntimeStateClient(client);
 					return;
 				}
-				sendRuntimeStateMessage(client, {
+				const snapshot: RuntimeStateStreamSnapshotMessage = {
 					type: "snapshot",
 					currentProjectId: projectsPayload.currentProjectId,
 					projects: projectsPayload.projects,
 					workspaceState,
 					workspaceMetadata,
 					clineSessionContextVersion,
-				} satisfies RuntimeStateStreamSnapshotMessage);
+				};
+				sendRuntimeStateMessage(client, snapshot);
+				// Record what this (re)connect already sent so the next delta broadcast can
+				// skip an identical full payload.
+				lastProjectsPayloadSignature = buildProjectsSignature({
+					type: "projects_updated",
+					currentProjectId: snapshot.currentProjectId,
+					projects: snapshot.projects,
+				});
+				if (snapshot.workspaceState) {
+					lastWorkspaceStateSignatureByWorkspaceId.set(
+						workspace.workspaceId ?? "",
+						buildWorkspaceStateSignature(snapshot.workspaceState),
+					);
+				}
 				if (client.readyState !== WebSocket.OPEN) {
 					if (monitorWorkspaceId) {
 						workspaceMetadataMonitor.disconnectWorkspace(monitorWorkspaceId);
@@ -647,6 +696,8 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			runtimeStateClients.clear();
 			runtimeStateClientsByWorkspaceId.clear();
 			runtimeStateWorkspaceIdByClient.clear();
+			lastWorkspaceStateSignatureByWorkspaceId.clear();
+			lastProjectsPayloadSignature = null;
 			await new Promise<void>((resolveCloseWebSockets) => {
 				runtimeStateWebSocketServer.close(() => {
 					resolveCloseWebSockets();

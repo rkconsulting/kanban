@@ -4,7 +4,7 @@ import { formatClineToolCallLabel } from "@runtime-cline-tool-call-display";
 import { buildTaskWorktreeDisplayPath } from "@runtime-task-worktree-path";
 import { AlertCircle, AlertTriangle, Bot, GitBranch, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	formatClineReasoningEffortLabel,
@@ -210,13 +210,20 @@ function getCardSessionActivity(summary: RuntimeTaskSessionSummary | undefined):
 	return null;
 }
 
-export function BoardCard({
+/*
+	Memoized deliberately: a project with hundreds of Done tasks otherwise re-renders and
+	re-measures every card whenever any App state changes (selection, streamed metadata,
+	session summaries, project counts). Every prop here is either a primitive, a stable
+	object from the board, or a stable callback from App-level `useCallback`s.
+*/
+export const BoardCard = memo(function BoardCard({
 	card,
 	index,
 	columnId,
 	sessionSummary,
 	selected = false,
-	onClick,
+	onCardSelect,
+	onEditTask,
 	onStart,
 	onMoveToTrash,
 	onRestoreFromTrash,
@@ -240,7 +247,10 @@ export function BoardCard({
 	columnId: BoardColumnId;
 	sessionSummary?: RuntimeTaskSessionSummary;
 	selected?: boolean;
-	onClick?: () => void;
+	/** Non-backlog cards open the detail view. */
+	onCardSelect?: (taskId: string) => void;
+	/** Backlog cards open the inline editor instead of the detail view. */
+	onEditTask?: (card: BoardCardModel) => void;
 	onStart?: (taskId: string) => void;
 	onMoveToTrash?: (taskId: string) => void;
 	onRestoreFromTrash?: (taskId: string) => void;
@@ -330,6 +340,20 @@ export function BoardCard({
 		event.preventDefault();
 		event.stopPropagation();
 	};
+
+	// Backlog cards edit in place; every other column opens the detail view. Resolving
+	// that here keeps the per-card callbacks stable for `memo` instead of allocating a
+	// fresh closure in the column on every render.
+	const handleCardClick = useCallback(() => {
+		if (!isCardInteractive) {
+			return;
+		}
+		if (columnId === "backlog") {
+			onEditTask?.(card);
+			return;
+		}
+		onCardSelect?.(card.id);
+	}, [card, columnId, isCardInteractive, onCardSelect, onEditTask]);
 
 	const submitTitle = () => {
 		if (titleEditCancelledRef.current) {
@@ -518,8 +542,8 @@ export function BoardCard({
 							if (target?.closest("button, a, input, textarea, [contenteditable='true']")) {
 								return;
 							}
-							if (!snapshot.isDragging && onClick) {
-								onClick();
+							if (!snapshot.isDragging) {
+								handleCardClick();
 							}
 						}}
 						style={{
@@ -854,4 +878,4 @@ export function BoardCard({
 			}}
 		</Draggable>
 	);
-}
+});

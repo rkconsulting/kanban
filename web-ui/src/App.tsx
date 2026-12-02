@@ -14,6 +14,7 @@ import { AgentTerminalPanel } from "@/components/detail-panels/agent-terminal-pa
 import { GitHistoryView } from "@/components/git-history-view";
 import { KanbanBoard } from "@/components/kanban-board";
 import { ProjectNavigationPanel } from "@/components/project-navigation-panel";
+import { ProjectSwitchingOverlay } from "@/components/project-switching-overlay";
 import { RuntimeSettingsDialog, type RuntimeSettingsSection } from "@/components/runtime-settings-dialog";
 import { StartupOnboardingDialog } from "@/components/startup-onboarding-dialog";
 import { TaskCreateDialog } from "@/components/task-create-dialog";
@@ -109,6 +110,7 @@ export default function App(): ReactElement {
 		hasNoProjects,
 		isProjectSwitching,
 		handleSelectProject,
+		handleCancelProjectSwitch,
 		handleAddProject,
 		handleAddProjectSuccess,
 		handleRemoveProject,
@@ -692,6 +694,12 @@ export default function App(): ReactElement {
 	const navbarRuntimeHint = hasNoProjects ? undefined : runtimeHint;
 	const shouldHideProjectDependentTopBarActions =
 		!selectedCard && (isProjectSwitching || isAwaitingWorkspaceSnapshot || isWorkspaceMetadataPending);
+	const switchingProjectName = useMemo(() => {
+		if (!isProjectSwitching || !navigationCurrentProjectId) {
+			return null;
+		}
+		return displayedProjects.find((project) => project.id === navigationCurrentProjectId)?.name ?? null;
+	}, [displayedProjects, isProjectSwitching, navigationCurrentProjectId]);
 
 	const {
 		openTargetOptions,
@@ -888,6 +896,9 @@ export default function App(): ReactElement {
 						hideProjectDependentActions={shouldHideProjectDependentTopBarActions}
 					/>
 					<div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
+						{isProjectSwitching ? (
+							<ProjectSwitchingOverlay projectName={switchingProjectName} onCancel={handleCancelProjectSwitch} />
+						) : null}
 						<div
 							className="kb-home-layout"
 							aria-hidden={selectedCard ? true : undefined}

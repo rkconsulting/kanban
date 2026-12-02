@@ -5,6 +5,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { BoardCard } from "@/components/board-card";
 import { Button } from "@/components/ui/button";
 import { ColumnIndicator } from "@/components/ui/column-indicator";
+import { useIncrementalCardList } from "@/hooks/use-incremental-card-list";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { isCardDropDisabled, type ProgrammaticCardMoveInFlight } from "@/state/drag-rules";
 import type { BoardCard as BoardCardModel, BoardColumnId, BoardColumn as BoardColumnModel } from "@/types";
@@ -28,7 +29,7 @@ export function BoardColumn({
 	commitTaskLoadingById,
 	openPrTaskLoadingById,
 	moveToTrashLoadingById,
-	onCardClick,
+	onCardSelect,
 	activeDragTaskId,
 	activeDragSourceColumnId,
 	programmaticCardMoveInFlight,
@@ -58,7 +59,7 @@ export function BoardColumn({
 	commitTaskLoadingById?: Record<string, boolean>;
 	openPrTaskLoadingById?: Record<string, boolean>;
 	moveToTrashLoadingById?: Record<string, boolean>;
-	onCardClick?: (card: BoardCardModel) => void;
+	onCardSelect?: (taskId: string) => void;
 	activeDragTaskId?: string | null;
 	activeDragSourceColumnId?: BoardColumnId | null;
 	programmaticCardMoveInFlight?: ProgrammaticCardMoveInFlight | null;
@@ -73,6 +74,8 @@ export function BoardColumn({
 	const canCreate = column.id === "backlog" && onCreateTask;
 	const canStartAllTasks = column.id === "backlog" && onStartAllTasks;
 	const canClearTrash = column.id === "trash" && onClearTrash;
+	const { visibleCount, hiddenCount, showMore } = useIncrementalCardList(column.cards.length);
+	const visibleCards = hiddenCount > 0 ? column.cards.slice(0, visibleCount) : column.cards;
 	const cardDropType = "CARD";
 	const isDropDisabled = isCardDropDisabled(column.id, activeDragSourceColumnId ?? null, {
 		activeDragTaskId,
@@ -151,7 +154,7 @@ export function BoardColumn({
 							{(() => {
 								const items: ReactNode[] = [];
 								let draggableIndex = 0;
-								for (const card of column.cards) {
+								for (const card of visibleCards) {
 									if (column.id === "backlog" && editingTaskId === card.id) {
 										items.push(
 											<div
@@ -189,19 +192,25 @@ export function BoardColumn({
 											workspacePath={workspacePath}
 											defaultClineModelId={defaultClineModelId}
 											onSaveTitle={onSaveTitle}
-											onClick={() => {
-												if (column.id === "backlog") {
-													onEditTask?.(card);
-													return;
-												}
-												onCardClick?.(card);
-											}}
+											onCardSelect={onCardSelect}
+											onEditTask={onEditTask}
 										/>,
 									);
 									draggableIndex += 1;
 								}
 								return items;
 							})()}
+							{hiddenCount > 0 ? (
+								<Button
+									variant="ghost"
+									size="sm"
+									fill
+									onClick={showMore}
+									style={{ marginTop: 6, flexShrink: 0 }}
+								>
+									Show {hiddenCount} more {hiddenCount === 1 ? "task" : "tasks"}
+								</Button>
+							) : null}
 							{cardProvided.placeholder}
 						</div>
 					)}

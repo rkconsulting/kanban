@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BoardCard } from "@/components/board-card";
 import { Button } from "@/components/ui/button";
 import { ColumnIndicator } from "@/components/ui/column-indicator";
+import { useIncrementalCardList } from "@/hooks/use-incremental-card-list";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { findCardColumnId, isCardDropDisabled } from "@/state/drag-rules";
 import type { BoardCard as BoardCardModel, BoardColumn, BoardColumnId, CardSelection } from "@/types";
@@ -14,7 +15,7 @@ function ColumnSection({
 	column,
 	selectedCardId,
 	defaultOpen,
-	onCardClick,
+	onCardSelect,
 	taskSessions,
 	onCreateTask,
 	onStartTask,
@@ -38,7 +39,7 @@ function ColumnSection({
 	column: BoardColumn;
 	selectedCardId: string;
 	defaultOpen: boolean;
-	onCardClick: (card: BoardCardModel) => void;
+	onCardSelect: (taskId: string) => void;
 	taskSessions: Record<string, RuntimeTaskSessionSummary>;
 	onCreateTask?: () => void;
 	onStartTask?: (taskId: string) => void;
@@ -60,6 +61,8 @@ function ColumnSection({
 	defaultClineModelId?: string | null;
 }): React.ReactElement {
 	const [open, setOpen] = useState(defaultOpen);
+	const { visibleCount, hiddenCount, showMore } = useIncrementalCardList(column.cards.length);
+	const visibleCards = hiddenCount > 0 ? column.cards.slice(0, visibleCount) : column.cards;
 	const canCreate = column.id === "backlog" && onCreateTask;
 	const canStartAllTasks = column.id === "backlog" && onStartAllTasks;
 	const canClearTrash = column.id === "trash" && onClearTrash;
@@ -142,86 +145,90 @@ function ColumnSection({
 				) : null}
 			</div>
 			<div style={{ display: open ? "block" : "none" }}>
-				<Droppable droppableId={column.id} type={cardDropType} isDropDisabled={isDropDisabled}>
-					{(provided) => {
-						return (
-							<div
-								ref={provided.innerRef}
-								{...provided.droppableProps}
-								style={{
-									display: "flex",
-									flexDirection: "column",
-									padding: 8,
-								}}
-							>
-								{canCreate ? (
-									<Button
-										icon={<span style={{ fontSize: 16, lineHeight: 1 }}>+</span>}
-										aria-label="Create task"
-										fill
-										onClick={onCreateTask}
-										style={{ marginBottom: 8 }}
-									>
-										<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-											<span>Create task</span>
-											<span aria-hidden className="text-text-secondary">
-												(c)
+				{open ? (
+					<Droppable droppableId={column.id} type={cardDropType} isDropDisabled={isDropDisabled}>
+						{(provided) => {
+							return (
+								<div
+									ref={provided.innerRef}
+									{...provided.droppableProps}
+									style={{
+										display: "flex",
+										flexDirection: "column",
+										padding: 8,
+									}}
+								>
+									{canCreate ? (
+										<Button
+											icon={<span style={{ fontSize: 16, lineHeight: 1 }}>+</span>}
+											aria-label="Create task"
+											fill
+											onClick={onCreateTask}
+											style={{ marginBottom: 8 }}
+										>
+											<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+												<span>Create task</span>
+												<span aria-hidden className="text-text-secondary">
+													(c)
+												</span>
 											</span>
-										</span>
-									</Button>
-								) : null}
-								{(() => {
-									const items: ReactNode[] = [];
-									let draggableIndex = 0;
-									for (const card of column.cards) {
-										if (column.id === "backlog" && editingTaskId === card.id) {
+										</Button>
+									) : null}
+									{(() => {
+										const items: ReactNode[] = [];
+										let draggableIndex = 0;
+										for (const card of visibleCards) {
+											if (column.id === "backlog" && editingTaskId === card.id) {
+												items.push(
+													<div key={card.id} style={{ marginBottom: 8 }}>
+														{inlineTaskEditor}
+													</div>,
+												);
+												continue;
+											}
 											items.push(
-												<div key={card.id} style={{ marginBottom: 8 }}>
-													{inlineTaskEditor}
-												</div>,
+												<BoardCard
+													key={card.id}
+													card={card}
+													index={draggableIndex}
+													columnId={column.id}
+													sessionSummary={taskSessions[card.id]}
+													selected={card.id === selectedCardId}
+													onStart={onStartTask}
+													onMoveToTrash={onMoveToTrashTask}
+													onRestoreFromTrash={onRestoreFromTrashTask}
+													onCommit={onCommitTask}
+													onOpenPr={onOpenPrTask}
+													isCommitLoading={commitTaskLoadingById?.[card.id] ?? false}
+													isOpenPrLoading={openPrTaskLoadingById?.[card.id] ?? false}
+													isMoveToTrashLoading={moveToTrashLoadingById?.[card.id] ?? false}
+													workspacePath={workspacePath}
+													defaultClineModelId={defaultClineModelId}
+													onSaveTitle={onSaveTitle}
+													onCardSelect={onCardSelect}
+													onEditTask={onEditTask}
+												/>,
 											);
-											continue;
+											draggableIndex += 1;
 										}
-										items.push(
-											<BoardCard
-												key={card.id}
-												card={card}
-												index={draggableIndex}
-												columnId={column.id}
-												sessionSummary={taskSessions[card.id]}
-												selected={card.id === selectedCardId}
-												onStart={onStartTask}
-												onMoveToTrash={onMoveToTrashTask}
-												onRestoreFromTrash={onRestoreFromTrashTask}
-												onCommit={onCommitTask}
-												onOpenPr={onOpenPrTask}
-												isCommitLoading={commitTaskLoadingById?.[card.id] ?? false}
-												isOpenPrLoading={openPrTaskLoadingById?.[card.id] ?? false}
-												isMoveToTrashLoading={moveToTrashLoadingById?.[card.id] ?? false}
-												workspacePath={workspacePath}
-												defaultClineModelId={defaultClineModelId}
-												onSaveTitle={onSaveTitle}
-												onClick={() => {
-													if (column.id === "backlog") {
-														onEditTask?.(card);
-														return;
-													}
-													onCardClick(card);
-												}}
-											/>,
-										);
-										draggableIndex += 1;
-									}
-									return items;
-								})()}
-								{provided.placeholder}
-								{column.cards.length === 0 ? (
-									<div className="flex items-center justify-center py-4 text-text-tertiary text-xs">Empty</div>
-								) : null}
-							</div>
-						);
-					}}
-				</Droppable>
+										return items;
+									})()}
+									{hiddenCount > 0 ? (
+										<Button variant="ghost" size="sm" fill onClick={showMore} style={{ marginTop: 8 }}>
+											Show {hiddenCount} more {hiddenCount === 1 ? "task" : "tasks"}
+										</Button>
+									) : null}
+									{provided.placeholder}
+									{column.cards.length === 0 ? (
+										<div className="flex items-center justify-center py-4 text-text-tertiary text-xs">
+											Empty
+										</div>
+									) : null}
+								</div>
+							);
+						}}
+					</Droppable>
+				) : null}
 			</div>
 		</div>
 	);
@@ -343,7 +350,7 @@ export function ColumnContextPanel({
 							column={column}
 							selectedCardId={selection.card.id}
 							defaultOpen={column.id !== "trash"}
-							onCardClick={(card) => onCardSelect(card.id)}
+							onCardSelect={onCardSelect}
 							taskSessions={taskSessions}
 							onCreateTask={column.id === "backlog" ? onCreateTask : undefined}
 							onStartTask={column.id === "backlog" ? onStartTask : undefined}

@@ -92,10 +92,24 @@ export function KanbanBoard({
 	const [activeDragSourceColumnId, setActiveDragSourceColumnId] = useState<BoardColumnId | null>(null);
 	const [programmaticCardMoveInFlight, setProgrammaticCardMoveInFlight] =
 		useState<ProgrammaticCardMoveInFlight | null>(null);
+	// Stable so the per-card dependency props handed to every (memoized) card do not
+	// change identity on every board render.
+	const canLinkTasks = useCallback(
+		(fromTaskId: string, toTaskId: string) => canCreateTaskDependency(data, fromTaskId, toTaskId),
+		[data],
+	);
 	const dependencyLinking = useDependencyLinking({
-		canLinkTasks: (fromTaskId, toTaskId) => canCreateTaskDependency(data, fromTaskId, toTaskId),
+		canLinkTasks,
 		onCreateDependency,
 	});
+	const handleCardSelect = useCallback(
+		(taskId: string) => {
+			if (!dragOccurredRef.current) {
+				onCardSelect(taskId);
+			}
+		},
+		[onCardSelect],
+	);
 
 	useEffect(() => {
 		latestDataRef.current = data;
@@ -411,11 +425,7 @@ export function KanbanBoard({
 						isDependencyLinking={dependencyLinking.draft !== null}
 						workspacePath={workspacePath}
 						defaultClineModelId={defaultClineModelId}
-						onCardClick={(card) => {
-							if (!dragOccurredRef.current) {
-								onCardSelect(card.id);
-							}
-						}}
+						onCardSelect={handleCardSelect}
 					/>
 				))}
 				<DependencyOverlay

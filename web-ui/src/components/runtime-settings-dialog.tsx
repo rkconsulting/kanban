@@ -457,6 +457,14 @@ export function RuntimeSettingsDialog({
 		project_memory: config?.projectMemoryPromptTemplateDefault ?? "",
 		cline_rules: config?.clineRulesPromptTemplateDefault ?? "",
 	};
+	// Declared with the other variant maps: `hasPromptTemplateChanges` below reads it during
+	// render, so it must be initialised before that point (a later `const` throws a TDZ error).
+	const initialPromptTemplateByVariant: Record<ActionPromptVariant, string> = {
+		commit: config?.commitPromptTemplate ?? "",
+		pr: config?.openPrPromptTemplate ?? "",
+		project_memory: config?.projectMemoryPromptTemplate ?? "",
+		cline_rules: config?.clineRulesPromptTemplate ?? "",
+	};
 	const setPromptTemplateByVariant: Record<ActionPromptVariant, (value: string) => void> = {
 		commit: setCommitPromptTemplate,
 		pr: setOpenPrPromptTemplate,
@@ -522,12 +530,6 @@ export function RuntimeSettingsDialog({
 	const initialCompactionStrategy = config?.compactionStrategy ?? null;
 	const initialContextWindowOverride = config?.contextWindowOverride ?? null;
 	const initialShortcuts = config?.shortcuts ?? [];
-	const initialPromptTemplateByVariant: Record<ActionPromptVariant, string> = {
-		commit: config?.commitPromptTemplate ?? "",
-		pr: config?.openPrPromptTemplate ?? "",
-		project_memory: config?.projectMemoryPromptTemplate ?? "",
-		cline_rules: config?.clineRulesPromptTemplate ?? "",
-	};
 	const clineSettings = useRuntimeSettingsClineController({
 		open,
 		workspaceId,

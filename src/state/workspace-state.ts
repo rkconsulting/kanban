@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile, realpath, rm } from "node:fs/promises";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
@@ -217,6 +217,47 @@ function isNodeErrorWithCode(error: unknown, code: string): boolean {
 	return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === code;
 }
 
+/*
+	Persisted board/sessions/meta files are read far more often than they are written:
+	every websocket snapshot, every project-count rebuild and every `saveState` round
+	trip re-reads them. Validating a 450-card board through zod costs tens of
+	milliseconds of blocked event loop each time, so parsed values are cached and keyed
+	by the file identity (mtime + size) that atomic writes always change.
+
+	Cache entries hold shared, treated-as-immutable values: callers must copy before
+	mutating. All state mutations in this module build new objects rather than editing
+	in place.
+*/
+interface CachedStateFile<T> {
+	identity: string;
+	value: T;
+}
+
+const boardCacheByWorkspaceId = new Map<string, CachedStateFile<RuntimeBoardData>>();
+const sessionsCacheByWorkspaceId = new Map<string, CachedStateFile<Record<string, RuntimeTaskSessionSummary>>>();
+const metaCacheByWorkspaceId = new Map<string, CachedStateFile<WorkspaceStateMeta>>();
+
+async function readFileIdentity(path: string): Promise<string | null> {
+	try {
+		const info = await stat(path);
+		// Atomic writes replace the file through rename, so the inode changes even on
+		// filesystems with coarse mtime resolution.
+		return `${info.ino}:${info.mtimeMs}:${info.size}`;
+	} catch (error) {
+		if (isNodeErrorWithCode(error, "ENOENT")) {
+			return null;
+		}
+		const message = error instanceof Error ? error.message : String(error);
+		throw new Error(`Could not read file metadata at ${path}. ${message}`);
+	}
+}
+
+function invalidateWorkspaceStateCaches(workspaceId: string): void {
+	boardCacheByWorkspaceId.delete(workspaceId);
+	sessionsCacheByWorkspaceId.delete(workspaceId);
+	metaCacheByWorkspaceId.delete(workspaceId);
+}
+
 async function readJsonFile(path: string): Promise<unknown | null> {
 	try {
 		const raw = await readFile(path, "utf8");
@@ -292,11 +333,46 @@ function parseWorkspaceStateSavePayload(payload: RuntimeWorkspaceStateSaveReques
 	return parsed.data;
 }
 
+async function readCachedStateFile<T>(
+	filePath: string,
+	fileLabel: string,
+	workspaceId: string,
+	cache: Map<string, CachedStateFile<T>>,
+	schema: z.ZodType<T>,
+	createDefaultValue: () => T,
+	normalize?: (value: T) => T,
+): Promise<T> {
+	const identity = await readFileIdentity(filePath);
+	if (identity === null) {
+		cache.delete(workspaceId);
+		const defaultValue = createDefaultValue();
+		return normalize ? normalize(defaultValue) : defaultValue;
+	}
+	const cached = cache.get(workspaceId);
+	if (cached && cached.identity === identity) {
+		return cached.value;
+	}
+	const parsed = parsePersistedStateFile(
+		filePath,
+		fileLabel,
+		await readJsonFile(filePath),
+		schema,
+		createDefaultValue(),
+	);
+	const value = normalize ? normalize(parsed) : parsed;
+	cache.set(workspaceId, { identity, value });
+	return value;
+}
+
 async function readWorkspaceBoard(workspaceId: string): Promise<RuntimeBoardData> {
-	const boardPath = getWorkspaceBoardPath(workspaceId);
-	const rawBoard = await readJsonFile(boardPath);
-	return updateTaskDependencies(
-		parsePersistedStateFile(boardPath, BOARD_FILENAME, rawBoard, runtimeBoardDataSchema, createEmptyBoard()),
+	return await readCachedStateFile(
+		getWorkspaceBoardPath(workspaceId),
+		BOARD_FILENAME,
+		workspaceId,
+		boardCacheByWorkspaceId,
+		runtimeBoardDataSchema,
+		createEmptyBoard,
+		updateTaskDependencies,
 	);
 }
 
@@ -305,18 +381,25 @@ export async function loadWorkspaceBoardById(workspaceId: string): Promise<Runti
 }
 
 async function readWorkspaceSessions(workspaceId: string): Promise<Record<string, RuntimeTaskSessionSummary>> {
-	const sessionsPath = getWorkspaceSessionsPath(workspaceId);
-	const rawSessions = await readJsonFile(sessionsPath);
-	return parsePersistedStateFile(sessionsPath, SESSIONS_FILENAME, rawSessions, workspaceSessionsSchema, {});
+	return await readCachedStateFile(
+		getWorkspaceSessionsPath(workspaceId),
+		SESSIONS_FILENAME,
+		workspaceId,
+		sessionsCacheByWorkspaceId,
+		workspaceSessionsSchema,
+		() => ({}),
+	);
 }
 
 async function readWorkspaceMeta(workspaceId: string): Promise<WorkspaceStateMeta> {
-	const metaPath = getWorkspaceMetaPath(workspaceId);
-	const rawMeta = await readJsonFile(metaPath);
-	return parsePersistedStateFile(metaPath, META_FILENAME, rawMeta, workspaceStateMetaSchema, {
-		revision: 0,
-		updatedAt: 0,
-	});
+	return await readCachedStateFile(
+		getWorkspaceMetaPath(workspaceId),
+		META_FILENAME,
+		workspaceId,
+		metaCacheByWorkspaceId,
+		workspaceStateMetaSchema,
+		() => ({ revision: 0, updatedAt: 0 }),
+	);
 }
 
 async function readWorkspaceIndex(): Promise<WorkspaceIndexFile> {
@@ -482,6 +565,9 @@ function detectGitDefaultBranch(repoPath: string, branches: string[]): string | 
 	return branches[0] ?? null;
 }
 
+const GIT_REPOSITORY_INFO_CACHE_TTL_MS = 2_000;
+const gitRepositoryInfoCache = new Map<string, { value: RuntimeGitRepositoryInfo; expiresAt: number }>();
+
 function detectGitRepositoryInfo(repoPath: string): RuntimeGitRepositoryInfo {
 	const gitRoot = detectGitRoot(repoPath);
 	if (!gitRoot) {
@@ -500,7 +586,45 @@ function detectGitRepositoryInfo(repoPath: string): RuntimeGitRepositoryInfo {
 	};
 }
 
+/*
+	`detectGitRepositoryInfo` shells out to git four times through `spawnSync`, which
+	blocks the event loop. Every board read, save and mutation resolves the workspace
+	context, so caching this removes a fixed multi-git-process penalty from every user
+	action. Branch-changing code paths call `invalidateGitRepositoryInfo` to keep the
+	reported branch list fresh.
+*/
+function detectGitRepositoryInfoCached(repoPath: string): RuntimeGitRepositoryInfo {
+	const now = Date.now();
+	const cached = gitRepositoryInfoCache.get(repoPath);
+	if (cached && cached.expiresAt > now) {
+		return cached.value;
+	}
+	const value = detectGitRepositoryInfo(repoPath);
+	gitRepositoryInfoCache.set(repoPath, {
+		value,
+		expiresAt: now + GIT_REPOSITORY_INFO_CACHE_TTL_MS,
+	});
+	return value;
+}
+
+export function invalidateGitRepositoryInfo(repoPath?: string): void {
+	if (repoPath === undefined) {
+		gitRepositoryInfoCache.clear();
+		return;
+	}
+	gitRepositoryInfoCache.delete(repoPath);
+}
+
+const RESOLVED_WORKSPACE_PATH_CACHE_TTL_MS = 5_000;
+const resolvedWorkspacePathCache = new Map<string, { path: string; expiresAt: number }>();
+
 async function resolveWorkspacePath(cwd: string): Promise<string> {
+	const now = Date.now();
+	const cached = resolvedWorkspacePathCache.get(cwd);
+	if (cached && cached.expiresAt > now) {
+		return cached.path;
+	}
+
 	const resolvedCwd = resolve(cwd);
 	let canonicalCwd = resolvedCwd;
 	try {
@@ -509,17 +633,25 @@ async function resolveWorkspacePath(cwd: string): Promise<string> {
 		canonicalCwd = resolvedCwd;
 	}
 
+	// `detectGitRoot` blocks on a synchronous git process; the canonical repository path
+	// only changes if the repo is moved, so it is safe to reuse for a few seconds.
 	const gitRoot = detectGitRoot(canonicalCwd);
 	if (!gitRoot) {
 		throw new Error(`No git repository detected at ${canonicalCwd}`);
 	}
 
 	const resolvedGitRoot = resolve(gitRoot);
+	let workspacePath = resolvedGitRoot;
 	try {
-		return await realpath(resolvedGitRoot);
+		workspacePath = await realpath(resolvedGitRoot);
 	} catch {
-		return resolvedGitRoot;
+		workspacePath = resolvedGitRoot;
 	}
+	resolvedWorkspacePathCache.set(cwd, {
+		path: workspacePath,
+		expiresAt: now + RESOLVED_WORKSPACE_PATH_CACHE_TTL_MS,
+	});
+	return workspacePath;
 }
 
 function toWorkspaceStateResponse(
@@ -564,7 +696,7 @@ export async function loadWorkspaceContext(
 			repoPath,
 			workspaceId: existingEntry.workspaceId,
 			statePath: getWorkspaceDirectoryPath(existingEntry.workspaceId),
-			git: detectGitRepositoryInfo(repoPath),
+			git: detectGitRepositoryInfoCached(repoPath),
 		};
 	}
 
@@ -583,7 +715,7 @@ export async function loadWorkspaceContext(
 			repoPath,
 			workspaceId: ensured.entry.workspaceId,
 			statePath: getWorkspaceDirectoryPath(ensured.entry.workspaceId),
-			git: detectGitRepositoryInfo(repoPath),
+			git: detectGitRepositoryInfoCached(repoPath),
 		};
 	});
 }
@@ -626,6 +758,7 @@ export async function removeWorkspaceIndexEntry(workspaceId: string): Promise<bo
 }
 
 export async function removeWorkspaceStateFiles(workspaceId: string): Promise<void> {
+	invalidateWorkspaceStateCaches(workspaceId);
 	await lockedFileSystem.withLocks(
 		[getWorkspacesRootLockRequest(), getWorkspaceDirectoryLockRequest(workspaceId)],
 		async () => {
@@ -680,6 +813,7 @@ export async function saveWorkspaceState(
 		await lockedFileSystem.writeJsonFileAtomic(metaPath, nextMeta, {
 			lock: null,
 		});
+		invalidateWorkspaceStateCaches(context.workspaceId);
 
 		return toWorkspaceStateResponse(context, board, sessions, nextRevision);
 	});
@@ -735,6 +869,7 @@ export async function mutateWorkspaceState<T>(
 		await lockedFileSystem.writeJsonFileAtomic(getWorkspaceMetaPath(context.workspaceId), nextMeta, {
 			lock: null,
 		});
+		invalidateWorkspaceStateCaches(context.workspaceId);
 
 		return {
 			value: mutation.value,

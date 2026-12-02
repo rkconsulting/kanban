@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 
 import { notifyError } from "@/components/app-toaster";
 import { createInitialBoardData } from "@/data/board-data";
@@ -106,25 +106,35 @@ export function useWorkspaceSync({
 			if (isSameProject && currentRevision !== null && nextWorkspaceState.revision < currentRevision) {
 				return;
 			}
-			setWorkspacePath(nextWorkspaceState.repoPath);
-			setWorkspaceGit(nextWorkspaceState.git);
-			setSessions((currentSessions) => {
-				const incomingSessions = nextWorkspaceState.sessions ?? {};
-				return mergeTaskSessionSummaries(currentSessions, incomingSessions);
-			});
 			const shouldHydrateBoard = !isSameProject || currentRevision !== nextWorkspaceState.revision;
-			if (shouldHydrateBoard) {
-				const normalized = normalizeBoardData(nextWorkspaceState.board) ?? createInitialBoardData();
-				setBoard(normalized);
-				setWorkspaceHydrationNonce((current) => current + 1);
-			}
-			setWorkspaceRevision(nextWorkspaceState.revision);
+			const hydratedBoard = shouldHydrateBoard
+				? (normalizeBoardData(nextWorkspaceState.board) ?? createInitialBoardData())
+				: null;
+			/*
+				Hydrating a board with hundreds of cards is the single most expensive update in
+				the app. Applying it as a transition keeps it interruptible: the spinner keeps
+				painting, input stays responsive, and picking another project (or cancelling)
+				simply discards the in-progress render instead of freezing the tab.
+			*/
+			startTransition(() => {
+				setWorkspacePath(nextWorkspaceState.repoPath);
+				setWorkspaceGit(nextWorkspaceState.git);
+				setSessions((currentSessions) => {
+					const incomingSessions = nextWorkspaceState.sessions ?? {};
+					return mergeTaskSessionSummaries(currentSessions, incomingSessions);
+				});
+				if (hydratedBoard) {
+					setBoard(hydratedBoard);
+					setWorkspaceHydrationNonce((current) => current + 1);
+				}
+				setWorkspaceRevision(nextWorkspaceState.revision);
+				setAppliedWorkspaceProjectId(currentProjectId);
+				setCanPersistWorkspaceState(true);
+			});
 			workspaceVersionRef.current = {
 				projectId: currentProjectId,
 				revision: nextWorkspaceState.revision,
 			};
-			setAppliedWorkspaceProjectId(currentProjectId);
-			setCanPersistWorkspaceState(true);
 		},
 		[currentProjectId, setBoard, setCanPersistWorkspaceState, setSessions],
 	);

@@ -115,15 +115,7 @@ export function truncateTaskPromptLabel(prompt: string, maxChars = DEFAULT_TASK_
 	return `${truncated}…`;
 }
 
-export function clampTextWithInlineSuffix(text: string, options: InlineSuffixClampOptions): InlineSuffixClampResult {
-	const normalizedText = normalizePromptForDisplay(text);
-	if (!normalizedText) {
-		return {
-			text: "",
-			isTruncated: false,
-		};
-	}
-
+function clampNormalizedText(normalizedText: string, options: InlineSuffixClampOptions): InlineSuffixClampResult {
 	if (options.maxLines <= 0 || options.maxWidthPx <= 0) {
 		return {
 			text: normalizedText,
@@ -167,4 +159,42 @@ export function clampTextWithInlineSuffix(text: string, options: InlineSuffixCla
 		text: truncatedText,
 		isTruncated: true,
 	};
+}
+
+// Wrapping measures text with a canvas, so its cost scales with the number of
+// characters considered. Board columns render hundreds of cards per project, and task
+// prompts can be tens of thousands of characters long, so clamping only ever measures a
+// window sized to the visible line budget. Anything beyond it is guaranteed truncated.
+const MIN_MEASUREMENT_CHARS_PER_LINE = 120;
+const APPROXIMATE_CHARACTER_WIDTH_PX = 3;
+
+function resolveMeasurementCharacterLimit(options: InlineSuffixClampOptions): number {
+	const approximateCharsPerLine = Math.max(
+		MIN_MEASUREMENT_CHARS_PER_LINE,
+		Math.ceil(Math.max(0, options.maxWidthPx) / APPROXIMATE_CHARACTER_WIDTH_PX),
+	);
+	return options.maxLines * approximateCharsPerLine + options.suffix.length;
+}
+
+export function clampTextWithInlineSuffix(text: string, options: InlineSuffixClampOptions): InlineSuffixClampResult {
+	const normalizedText = normalizePromptForDisplay(text);
+	if (!normalizedText) {
+		return {
+			text: "",
+			isTruncated: false,
+		};
+	}
+
+	const measurementLimit = resolveMeasurementCharacterLimit(options);
+	if (normalizedText.length <= measurementLimit) {
+		return clampNormalizedText(normalizedText, options);
+	}
+
+	const measured = clampNormalizedText(normalizedText.slice(0, measurementLimit), options);
+	if (measured.isTruncated) {
+		return measured;
+	}
+	// Only reachable when the window fit into the line budget (an unusually wide panel).
+	// Fall back to the exact measurement so the output stays correct.
+	return clampNormalizedText(normalizedText, options);
 }
