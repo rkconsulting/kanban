@@ -52,11 +52,14 @@ export function GitStatusPill({ status, className }: GitStatusPillProps): React.
 		<span
 			title={display.title}
 			className={cn(
-				"inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px]",
+				// Borderless, and nudged down 2px: the 11px label makes the chip shorter than the
+				// bordered cost pill it sits beside, so without the offset it reads as misaligned.
+				"relative top-[2px] inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px]",
 				// Opaque body on purpose: a translucent tint reads as a different green on
 				// surface-2 (card) than on surface-3 (hover), so the chip changed shade under
-				// the cursor.
-				"border-status-green/40 bg-surface-1 text-status-green",
+				// the cursor. The green is muted the same way — this chip is secondary to the
+				// cost pill next to it.
+				"bg-surface-1 text-status-green/80",
 				className,
 			)}
 		>

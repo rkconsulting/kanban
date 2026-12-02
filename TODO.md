@@ -23,8 +23,10 @@ Current track: none.
       `cline-event-adapter` records no `reportedGitStatus` for that turn (or for a `mode: "plan"`
       session), so a plan turn can never claim a publication state
 - [x] `web-ui/src/components/shared/git-status-pill.tsx` — 11px label, opaque `bg-surface-1` body
-      (a translucent green shifted shade on the hover surface), and the checks sit in one gap-free
-      group so `git ✓✓` reads as a single mark
+      (a translucent green shifted shade on the hover surface), muted `text-status-green/80` with no
+      border (the outline competed with the cost pill), checks in one gap-free group so `git ✓✓`
+      reads as a single mark, and `relative top-[2px]` to line the shorter chip up with the
+      bordered cost pill beside it
 - [x] Tests: trailer-line parsing, fenced/inline/placeholder negatives, plan-only + plan-mode adapter
       cases, chip class assertions; `npm run test:fast` + `test:integration` + `web:test` + both
       typechecks + biome clean

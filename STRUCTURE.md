@@ -388,9 +388,12 @@ Key invariants:
   the CLI or a hand-typed turn.
 - `GitStatusPill` renders nothing for `uncommitted` / unknown on purpose; if you add a second
   surface for it, keep the chip's "one check = committed, two = pushed" reading.
-- The chip is deliberately opaque (`bg-surface-1` body, green text and border): a translucent green
-  read as a different shade on the hover surface, so the pill changed colour under the cursor. Its
-  label is 11px, and the two checks share one gap-free group so `git ✓✓` reads as a single mark.
+- The chip is deliberately opaque (`bg-surface-1` body) with muted green text (`text-status-green/80`)
+  and **no border**: a translucent green read as a different shade on the hover surface, so the pill
+  changed colour under the cursor, and the outlined version competed with the cost pill beside it.
+  Its label is 11px, the two checks share one gap-free group so `git ✓✓` reads as a single mark, and
+  the 11px label makes the chip shorter than the bordered cost pill — hence the `relative top-[2px]`
+  nudge that lines the two up.
 - A chip can only come from a genuine report: see the protocol section — only a trailer line counts
   (quoted or fenced mentions do not), and a plan turn records no claim at all. A card showing
   `git ✓✓` therefore means some turn claimed it pushed, not that git was probed.
