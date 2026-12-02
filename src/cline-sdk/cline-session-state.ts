@@ -108,6 +108,7 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		carriedCostUsd: null,
 		autoContinueCount: 0,
 		autoContinueCostUsd: null,
+		reportedGitStatus: null,
 		latestTurnCheckpoint: null,
 		previousTurnCheckpoint: null,
 	};

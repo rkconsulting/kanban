@@ -338,6 +338,15 @@ export const runtimeTaskSessionUsageSchema = z.object({
 });
 export type RuntimeTaskSessionUsage = z.infer<typeof runtimeTaskSessionUsageSchema>;
 
+/**
+ * What the agent reported about publishing the task's work, from the `GIT_STATUS:` line of the
+ * task status protocol (`task-status-marker.ts`). This is a self-report, not a git probe:
+ * `pushed` means the agent says it pushed, so a card badge built from it can be stale or wrong
+ * without a check against the worktree.
+ */
+export const runtimeTaskGitStatusSchema = z.enum(["uncommitted", "committed", "pushed"]);
+export type RuntimeTaskGitStatus = z.infer<typeof runtimeTaskGitStatusSchema>;
+
 export const runtimeTaskSessionSummarySchema = z.object({
 	taskId: z.string(),
 	state: runtimeTaskSessionStateSchema,
@@ -374,6 +383,13 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	autoContinueCount: z.number().int().nonnegative().optional(),
 	/** What those nudges cost, summed into the task's total spend alongside `usage.totalCostUsd`. */
 	autoContinueCostUsd: z.number().nonnegative().nullable().optional(),
+	/**
+	 * The agent's last `GIT_STATUS:` report: is this task's work committed / pushed? Recorded
+	 * runtime-side at turn end from the final message so every surface reads one field instead of
+	 * re-parsing the transcript. Optional so previously persisted summaries stay valid, and null
+	 * when the turn reported nothing (the old claim would be stale).
+	 */
+	reportedGitStatus: runtimeTaskGitStatusSchema.nullable().optional(),
 	latestTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 	previousTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 });

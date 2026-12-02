@@ -485,6 +485,47 @@ describe("applyClineSessionEvent", () => {
 		expect(result.messages[0]?.content).toBe("Done. Added the comment.");
 	});
 
+	it("records the GIT_STATUS the agent reported in its final message", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "completed",
+						text: "Pushed the branch.\n\nGIT_STATUS: pushed\nKANBAN_STATUS: complete",
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.reportedGitStatus).toBe("pushed");
+	});
+
+	it("clears a stale GIT_STATUS when the turn reports none", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		entry.summary.reportedGitStatus = "committed";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "done", reason: "completed", text: "Still investigating." },
+				},
+			},
+		});
+
+		expect(result.entry.summary.reportedGitStatus).toBeNull();
+	});
+
 	it("keeps the previous preview when done events have no final text", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";

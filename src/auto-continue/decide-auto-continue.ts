@@ -10,7 +10,7 @@
 // second opinion for the cases the heuristics deliberately let through.
 
 import type { RuntimeTaskSessionState, RuntimeTaskTurnCheckpoint } from "../core/api-contract";
-import { KANBAN_STATUS_MARKER, parseTaskStatusMarker } from "./task-status-marker";
+import { GIT_STATUS_MARKER, KANBAN_STATUS_MARKER, parseTaskStatusMarker } from "./task-status-marker";
 
 /** How many automatic nudges one task session may spend before it must wait for the user. */
 export const DEFAULT_AUTO_CONTINUE_NUDGE_BUDGET = 3;
@@ -77,7 +77,7 @@ export function renderAutoContinuePrompt(input: { attempt: number; nudgeBudget: 
 		"",
 		"- Continue from exactly where you stopped.",
 		"- Do not repeat finished work and do not re-plan from scratch.",
-		`- Finish your message with \`${KANBAN_STATUS_MARKER}: complete\` once nothing is left, otherwise report the next status honestly.`,
+		`- Close your message with \`${GIT_STATUS_MARKER}: <uncommitted|committed|pushed>\` and \`${KANBAN_STATUS_MARKER}: complete\` once nothing is left, otherwise report the next status honestly.`,
 	].join("\n");
 }
 

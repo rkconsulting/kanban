@@ -1,4 +1,5 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
+import { stripTaskStatusMarkers } from "@runtime-task-status-marker";
 import { Brain, ChevronDown, ChevronRight, XCircle } from "lucide-react";
 import { memo, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -199,7 +200,9 @@ export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 		);
 	}
 	if (message.role === "assistant") {
-		const normalizedAssistantContent = message.content.replace(/^\n+/, "");
+		// The `GIT_STATUS:` / `KANBAN_STATUS:` trailer is Kanban bookkeeping (auto-continue reads it
+		// off the raw final message), so the transcript shows the prose without it.
+		const normalizedAssistantContent = stripTaskStatusMarkers(message.content.replace(/^\n+/, ""));
 		return (
 			<div className="min-w-0 w-full px-1.5 text-sm text-text-primary">
 				<ClineMarkdownContent content={normalizedAssistantContent} />

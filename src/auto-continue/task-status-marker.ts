@@ -1,13 +1,17 @@
-// Task-prompt closer + marker parser for auto-continue.
+// Task-prompt closer + marker parsers for the task status protocol.
 //
 // A finished agent turn and an out-of-turn agent look identical from the outside: the session
 // just stops producing output. Rather than guessing, Kanban asks every task agent to close its
-// turn with a `KANBAN_STATUS:` line. The marker is advisory — a missing marker always fails
-// closed (see decide-auto-continue), so a chatty agent can never trap itself in a nudge loop.
+// turn with two lines — `GIT_STATUS:` (is the work published?) and `KANBAN_STATUS:` (is anything
+// left to do?). The markers are advisory: a missing `KANBAN_STATUS` always fails closed (see
+// decide-auto-continue) so a chatty agent can never trap itself in a nudge loop, and a missing
+// `GIT_STATUS` only hides the publication badge.
 
+import type { RuntimeTaskGitStatus } from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 
 export const KANBAN_STATUS_MARKER = "KANBAN_STATUS";
+export const GIT_STATUS_MARKER = "GIT_STATUS";
 
 export type KanbanTaskStatus = "complete" | "partial" | "blocked";
 
@@ -29,16 +33,22 @@ export function renderTaskStatusCloser(): string {
 	return [
 		TASK_STATUS_CLOSER_HEADING,
 		"",
-		"Kanban needs to know whether this task is finished. As the very last line of your final message each turn, write:",
+		"Kanban needs to know whether this task is finished and whether its work is published. As the very last lines of your final message each turn, write:",
 		"",
+		`${GIT_STATUS_MARKER}: pushed`,
 		`${KANBAN_STATUS_MARKER}: complete`,
 		"",
-		"Use exactly one status word:",
+		`Use exactly one ${GIT_STATUS_MARKER} word — did you publish the work?`,
+		"- `uncommitted` — the task worktree still holds changes you have not committed.",
+		"- `committed` — your work is committed on the task branch, but not pushed yet.",
+		"- `pushed` — your work is committed and pushed to `origin`.",
+		"",
+		`Use exactly one ${KANBAN_STATUS_MARKER} word — is anything left for you to do?`,
 		"- `complete` — the task is done and nothing is left for you to do.",
 		"- `partial` — work remains and you know the next step.",
 		"- `blocked` — you need information, access, or a decision only the user can provide.",
 		"",
-		"Report the status honestly and only once the turn's work is finished. Do not ask the user whether to continue: report `partial` and keep working.",
+		"Report both honestly and only once the turn's work is finished. Do not ask the user whether to continue: report `partial` and keep working.",
 	].join("\n");
 }
 
@@ -86,4 +96,78 @@ export function parseTaskStatusMarker(text: string | null | undefined): KanbanTa
 		}
 	}
 	return latest;
+}
+
+const GIT_STATUS_ALIASES: Record<string, RuntimeTaskGitStatus> = {
+	uncommitted: "uncommitted",
+	dirty: "uncommitted",
+	pending: "uncommitted",
+	"not committed": "uncommitted",
+	"not yet committed": "uncommitted",
+	committed: "committed",
+	"committed locally": "committed",
+	pushed: "pushed",
+	"committed and pushed": "pushed",
+	"committed + pushed": "pushed",
+	"pushed to origin": "pushed",
+};
+
+/** Agents phrase the answer loosely ("not yet committed", "`committed + pushed`"). */
+function normalizeGitStatusValue(raw: string): string {
+	return raw
+		.toLowerCase()
+		.replace(/[`*'"_.:,!?]+/gu, " ")
+		.replace(/\s+/gu, " ")
+		.trim();
+}
+
+/**
+ * Extracts the publication marker from an agent message: did the work get committed, and was it
+ * pushed? Tolerates case, markdown emphasis, spacing and the loose phrasings agents reach for
+ * instead of the protocol word. The last marker wins; an answer we cannot read reports null, which
+ * hides the badge rather than guessing at the worktree state.
+ */
+export function parseGitStatusMarker(text: string | null | undefined): RuntimeTaskGitStatus | null {
+	if (!text) {
+		return null;
+	}
+	const pattern = new RegExp(`${GIT_STATUS_MARKER}\\s*:\\s*${MARKDOWN_PADDING}([^\\n${BACKTICK}]*)`, "gi");
+	let latest: RuntimeTaskGitStatus | null = null;
+	for (const match of text.matchAll(pattern)) {
+		const raw = match[1] ?? "";
+		// `GIT_STATUS: pushed KANBAN_STATUS: complete` on one line: the value ends where the
+		// next marker starts.
+		const nextMarkerIndex = raw.search(/KANBAN_STATUS|GIT_STATUS/iu);
+		const value = normalizeGitStatusValue(nextMarkerIndex > 0 ? raw.slice(0, nextMarkerIndex) : raw);
+		const status = GIT_STATUS_ALIASES[value];
+		if (status) {
+			latest = status;
+		}
+	}
+	return latest;
+}
+
+// A protocol trailer line, including the bullet or markdown emphasis an agent may wrap it in.
+const STATUS_MARKER_LINE_PATTERN = new RegExp(
+	`^\\s*(?:[-*+>]\\s*)?${MARKDOWN_PADDING}\\s*(?:${KANBAN_STATUS_MARKER}|${GIT_STATUS_MARKER})\\s*${MARKDOWN_PADDING}\\s*:`,
+	"iu",
+);
+
+const HAS_STATUS_MARKER_PATTERN = new RegExp(`${KANBAN_STATUS_MARKER}|${GIT_STATUS_MARKER}`, "iu");
+
+/**
+ * Drops the `GIT_STATUS:` / `KANBAN_STATUS:` trailer from agent text for display. The markers are
+ * Kanban bookkeeping — auto-continue reads them off the raw final message and the session summary
+ * carries the parsed values — so the transcript does not need to show them to the user.
+ */
+export function stripTaskStatusMarkers(text: string): string {
+	if (!text || !HAS_STATUS_MARKER_PATTERN.test(text)) {
+		return text;
+	}
+	const lines = text.split("\n");
+	const keptLines = lines.filter((line) => !STATUS_MARKER_LINE_PATTERN.test(line));
+	if (keptLines.length === lines.length) {
+		return text;
+	}
+	return keptLines.join("\n").replace(/\s+$/u, "");
 }

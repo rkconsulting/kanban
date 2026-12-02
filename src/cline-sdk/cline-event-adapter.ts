@@ -1,6 +1,7 @@
 // Translates raw SDK session events into Kanban summary and message mutations.
 // Keep protocol-specific parsing here so the runtime and repository can stay
 // focused on lifecycle, storage, and task-facing orchestration.
+import { parseGitStatusMarker } from "../auto-continue/task-status-marker";
 import type { RuntimeTaskSessionSummary } from "../core/api-contract";
 import {
 	type ContextOverflowMessageVariant,
@@ -230,6 +231,33 @@ function buildUsageSummaryPatch(agentEvent: RawClineSdkAgentEvent): Partial<Runt
 			cacheReadTokens: Math.floor(readNonNegativeNumber(record, "totalCacheReadTokens") ?? 0),
 			cacheWriteTokens: Math.floor(readNonNegativeNumber(record, "totalCacheWriteTokens") ?? 0),
 			totalCostUsd: readNonNegativeNumber(record, "totalCost"),
+		},
+	};
+}
+
+/**
+ * Patch that closes a turn. Both turn-end events (`run-finished`, `done`) build the same summary,
+ * including the `GIT_STATUS:` marker the agent reported, so the card can say whether the work is
+ * committed / pushed without re-parsing the transcript on every render. A turn that reports no
+ * marker clears the previous claim instead of leaving a stale one behind.
+ */
+function buildTurnFinishedSummaryPatch(
+	entry: ClineTaskSessionEntry,
+	finalText: string,
+): Partial<RuntimeTaskSessionSummary> {
+	const previousHookActivity = entry.summary.latestHookActivity;
+	return {
+		lastOutputAt: now(),
+		lastHookAt: now(),
+		reportedGitStatus: finalText ? parseGitStatusMarker(finalText) : null,
+		latestHookActivity: {
+			activityText: finalText ? `Final: ${finalText}` : (previousHookActivity?.activityText ?? null),
+			toolName: previousHookActivity?.toolName ?? null,
+			toolInputSummary: previousHookActivity?.toolInputSummary ?? null,
+			finalMessage: finalText || (previousHookActivity?.finalMessage ?? null),
+			hookEventName: "agent_end",
+			notificationType: previousHookActivity?.notificationType ?? null,
+			source: "cline-sdk",
 		},
 	};
 }
@@ -500,20 +528,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			return;
 		}
 
-		const previousHookActivity = entry.summary.latestHookActivity;
-		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			lastOutputAt: now(),
-			lastHookAt: now(),
-			latestHookActivity: {
-				activityText: finalText ? `Final: ${finalText}` : (previousHookActivity?.activityText ?? null),
-				toolName: previousHookActivity?.toolName ?? null,
-				toolInputSummary: previousHookActivity?.toolInputSummary ?? null,
-				finalMessage: finalText || (previousHookActivity?.finalMessage ?? null),
-				hookEventName: "agent_end",
-				notificationType: previousHookActivity?.notificationType ?? null,
-				source: "cline-sdk",
-			},
-		};
+		const summaryPatch = buildTurnFinishedSummaryPatch(entry, finalText);
 		if (status === "aborted") {
 			summaryPatch.state = "interrupted";
 			summaryPatch.reviewReason = "interrupted";
@@ -550,20 +565,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			return;
 		}
 
-		const previousHookActivity = entry.summary.latestHookActivity;
-		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			lastOutputAt: now(),
-			lastHookAt: now(),
-			latestHookActivity: {
-				activityText: finalText ? `Final: ${finalText}` : (previousHookActivity?.activityText ?? null),
-				toolName: previousHookActivity?.toolName ?? null,
-				toolInputSummary: previousHookActivity?.toolInputSummary ?? null,
-				finalMessage: finalText || (previousHookActivity?.finalMessage ?? null),
-				hookEventName: "agent_end",
-				notificationType: previousHookActivity?.notificationType ?? null,
-				source: "cline-sdk",
-			},
-		};
+		const summaryPatch = buildTurnFinishedSummaryPatch(entry, finalText);
 		if (doneReason === "aborted") {
 			summaryPatch.state = "interrupted";
 			summaryPatch.reviewReason = "interrupted";

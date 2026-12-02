@@ -12,6 +12,7 @@ import {
 	resolveClineModelDisplayName,
 } from "@/components/detail-panels/cline-model-picker-options";
 import { CostPill } from "@/components/shared/cost-pill";
+import { GitStatusPill } from "@/components/shared/git-status-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
@@ -453,7 +454,22 @@ export const BoardCard = memo(function BoardCard({
 					deletions: reviewWorkspaceSnapshot.deletions ?? 0,
 				}
 		: null;
-	const showReviewGitActions = columnId === "review" && (reviewWorkspaceSnapshot?.changedFiles ?? 0) > 0;
+	// What the agent last said about publishing this task's work; `null` when it never reported.
+	const reportedGitStatus = sessionSummary?.reportedGitStatus ?? null;
+	// Commit / Open PR follow the agent's own report: an `uncommitted` claim is the call to action
+	// and a `committed` / `pushed` claim retires the buttons. A card whose agent never reported one
+	// (PTY agents, sessions from before the protocol) keeps the worktree heuristic it always had.
+	const hasWorktreeChanges = (reviewWorkspaceSnapshot?.changedFiles ?? 0) > 0;
+	const showReviewGitActions =
+		columnId === "review" && (reportedGitStatus === null ? hasWorktreeChanges : reportedGitStatus === "uncommitted");
+	// Card accent: blue while the work is not committed, green once it is committed / pushed, and
+	// the neutral border when the agent has told us nothing.
+	const gitAccentClass =
+		reportedGitStatus === "uncommitted"
+			? "border-status-blue/50"
+			: reportedGitStatus === "committed" || reportedGitStatus === "pushed"
+				? "border-status-green/40"
+				: "border-border-bright";
 	const isAnyGitActionLoading = isCommitLoading || isOpenPrLoading;
 	// Task total = what the provider charged for the agent session plus Kanban's own auxiliary
 	// spend (auto-continue judgements), tallied the way Cline reports a task. `null` when nothing
@@ -476,6 +492,18 @@ export const BoardCard = memo(function BoardCard({
 	]
 		.filter((line): line is string => line !== null)
 		.join("\n");
+	// The card corner shows the published state next to the cost total; an uncommitted card shows
+	// the Commit / Open PR buttons instead, so the two never compete for the same pixels.
+	const cornerGitStatus =
+		reportedGitStatus === "committed" || reportedGitStatus === "pushed" ? reportedGitStatus : null;
+	// Rows that would sit under the corner reserve room for whichever pills are there.
+	const cornerReserveClass = taskTotalCostLabel
+		? cornerGitStatus
+			? "pr-24"
+			: "pr-16"
+		: cornerGitStatus
+			? "pr-16"
+			: "";
 	const cancelAutomaticActionLabel =
 		!isTrashCard && card.autoReviewEnabled ? getTaskAutoReviewCancelButtonLabel(card.autoReviewMode) : null;
 	const agentOverrideLabel = useMemo(
@@ -589,10 +617,13 @@ export const BoardCard = memo(function BoardCard({
 					>
 						<div
 							className={cn(
-								"relative rounded-md border border-border-bright bg-surface-2 p-2.5",
-								isCardInteractive && "cursor-pointer hover:bg-surface-3 hover:border-border-bright",
+								"relative rounded-md border bg-surface-2 p-2.5",
+								// The accent carries the publication state, so hover keeps it instead of
+								// resetting the border to the neutral bright one.
+								gitAccentClass,
+								isCardInteractive && "cursor-pointer hover:bg-surface-3",
 								isDragging && "shadow-lg",
-								isHovered && isCardInteractive && "bg-surface-3 border-border-bright",
+								isHovered && isCardInteractive && "bg-surface-3",
 								isDependencySource && "kb-board-card-dependency-source",
 								isDependencyTarget && "kb-board-card-dependency-target",
 							)}
@@ -857,7 +888,7 @@ export const BoardCard = memo(function BoardCard({
 								</p>
 							) : null}
 							{showReviewGitActions ? (
-								<div className={cn("flex gap-1.5 mt-1.5", taskTotalCostLabel && "pr-16")}>
+								<div className={cn("flex gap-1.5 mt-1.5", cornerReserveClass)}>
 									<Button
 										variant="primary"
 										size="sm"
@@ -889,7 +920,7 @@ export const BoardCard = memo(function BoardCard({
 								</div>
 							) : null}
 							{cancelAutomaticActionLabel && onCancelAutomaticAction ? (
-								<div className={cn("mt-3", taskTotalCostLabel && "pr-16")}>
+								<div className={cn("mt-3", cornerReserveClass)}>
 									<Button
 										size="sm"
 										fill
@@ -905,14 +936,16 @@ export const BoardCard = memo(function BoardCard({
 							) : null}
 							{/*
 								Task total, pinned to the bottom-right corner so it hovers over whatever text
-								ends there. Rows that would otherwise sit under it reserve `pr-16`.
+								ends there, with the publication chip to its left. Rows that would otherwise
+								sit under them reserve the space (`cornerReserveClass`).
 							*/}
-							{taskTotalCostLabel ? (
-								<CostPill
-									label={taskTotalCostLabel}
-									title={taskCostTooltip}
-									className="absolute right-1.5 bottom-1.5 shadow-sm"
-								/>
+							{taskTotalCostLabel || cornerGitStatus ? (
+								<div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
+									<GitStatusPill status={cornerGitStatus} />
+									{taskTotalCostLabel ? (
+										<CostPill label={taskTotalCostLabel} title={taskCostTooltip} className="shadow-sm" />
+									) : null}
+								</div>
 							) : null}
 						</div>
 					</div>

@@ -125,6 +125,7 @@ function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary {
 		warningMessage: null,
 		autoContinueCount: 0,
 		autoContinueCostUsd: null,
+		reportedGitStatus: null,
 		latestTurnCheckpoint: null,
 		previousTurnCheckpoint: null,
 	};

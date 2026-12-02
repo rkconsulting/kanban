@@ -757,12 +757,13 @@ describe("BoardCard", () => {
 
 		const costPill = container.querySelector<HTMLElement>('[title^="Agent:"]');
 		expect(costPill?.textContent).toBe("$0.42");
-		expect(costPill?.className).toContain("absolute");
-		expect(costPill?.className).toContain("bottom-1.5");
-		expect(costPill?.className).toContain("right-1.5");
 		expect(costPill?.getAttribute("title")).toContain("Task total: $0.4221");
+		// The pills are pinned as one corner group so a git chip can sit next to the cost.
+		expect(costPill?.parentElement?.className).toContain("absolute");
+		expect(costPill?.parentElement?.className).toContain("bottom-1.5");
+		expect(costPill?.parentElement?.className).toContain("right-1.5");
 
-		// The pill hovers over the card body, so the row that would sit under it reserves room.
+		// The pills hover over the card body, so the row that would sit under them reserves room.
 		const openPrButton = Array.from(container.querySelectorAll("button")).find(
 			(button) => button.textContent?.trim() === "Open PR",
 		);
@@ -772,6 +773,118 @@ describe("BoardCard", () => {
 		const autoContinueBadge = container.querySelector<HTMLElement>('[title^="Kanban nudged"]');
 		expect(autoContinueBadge?.textContent).toContain("Auto-continue ×1");
 		expect(autoContinueBadge?.className).not.toContain("absolute");
+	});
+
+	it("shows Commit and Open PR only while the agent reports uncommitted work", async () => {
+		mockWorkspaceSnapshot = {
+			taskId: "task-1",
+			path: "/tmp/worktrees/task-1",
+			branch: "feature/git",
+			isDetached: false,
+			headCommit: "1234567890abcdef",
+			changedFiles: 3,
+			additions: 5,
+			deletions: 1,
+		};
+
+		const renderCard = async (reportedGitStatus: RuntimeTaskSessionSummary["reportedGitStatus"]) => {
+			await act(async () => {
+				root.render(
+					<BoardCard
+						card={createCard()}
+						index={0}
+						columnId="review"
+						sessionSummary={createSummary("awaiting_review", { reportedGitStatus })}
+					/>,
+				);
+			});
+		};
+		const findGitAction = (label: string) =>
+			Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === label);
+
+		await renderCard("uncommitted");
+		expect(findGitAction("Commit")).toBeTruthy();
+		expect(findGitAction("Open PR")).toBeTruthy();
+
+		// A published card retires the prompts even while the worktree still shows changes.
+		await renderCard("committed");
+		expect(findGitAction("Commit")).toBeUndefined();
+		expect(findGitAction("Open PR")).toBeUndefined();
+
+		await renderCard("pushed");
+		expect(findGitAction("Commit")).toBeUndefined();
+
+		// No report at all (PTY agents, older sessions) keeps the worktree-based buttons.
+		await renderCard(null);
+		expect(findGitAction("Commit")).toBeTruthy();
+	});
+
+	it("shows the published state as a git chip in the card corner", async () => {
+		const renderCard = async (reportedGitStatus: RuntimeTaskSessionSummary["reportedGitStatus"]) => {
+			await act(async () => {
+				root.render(
+					<BoardCard
+						card={createCard()}
+						index={0}
+						columnId="review"
+						sessionSummary={createSummary("awaiting_review", {
+							reportedGitStatus,
+							usage: {
+								inputTokens: 1_000,
+								outputTokens: 200,
+								cacheReadTokens: 0,
+								cacheWriteTokens: 0,
+								totalCostUsd: 0.42,
+							},
+						})}
+					/>,
+				);
+			});
+		};
+		const findChip = () => container.querySelector<HTMLElement>('[title^="The agent reports the work"]');
+
+		await renderCard("committed");
+		expect(findChip()?.textContent).toContain("git");
+		expect(findChip()?.querySelectorAll("svg")).toHaveLength(1);
+		// Pinned in the corner group, left of the cost pill.
+		expect(findChip()?.parentElement?.className).toContain("absolute");
+		expect(findChip()?.parentElement?.className).toContain("bottom-1.5");
+		expect(container.querySelector('[title^="Agent:"]')).not.toBeNull();
+
+		await renderCard("pushed");
+		expect(findChip()?.querySelectorAll("svg")).toHaveLength(2);
+
+		// Uncommitted is carried by the buttons and the accent, so the corner stays clean.
+		await renderCard("uncommitted");
+		expect(findChip()).toBeNull();
+	});
+
+	it("accents the card border with the publication state", async () => {
+		const renderCard = async (reportedGitStatus: RuntimeTaskSessionSummary["reportedGitStatus"]) => {
+			await act(async () => {
+				root.render(
+					<BoardCard
+						card={createCard()}
+						index={0}
+						columnId="review"
+						sessionSummary={createSummary("awaiting_review", { reportedGitStatus })}
+					/>,
+				);
+			});
+		};
+		const cardBorderClass = () => container.querySelector<HTMLElement>(".kb-board-card-shell > div")?.className;
+
+		await renderCard("uncommitted");
+		expect(cardBorderClass()).toContain("border-status-blue/50");
+
+		await renderCard("committed");
+		expect(cardBorderClass()).toContain("border-status-green/40");
+
+		await renderCard("pushed");
+		expect(cardBorderClass()).toContain("border-status-green/40");
+
+		await renderCard(null);
+		expect(cardBorderClass()).toContain("border-border-bright");
 	});
 
 	it("renders no cost pill when the provider reports no cost", async () => {
