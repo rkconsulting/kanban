@@ -109,13 +109,22 @@ Misc. tribal knowledge
   Pause when `summary.state` is `running`, so `promptActionsDisabled` greys out Commit /
   Open PR / knowledge prompts then too. Never gate `Move Card To Done` (or the
   automatic-action cancel) on that flag - they are the escape hatches while a turn runs.
-- A chat message typed while the agent owns the turn interrupts that turn and is then sent for
-  real (`interruptInFlightTurn` in `cline-task-session-service.ts`). Do not put it back on the
-  SDK's pending-prompt queue: `PendingPromptsController.enqueue` returns silently while a
-  session is `aborting`, and `abort` calls `clearAborted`, so a queued reply after a Pause is
-  dropped while Kanban still shows it in the transcript. `CoreSessionConfig`'s `ended` event is
-  a *turn* boundary for interactive sessions (`completeInteractiveTurn`), not session death: the
-  runtime must keep the task→session binding and the MCP tool bundle across turns, or every
+- The composer's action button only becomes Pause when there is **nothing to send**
+  (`primaryActionIsCancel = canCancel && !canSubmit`). A typed draft keeps it a Send button even
+  while the agent owns the turn: rendering Pause next to a non-empty draft made a click pause the
+  turn instead of delivering the text, which is half of the "my message mid-turn vanished" bug
+  (the other half is the delivery hint in `sendTaskSessionInput`). Escape still pauses.
+- A chat message typed while the agent owns the turn is **steered** into that turn
+  (`prepareInputDelivery` in `cline-task-session-service.ts` → `CoreSessionConfig`'s
+  `consumePendingUserMessage` → `PendingPromptsController.consumeSteer`), so the turn keeps
+  running and the reply lands before the next API call. It must never be sent without a delivery
+  hint: for an interactive session whose agent cannot start a run yet, `RuntimeHost.runTurn`
+  defaults to `queue`, and `PendingPromptsController.enqueue` returns silently while the session
+  is `aborting` — that pair is exactly how a mid-turn reply used to be shown in the transcript
+  and never reach the model. Steer carries prompt text only, so an image reply still interrupts
+  (`interruptInFlightTurn`) and is delivered as its own turn. `CoreSessionConfig`'s `ended` event
+  is a *turn* boundary for interactive sessions (`completeInteractiveTurn`), not session death:
+  the runtime must keep the task→session binding and the MCP tool bundle across turns, or every
   follow-up message restarts the SDK session from persisted history and the drained turn's
   events can no longer be routed to the task.
 - The settings dialog's sidebar entries (`SETTINGS_NAV_ITEMS`) and its `<SettingsSectionHeader>`
@@ -158,4 +167,4 @@ Misc. tribal knowledge
 - The SDK's `usage` totals are **per runtime process**, not per task. `ClineCore` keeps an in-memory `usageBySession` accumulator that starts at zero when a persisted session is resumed, so after a runtime restart (or a restore from Done, which rebuilds the summary) the first usage event reports only the new run — the persisted `metadata.totalCost` is overwritten with it too. That is why the summary carries the earlier figure as `carriedCostUsd` (`src/cline-sdk/task-spend-carry.ts`, applied at every entry-replacement point in `cline-task-session-service`: `startTaskSession`, `rebindPersistedTaskSession`, `clearTaskSession`). Do not "fix" a missing cost by summing `metadata.totalCost` into `usage`: it double-counts as soon as the live run reports its own totals.
 - An auto-continue nudge is Kanban talking, not the user. It travels as a normal session-input turn (the model needs one) but with `origin: "auto_continue"`, and `cline-task-session-service` records a `"system"` note instead of pushing a user message — never make the nudge look like something the user typed. The `origin` field must stay optional so the 2-argument `sendTaskSessionInput` call shape survives in `runtime-api.test.ts`. PTY agents have no transcript, so the paste-then-Enter path ignores it.
 - `state: "interrupted"` is the board's "the session is gone" signal: `use-board-interactions.ts` moves such a card to `trash` (the Done column) and selects the next task. For the native Cline agent **only Kanban's own `stopTaskSession` / `abortTaskSession` may write it**. The SDK reports every run ending *twice* — an agent `done` and then a session `ended` — and both carry `reason: "aborted"` for a turn Kanban canceled; mapping either of those to `interrupted` is what made a Pause (or a reply typed right after one) throw the card into Done and swallow the message. All three `aborted` branches in `cline-event-adapter` therefore go through `resolveAbortedTurnPatch` (a `running` summary settles to `idle`, everything else keeps its state so a credit-limit / error warning survives), and `emitTurnCanceled` never writes `interrupted` either.
-- `pendingTurnCancelTaskIds` stays set from the moment Kanban asks for an abort until the newer turn proves it is live (a running summary in `handleTaskEvent`) or the session is stopped/cleared. It must not be cleared at the top of `sendTaskSessionInput` again: that was how the second half of a canceled run landed *after* the reply was dispatched and got read as a session death. `interruptInFlightTurn` / `cancelTaskTurn` record the `turnSettleTracker` turn-end count they aborted at (`turnEndCountAtCancelByTaskId`), so `settleTurnBeforeInput` waits for the *first* report of a Pause that already happened instead of stalling the send for the whole timeout — `waitForSettle(taskId, sinceCount)` resolves immediately when the count already moved past it.
+- `pendingTurnCancelTaskIds` stays set from the moment Kanban asks for an abort until the newer turn proves it is live (a running summary in `handleTaskEvent`) or the session is stopped/cleared. It must not be cleared at the top of `sendTaskSessionInput` again: that was how the second half of a canceled run landed *after* the reply was dispatched and got read as a session death. `interruptInFlightTurn` / `cancelTaskTurn` record the `turnSettleTracker` count they aborted at (`turnEndCountAtCancelByTaskId`), so `awaitCanceledTurn` first checks whether that turn already settled instead of stalling the send for the whole timeout — `waitForSettle(taskId, sinceCount)` resolves immediately when the count already moved past it. Only the session `ended` event bumps that count (`onTurnSettled`): the agent's `done` / `run-finished` reports still arrive while the run is unwinding and the session is `aborting`, and a prompt delivered in that window is dropped.

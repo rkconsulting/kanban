@@ -62,6 +62,7 @@ import {
 import { SDK_DEFAULT_MODEL_ID, SDK_DEFAULT_PROVIDER_ID } from "./sdk-provider-boundary";
 import {
 	type ClineSdkPersistedMessage,
+	type ClineSdkPromptDelivery,
 	type ClineSdkSlashCommand,
 	listClineSdkWorkflowSlashCommands,
 	resolveClineSdkSystemPrompt,
@@ -138,7 +139,7 @@ export interface CreateInMemoryClineTaskSessionServiceOptions {
 	createMessageRepository?: () => ClineMessageRepository;
 	createRuntimeSetup?: (workspacePath: string) => Promise<ClineRuntimeSetup>;
 	watcherRegistry?: ClineWatcherRegistry;
-	/** How long a mid-turn reply waits for the interrupted turn to report back. */
+	/** How long a reply that needs its own turn waits for an interrupted turn to settle. */
 	turnInterruptSettleTimeoutMs?: number;
 }
 
@@ -292,20 +293,35 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	}
 
 	/**
-	 * Gets the session to a settled state before the next turn is dispatched.
+	 * Decides how the next input reaches the session, settling whatever has to settle first.
 	 *
-	 * A reply typed while the agent owns its turn interrupts that turn first, and a reply typed
-	 * while a Pause is still settling waits the canceled turn out. Both matter for the same two
-	 * reasons: the SDK drops prompts that arrive while a session is aborting, and a turn Kanban
-	 * canceled has to report back as a cancel — a late terminal event that nobody claims any more
-	 * is read as a fresh interruption, which zeroes the session the user just started.
+	 * A reply typed while the agent owns its turn is **steered** into that running turn: the SDK
+	 * folds it in at the top of the next agent-loop iteration, so the turn survives and the reply
+	 * cannot be dropped. Aborting instead of steering is what used to lose those replies — for an
+	 * interactive session whose agent cannot start a run yet the SDK queues the prompt, and that
+	 * queue accepts nothing while the session is still aborting, so the send looked delivered and
+	 * never ran. The one exception is a reply carrying images: the steer channel only carries
+	 * prompt text, so an image reply still needs a turn of its own.
 	 */
-	private async settleTurnBeforeInput(taskId: string, entry: ClineTaskSessionEntry): Promise<void> {
-		await this.awaitCanceledTurn(taskId);
-		if (entry.summary.state === "running") {
-			await this.interruptInFlightTurn(taskId);
+	private async prepareInputDelivery(input: {
+		taskId: string;
+		entry: ClineTaskSessionEntry;
+		hasImages: boolean;
+	}): Promise<ClineSdkPromptDelivery | undefined> {
+		const { entry, hasImages } = input;
+		// A Pause Kanban asked for is still aborting the previous turn, and the SDK drops anything
+		// that arrives in that window, so the reply waits the canceled turn out first.
+		await this.awaitCanceledTurn(input.taskId);
+		if (entry.summary.state !== "running") {
+			clearActiveTurnState(entry);
+			return undefined;
 		}
+		if (!hasImages) {
+			return "steer";
+		}
+		await this.interruptInFlightTurn(input.taskId);
 		clearActiveTurnState(entry);
+		return undefined;
 	}
 
 	/**
@@ -326,10 +342,10 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	}
 
 	/**
-	 * Stops the turn the agent currently owns so a freshly typed reply can be delivered
-	 * instead of being queued. The SDK drops prompts that arrive while a session is still
-	 * aborting (and wipes its queue on abort), so the wait for the turn's terminal event is
-	 * what makes the difference between a real send and a message that only looks sent.
+	 * Stops the turn the agent currently owns so a reply that cannot be steered (it carries
+	 * images) is delivered as a turn of its own. The SDK drops prompts that arrive while a
+	 * session is still aborting, so waiting for the turn to settle is what makes the difference
+	 * between a real send and a message that only looks sent.
 	 */
 	private async interruptInFlightTurn(taskId: string): Promise<void> {
 		const turnEndCount = this.turnSettleTracker.turnEndCount(taskId);
@@ -358,6 +374,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		prompt: string;
 		mode?: RuntimeTaskSessionMode;
 		images?: RuntimeTaskImage[];
+		delivery?: ClineSdkPromptDelivery;
 	}): Promise<{
 		result: unknown;
 		warnings?: string[];
@@ -369,6 +386,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					input.prompt,
 					input.mode,
 					input.images,
+					input.delivery,
 				),
 			};
 		}
@@ -702,9 +720,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				return null;
 			}
 		}
-		// The SDK drops prompts that arrive mid-abort, so the reply is only dispatched once any
-		// turn Kanban canceled has reported back (see settleTurnBeforeInput).
-		await this.settleTurnBeforeInput(taskId, entry);
+		// Decided before the transcript is touched: a steered reply joins the running turn, while
+		// a reply that needs a turn of its own waits for any canceled turn to report back first.
+		const delivery = await this.prepareInputDelivery({ taskId, entry, hasImages });
 		{
 			// An auto-continue nudge is Kanban talking, not the user. Record it as a system note so
 			// the transcript reads as an event ("the agent stalled, so we nudged it") instead of
@@ -718,25 +736,37 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				entry.messages.push(message);
 				this.emitMessage(taskId, message);
 			}
-			clearActiveTurnState(entry);
-			const waitingSummary = updateSummary(entry, {
-				state: "running",
-				mode: effectiveMode,
-				reviewReason: null,
-				warningMessage: null,
-				lastOutputAt: now(),
-				lastHookAt: now(),
-				latestHookActivity: {
-					activityText: "Agent active",
-					toolName: null,
-					toolInputSummary: null,
-					finalMessage: null,
-					hookEventName: "turn_start",
-					notificationType: null,
-					source: "cline-sdk",
-				},
-			});
-			this.emitSummary(waitingSummary);
+			if (delivery === "steer") {
+				// The turn keeps running, so its streaming message ids and activity line stay:
+				// the reply is already visible above and the agent picks it up on its next step.
+				this.emitSummary(
+					updateSummary(entry, {
+						state: "running",
+						mode: effectiveMode,
+						lastOutputAt: now(),
+					}),
+				);
+			} else {
+				clearActiveTurnState(entry);
+				const waitingSummary = updateSummary(entry, {
+					state: "running",
+					mode: effectiveMode,
+					reviewReason: null,
+					warningMessage: null,
+					lastOutputAt: now(),
+					lastHookAt: now(),
+					latestHookActivity: {
+						activityText: "Agent active",
+						toolName: null,
+						toolInputSummary: null,
+						finalMessage: null,
+						hookEventName: "turn_start",
+						notificationType: null,
+						source: "cline-sdk",
+					},
+				});
+				this.emitSummary(waitingSummary);
+			}
 			this.providerErrorDetailByTaskId.delete(taskId);
 			const assistantCountBeforeSend = entry.messages.filter((message) => message.role === "assistant").length;
 			void this.ensureRuntimeSetup(entry.summary.workspacePath ?? "")
@@ -748,6 +778,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 							prompt: resolvedPrompt,
 							mode: effectiveMode,
 							images,
+							delivery,
 						});
 					} catch (error) {
 						const recovered = await this.retryAfterContextOverflow({
@@ -1046,7 +1077,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			pendingTurnCancelTaskIds: this.pendingTurnCancelTaskIds,
 			isClineProvider: this.isClineProviderForTask(taskId),
 			providerErrorDetail: this.providerErrorDetailByTaskId.get(taskId) ?? null,
-			onTurnEnded: () => {
+			onTurnSettled: () => {
 				this.turnSettleTracker.settle(taskId);
 			},
 			emitSummary: (summary: RuntimeTaskSessionSummary) => {

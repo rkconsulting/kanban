@@ -136,31 +136,45 @@ Key invariants:
 
 ### Sending a reply mid-turn
 
-A message typed while the agent owns the turn interrupts that turn and is then delivered as a
-real turn on the *same* SDK session. The queue path is deliberately not used.
+A message typed while the agent owns the turn is **steered** into that running turn instead of
+stopping it. Only a reply that cannot be steered (it carries images) interrupts the turn and is
+delivered as a turn of its own on the *same* SDK session.
 
 ```text
 runtime.sendTaskChatMessage (trpc)
    -> cline-task-session-service.sendTaskSessionInput
-        summary.state === "running"
-          -> interruptInFlightTurn
-               pendingTurnCancelTaskIds.add(taskId)   (late events collapse to "Turn canceled")
-               cline-session-runtime.abortTaskSession  (abort keeps the session bound)
-               cline-turn-settle.waitForSettle         (resolved by onTurnEnded, 5s fallback)
-        -> push user message + emit running summary
-        -> cline-session-runtime.sendTaskSessionInput -> ClineCore.send (no delivery hint)
+        prepareInputDelivery
+          pending Pause marker          -> awaitCanceledTurn   (wait for the session to settle)
+          summary.state === "running"
+            no images                   -> delivery "steer"    (no abort, streaming state kept)
+            images                      -> interruptInFlightTurn
+                                             pendingTurnCancelTaskIds.add(taskId)
+                                             cline-session-runtime.abortTaskSession
+                                             cline-turn-settle.waitForSettle  (onTurnSettled, 5s)
+        -> push user message + emit summary
+        -> cline-session-runtime.sendTaskSessionInput -> ClineCore.send({ delivery })
 ```
 
 Key invariants:
 
-- `ended` is a **turn** boundary for interactive sessions, not session death. The runtime keeps
-  the task→session binding (and the MCP tool bundle) across turns; only `stop`, `clear`,
-  `dispose`, or a send that reports `session not found` drops it.
-- Interrupting must wait for the turn's terminal event: the SDK drops prompts that arrive while
-  a session is still aborting and wipes its pending-prompt queue on abort, so a send during that
-  window looks delivered but never runs.
-- `cline-event-adapter` reports terminal events through `onTurnEnded`; never infer a turn
-  boundary from `ended.payload.reason` strings.
+- `steer` is the SDK's own channel for this: `RuntimeHost.runTurn` enqueues the prompt and the
+  agent loop consumes it via `CoreSessionConfig.consumePendingUserMessage` at the top of its next
+  iteration, injecting it as a user message before the next API call. The turn survives and the
+  reply cannot be dropped.
+- Never send a mid-turn prompt **without** a delivery hint: for an interactive session whose agent
+  cannot start a run yet, `runTurn` defaults to `queue`, and `PendingPromptsController.enqueue`
+  returns silently while the session is `aborting`. That combination is what made a typed reply
+  look sent and never run.
+- Steer only carries prompt text, so images still take the interrupt path.
+- `ended` is a **turn** boundary for interactive sessions, not session death, and it is the only
+  report that the SDK has cleared `aborting` (`completeInteractiveTurn` emits it, then clears the
+  flag). The agent's own `done` / `run-finished` / `run-failed` / terminal `error` events all
+  arrive first — waiting on those lets the next send race into a session that still refuses input.
+- `cline-event-adapter` reports that boundary through `onTurnSettled`; never infer a turn boundary
+  from `ended.payload.reason` strings.
+- The runtime keeps the task→session binding (and the MCP tool bundle) across turns; only `stop`,
+  `clear`, `dispose`, or a send that reports `session not found` drops it.
+
 
 ### Workspace state caching
 

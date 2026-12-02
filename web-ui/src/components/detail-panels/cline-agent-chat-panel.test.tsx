@@ -780,6 +780,67 @@ describe("ClineAgentChatPanel", () => {
 		expect(onCancelTurn).toHaveBeenCalledWith("task-1");
 	});
 
+	it("keeps the send button a send button while the agent owns the turn", async () => {
+		const onSendMessage = vi.fn(async () => ({
+			ok: true,
+			chatMessage: {
+				id: "sent-mid-turn",
+				role: "user" as const,
+				content: "Also check the config",
+				createdAt: 2,
+			},
+		}));
+		const onCancelTurn = vi.fn(async () => ({ ok: true }));
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("running")}
+					onLoadMessages={async () => []}
+					onSendMessage={onSendMessage}
+					onCancelTurn={onCancelTurn}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const textarea = container.querySelector("textarea");
+		expect(textarea).toBeInstanceOf(HTMLTextAreaElement);
+		if (!(textarea instanceof HTMLTextAreaElement)) {
+			throw new Error("Expected composer textarea");
+		}
+		// An empty draft leaves the button as the Pause escape hatch.
+		expect(container.querySelector('button[aria-label="Cancel request"]')).toBeInstanceOf(HTMLButtonElement);
+
+		await act(async () => {
+			const valueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+			if (!valueSetter) {
+				throw new Error("Expected textarea value setter");
+			}
+			valueSetter.call(textarea, "Also check the config");
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+			await Promise.resolve();
+		});
+
+		// Typing must not turn the button into Pause: that would stop the turn and drop the message.
+		expect(container.querySelector('button[aria-label="Cancel request"]')).toBeNull();
+		const sendButton = container.querySelector('button[aria-label="Send message"]');
+		expect(sendButton).toBeInstanceOf(HTMLButtonElement);
+		if (!(sendButton instanceof HTMLButtonElement)) {
+			throw new Error("Expected composer send button");
+		}
+
+		await act(async () => {
+			sendButton.click();
+			await Promise.resolve();
+		});
+
+		expect(onSendMessage).toHaveBeenCalledWith("task-1", "Also check the config", { mode: "act" });
+		expect(onCancelTurn).not.toHaveBeenCalled();
+	});
+
 	it("defaults the composer mode from the task and sends using the selected mode", async () => {
 		const onSendMessage = vi.fn(async () => ({
 			ok: true,

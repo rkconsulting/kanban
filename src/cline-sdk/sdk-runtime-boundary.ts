@@ -34,6 +34,12 @@ export type ClineSdkAgentEvent = AgentEvent;
 export type ClineSdkSessionEvent = CoreSessionEvent;
 
 export type ClineSdkStartSessionInput = ClineCoreStartInput;
+/**
+ * How the SDK delivers a prompt to a live session. `steer` folds it into the running turn
+ * (the agent loop picks it up before its next API call), `queue` runs it as a new turn once
+ * the current one ends. Derived from the SDK so Kanban never restates the union.
+ */
+export type ClineSdkPromptDelivery = NonNullable<NonNullable<Parameters<ClineSdkSessionHost["send"]>[0]>["delivery"]>;
 export type ClineSdkSessionRecord = SessionHistoryRecord;
 export type ClineSdkPersistedMessage = MessageWithMetadata;
 export type ClineSdkUserInstructionService = UserInstructionConfigService;

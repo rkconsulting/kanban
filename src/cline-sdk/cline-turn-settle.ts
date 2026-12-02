@@ -1,7 +1,9 @@
 // Tracks whether an interrupted native Cline turn has actually stopped.
 // The SDK silently drops prompts that arrive while a session is still aborting
-// (and wipes its pending-prompt queue on abort), so a reply typed while the agent
-// owns the turn may only be handed to the SDK once the aborted turn reported back.
+// (and wipes its pending-prompt queue on abort), so a reply that needs a turn of
+// its own may only be handed to the SDK once the aborted turn reported back.
+// Only the session `ended` event counts as that report: the agent's own `done` /
+// `run-finished` / `run-failed` events still arrive while the run is unwinding.
 
 /** Fallback wait when an interrupted turn never reports a terminal event. */
 export const CLINE_TURN_INTERRUPT_SETTLE_TIMEOUT_MS = 5000;
@@ -14,7 +16,7 @@ export interface ClineTurnSettleTracker {
 	 * already was — or when the timeout elapses. Returns true when the turn reported back.
 	 */
 	waitForSettle(taskId: string, sinceTurnEndCount: number, timeoutMs?: number): Promise<boolean>;
-	/** Notes a turn boundary (a terminal agent event). */
+	/** Notes a turn boundary (the session `ended` event). */
 	settle(taskId: string): void;
 	/** Resolves a pending wait as abandoned (task cleared / runtime disposed). */
 	abandon(taskId: string): void;

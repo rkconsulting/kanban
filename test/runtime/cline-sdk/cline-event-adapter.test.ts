@@ -31,7 +31,7 @@ function applyEvent(input: {
 	const summaries: RuntimeTaskSessionSummary[] = [];
 	const messages: ClineTaskMessage[] = [];
 	const pendingTurnCancelTaskIds = input.pendingTurnCancelTaskIds ?? new Set<string>();
-	let turnEndedCount = 0;
+	let turnSettledCount = 0;
 
 	applyClineSessionEvent({
 		event: input.event,
@@ -40,8 +40,8 @@ function applyEvent(input: {
 		pendingTurnCancelTaskIds,
 		isClineProvider: input.isClineProvider ?? true,
 		providerErrorDetail: input.providerErrorDetail ?? null,
-		onTurnEnded: () => {
-			turnEndedCount += 1;
+		onTurnSettled: () => {
+			turnSettledCount += 1;
 		},
 		emitSummary: (summary) => {
 			summaries.push(summary);
@@ -56,7 +56,7 @@ function applyEvent(input: {
 		summaries,
 		messages,
 		pendingTurnCancelTaskIds,
-		turnEndedCount,
+		turnSettledCount,
 	};
 }
 
@@ -1227,13 +1227,14 @@ describe("applyClineSessionEvent", () => {
 		expect(endedPass.entry.summary.reviewReason).toBeNull();
 	});
 
-	it("reports turn endings for both halves of a canceled run", () => {
+	it("settles a canceled run only on its session `ended` event", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "idle";
 		const pendingTurnCancelTaskIds = new Set<string>(["task-1"]);
 
-		// The SDK reports every run ending twice: an agent `done` and then a session `ended`. Both
-		// are turn boundaries, and neither may be read as an interruption.
+		// The SDK reports every run ending twice: an agent `done` and then a session `ended`.
+		// Only the second one means the session has stopped aborting, so only it may release a
+		// reply that needs a turn of its own — and neither may be read as an interruption.
 		const donePass = applyEvent({
 			entry,
 			pendingTurnCancelTaskIds,
@@ -1256,7 +1257,8 @@ describe("applyClineSessionEvent", () => {
 
 		expect(donePass.entry.summary.state).toBe("idle");
 		expect(endedPass.entry.summary.state).toBe("idle");
-		expect(donePass.turnEndedCount + endedPass.turnEndedCount).toBe(2);
+		expect(donePass.turnSettledCount).toBe(0);
+		expect(endedPass.turnSettledCount).toBe(1);
 	});
 
 	it("keeps an error state that a turn reported before it was aborted", () => {
@@ -1281,7 +1283,7 @@ describe("applyClineSessionEvent", () => {
 		expect(entry.summary.warningMessage).toBe("Provider returned error");
 	});
 
-	it("reports turn endings so callers can tell when an interrupted run stopped", () => {
+	it("settles an interrupted run only once the session reports the turn ended", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";
 
@@ -1326,8 +1328,10 @@ describe("applyClineSessionEvent", () => {
 			},
 		});
 
-		expect(streamingPass.turnEndedCount).toBe(0);
-		expect(donePass.turnEndedCount).toBe(1);
-		expect(endedPass.turnEndedCount).toBe(1);
+		// `done` is the run loop reporting back while the session is still aborting; only `ended`
+		// means a follow-up send will actually be accepted.
+		expect(streamingPass.turnSettledCount).toBe(0);
+		expect(donePass.turnSettledCount).toBe(0);
+		expect(endedPass.turnSettledCount).toBe(1);
 	});
 });

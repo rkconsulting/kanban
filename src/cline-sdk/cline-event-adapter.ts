@@ -104,11 +104,13 @@ export interface ApplyClineSessionEventInput {
 	 */
 	providerErrorDetail?: string | null;
 	/**
-	 * Invoked when the event ends the current agent turn (completed, aborted or
-	 * failed). Callers use this to know an interrupted turn has actually stopped
-	 * instead of guessing from reason strings.
+	 * Invoked once the SDK has finished the turn and cleared its own `aborting` flag, which
+	 * only the session-level `ended` event reports. The agent `done` / `run-finished` /
+	 * `run-failed` / terminal `error` events all arrive *before* that (they come from the run
+	 * loop, `ended` from `completeInteractiveTurn`), so settling on them would let a follow-up
+	 * send race into a session that is still aborting — where the SDK silently drops it.
 	 */
-	onTurnEnded?: () => void;
+	onTurnSettled?: () => void;
 	emitSummary: (summary: RuntimeTaskSessionSummary) => void;
 	emitMessage: (taskId: string, message: ClineTaskMessage) => void;
 }
@@ -373,8 +375,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const displayMessage = toDisplayErrorMessage(detailedErrorMessage, recoverable ? "retrying" : "terminal");
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		if (!recoverable) {
+			// No settle here: a terminal error is still followed by the session `ended` event,
+			// and that is the only report that the SDK has stopped aborting the turn.
 			clearActiveTurnState(entry);
-			input.onTurnEnded?.();
 		}
 		if (recoverable && detailedErrorMessage) {
 			const retryMsg = createMessage(taskId, "system", `Retrying: ${displayMessage}`);
@@ -405,7 +408,8 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "run-failed") {
-		input.onTurnEnded?.();
+		// The session `ended` event still follows this one, and only that report clears the SDK's
+		// aborting flag, so the turn is not settled here.
 		// A failure of a turn that is already running belongs to the newer turn, so it is reported
 		// even while a cancel marker from an earlier turn is still around.
 		if (input.pendingTurnCancelTaskIds.has(taskId) && entry.summary.state !== "running") {
@@ -525,7 +529,6 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "run-finished") {
-		input.onTurnEnded?.();
 		const result = asRecord(agentEvent.result);
 		const finalText = typeof result?.outputText === "string" ? result.outputText.trim() : "";
 		if (finalText) {
@@ -558,7 +561,6 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "done") {
-		input.onTurnEnded?.();
 		const finalText = typeof agentEvent.text === "string" ? agentEvent.text.trim() : "";
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
@@ -872,11 +874,14 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (endedEvent) {
-		// Interactive sessions emit `ended` at the end of *every* turn, not only when the
-		// session dies, so this is a turn boundary for callers waiting on an interrupt. The SDK
-		// reports every run ending twice — an agent `done` and then this — which is why a
-		// canceled turn's `done` must not be the only thing that recognises it.
-		input.onTurnEnded?.();
+		// Interactive sessions emit `ended` at the end of *every* turn, not only when the session
+		// dies, so this is the turn-settled boundary: the SDK raises it from
+		// `completeInteractiveTurn`, immediately after the aborted run unwound and just before it
+		// clears the session's `aborting` flag. Waiting on an earlier report (`done`,
+		// `run-finished`, `run-failed`, terminal `error`) would let the next send race into a
+		// session that still refuses input. The SDK reports every run ending twice — an agent
+		// `done` and then this — which is also why the cancel marker covers the whole burst.
+		input.onTurnSettled?.();
 		const aborted = endedEvent.payload.reason.includes("abort") || endedEvent.payload.reason.includes("interrupt");
 		if (aborted && input.pendingTurnCancelTaskIds.has(taskId)) {
 			emitTurnCanceled(input);

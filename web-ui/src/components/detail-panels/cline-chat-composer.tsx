@@ -129,6 +129,10 @@ export function ClineChatComposer({
 	const [isMentionSearchLoading, setIsMentionSearchLoading] = useState(false);
 	const [isSlashSearchLoading, setIsSlashSearchLoading] = useState(false);
 	const canSubmit = canSend && !isModelSaving && (draft.trim().length > 0 || images.length > 0);
+	// While the agent owns the turn the action button pauses it — but only when there is nothing
+	// to send. With a draft (or images) pending it has to stay a send button, otherwise a message
+	// typed mid-turn turns into a Pause and never reaches the agent.
+	const primaryActionIsCancel = canCancel && !canSubmit;
 
 	const activeToken = useMemo(() => detectActiveClineComposerToken(draft, cursorIndex), [cursorIndex, draft]);
 	const completionSuggestions = useMemo(() => {
@@ -586,20 +590,26 @@ export function ClineChatComposer({
 						variant="default"
 						size="sm"
 						className="h-7 rounded-full border-border-bright bg-surface-4 px-12 text-text-primary hover:bg-surface-3"
-						aria-label={canCancel ? "Cancel request" : "Send message"}
-						disabled={canCancel ? false : !canSubmit}
+						aria-label={primaryActionIsCancel ? "Cancel request" : "Send message"}
+						disabled={primaryActionIsCancel ? false : !canSubmit}
 						onClick={() => {
-							if (canCancel) {
+							if (primaryActionIsCancel) {
 								onCancel();
 								return;
 							}
 							void onSend();
 						}}
 						icon={
-							isSending ? <Spinner size={12} /> : canCancel ? <Pause size={14} /> : <SendHorizontal size={14} />
+							isSending ? (
+								<Spinner size={12} />
+							) : primaryActionIsCancel ? (
+								<Pause size={14} />
+							) : (
+								<SendHorizontal size={14} />
+							)
 						}
 					>
-						{canCancel ? "Stop" : "Send"}
+						{primaryActionIsCancel ? "Stop" : "Send"}
 					</Button>
 				</div>
 			</div>

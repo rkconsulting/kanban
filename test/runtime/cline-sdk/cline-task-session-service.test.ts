@@ -12,6 +12,7 @@ import { createSessionId } from "../../../src/cline-sdk/cline-session-state";
 import type { ClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
 import { createInMemoryClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
 import { createClineWatcherRegistry } from "../../../src/cline-sdk/cline-watcher-registry";
+import type { ClineSdkPromptDelivery } from "../../../src/cline-sdk/sdk-runtime-boundary";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode } from "../../../src/core/api-contract";
 
 const originalArgv = [...process.argv];
@@ -46,7 +47,13 @@ type StartTaskSessionMock = Mock<
 	(request: StartClineSessionRuntimeRequest & { sessionId: string }) => Promise<StartClineSessionRuntimeResult>
 >;
 type SendTaskSessionInputMock = Mock<
-	(taskId: string, prompt: string, mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<unknown>
+	(
+		taskId: string,
+		prompt: string,
+		mode?: RuntimeTaskSessionMode,
+		images?: RuntimeTaskImage[],
+		delivery?: ClineSdkPromptDelivery,
+	) => Promise<unknown>
 >;
 type StopTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
 type AbortTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
@@ -176,6 +183,7 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 				prompt: string,
 				mode?: RuntimeTaskSessionMode,
 				images?: RuntimeTaskImage[],
+				delivery?: ClineSdkPromptDelivery,
 			): Promise<unknown> {
 				if (mode) {
 					const lastStartRequest = lastStartRequestByTaskId.get(taskId);
@@ -186,7 +194,11 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 						});
 					}
 				}
-				return await sendTaskSessionInputMock(taskId, prompt, mode, images);
+				// Only a steered send carries a delivery hint; plain turns keep the 4-arg shape the
+				// assertions below rely on.
+				return delivery
+					? await sendTaskSessionInputMock(taskId, prompt, mode, images, delivery)
+					: await sendTaskSessionInputMock(taskId, prompt, mode, images);
 			},
 			async resumeTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null> {
 				const snapshot = await readPersistedTaskSessionMock(taskId);
@@ -912,7 +924,7 @@ describe("InMemoryClineTaskSessionService", () => {
 		});
 	});
 
-	it("interrupts the running turn before delivering a reply typed mid-turn", async () => {
+	it("steers a reply typed mid-turn into the running turn instead of stopping it", async () => {
 		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
 
 		await service.startTaskSession({
@@ -924,19 +936,19 @@ describe("InMemoryClineTaskSessionService", () => {
 			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
 		});
 		const sessionId = await waitForTaskSessionId(runtime, "task-1");
-
-		const sendPromise = service.sendTaskSessionInput("task-1", "One more thing");
-
-		await vi.waitFor(() => {
-			expect(runtime.abortTaskSessionMock).toHaveBeenCalledWith("task-1");
+		// Mid-stream, so the steer path must leave the running turn's state alone.
+		runtime.emitAgentEvent(sessionId, {
+			type: "content_start",
+			contentType: "text",
+			text: "Reading the entrypoint",
+			accumulated: "Reading the entrypoint",
 		});
-		// The SDK drops prompts that arrive while a session is still aborting, so the reply
-		// must wait for the interrupted turn to report back.
-		expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
 
-		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+		const nextSummary = await service.sendTaskSessionInput("task-1", "One more thing");
 
-		const nextSummary = await sendPromise;
+		// Aborting the turn is what used to lose the reply: the SDK queues prompts for a session
+		// whose agent cannot start a run yet, and that queue refuses input while it is aborting.
+		expect(runtime.abortTaskSessionMock).not.toHaveBeenCalled();
 		expect(nextSummary?.state).toBe("running");
 		await vi.waitFor(() => {
 			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
@@ -944,8 +956,18 @@ describe("InMemoryClineTaskSessionService", () => {
 				"resolved:One more thing",
 				"act",
 				undefined,
+				"steer",
 			);
 		});
+		// The turn keeps running: the next delta continues the same streamed message.
+		runtime.emitAgentEvent(sessionId, {
+			type: "content_start",
+			contentType: "text",
+			text: " and the tests",
+			accumulated: "Reading the entrypoint and the tests",
+		});
+		expect(service.listMessages("task-1").filter((message) => message.role === "assistant")).toHaveLength(1);
+		expect(nextSummary?.latestHookActivity?.hookEventName).toBe("assistant_delta");
 		expect(runtime.getTaskSessionId("task-1")).toBe(sessionId);
 		expect(service.listMessages("task-1").map((message) => message.content)).toContain("One more thing");
 	});
@@ -1042,6 +1064,10 @@ describe("InMemoryClineTaskSessionService", () => {
 
 		await service.cancelTaskTurn("task-1");
 		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+		runtime.emitSessionEvent(sessionId, {
+			type: "ended",
+			payload: { sessionId, reason: "aborted", ts: Date.now() },
+		});
 		expect(service.getSummary("task-1")?.state).toBe("idle");
 
 		const nextSummary = await service.sendTaskSessionInput("task-1", "One more thing");
@@ -1059,7 +1085,7 @@ describe("InMemoryClineTaskSessionService", () => {
 		expect(runtime.abortTaskSessionMock).toHaveBeenCalledTimes(1);
 	});
 
-	it("still delivers the reply when the interrupted turn never reports back", async () => {
+	it("still delivers an image reply when the interrupted turn never reports back", async () => {
 		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5 });
 
 		await service.startTaskSession({
@@ -1071,17 +1097,26 @@ describe("InMemoryClineTaskSessionService", () => {
 			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
 		});
 
-		const nextSummary = await service.sendTaskSessionInput("task-1", "One more thing");
+		// The steer channel only carries prompt text, so an image reply still interrupts the
+		// running turn — and the settle timeout must not swallow it when the turn stays silent.
+		const nextSummary = await service.sendTaskSessionInput("task-1", "See the screenshot", undefined, [
+			{
+				id: "img-1",
+				data: "abc123",
+				mimeType: "image/png",
+			},
+		]);
 
 		expect(nextSummary?.state).toBe("running");
 		expect(runtime.abortTaskSessionMock).toHaveBeenCalledWith("task-1");
 		await vi.waitFor(() => {
-			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
-				"task-1",
-				"resolved:One more thing",
-				"act",
-				undefined,
-			);
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith("task-1", "resolved:See the screenshot", "act", [
+				{
+					id: "img-1",
+					data: "abc123",
+					mimeType: "image/png",
+				},
+			]);
 		});
 	});
 
@@ -1105,6 +1140,7 @@ describe("InMemoryClineTaskSessionService", () => {
 				"resolved:Continue",
 				"plan",
 				undefined,
+				"steer",
 			);
 		});
 		expect(service.getSummary("task-1")?.mode).toBe("plan");
@@ -1159,6 +1195,7 @@ describe("InMemoryClineTaskSessionService", () => {
 				"resolved:Switch mode",
 				"plan",
 				undefined,
+				"steer",
 			);
 			expect(runtime.sendTaskSessionInputMock).toHaveBeenNthCalledWith(
 				2,
@@ -1166,6 +1203,7 @@ describe("InMemoryClineTaskSessionService", () => {
 				"resolved:Keep going",
 				"plan",
 				undefined,
+				"steer",
 			);
 		});
 		expect(service.getSummary("task-1")?.mode).toBe("plan");
@@ -1420,6 +1458,7 @@ describe("InMemoryClineTaskSessionService", () => {
 				"workflow:/continue",
 				"act",
 				undefined,
+				"steer",
 			);
 		});
 	});

@@ -15,6 +15,7 @@ import { buildSessionIdPrefix, createSessionId } from "./cline-session-state";
 import { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
 import {
 	type ClineSdkPersistedMessage,
+	type ClineSdkPromptDelivery,
 	type ClineSdkSessionHost,
 	type ClineSdkSessionRecord,
 	type ClineSdkStartSessionInput,
@@ -112,6 +113,8 @@ export interface ClineSessionRuntime {
 		prompt: string,
 		mode?: RuntimeTaskSessionMode,
 		images?: RuntimeTaskImage[],
+		/** How the SDK should deliver the prompt; omit for a plain new turn. */
+		delivery?: ClineSdkPromptDelivery,
 	): Promise<unknown>;
 	resumeTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null>;
 	stopTaskSession(taskId: string): Promise<void>;
@@ -319,6 +322,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		prompt: string,
 		mode?: RuntimeTaskSessionMode,
 		images?: RuntimeTaskImage[],
+		delivery?: ClineSdkPromptDelivery,
 	): Promise<unknown> {
 		const sessionId = this.sessionIdByTaskId.get(taskId);
 		if (!sessionId) {
@@ -334,6 +338,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 				sessionId,
 				prompt,
 				userImages: toSdkUserImages(images),
+				...(delivery ? { delivery } : {}),
 			});
 		} catch (error) {
 			await this.discardDeadSessionBinding(taskId, sessionId, error);

@@ -2,6 +2,38 @@
 
 Current track: none.
 
+## Shipped — a mid-turn reply steers the running turn instead of vanishing
+
+- [x] Root cause: `sendTaskSessionInput` interrupted the running turn, then dispatched the reply
+      with **no delivery hint**. For an interactive session whose agent cannot start a run yet the
+      SDK's `RuntimeHost.runTurn` defaults to `delivery: "queue"`, and
+      `PendingPromptsController.enqueue` returns silently while the session is `aborting` — so the
+      reply showed up in the transcript and never reached the model. The wait that was supposed to
+      prevent this resolved on the agent's `done`, which still arrives while the run is unwinding
+      (only `completeInteractiveTurn`'s `ended` clears `aborting`), so the transfer window never
+      closed
+- [x] `cline-task-session-service.ts` — `prepareInputDelivery` replaces `settleTurnBeforeInput`: a
+      running turn gets `delivery: "steer"` (no abort, streaming state and activity line kept), a
+      reply with images still interrupts (`interruptInFlightTurn`, the steer channel is text-only),
+      and a pending Pause is waited out first
+- [x] `cline-event-adapter.ts` — `onTurnEnded` → `onTurnSettled`, fired **only** from the session
+      `ended` branch; `done` / `run-finished` / `run-failed` / terminal `error` no longer settle it
+- [x] `cline-session-runtime.ts` + `sdk-runtime-boundary.ts` — `delivery` threaded through to
+      `ClineCore.send`, typed from the SDK (`ClineSdkPromptDelivery`) instead of a local union
+- [x] `web-ui/.../cline-chat-composer.tsx` — the action button is Pause only when there is nothing
+      to send (`primaryActionIsCancel = canCancel && !canSubmit`), so a typed draft still sends
+      instead of pausing the turn
+- [x] Tests: mid-turn steer (no abort, `delivery: "steer"`, same streamed message continues),
+      image reply still interrupts and survives the settle timeout, settle only on `ended`,
+      composer keeps Send with a draft; `npm run typecheck`, `npm run test:fast` (786),
+      `npm run web:typecheck`, `web:test` (604), biome clean
+
+Future improvements:
+- `awaiting_review` while a turn is still live (a user-attention tool / follow-up question) still
+  goes through the SDK's own queue rather than steering, so a reply there waits for the turn end.
+- A steered reply is only consumed at the top of the agent's next loop iteration, so a long
+  single tool call delays it; consider a composer hint that says so.
+
 ## Shipped — the status protocol block is prepended, prompt scaffolding stays out of the transcript
 
 - [x] `src/auto-continue/task-status-marker.ts`: the block is a preamble now —
@@ -362,12 +394,11 @@ Future improvements:
       default + project override mechanism
 - [ ] Surface memory job progress (running/queued) in the project memory modal header
 - [ ] Expose `kanban memory prompts` CLI subcommands for the global memory prompt defaults
-- [ ] Offer `delivery: "steer"` as a "nudge without interrupting" composer variant
-- [ ] Show a composer hint while the agent owns the turn ("Enter interrupts and sends")
-- [ ] Surface the interrupted turn in the transcript ("turn interrupted by reply")
+- [ ] Show a composer hint while the agent owns the turn ("Enter steers the running turn")
+- [ ] Surface a steered reply in the transcript (a marker on the message the agent picked up
+      mid-turn) instead of only showing it as a normal user message
 - [ ] Split `src/cline-sdk/cline-task-session-service.ts` (~950 lines) into turn and
       lifecycle modules
-- [ ] Cover the interrupt-then-send path in the web-ui chat panel tests
 - [ ] Path fencing in `requestToolApproval` so a task cannot write outside its own worktree
       (enforcement; the prompts and the contract are persuasion only)
 - [ ] Give CLI agents the task-worktree contract too, as a prompt prefix — only the native
