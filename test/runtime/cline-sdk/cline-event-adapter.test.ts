@@ -408,7 +408,7 @@ describe("applyClineSessionEvent", () => {
 
 	it("converts aborted done events with pending cancel state back to idle", () => {
 		const entry = createEntry("task-1");
-		entry.summary.state = "running";
+		entry.summary.state = "idle";
 		const pendingTurnCancelTaskIds = new Set<string>(["task-1"]);
 
 		const result = applyEvent({
@@ -428,13 +428,36 @@ describe("applyClineSessionEvent", () => {
 
 		expect(result.entry.summary.state).toBe("idle");
 		expect(result.entry.summary.reviewReason).toBeNull();
-		expect(result.pendingTurnCancelTaskIds.has("task-1")).toBe(false);
 		expect(result.summaries.at(-1)?.latestHookActivity?.hookEventName).toBe("turn_canceled");
+	});
+
+	it("settles the turn Kanban aborted instead of leaving it running", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		const pendingTurnCancelTaskIds = new Set<string>(["task-1"]);
+
+		applyEvent({
+			entry,
+			pendingTurnCancelTaskIds,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "aborted",
+					},
+				},
+			},
+		});
+
+		expect(entry.summary.state).toBe("idle");
+		expect(entry.summary.reviewReason).toBeNull();
 	});
 
 	it("converts run-failed events with pending cancel state back to idle", () => {
 		const entry = createEntry("task-1");
-		entry.summary.state = "running";
+		entry.summary.state = "idle";
 		const pendingTurnCancelTaskIds = new Set<string>(["task-1"]);
 
 		const result = applyEvent({
@@ -455,8 +478,33 @@ describe("applyClineSessionEvent", () => {
 
 		expect(result.entry.summary.state).toBe("idle");
 		expect(result.entry.summary.reviewReason).toBeNull();
-		expect(result.pendingTurnCancelTaskIds.has("task-1")).toBe(false);
 		expect(result.summaries.at(-1)?.latestHookActivity?.hookEventName).toBe("turn_canceled");
+	});
+
+	it("reports a failure of the new turn even while a cancel marker is still around", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		const pendingTurnCancelTaskIds = new Set<string>(["task-1"]);
+
+		applyEvent({
+			entry,
+			pendingTurnCancelTaskIds,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "run-failed",
+						snapshot: runtimeSnapshot(),
+						error: new Error("Unauthorized"),
+					},
+				},
+			},
+		});
+
+		expect(entry.summary.state).toBe("awaiting_review");
+		expect(entry.summary.reviewReason).toBe("error");
+		expect(entry.summary.warningMessage).toBe("Unauthorized");
 	});
 
 	it("moves completed done events into awaiting review with the final message attached", () => {
@@ -1147,6 +1195,90 @@ describe("applyClineSessionEvent", () => {
 
 		expect(result.entry.summary.warningMessage).toContain("could not be compacted");
 		expect(result.entry.summary.warningMessage).not.toMatch(/retrying/i);
+	});
+
+	it("never reports an aborted turn as a dead session", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "idle";
+
+		const donePass = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "done", reason: "aborted" },
+				},
+			},
+		});
+		const endedPass = applyEvent({
+			entry,
+			event: {
+				type: "ended",
+				payload: { sessionId: "session-1", reason: "aborted", ts: Date.now() },
+			},
+		});
+
+		// Kanban asks for every abort of a native Cline turn, so an aborted turn is a stopped
+		// turn, not a dead session. `interrupted` is what moves the card to Done.
+		expect(donePass.entry.summary.state).toBe("idle");
+		expect(donePass.entry.summary.reviewReason).toBeNull();
+		expect(endedPass.entry.summary.state).toBe("idle");
+		expect(endedPass.entry.summary.reviewReason).toBeNull();
+	});
+
+	it("reports turn endings for both halves of a canceled run", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "idle";
+		const pendingTurnCancelTaskIds = new Set<string>(["task-1"]);
+
+		// The SDK reports every run ending twice: an agent `done` and then a session `ended`. Both
+		// are turn boundaries, and neither may be read as an interruption.
+		const donePass = applyEvent({
+			entry,
+			pendingTurnCancelTaskIds,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "done", reason: "aborted" },
+				},
+			},
+		});
+		const endedPass = applyEvent({
+			entry,
+			pendingTurnCancelTaskIds,
+			event: {
+				type: "ended",
+				payload: { sessionId: "session-1", reason: "aborted", ts: Date.now() },
+			},
+		});
+
+		expect(donePass.entry.summary.state).toBe("idle");
+		expect(endedPass.entry.summary.state).toBe("idle");
+		expect(donePass.turnEndedCount + endedPass.turnEndedCount).toBe(2);
+	});
+
+	it("keeps an error state that a turn reported before it was aborted", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "awaiting_review";
+		entry.summary.reviewReason = "error";
+		entry.summary.warningMessage = "Provider returned error";
+
+		applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "done", reason: "aborted" },
+				},
+			},
+		});
+
+		expect(entry.summary.state).toBe("awaiting_review");
+		expect(entry.summary.reviewReason).toBe("error");
+		expect(entry.summary.warningMessage).toBe("Provider returned error");
 	});
 
 	it("reports turn endings so callers can tell when an interrupted run stopped", () => {

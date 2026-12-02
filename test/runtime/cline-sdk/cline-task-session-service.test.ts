@@ -68,6 +68,8 @@ interface FakeClineSessionRuntimeController {
 	getTaskSessionId(taskId: string): string | null;
 	bindTaskSession(taskId: string, sessionId: string): void;
 	emitAgentEvent(sessionId: string, event: unknown): void;
+	/** Forwards a session-level event (chunk / hook / ended / status) for a bound session. */
+	emitSessionEvent(sessionId: string, event: unknown): void;
 	emitChunk(sessionId: string, chunk: string, stream?: string): void;
 }
 
@@ -243,6 +245,17 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 		});
 	};
 
+	const emitSessionEvent = (sessionId: string, event: unknown) => {
+		if (!onTaskEvent) {
+			throw new Error("Fake runtime has not been attached to a task session service.");
+		}
+		const taskId = taskIdBySessionId.get(sessionId);
+		if (!taskId) {
+			throw new Error(`No task is bound to session ${sessionId}.`);
+		}
+		onTaskEvent(taskId, event);
+	};
+
 	const emitChunk = (sessionId: string, chunk: string, stream = "agent") => {
 		if (!onTaskEvent) {
 			throw new Error("Fake runtime has not been attached to a task session service.");
@@ -278,6 +291,7 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 		},
 		bindTaskSession,
 		emitAgentEvent,
+		emitSessionEvent,
 		emitChunk,
 	};
 }
@@ -934,6 +948,115 @@ describe("InMemoryClineTaskSessionService", () => {
 		});
 		expect(runtime.getTaskSessionId("task-1")).toBe(sessionId);
 		expect(service.listMessages("task-1").map((message) => message.content)).toContain("One more thing");
+	});
+
+	it("keeps the new turn alive when a paused turn reports back after the next reply", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		// Pause: Kanban aborts the turn itself and reports the session idle right away.
+		const paused = await service.cancelTaskTurn("task-1");
+		expect(paused?.state).toBe("idle");
+
+		// The user replies before the paused turn reported back.
+		const sendPromise = service.sendTaskSessionInput("task-1", "One more thing");
+		// Let the send get as far as it can: the reply must still be held back instead of racing
+		// into a session that is still aborting.
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 0);
+		});
+		expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
+		expect(service.getSummary("task-1")?.state).toBe("idle");
+
+		// The SDK reports the same run ending twice: an agent `done`, then a session `ended`.
+		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+		runtime.emitSessionEvent(sessionId, {
+			type: "ended",
+			payload: { sessionId, reason: "aborted", ts: Date.now() },
+		});
+
+		const nextSummary = await sendPromise;
+		expect(nextSummary?.state).toBe("running");
+		// Neither half of the canceled run may be read as a fresh interruption: `interrupted` is what
+		// moves the card to Done and drops the transcript the user is watching.
+		expect(service.getSummary("task-1")?.state).toBe("running");
+		expect(service.getSummary("task-1")?.reviewReason).toBeNull();
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
+				"task-1",
+				"resolved:One more thing",
+				"act",
+				undefined,
+			);
+		});
+		expect(service.listMessages("task-1").map((message) => message.content)).toContain("One more thing");
+	});
+
+	it("keeps a paused session idle when both terminal events of the turn arrive", async () => {
+		const { service, runtime } = createTrackedService();
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		await service.cancelTaskTurn("task-1");
+		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+		runtime.emitSessionEvent(sessionId, {
+			type: "ended",
+			payload: { sessionId, reason: "aborted", ts: Date.now() },
+		});
+
+		// `interrupted` is the board's "the session is gone, move the card to Done" state. A paused
+		// turn never reaches it: Kanban asked for that abort itself.
+		expect(service.getSummary("task-1")?.state).toBe("idle");
+		expect(service.getSummary("task-1")?.reviewReason).toBeNull();
+	});
+
+	it("dispatches a reply straight away when the paused turn already reported back", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		await service.cancelTaskTurn("task-1");
+		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+		expect(service.getSummary("task-1")?.state).toBe("idle");
+
+		const nextSummary = await service.sendTaskSessionInput("task-1", "One more thing");
+
+		expect(nextSummary?.state).toBe("running");
+		// Nothing to abort and nothing to wait for: the reply goes out immediately.
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
+				"task-1",
+				"resolved:One more thing",
+				"act",
+				undefined,
+			);
+		});
+		expect(runtime.abortTaskSessionMock).toHaveBeenCalledTimes(1);
 	});
 
 	it("still delivers the reply when the interrupted turn never reports back", async () => {

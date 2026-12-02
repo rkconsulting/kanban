@@ -200,6 +200,11 @@ function buildClineStartPrompt(prompt: string, startInPlanMode?: boolean): strin
 }
 export class InMemoryClineTaskSessionService implements ClineTaskSessionService {
 	private readonly pendingTurnCancelTaskIds = new Set<string>();
+	/**
+	 * Turn-end count observed when Kanban asked for the abort behind each pending cancel, so the
+	 * reply that follows can tell whether that turn already reported back.
+	 */
+	private readonly turnEndCountAtCancelByTaskId = new Map<string, number>();
 	private readonly providerIdByTaskId = new Map<string, string>();
 	/** Raw provider text the SDK logger reported, per task, for the current turn. */
 	private readonly providerErrorDetailByTaskId = new Map<string, string>();
@@ -298,21 +303,65 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	}
 
 	/**
+	 * Gets the session to a settled state before the next turn is dispatched.
+	 *
+	 * A reply typed while the agent owns its turn interrupts that turn first, and a reply typed
+	 * while a Pause is still settling waits the canceled turn out. Both matter for the same two
+	 * reasons: the SDK drops prompts that arrive while a session is aborting, and a turn Kanban
+	 * canceled has to report back as a cancel — a late terminal event that nobody claims any more
+	 * is read as a fresh interruption, which zeroes the session the user just started.
+	 */
+	private async settleTurnBeforeInput(taskId: string, entry: ClineTaskSessionEntry): Promise<void> {
+		await this.awaitCanceledTurn(taskId);
+		if (entry.summary.state === "running") {
+			await this.interruptInFlightTurn(taskId);
+		}
+		clearActiveTurnState(entry);
+	}
+
+	/**
+	 * Waits for a turn Kanban already canceled to report back, when one is still pending. The cancel
+	 * marker stays set: the SDK reports one canceled turn twice, and the second report usually lands
+	 * right after this reply is dispatched.
+	 */
+	private async awaitCanceledTurn(taskId: string): Promise<void> {
+		if (!this.pendingTurnCancelTaskIds.has(taskId)) {
+			this.turnEndCountAtCancelByTaskId.delete(taskId);
+			return;
+		}
+		await this.turnSettleTracker.waitForSettle(
+			taskId,
+			this.turnEndCountAtCancelByTaskId.get(taskId) ?? 0,
+			this.turnInterruptSettleTimeoutMs,
+		);
+	}
+
+	/**
 	 * Stops the turn the agent currently owns so a freshly typed reply can be delivered
 	 * instead of being queued. The SDK drops prompts that arrive while a session is still
 	 * aborting (and wipes its queue on abort), so the wait for the turn's terminal event is
 	 * what makes the difference between a real send and a message that only looks sent.
 	 */
-	private async interruptInFlightTurn(taskId: string, entry: ClineTaskSessionEntry): Promise<void> {
-		if (entry.summary.state !== "running") {
-			return;
-		}
-		const settled = this.turnSettleTracker.waitForSettle(taskId, this.turnInterruptSettleTimeoutMs);
-		this.pendingTurnCancelTaskIds.add(taskId);
+	private async interruptInFlightTurn(taskId: string): Promise<void> {
+		const turnEndCount = this.turnSettleTracker.turnEndCount(taskId);
+		this.markTurnCancelPending(taskId, turnEndCount);
 		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
-		await settled;
+		await this.turnSettleTracker.waitForSettle(taskId, turnEndCount, this.turnInterruptSettleTimeoutMs);
+	}
+
+	/**
+	 * Marks the current turn as Kanban's own abort. The adapter needs the marker to read the
+	 * terminal events that follow as a cancel instead of a dead session, so it stays set until the
+	 * newer turn proves it is live (see `handleTaskEvent`).
+	 */
+	private markTurnCancelPending(taskId: string, turnEndCount: number): void {
+		this.pendingTurnCancelTaskIds.add(taskId);
+		this.turnEndCountAtCancelByTaskId.set(taskId, turnEndCount);
+	}
+
+	private clearPendingTurnCancel(taskId: string): void {
 		this.pendingTurnCancelTaskIds.delete(taskId);
-		clearActiveTurnState(entry);
+		this.turnEndCountAtCancelByTaskId.delete(taskId);
 	}
 
 	private async dispatchResolvedTaskInput(input: {
@@ -451,7 +500,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			entry.summary = { ...entry.summary, contextWindowTokens: request.compaction.contextWindowTokens };
 		}
 		this.messageRepository.setTaskEntry(request.taskId, entry);
-		this.pendingTurnCancelTaskIds.delete(request.taskId);
+		this.clearPendingTurnCancel(request.taskId);
 
 		if (!request.resumeFromTrash && (normalizedPrompt.length > 0 || hasRequestImages)) {
 			const message = createMessage(request.taskId, "user", normalizedPrompt, request.images);
@@ -567,7 +616,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				return reboundSummary;
 			}
 		}
-		this.pendingTurnCancelTaskIds.delete(taskId);
+		this.clearPendingTurnCancel(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		if (entry.summary.state === "idle") {
@@ -588,7 +637,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (!entry) {
 			return null;
 		}
-		this.pendingTurnCancelTaskIds.delete(taskId);
+		this.clearPendingTurnCancel(taskId);
 		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
 		const summary = updateSummary(entry, {
 			state: "interrupted",
@@ -608,7 +657,10 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (entry.summary.state !== "running") {
 			return null;
 		}
-		this.pendingTurnCancelTaskIds.add(taskId);
+		// Kanban owns this abort, so the terminal event that follows is a cancel and not a dead
+		// session. The marker stays until it is consumed; recording the turn-end count lets a
+		// reply typed in the meantime know whether that event already arrived.
+		this.markTurnCancelPending(taskId, this.turnSettleTracker.turnEndCount(taskId));
 		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
 		clearActiveTurnState(entry);
 		const summary = updateSummary(entry, {
@@ -650,7 +702,6 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		) {
 			return null;
 		}
-		this.pendingTurnCancelTaskIds.delete(taskId);
 		const normalized = text.trim();
 		const hasImages = Boolean(images && images.length > 0);
 		const effectiveMode: RuntimeTaskSessionMode = mode ?? entry.summary.mode ?? "act";
@@ -662,10 +713,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				return null;
 			}
 		}
-		// A reply typed while the agent owns the turn interrupts it. The SDK drops prompts
-		// that arrive mid-abort, so the message is only dispatched once the interrupted turn
-		// has reported back (see interruptInFlightTurn).
-		await this.interruptInFlightTurn(taskId, entry);
+		// The SDK drops prompts that arrive mid-abort, so the reply is only dispatched once any
+		// turn Kanban canceled has reported back (see settleTurnBeforeInput).
+		await this.settleTurnBeforeInput(taskId, entry);
 		{
 			// An auto-continue nudge is Kanban talking, not the user. Record it as a system note so
 			// the transcript reads as an event ("the agent stalled, so we nudged it") instead of
@@ -774,7 +824,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			}
 		}
 
-		this.pendingTurnCancelTaskIds.delete(taskId);
+		this.clearPendingTurnCancel(taskId);
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		clearActiveTurnState(entry);
 
@@ -809,7 +859,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	async clearTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null> {
 		const existingEntry = this.messageRepository.getTaskEntry(taskId);
-		this.pendingTurnCancelTaskIds.delete(taskId);
+		this.clearPendingTurnCancel(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
 		this.providerErrorDetailByTaskId.delete(taskId);
@@ -922,6 +972,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	async dispose(): Promise<void> {
 		await this.sessionRuntime.dispose();
 		this.pendingTurnCancelTaskIds.clear();
+		this.turnEndCountAtCancelByTaskId.clear();
 		this.providerErrorDetailByTaskId.clear();
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
 			try {
@@ -1017,6 +1068,11 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				this.emitMessage(taskIdFromEvent, message);
 			},
 		});
+		// A running turn means the newer one is live, so the canceled turn's terminal events are
+		// behind us and its marker has done its job.
+		if (entry.summary.state === "running") {
+			this.clearPendingTurnCancel(taskId);
+		}
 		const shouldAbortForCreditLimit =
 			entry.summary.latestHookActivity?.notificationType === "credit_limit" &&
 			previousSummary?.latestHookActivity?.notificationType !== "credit_limit";

@@ -68,6 +68,21 @@ function buildAutoCompactionMessage(metadata: Record<string, unknown> | null): s
 	return `Compacting conversation to stay within the model's context limit (${formatTokenCount(triggerTokens)} of ${formatTokenCount(contextWindowTokens)} tokens)…`;
 }
 
+/**
+ * State for a turn that stopped because it was aborted.
+ *
+ * Kanban issues every abort a native Cline turn ever sees (Pause, a mid-turn reply, a credit-limit
+ * stop), so an aborted terminal event means "the turn stopped", and never "the session died":
+ * `interrupted` is what the board reads as "the session is gone" and answers by moving the card to
+ * Done, so only Kanban's own stop/abort may write it. A turn that already settled keeps its state,
+ * because a reviewed summary carries the error or credit-limit warning the abort must not wipe.
+ */
+function resolveAbortedTurnPatch(entry: ClineTaskSessionEntry): Partial<RuntimeTaskSessionSummary> {
+	// Only a turn that still looks live needs settling; an idle session has nothing to change and a
+	// reviewed or failed one carries a warning the abort must not wipe.
+	return entry.summary.state === "running" ? { state: "idle", reviewReason: null } : {};
+}
+
 function toPreviewText(value: string | null | undefined, maxLength = 160): string | null {
 	const normalized = normalizePreviewText(value);
 	if (!normalized) {
@@ -391,7 +406,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 	if (agentEvent?.type === "run-failed") {
 		input.onTurnEnded?.();
-		if (input.pendingTurnCancelTaskIds.has(taskId)) {
+		// A failure of a turn that is already running belongs to the newer turn, so it is reported
+		// even while a cancel marker from an earlier turn is still around.
+		if (input.pendingTurnCancelTaskIds.has(taskId) && entry.summary.state !== "running") {
 			emitTurnCanceled(input);
 			return;
 		}
@@ -528,17 +545,12 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			return;
 		}
 
-		const summaryPatch = buildTurnFinishedSummaryPatch(entry, finalText);
-		if (status === "aborted") {
-			summaryPatch.state = "interrupted";
-			summaryPatch.reviewReason = "interrupted";
-		} else if (status === "failed") {
-			summaryPatch.state = "awaiting_review";
-			summaryPatch.reviewReason = "error";
-		} else {
-			summaryPatch.state = "awaiting_review";
-			summaryPatch.reviewReason = "hook";
-		}
+		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
+			...buildTurnFinishedSummaryPatch(entry, finalText),
+			...(status === "aborted"
+				? resolveAbortedTurnPatch(entry)
+				: { state: "awaiting_review", reviewReason: status === "failed" ? "error" : "hook" }),
+		};
 
 		clearActiveTurnState(entry);
 		emitSummary(input, summaryPatch);
@@ -565,17 +577,12 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			return;
 		}
 
-		const summaryPatch = buildTurnFinishedSummaryPatch(entry, finalText);
-		if (doneReason === "aborted") {
-			summaryPatch.state = "interrupted";
-			summaryPatch.reviewReason = "interrupted";
-		} else if (doneReason === "error") {
-			summaryPatch.state = "awaiting_review";
-			summaryPatch.reviewReason = "error";
-		} else {
-			summaryPatch.state = "awaiting_review";
-			summaryPatch.reviewReason = "hook";
-		}
+		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
+			...buildTurnFinishedSummaryPatch(entry, finalText),
+			...(doneReason === "aborted"
+				? resolveAbortedTurnPatch(entry)
+				: { state: "awaiting_review", reviewReason: doneReason === "error" ? "error" : "hook" }),
+		};
 
 		clearActiveTurnState(entry);
 		emitSummary(input, summaryPatch);
@@ -866,18 +873,18 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 	if (endedEvent) {
 		// Interactive sessions emit `ended` at the end of *every* turn, not only when the
-		// session dies, so this is a turn boundary for callers waiting on an interrupt.
+		// session dies, so this is a turn boundary for callers waiting on an interrupt. The SDK
+		// reports every run ending twice — an agent `done` and then this — which is why a
+		// canceled turn's `done` must not be the only thing that recognises it.
 		input.onTurnEnded?.();
-		const interrupted =
-			endedEvent.payload.reason.includes("abort") || endedEvent.payload.reason.includes("interrupt");
-		if (interrupted && input.pendingTurnCancelTaskIds.has(taskId)) {
+		const aborted = endedEvent.payload.reason.includes("abort") || endedEvent.payload.reason.includes("interrupt");
+		if (aborted && input.pendingTurnCancelTaskIds.has(taskId)) {
 			emitTurnCanceled(input);
 			return;
 		}
 		clearActiveTurnState(entry);
 		emitSummary(input, {
-			state: interrupted ? "interrupted" : "awaiting_review",
-			reviewReason: interrupted ? "interrupted" : "exit",
+			...(aborted ? resolveAbortedTurnPatch(entry) : { state: "awaiting_review", reviewReason: "exit" }),
 			lastOutputAt: now(),
 		});
 		return;
@@ -902,8 +909,14 @@ function emitSummary(input: ApplyClineSessionEventInput, patch: Partial<RuntimeT
 	input.emitSummary(updateSummary(input.entry, patch));
 }
 
+/**
+ * Settles a turn Kanban canceled.
+ *
+ * The cancel marker deliberately stays set: the SDK reports one run ending twice (an agent `done`
+ * and then a session `ended`), so the marker has to cover the whole burst — and a straggler that
+ * lands after the next reply was dispatched must not be mistaken for a session that died.
+ */
 function emitTurnCanceled(input: ApplyClineSessionEventInput): void {
-	input.pendingTurnCancelTaskIds.delete(input.taskId);
 	clearActiveTurnState(input.entry);
 	emitSummary(input, {
 		state: "idle",
