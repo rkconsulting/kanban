@@ -1,0 +1,68 @@
+// Maps Kanban's single "aggressiveness" knob to the Cline SDK's compaction config.
+// The SDK runs compaction before each turn: it estimates tokens, compares against
+// the resolved context window, and compacts using the chosen strategy.
+//
+// Mirrors how Cline's own agent condenses context:
+//  - "agentic": an LLM writes a summary of older history (Cline's auto-condense /
+//    summarize_task path). Highest fidelity.
+//  - "basic": programmatic truncation of old tool output/messages (Cline's
+//    standard-truncation fallback). Cheapest.
+import type { RuntimeCompactAggressiveness, RuntimeCompactionStrategy } from "../core/api-contract";
+
+export type ClineCompactionStrategy = RuntimeCompactionStrategy;
+
+/** Serializable subset of the SDK's CoreCompactionConfig (no custom compact fn). */
+export interface KanbanClineCompactionConfig {
+	enabled: boolean;
+	strategy: ClineCompactionStrategy;
+	thresholdRatio: number;
+	preserveRecentTokens: number;
+	contextWindowTokens?: number;
+}
+
+export interface CompactionAggressivenessPreset {
+	thresholdRatio: number;
+	preserveRecentTokens: number;
+	strategy: ClineCompactionStrategy;
+}
+
+// "conservative" intentionally matches the SDK's own defaults
+// (DEFAULT_THRESHOLD_RATIO = 0.95, DEFAULT_PRESERVE_RECENT_TOKENS = 20000) so choosing it
+// means "behave exactly like stock Cline". The other presets trade extra model calls for
+// headroom before a provider rejects the request.
+export const COMPACTION_AGGRESSIVENESS_PRESETS: Record<RuntimeCompactAggressiveness, CompactionAggressivenessPreset> = {
+	conservative: { thresholdRatio: 0.95, preserveRecentTokens: 20000, strategy: "basic" },
+	balanced: { thresholdRatio: 0.85, preserveRecentTokens: 20000, strategy: "agentic" },
+	aggressive: { thresholdRatio: 0.7, preserveRecentTokens: 12000, strategy: "agentic" },
+};
+
+export interface BuildKanbanCompactionConfigInput {
+	autoCompactEnabled: boolean;
+	aggressiveness: RuntimeCompactAggressiveness;
+	strategyOverride: RuntimeCompactionStrategy | null;
+	contextWindowOverride: number | null;
+	resolvedContextWindow: number | null;
+}
+
+export function resolveContextWindowTokens(
+	contextWindowOverride: number | null,
+	resolvedContextWindow: number | null,
+): number | null {
+	const candidate = contextWindowOverride ?? resolvedContextWindow;
+	if (typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0) {
+		return Math.floor(candidate);
+	}
+	return null;
+}
+
+export function buildKanbanCompactionConfig(input: BuildKanbanCompactionConfigInput): KanbanClineCompactionConfig {
+	const preset = COMPACTION_AGGRESSIVENESS_PRESETS[input.aggressiveness];
+	const contextWindowTokens = resolveContextWindowTokens(input.contextWindowOverride, input.resolvedContextWindow);
+	return {
+		enabled: input.autoCompactEnabled,
+		strategy: input.strategyOverride ?? preset.strategy,
+		thresholdRatio: preset.thresholdRatio,
+		preserveRecentTokens: preset.preserveRecentTokens,
+		...(contextWindowTokens !== null ? { contextWindowTokens } : {}),
+	};
+}

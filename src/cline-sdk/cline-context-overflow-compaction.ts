@@ -27,17 +27,48 @@ const CONTEXT_OVERFLOW_ERROR_PATTERNS = [
 	/requested.*tokens.*exceeds.*limit/i,
 	/requested input length.*exceeds.*maximum input length/i,
 	/input token count exceeds.*maximum.*tokens? allowed/i,
+	// OpenAI emits the machine-readable code `context_length_exceeded`, which has no spaces.
+	/context[_\s]*length[_\s]*exceed/i,
 	/reduce.*length.*messages.*completion/i,
 	/tokens?\s*>\s*[\d,]+\s*(maximum|limit)/i,
 	/input tokens?.*(exceed|exceeds).*(limit|maximum|context)/i,
 ];
 const CONTEXT_COMPACTION_PREVIEW_CHARS = 300;
 
+/**
+ * How a context-overflow failure is being surfaced to the user.
+ * - `retrying`: the session recovered and is compacting/retrying automatically.
+ * - `terminal`: the turn gave up, so telling the user a retry is coming would be a lie.
+ */
+export type ContextOverflowMessageVariant = "retrying" | "terminal";
+
+const CONTEXT_OVERFLOW_MESSAGES: Record<ContextOverflowMessageVariant, string> = {
+	retrying:
+		"Model context limit reached. Compacting the conversation to fit the model's context window, then retrying.",
+	terminal:
+		"Model context limit reached and the conversation could not be compacted enough to continue. " +
+		"Start a new task, or lower the compaction aggressiveness or set a context window override in Settings.",
+};
+
+/** Matches a raw provider error string against known context-overflow patterns. */
+export function isContextOverflowMessage(text: string): boolean {
+	const normalized = text.trim();
+	if (!normalized) {
+		return false;
+	}
+	return CONTEXT_OVERFLOW_ERROR_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
 export function isContextOverflowError(error: unknown): boolean {
 	if (!(error instanceof Error)) {
 		return false;
 	}
-	return CONTEXT_OVERFLOW_ERROR_PATTERNS.some((pattern) => pattern.test(error.message));
+	return isContextOverflowMessage(error.message);
+}
+
+/** User-facing message for context-overflow failures (never the raw provider text). */
+export function formatContextOverflowMessage(variant: ContextOverflowMessageVariant = "terminal"): string {
+	return CONTEXT_OVERFLOW_MESSAGES[variant];
 }
 
 function readMessagePreview(message: ClineSdkPersistedMessage): string {

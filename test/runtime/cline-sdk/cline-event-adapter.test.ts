@@ -801,4 +801,149 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.latestHookActivity?.finalMessage).toBe("Unauthorized");
 		expect(result.entry.activeAssistantMessageId).toBeNull();
 	});
+
+	it("records real context usage from usage events without touching chat messages", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "usage",
+						inputTokens: 42_123.9,
+						outputTokens: 800,
+						totalInputTokens: 42_123.9,
+						totalOutputTokens: 800,
+					},
+				},
+			},
+		});
+
+		expect(result.summaries.at(-1)?.contextTokens).toBe(42_123);
+		expect(result.messages).toHaveLength(0);
+		// Usage events must not disturb the session state machine.
+		expect(result.entry.summary.state).toBe("running");
+	});
+
+	it("ignores usage events without a usable input token count", () => {
+		const entry = createEntry("task-1");
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: { sessionId: "session-1", event: { type: "usage", outputTokens: 10 } },
+			},
+		});
+
+		expect(result.summaries).toHaveLength(0);
+		expect(result.entry.summary.contextTokens).toBeNull();
+	});
+
+	it("turns auto-compaction notices into a status message with the SDK token numbers", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "notice",
+						noticeType: "status",
+						displayRole: "status",
+						message: "auto-compacting",
+						reason: "auto_compaction",
+						metadata: {
+							kind: "auto_compaction",
+							reason: "auto_compaction",
+							triggerTokens: 170_000,
+							contextWindowTokens: 200_000,
+						},
+					},
+				},
+			},
+		});
+
+		expect(result.messages).toHaveLength(1);
+		expect(result.messages[0]?.role).toBe("status");
+		expect(result.messages[0]?.content).toContain("170k of 200k tokens");
+		expect(result.messages[0]?.meta?.messageKind).toBe("auto_compaction");
+		expect(result.entry.summary.contextWindowTokens).toBe(200_000);
+		expect(result.entry.summary.latestHookActivity?.activityText).toContain("200k tokens");
+		expect(result.entry.summary.state).toBe("running");
+	});
+
+	it("falls back to a generic message when compaction metadata is absent", () => {
+		const entry = createEntry("task-1");
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "notice", noticeType: "status", message: "auto-compacting", reason: "auto_compaction" },
+				},
+			},
+		});
+
+		expect(result.messages).toHaveLength(1);
+		expect(result.messages[0]?.content).toContain("context limit");
+		expect(result.entry.summary.contextWindowTokens).toBeNull();
+	});
+
+	it("replaces raw context-overflow errors with a friendly retrying message", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "error",
+						error: new Error("This model's maximum context length is 128000 tokens"),
+						recoverable: true,
+						iteration: 1,
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.warningMessage).toBeNull();
+		expect(result.entry.summary.latestHookActivity?.activityText).toContain("Compacting");
+		expect(result.entry.summary.latestHookActivity?.activityText).not.toContain("128000");
+	});
+
+	it("uses the terminal overflow message when the run fails outright", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "run-failed",
+						error: new Error("prompt is too long"),
+						snapshot: runtimeSnapshot(),
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.warningMessage).toContain("could not be compacted");
+		expect(result.entry.summary.warningMessage).not.toMatch(/retrying/i);
+	});
 });

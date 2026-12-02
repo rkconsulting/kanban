@@ -13,11 +13,7 @@ import { useClineChatRuntimeActions } from "@/hooks/use-cline-chat-runtime-actio
 import { useHomeAgentSession } from "@/hooks/use-home-agent-session";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
-import type {
-	RuntimeConfigResponse,
-	RuntimeGitRepositoryInfo,
-	RuntimeTaskSessionSummary,
-} from "@/runtime/types";
+import type { RuntimeConfigResponse, RuntimeGitRepositoryInfo, RuntimeTaskSessionSummary } from "@/runtime/types";
 import { useTaskChatStream } from "@/stores/chat-message-store";
 import { useTerminalThemeColors } from "@/terminal/theme-colors";
 

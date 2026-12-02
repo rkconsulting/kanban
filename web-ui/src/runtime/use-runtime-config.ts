@@ -15,6 +15,10 @@ export interface UseRuntimeConfigResult {
 		agentAutonomousModeEnabled?: boolean;
 		shortcuts?: RuntimeProjectShortcut[];
 		readyForReviewNotificationsEnabled?: boolean;
+		autoCompactEnabled?: boolean;
+		compactAggressiveness?: RuntimeConfigResponse["compactAggressiveness"];
+		contextWindowOverride?: number | null;
+		compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
 		commitPromptTemplate?: string;
 		openPrPromptTemplate?: string;
 	}) => Promise<RuntimeConfigResponse | null>;
@@ -82,6 +86,10 @@ export function useRuntimeConfig(
 			agentAutonomousModeEnabled?: boolean;
 			shortcuts?: RuntimeProjectShortcut[];
 			readyForReviewNotificationsEnabled?: boolean;
+			autoCompactEnabled?: boolean;
+			compactAggressiveness?: RuntimeConfigResponse["compactAggressiveness"];
+			contextWindowOverride?: number | null;
+			compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
 			commitPromptTemplate?: string;
 			openPrPromptTemplate?: string;
 		}): Promise<RuntimeConfigResponse | null> => {

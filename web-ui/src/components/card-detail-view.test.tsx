@@ -800,9 +800,7 @@ describe("CardDetailView", () => {
 		});
 
 		const getLastEnabled = (): boolean | undefined => {
-			const options = mockUseRuntimeWorkspaceChanges.mock.calls.at(-1)?.[0] as
-				| { enabled?: boolean }
-				| undefined;
+			const options = mockUseRuntimeWorkspaceChanges.mock.calls.at(-1)?.[0] as { enabled?: boolean } | undefined;
 			return options?.enabled;
 		};
 
@@ -821,9 +819,7 @@ describe("CardDetailView", () => {
 
 		expect(getLastEnabled()).toBe(false);
 		expect(container.querySelector('[data-testid="diff-viewer-panel"]')).toBeNull();
-		expect(container.querySelector('button[aria-label="Show changes pane"]')).toBeInstanceOf(
-			HTMLButtonElement,
-		);
+		expect(container.querySelector('button[aria-label="Show changes pane"]')).toBeInstanceOf(HTMLButtonElement);
 	});
 
 	it("restores the changes pane from the collapsed rail", async () => {
@@ -849,16 +845,12 @@ describe("CardDetailView", () => {
 		});
 
 		const getLastEnabled = (): boolean | undefined => {
-			const options = mockUseRuntimeWorkspaceChanges.mock.calls.at(-1)?.[0] as
-				| { enabled?: boolean }
-				| undefined;
+			const options = mockUseRuntimeWorkspaceChanges.mock.calls.at(-1)?.[0] as { enabled?: boolean } | undefined;
 			return options?.enabled;
 		};
 
 		expect(getLastEnabled()).toBe(false);
-		expect(container.querySelector('button[aria-label="Show changes pane"]')).toBeInstanceOf(
-			HTMLButtonElement,
-		);
+		expect(container.querySelector('button[aria-label="Show changes pane"]')).toBeInstanceOf(HTMLButtonElement);
 
 		const showButton = container.querySelector('button[aria-label="Show changes pane"]');
 		if (!(showButton instanceof HTMLButtonElement)) {

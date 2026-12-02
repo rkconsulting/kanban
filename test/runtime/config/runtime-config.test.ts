@@ -291,6 +291,10 @@ describe.sequential("runtime-config auto agent selection", () => {
 					selectedShortcutLabel: null,
 					agentAutonomousModeEnabled: true,
 					readyForReviewNotificationsEnabled: true,
+					autoCompactEnabled: true,
+					compactAggressiveness: "balanced",
+					contextWindowOverride: null,
+					compactionStrategy: null,
 					shortcuts: [],
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
@@ -302,15 +306,92 @@ describe.sequential("runtime-config auto agent selection", () => {
 					selectedAgentId?: string;
 					agentAutonomousModeEnabled?: boolean;
 					readyForReviewNotificationsEnabled?: boolean;
+					autoCompactEnabled?: boolean;
+					compactAggressiveness?: string;
+					contextWindowOverride?: number | null;
+					compactionStrategy?: string | null;
 					commitPromptTemplate?: string;
 					openPrPromptTemplate?: string;
 				};
 				expect(globalPayload.selectedAgentId).toBeUndefined();
 				expect(globalPayload.agentAutonomousModeEnabled).toBeUndefined();
 				expect(globalPayload.readyForReviewNotificationsEnabled).toBeUndefined();
+				expect(globalPayload.autoCompactEnabled).toBeUndefined();
+				expect(globalPayload.compactAggressiveness).toBeUndefined();
+				expect(globalPayload.contextWindowOverride).toBeUndefined();
+				expect(globalPayload.compactionStrategy).toBeUndefined();
 				expect(globalPayload.commitPromptTemplate).toBeUndefined();
 				expect(globalPayload.openPrPromptTemplate).toBeUndefined();
 				expect(existsSync(join(tempProject, ".cline", "kanban", "config.json"))).toBe(false);
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("persists context management settings and clears overrides back to defaults", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-compaction-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir("kanban-project-runtime-config-compaction-");
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const current = await loadRuntimeConfig(tempProject);
+				const baseConfig = {
+					selectedAgentId: "cline" as const,
+					selectedShortcutLabel: null,
+					agentAutonomousModeEnabled: true,
+					readyForReviewNotificationsEnabled: true,
+					shortcuts: [],
+					commitPromptTemplate: current.commitPromptTemplateDefault,
+					openPrPromptTemplate: current.openPrPromptTemplateDefault,
+				};
+				const readGlobalPayload = () =>
+					JSON.parse(readFileSync(join(tempHome, ".cline", "kanban", "config.json"), "utf8")) as {
+						autoCompactEnabled?: boolean;
+						compactAggressiveness?: string;
+						contextWindowOverride?: number;
+						compactionStrategy?: string;
+					};
+
+				await saveRuntimeConfig(tempProject, {
+					...baseConfig,
+					autoCompactEnabled: false,
+					compactAggressiveness: "aggressive",
+					contextWindowOverride: 100_000,
+					compactionStrategy: "basic",
+				});
+
+				const written = readGlobalPayload();
+				expect(written.autoCompactEnabled).toBe(false);
+				expect(written.compactAggressiveness).toBe("aggressive");
+				expect(written.contextWindowOverride).toBe(100_000);
+				expect(written.compactionStrategy).toBe("basic");
+
+				const reloaded = await loadRuntimeConfig(tempProject);
+				expect(reloaded.autoCompactEnabled).toBe(false);
+				expect(reloaded.compactAggressiveness).toBe("aggressive");
+				expect(reloaded.contextWindowOverride).toBe(100_000);
+				expect(reloaded.compactionStrategy).toBe("basic");
+
+				await saveRuntimeConfig(tempProject, {
+					...baseConfig,
+					autoCompactEnabled: true,
+					compactAggressiveness: "balanced",
+					contextWindowOverride: null,
+					compactionStrategy: null,
+				});
+
+				// Null overrides are dropped from the file entirely rather than written as null.
+				const clearedPayload = readGlobalPayload();
+				expect(clearedPayload.contextWindowOverride).toBeUndefined();
+				expect(clearedPayload.compactionStrategy).toBeUndefined();
+
+				const cleared = await loadRuntimeConfig(tempProject);
+				expect(cleared.autoCompactEnabled).toBe(true);
+				expect(cleared.compactAggressiveness).toBe("balanced");
+				expect(cleared.contextWindowOverride).toBeNull();
+				expect(cleared.compactionStrategy).toBeNull();
 			});
 		} finally {
 			cleanupProject();
@@ -336,6 +417,10 @@ describe.sequential("runtime-config auto agent selection", () => {
 					selectedShortcutLabel: null,
 					agentAutonomousModeEnabled: true,
 					readyForReviewNotificationsEnabled: true,
+					autoCompactEnabled: true,
+					compactAggressiveness: "balanced",
+					contextWindowOverride: null,
+					compactionStrategy: null,
 					shortcuts: [],
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
@@ -363,6 +448,10 @@ describe.sequential("runtime-config auto agent selection", () => {
 					selectedShortcutLabel: null,
 					agentAutonomousModeEnabled: true,
 					readyForReviewNotificationsEnabled: true,
+					autoCompactEnabled: true,
+					compactAggressiveness: "balanced",
+					contextWindowOverride: null,
+					compactionStrategy: null,
 					shortcuts: [{ label: "Ship", command: "npm run ship", icon: "rocket" }],
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,

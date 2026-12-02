@@ -182,6 +182,10 @@ function createRuntimeConfigState(): RuntimeConfigState {
 		selectedShortcutLabel: null,
 		agentAutonomousModeEnabled: true,
 		readyForReviewNotificationsEnabled: true,
+		autoCompactEnabled: true,
+		compactAggressiveness: "balanced",
+		contextWindowOverride: null,
+		compactionStrategy: null,
 		shortcuts: [],
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
@@ -1598,6 +1602,8 @@ describe("createRuntimeApi startTaskSession", () => {
 			apiKey: "sk-or-test",
 			baseUrl: "https://openrouter.ai/api/v1",
 			reasoningEffort: undefined,
+			// Preset mapping itself is covered by cline-compaction-settings.test.ts.
+			compaction: expect.objectContaining({ enabled: true, strategy: "agentic" }),
 		});
 	});
 

@@ -3,10 +3,7 @@
 // the chat session hook all use one equality/upsert/merge implementation.
 import type { RuntimeTaskChatMessage } from "@/runtime/types";
 
-function areChatMessageMetaEqual(
-	left: RuntimeTaskChatMessage["meta"],
-	right: RuntimeTaskChatMessage["meta"],
-): boolean {
+function areChatMessageMetaEqual(left: RuntimeTaskChatMessage["meta"], right: RuntimeTaskChatMessage["meta"]): boolean {
 	if (left === right) {
 		return true;
 	}
@@ -24,10 +21,7 @@ function areChatMessageMetaEqual(
 	);
 }
 
-export function areTaskChatMessagesEqual(
-	left: RuntimeTaskChatMessage,
-	right: RuntimeTaskChatMessage,
-): boolean {
+export function areTaskChatMessagesEqual(left: RuntimeTaskChatMessage, right: RuntimeTaskChatMessage): boolean {
 	if (left === right) {
 		return true;
 	}

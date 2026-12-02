@@ -3,6 +3,11 @@
 // focused on lifecycle, storage, and task-facing orchestration.
 import type { RuntimeTaskSessionSummary } from "../core/api-contract";
 import {
+	type ContextOverflowMessageVariant,
+	formatContextOverflowMessage,
+	isContextOverflowMessage,
+} from "./cline-context-overflow-compaction";
+import {
 	appendAssistantChunk,
 	appendReasoningChunk,
 	type ClineTaskMessage,
@@ -25,12 +30,40 @@ import {
 import { formatClineToolCallLabel, getClineToolCallDisplay } from "./cline-tool-call-display";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
 
+const AUTO_COMPACTION_MESSAGE = "Compacting conversation to stay within the model's context limit…";
+
+function toDisplayErrorMessage(errorMessage: string | null, variant: ContextOverflowMessageVariant): string {
+	if (errorMessage && isContextOverflowMessage(errorMessage)) {
+		return formatContextOverflowMessage(variant);
+	}
+	return errorMessage ?? "Unknown agent error";
+}
+
 function normalizePreviewText(value: string | null | undefined): string | null {
 	if (typeof value !== "string") {
 		return null;
 	}
 	const normalized = value.replace(/\s+/g, " ").trim();
 	return normalized || null;
+}
+
+function readTokenCount(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
+}
+
+function formatTokenCount(tokens: number): string {
+	return tokens >= 1000 ? `${Math.round(tokens / 100) / 10}k` : String(tokens);
+}
+
+// The SDK emits `status-notice` for compaction with `{ kind, reason, triggerTokens, contextWindowTokens }`
+// metadata. Prefer those real numbers over a generic notice so the user sees why compaction fired.
+function buildAutoCompactionMessage(metadata: Record<string, unknown> | null): string {
+	const triggerTokens = readTokenCount(metadata?.triggerTokens);
+	const contextWindowTokens = readTokenCount(metadata?.contextWindowTokens);
+	if (triggerTokens === null || contextWindowTokens === null) {
+		return AUTO_COMPACTION_MESSAGE;
+	}
+	return `Compacting conversation to stay within the model's context limit (${formatTokenCount(triggerTokens)} of ${formatTokenCount(contextWindowTokens)} tokens)…`;
 }
 
 function toPreviewText(value: string | null | undefined, maxLength = 160): string | null {
@@ -236,6 +269,14 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	const endedEvent = readEndedEvent(event);
 	const statusEvent = readStatusEvent(event);
 
+	if (agentEvent?.type === "usage") {
+		const inputTokens = typeof agentEvent.inputTokens === "number" ? agentEvent.inputTokens : null;
+		if (inputTokens !== null && Number.isFinite(inputTokens) && inputTokens >= 0) {
+			emitSummary(input, { contextTokens: Math.floor(inputTokens) });
+		}
+		return;
+	}
+
 	if (agentEvent?.type === "error") {
 		const errorMessage = "error" in agentEvent ? extractAgentErrorMessage(agentEvent.error) : null;
 		const eventRecord = asRecord(agentEvent);
@@ -244,12 +285,13 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const sdkRecoverable = typeof agentEvent.recoverable === "boolean" ? agentEvent.recoverable : false;
 		const creditLimitError = input.isClineProvider && isCreditLimitError(creditLimitSource);
 		const recoverable = sdkRecoverable && !creditLimitError;
+		const displayMessage = toDisplayErrorMessage(errorMessage, recoverable ? "retrying" : "terminal");
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		if (!recoverable) {
 			clearActiveTurnState(entry);
 		}
 		if (recoverable && errorMessage) {
-			const retryMsg = createMessage(taskId, "system", `Retrying: ${errorMessage}`);
+			const retryMsg = createMessage(taskId, "system", `Retrying: ${displayMessage}`);
 			entry.messages.push(retryMsg);
 			input.emitMessage(taskId, retryMsg);
 		}
@@ -259,17 +301,15 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 				: {
 						state: "awaiting_review",
 						reviewReason: "error",
-						warningMessage: creditLimitError ? null : (errorMessage ?? "Unknown agent error"),
+						warningMessage: creditLimitError ? null : displayMessage,
 					}),
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			latestHookActivity: {
-				activityText: recoverable
-					? `Retrying after error: ${errorMessage ?? "Unknown agent error"}`
-					: `Agent error: ${errorMessage ?? "Unknown agent error"}`,
+				activityText: recoverable ? `Retrying after error: ${displayMessage}` : `Agent error: ${displayMessage}`,
 				toolName: retainedToolActivity.toolName,
 				toolInputSummary: retainedToolActivity.toolInputSummary,
-				finalMessage: recoverable ? null : (errorMessage ?? "Unknown agent error"),
+				finalMessage: recoverable ? null : displayMessage,
 				hookEventName: "agent_error",
 				notificationType: creditLimitError ? "credit_limit" : null,
 				source: "cline-sdk",
@@ -284,19 +324,20 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			return;
 		}
 		const errorMessage = "error" in agentEvent ? extractAgentErrorMessage(agentEvent.error) : null;
+		const displayMessage = toDisplayErrorMessage(errorMessage, "terminal");
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		clearActiveTurnState(entry);
 		emitSummary(input, {
 			state: "awaiting_review",
 			reviewReason: "error",
-			warningMessage: errorMessage ?? "Unknown agent error",
+			warningMessage: displayMessage,
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			latestHookActivity: {
-				activityText: `Agent error: ${errorMessage ?? "Unknown agent error"}`,
+				activityText: `Agent error: ${displayMessage}`,
 				toolName: retainedToolActivity.toolName,
 				toolInputSummary: retainedToolActivity.toolInputSummary,
-				finalMessage: errorMessage ?? "Unknown agent error",
+				finalMessage: displayMessage,
 				hookEventName: "agent_error",
 				notificationType: input.isClineProvider && isCreditLimitError(errorMessage) ? "credit_limit" : null,
 				source: "cline-sdk",
@@ -344,6 +385,36 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			isCreditLimitError(message) &&
 			(noticeType === "recovery" || noticeReason === "recovery")
 		) {
+			return;
+		}
+		// `reason` is the only discriminator: the SDK always reports `noticeType: "status"` here.
+		if (noticeReason === "auto_compaction") {
+			const noticeMetadata = asRecord(asRecord(agentEvent)?.metadata);
+			const compactionMessage = buildAutoCompactionMessage(noticeMetadata);
+			const compactMessage = createMessage(taskId, "status", compactionMessage);
+			compactMessage.meta = {
+				hookEventName: "auto_compaction",
+				messageKind: "auto_compaction",
+				displayRole: "status",
+				reason: "auto_compaction",
+			};
+			entry.messages.push(compactMessage);
+			input.emitMessage(taskId, compactMessage);
+			const contextWindowTokens = readTokenCount(noticeMetadata?.contextWindowTokens);
+			emitSummary(input, {
+				lastOutputAt: now(),
+				lastHookAt: now(),
+				...(contextWindowTokens !== null ? { contextWindowTokens } : {}),
+				latestHookActivity: {
+					activityText: compactionMessage,
+					toolName: null,
+					toolInputSummary: null,
+					finalMessage: null,
+					hookEventName: "auto_compaction",
+					notificationType: null,
+					source: "cline-sdk",
+				},
+			});
 			return;
 		}
 		if (message) {

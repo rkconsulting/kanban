@@ -146,11 +146,7 @@ const markdownComponents: Components = {
 	},
 };
 
-export const ClineMarkdownContent = memo(function ClineMarkdownContent({
-	content,
-}: {
-	content: string;
-}): ReactElement {
+export const ClineMarkdownContent = memo(function ClineMarkdownContent({ content }: { content: string }): ReactElement {
 	if (!content.trim()) {
 		return <span className="text-text-secondary" />;
 	}

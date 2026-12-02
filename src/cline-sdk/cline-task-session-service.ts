@@ -12,9 +12,12 @@ import type {
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
+import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import {
 	compactPersistedMessagesForContextOverflow,
+	formatContextOverflowMessage,
 	isContextOverflowError,
+	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
 import { applyClineSessionEvent } from "./cline-event-adapter";
 import {
@@ -74,6 +77,8 @@ export interface StartClineTaskSessionRequest {
 	baseUrl?: string | null;
 	reasoningEffort?: RuntimeClineReasoningEffort | null;
 	systemPrompt?: string | null;
+	/** Proactive context compaction config forwarded to the SDK session. */
+	compaction?: KanbanClineCompactionConfig;
 }
 
 export interface ClineTaskSessionService {
@@ -217,11 +222,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	): void {
 		const errorMessage = toErrorMessage(error);
 		const creditLimitError = this.isClineProviderForTask(taskId) && isCreditLimitError(errorMessage);
+		const displayMessage = isContextOverflowMessage(errorMessage) ? formatContextOverflowMessage() : errorMessage;
 		if (!creditLimitError) {
 			const systemMessage = createMessage(
 				taskId,
 				"system",
-				`Cline SDK ${context} failed: ${errorMessage}. You can send another message to continue the conversation.`,
+				`Cline SDK ${context} failed: ${displayMessage}. You can send another message to continue the conversation.`,
 			);
 			entry.messages.push(systemMessage);
 			this.emitMessage(taskId, systemMessage);
@@ -232,12 +238,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			reviewReason: "error",
 			lastOutputAt: now(),
 			lastHookAt: now(),
-			warningMessage: creditLimitError ? null : errorMessage,
+			warningMessage: creditLimitError ? null : displayMessage,
 			latestHookActivity: {
-				activityText: `${context === "start" ? "Start" : "Send"} failed: ${errorMessage}`,
+				activityText: `${context === "start" ? "Start" : "Send"} failed: ${displayMessage}`,
 				toolName: null,
 				toolInputSummary: null,
-				finalMessage: errorMessage,
+				finalMessage: displayMessage,
 				hookEventName: "agent_error",
 				notificationType: creditLimitError ? "credit_limit" : null,
 				source: "cline-sdk",
@@ -370,6 +376,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					toolMessageIdByToolCallId: new Map<string, string>(),
 					toolInputByToolCallId: new Map<string, unknown>(),
 				} satisfies ClineTaskSessionEntry);
+		if (request.compaction?.contextWindowTokens) {
+			entry.summary = { ...entry.summary, contextWindowTokens: request.compaction.contextWindowTokens };
+		}
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.pendingTurnCancelTaskIds.delete(request.taskId);
 
@@ -431,6 +440,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					systemPrompt,
 					userInstructionService: runtimeSetup.userInstructionService,
 					requestToolApproval: runtimeSetup.requestToolApproval,
+					compaction: request.compaction,
 				});
 				const warningMessage = formatStartWarnings(startResult.warnings);
 				if (warningMessage) {

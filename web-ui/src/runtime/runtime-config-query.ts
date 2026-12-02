@@ -46,6 +46,10 @@ export async function saveRuntimeConfig(
 		agentAutonomousModeEnabled?: boolean;
 		shortcuts?: RuntimeProjectShortcut[];
 		readyForReviewNotificationsEnabled?: boolean;
+		autoCompactEnabled?: boolean;
+		compactAggressiveness?: RuntimeConfigResponse["compactAggressiveness"];
+		contextWindowOverride?: number | null;
+		compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
 		commitPromptTemplate?: string;
 		openPrPromptTemplate?: string;
 	},

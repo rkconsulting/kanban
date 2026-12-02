@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import {
+	buildKanbanCompactionConfig,
+	COMPACTION_AGGRESSIVENESS_PRESETS,
+	resolveContextWindowTokens,
+} from "../../../src/cline-sdk/cline-compaction-settings";
+
+function buildConfig(
+	overrides: Partial<Parameters<typeof buildKanbanCompactionConfig>[0]> = {},
+): ReturnType<typeof buildKanbanCompactionConfig> {
+	return buildKanbanCompactionConfig({
+		autoCompactEnabled: true,
+		aggressiveness: "balanced",
+		strategyOverride: null,
+		contextWindowOverride: null,
+		resolvedContextWindow: null,
+		...overrides,
+	});
+}
+
+describe("resolveContextWindowTokens", () => {
+	it("prefers the explicit override over the resolved window", () => {
+		expect(resolveContextWindowTokens(64_000, 200_000)).toBe(64_000);
+	});
+
+	it("falls back to the resolved window when no override is set", () => {
+		expect(resolveContextWindowTokens(null, 200_000)).toBe(200_000);
+	});
+
+	it("returns null when neither value is usable", () => {
+		expect(resolveContextWindowTokens(null, null)).toBeNull();
+		expect(resolveContextWindowTokens(0, 0)).toBeNull();
+		expect(resolveContextWindowTokens(-1, Number.NaN)).toBeNull();
+	});
+
+	it("floors fractional token counts", () => {
+		expect(resolveContextWindowTokens(1024.7, null)).toBe(1024);
+	});
+});
+
+describe("buildKanbanCompactionConfig", () => {
+	it("maps the balanced preset to an agentic summarizer strategy", () => {
+		const config = buildConfig();
+
+		expect(config.enabled).toBe(true);
+		expect(config.strategy).toBe("agentic");
+		expect(config.thresholdRatio).toBe(COMPACTION_AGGRESSIVENESS_PRESETS.balanced.thresholdRatio);
+		expect(config.preserveRecentTokens).toBe(COMPACTION_AGGRESSIVENESS_PRESETS.balanced.preserveRecentTokens);
+	});
+
+	it("keeps the conservative preset aligned with the Cline SDK defaults", () => {
+		// The SDK ships DEFAULT_THRESHOLD_RATIO = 0.95 and DEFAULT_PRESERVE_RECENT_TOKENS = 20000.
+		expect(COMPACTION_AGGRESSIVENESS_PRESETS.conservative.thresholdRatio).toBe(0.95);
+		expect(COMPACTION_AGGRESSIVENESS_PRESETS.conservative.preserveRecentTokens).toBe(20_000);
+	});
+
+	it("compacts earlier as aggressiveness increases", () => {
+		const conservative = buildConfig({ aggressiveness: "conservative" });
+		const balanced = buildConfig({ aggressiveness: "balanced" });
+		const aggressive = buildConfig({ aggressiveness: "aggressive" });
+
+		expect(conservative.thresholdRatio).toBeGreaterThan(balanced.thresholdRatio);
+		expect(balanced.thresholdRatio).toBeGreaterThan(aggressive.thresholdRatio);
+		expect(conservative.preserveRecentTokens).toBeGreaterThanOrEqual(aggressive.preserveRecentTokens);
+	});
+
+	it("honors an explicit strategy override", () => {
+		const config = buildConfig({ aggressiveness: "aggressive", strategyOverride: "basic" });
+
+		expect(config.strategy).toBe("basic");
+		// The threshold still comes from the aggressiveness preset.
+		expect(config.thresholdRatio).toBe(COMPACTION_AGGRESSIVENESS_PRESETS.aggressive.thresholdRatio);
+	});
+
+	it("carries a resolved context window so the SDK does not fall back to 200k", () => {
+		const config = buildConfig({ resolvedContextWindow: 128_000 });
+
+		expect(config.contextWindowTokens).toBe(128_000);
+	});
+
+	it("prefers the context window override over the catalog value", () => {
+		const config = buildConfig({ contextWindowOverride: 32_000, resolvedContextWindow: 128_000 });
+
+		expect(config.contextWindowTokens).toBe(32_000);
+	});
+
+	it("omits contextWindowTokens when no window is known", () => {
+		const config = buildConfig();
+
+		expect(config).not.toHaveProperty("contextWindowTokens");
+	});
+
+	it("respects auto-compact being disabled", () => {
+		expect(buildConfig({ autoCompactEnabled: false }).enabled).toBe(false);
+	});
+});

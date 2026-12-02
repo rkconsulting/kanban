@@ -13,11 +13,7 @@ import type {
 	RuntimeWorkspaceMetadata,
 	RuntimeWorkspaceStateResponse,
 } from "@/runtime/types";
-import {
-	clearTaskChatMessages,
-	ingestTaskChatMessage,
-	resetChatMessageStore,
-} from "@/stores/chat-message-store";
+import { clearTaskChatMessages, ingestTaskChatMessage, resetChatMessageStore } from "@/stores/chat-message-store";
 
 const STREAM_RECONNECT_BASE_DELAY_MS = 500;
 const STREAM_RECONNECT_MAX_DELAY_MS = 5_000;

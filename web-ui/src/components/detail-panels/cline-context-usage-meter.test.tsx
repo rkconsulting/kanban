@@ -1,0 +1,98 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { ClineContextUsageMeter, formatTokenCount } from "@/components/detail-panels/cline-context-usage-meter";
+
+describe("formatTokenCount", () => {
+	it("keeps small counts raw", () => {
+		expect(formatTokenCount(0)).toBe("0");
+		expect(formatTokenCount(999)).toBe("999");
+	});
+
+	it("formats thousands with one decimal", () => {
+		expect(formatTokenCount(1000)).toBe("1k");
+		expect(formatTokenCount(12_340)).toBe("12.3k");
+	});
+
+	it("formats millions with one decimal", () => {
+		expect(formatTokenCount(1_000_000)).toBe("1M");
+		expect(formatTokenCount(1_250_000)).toBe("1.3M");
+	});
+});
+
+describe("ClineContextUsageMeter", () => {
+	let container: HTMLDivElement;
+	let root: Root;
+	let previousActEnvironment: boolean | undefined;
+
+	beforeEach(() => {
+		previousActEnvironment = (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
+			.IS_REACT_ACT_ENVIRONMENT;
+		(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+		container = document.createElement("div");
+		document.body.appendChild(container);
+		root = createRoot(container);
+	});
+
+	afterEach(() => {
+		act(() => {
+			root.unmount();
+		});
+		container.remove();
+		if (previousActEnvironment === undefined) {
+			delete (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+		} else {
+			(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+				previousActEnvironment;
+		}
+	});
+
+	function render(contextTokens: number | null, contextWindowTokens: number | null): void {
+		act(() => {
+			root.render(
+				<ClineContextUsageMeter contextTokens={contextTokens} contextWindowTokens={contextWindowTokens} />,
+			);
+		});
+	}
+
+	it("renders nothing until a token count is known", () => {
+		render(null, 200_000);
+
+		expect(container.textContent).toBe("");
+	});
+
+	it("shows used and total tokens with a percentage", () => {
+		render(42_000, 200_000);
+
+		expect(container.textContent).toContain("42k / 200k (21%)");
+	});
+
+	it("exposes the usage as an accessible progress bar", () => {
+		render(42_000, 200_000);
+
+		const progressBar = container.querySelector("[role='progressbar']");
+		expect(progressBar?.getAttribute("aria-valuenow")).toBe("21");
+		expect(progressBar?.getAttribute("aria-label")).toBe("Context window usage");
+	});
+
+	it("omits the progress bar when the window size is unknown", () => {
+		render(42_000, null);
+
+		expect(container.textContent).toContain("Context: 42k tokens");
+		expect(container.querySelector("[role='progressbar']")).toBeNull();
+	});
+
+	it("clamps the bar at 100% when usage exceeds the window", () => {
+		render(250_000, 200_000);
+
+		const progressBar = container.querySelector("[role='progressbar']");
+		expect(progressBar?.getAttribute("aria-valuenow")).toBe("100");
+	});
+
+	it("ignores non-positive window sizes", () => {
+		render(42_000, 0);
+
+		expect(container.querySelector("[role='progressbar']")).toBeNull();
+	});
+});

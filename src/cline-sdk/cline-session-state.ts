@@ -102,6 +102,8 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		lastHookAt: null,
 		latestHookActivity: null,
 		warningMessage: null,
+		contextTokens: null,
+		contextWindowTokens: null,
 		latestTurnCheckpoint: null,
 		previousTurnCheckpoint: null,
 	};

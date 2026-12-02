@@ -16,6 +16,7 @@ import {
 	CircleDot,
 	ExternalLink,
 	FolderOpen,
+	Gauge,
 	GitCommit,
 	Palette,
 	Plus,
@@ -26,6 +27,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountOrganizationSection } from "@/components/shared/account-organization-section";
 import { ClineSetupSection } from "@/components/shared/cline-setup-section";
+import { ContextManagementSection } from "@/components/shared/context-management-section";
 import {
 	getRuntimeShortcutIconComponent,
 	getRuntimeShortcutPickerOption,
@@ -46,6 +48,8 @@ import { openFileOnHost } from "@/runtime/runtime-config-query";
 import type {
 	RuntimeAgentId,
 	RuntimeClineMcpServerAuthStatus,
+	RuntimeCompactAggressiveness,
+	RuntimeCompactionStrategy,
 	RuntimeConfigResponse,
 	RuntimeProjectShortcut,
 } from "@/runtime/types";
@@ -94,7 +98,7 @@ export type RuntimeSettingsSection = "shortcuts";
 
 const SETTINGS_AGENT_ORDER: readonly RuntimeAgentId[] = ["cline", "claude", "codex", "droid", "kiro"];
 
-type SettingsNavId = "general" | "cline" | "git-prompts" | "notifications" | "appearance" | "project";
+type SettingsNavId = "general" | "cline" | "context" | "git-prompts" | "notifications" | "appearance" | "project";
 
 const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	id: SettingsNavId;
@@ -104,6 +108,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 }> = [
 	{ id: "general", label: "General", icon: <SlidersHorizontal size={16} /> },
 	{ id: "cline", label: "Cline", icon: <Bot size={16} />, clineOnly: true },
+	{ id: "context", label: "Context", icon: <Gauge size={16} />, clineOnly: true },
 	{ id: "git-prompts", label: "Git Prompts", icon: <GitCommit size={16} /> },
 	{ id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
 	{ id: "appearance", label: "Appearance", icon: <Palette size={16} /> },
@@ -369,6 +374,10 @@ export function RuntimeSettingsDialog({
 	const [selectedAgentId, setSelectedAgentId] = useState<RuntimeAgentId>("claude");
 	const [agentAutonomousModeEnabled, setAgentAutonomousModeEnabled] = useState(true);
 	const [readyForReviewNotificationsEnabled, setReadyForReviewNotificationsEnabled] = useState(true);
+	const [autoCompactEnabled, setAutoCompactEnabled] = useState(true);
+	const [compactAggressiveness, setCompactAggressiveness] = useState<RuntimeCompactAggressiveness>("balanced");
+	const [compactionStrategy, setCompactionStrategy] = useState<RuntimeCompactionStrategy | null>(null);
+	const [contextWindowOverride, setContextWindowOverride] = useState<number | null>(null);
 	const [initialThemeId, setInitialThemeId] = useState<ThemeId>(readStoredThemeId);
 	const [draftThemeId, setDraftThemeId] = useState<ThemeId>(readStoredThemeId);
 	const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationPermission>("unsupported");
@@ -442,6 +451,10 @@ export function RuntimeSettingsDialog({
 	const initialSelectedAgentId = configuredAgentId ?? fallbackAgentId;
 	const initialAgentAutonomousModeEnabled = config?.agentAutonomousModeEnabled ?? true;
 	const initialReadyForReviewNotificationsEnabled = config?.readyForReviewNotificationsEnabled ?? true;
+	const initialAutoCompactEnabled = config?.autoCompactEnabled ?? true;
+	const initialCompactAggressiveness = config?.compactAggressiveness ?? "balanced";
+	const initialCompactionStrategy = config?.compactionStrategy ?? null;
+	const initialContextWindowOverride = config?.contextWindowOverride ?? null;
 	const initialShortcuts = config?.shortcuts ?? [];
 	const initialCommitPromptTemplate = config?.commitPromptTemplate ?? "";
 	const initialOpenPrPromptTemplate = config?.openPrPromptTemplate ?? "";
@@ -470,6 +483,14 @@ export function RuntimeSettingsDialog({
 		if (readyForReviewNotificationsEnabled !== initialReadyForReviewNotificationsEnabled) {
 			return true;
 		}
+		if (
+			autoCompactEnabled !== initialAutoCompactEnabled ||
+			compactAggressiveness !== initialCompactAggressiveness ||
+			compactionStrategy !== initialCompactionStrategy ||
+			contextWindowOverride !== initialContextWindowOverride
+		) {
+			return true;
+		}
 		if (clineSettings.hasUnsavedChanges) {
 			return true;
 		}
@@ -494,13 +515,21 @@ export function RuntimeSettingsDialog({
 		);
 	}, [
 		agentAutonomousModeEnabled,
+		autoCompactEnabled,
 		clineMcpSettings.hasUnsavedChanges,
 		clineSettings.hasUnsavedChanges,
 		commitPromptTemplate,
+		compactAggressiveness,
+		compactionStrategy,
 		config,
+		contextWindowOverride,
 		draftThemeId,
 		initialAgentAutonomousModeEnabled,
+		initialAutoCompactEnabled,
 		initialCommitPromptTemplate,
+		initialCompactAggressiveness,
+		initialCompactionStrategy,
+		initialContextWindowOverride,
 		initialOpenPrPromptTemplate,
 		initialReadyForReviewNotificationsEnabled,
 		initialSelectedAgentId,
@@ -519,13 +548,21 @@ export function RuntimeSettingsDialog({
 		setSelectedAgentId(configuredAgentId ?? fallbackAgentId);
 		setAgentAutonomousModeEnabled(config?.agentAutonomousModeEnabled ?? true);
 		setReadyForReviewNotificationsEnabled(config?.readyForReviewNotificationsEnabled ?? true);
+		setAutoCompactEnabled(config?.autoCompactEnabled ?? true);
+		setCompactAggressiveness(config?.compactAggressiveness ?? "balanced");
+		setCompactionStrategy(config?.compactionStrategy ?? null);
+		setContextWindowOverride(config?.contextWindowOverride ?? null);
 		setShortcuts(config?.shortcuts ?? []);
 		setCommitPromptTemplate(config?.commitPromptTemplate ?? "");
 		setOpenPrPromptTemplate(config?.openPrPromptTemplate ?? "");
 		setSaveError(null);
 	}, [
 		config?.agentAutonomousModeEnabled,
+		config?.autoCompactEnabled,
 		config?.commitPromptTemplate,
+		config?.compactAggressiveness,
+		config?.compactionStrategy,
+		config?.contextWindowOverride,
 		config?.openPrPromptTemplate,
 		config?.readyForReviewNotificationsEnabled,
 		config?.selectedAgentId,
@@ -589,7 +626,7 @@ export function RuntimeSettingsDialog({
 	});
 
 	useEffect(() => {
-		if (activeSection === "cline" && selectedAgentId !== "cline") {
+		if ((activeSection === "cline" || activeSection === "context") && selectedAgentId !== "cline") {
 			setActiveSection("general");
 		}
 	}, [activeSection, selectedAgentId]);
@@ -701,6 +738,10 @@ export function RuntimeSettingsDialog({
 			selectedAgentId,
 			agentAutonomousModeEnabled,
 			readyForReviewNotificationsEnabled,
+			autoCompactEnabled,
+			compactAggressiveness,
+			compactionStrategy,
+			contextWindowOverride,
 			shortcuts,
 			commitPromptTemplate,
 			openPrPromptTemplate,
@@ -841,6 +882,32 @@ export function RuntimeSettingsDialog({
 									}
 									onError={setSaveError}
 									onSaved={handleClineSetupSaved}
+								/>
+							</div>
+						</>
+					) : null}
+
+					{/* ---- Context ---- */}
+					{selectedAgentId === "cline" ? (
+						<>
+							<div data-settings-section="context" />
+							<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
+								<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
+									<Gauge size={16} className="text-text-secondary" />
+									Context
+								</h2>
+							</div>
+							<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+								<ContextManagementSection
+									autoCompactEnabled={autoCompactEnabled}
+									onAutoCompactEnabledChange={setAutoCompactEnabled}
+									compactAggressiveness={compactAggressiveness}
+									onCompactAggressivenessChange={setCompactAggressiveness}
+									compactionStrategy={compactionStrategy}
+									onCompactionStrategyChange={setCompactionStrategy}
+									contextWindowOverride={contextWindowOverride}
+									onContextWindowOverrideChange={setContextWindowOverride}
+									disabled={controlsDisabled}
 								/>
 							</div>
 						</>

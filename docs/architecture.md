@@ -288,6 +288,8 @@ The useful way to think about each module is:
 | `cline-message-repository.ts` | disposable in-memory chat cache that hydrates history from SDK persistence and bounds retention (LRU hydrated tasks, trimmed idle entries) | gives the rest of the backend one consistent chat repository shape without unbounded memory growth |
 | `cline-event-adapter.ts` | translates raw SDK events into Kanban mutations | isolates protocol-specific event handling |
 | `cline-session-state.ts` | pure state helpers for messages and summaries | keeps low-level mutation logic reusable and testable |
+| `cline-compaction-settings.ts` | maps the aggressiveness knob onto the SDK's compaction config | keeps preset tuning in one testable place |
+| `cline-compaction-resolver.ts` | combines runtime config with the model's catalog context window | keeps per-start resolution out of the tRPC layer |
 | `cline-task-session-service.ts` | the task-oriented facade used by the rest of the backend | gives runtime-api.ts one place to talk to for Cline session work |
 
 This split matters because the biggest failure mode in this area is accidental duplication:
@@ -296,6 +298,31 @@ This split matters because the biggest failure mode in this area is accidental d
 - duplicating SDK event logic in multiple places
 - duplicating chat behavior between detail view and sidebar
 - duplicating direct SDK imports throughout the codebase
+
+### Context management and compaction
+
+Long-running Cline tasks eventually exceed the model's context window. Kanban delegates the actual work to the SDK's own compaction pipeline rather than reimplementing it.
+
+```text
+runtime-config.ts (one aggressiveness knob + overrides)
+    |
+    v
+cline-compaction-resolver.ts  ---> cline-compaction-settings.ts
+    |                                    (aggressiveness presets)
+    v
+sdk-provider-boundary.ts
+    |  resolveSdkModelContextWindow() reads the catalog's knownModels[].contextWindow
+    v
+cline-compaction-settings.ts -> CoreSessionConfig.compaction on the SDK session
+```
+
+- `cline-compaction-settings.ts` maps Kanban's single "aggressiveness" knob (`conservative` / `balanced` / `aggressive`) onto a serializable subset of the SDK's `CoreCompactionConfig`. `conservative` matches the SDK's own defaults; the other presets compact earlier to leave headroom before a provider rejects the request. An explicit strategy or context-window override wins over the preset.
+- `cline-compaction-resolver.ts` combines runtime config with the model's catalog context window (memoized per provider/model, because task start is a hot path).
+- `cline-session-runtime.ts` spreads the result into `config.compaction` when starting a session, and keeps it in the last-start request so restarts inherit it.
+- `cline-event-adapter.ts` observes the result: `usage` events update `summary.contextTokens`, and the SDK's `auto_compaction` status notice becomes a chat status message plus `summary.contextWindowTokens`.
+- `cline-context-overflow-compaction.ts` remains the *reactive* fallback for providers that reject a request anyway. It also owns the user-facing overflow copy, which distinguishes a retry-in-flight message from a terminal one.
+
+The UI surfaces this in two places: a "Context" section in Settings (the knob and overrides) and a usage meter above the chat composer.
 
 ## Configuration and Persistence
 
@@ -396,6 +423,7 @@ When you are making a change, this table is often more useful than a file list.
 | task startup for Claude Code, Codex, Gemini, OpenCode, or Droid | the PTY runtime and agent launch path | accidentally adding special logic to the Cline path |
 | Cline provider settings, models, or OAuth | the Cline provider service and SDK provider boundary | storing secrets in Kanban config or duplicating OAuth policy |
 | Cline message rendering or send/cancel behavior | the shared Cline hooks and task-session service | making detail view and sidebar behave differently |
+| context limits, compaction, or token usage | `cline-compaction-*`, runtime config, and the SDK's own compaction pipeline | reimplementing summarization or token estimation inside Kanban |
 | live board updates | the runtime state hub and browser stream consumers | falling back to polling or duplicating summary logic |
 | home sidebar agent behavior | the synthetic home session lifecycle | treating the sidebar like a normal task with a real worktree |
 | new architectural boundaries | the existing lint rules and ownership model | adding a rule that is too broad and becomes a nuisance |

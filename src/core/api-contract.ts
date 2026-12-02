@@ -294,6 +294,10 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	lastHookAt: z.number().nullable().default(null),
 	latestHookActivity: runtimeTaskHookActivitySchema.nullable().default(null),
 	warningMessage: z.string().nullable().optional(),
+	/** Last observed input tokens for the session (context size); from SDK usage events. */
+	contextTokens: z.number().int().nonnegative().nullable().optional(),
+	/** Resolved model context window for the session, when known. */
+	contextWindowTokens: z.number().int().positive().nullable().optional(),
 	latestTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 	previousTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 });
@@ -938,6 +942,12 @@ export const runtimeAgentDefinitionSchema = z.object({
 });
 export type RuntimeAgentDefinition = z.infer<typeof runtimeAgentDefinitionSchema>;
 
+export const runtimeCompactAggressivenessSchema = z.enum(["conservative", "balanced", "aggressive"]);
+export type RuntimeCompactAggressiveness = z.infer<typeof runtimeCompactAggressivenessSchema>;
+
+export const runtimeCompactionStrategySchema = z.enum(["basic", "agentic"]);
+export type RuntimeCompactionStrategy = z.infer<typeof runtimeCompactionStrategySchema>;
+
 export const runtimeConfigResponseSchema = z.object({
 	selectedAgentId: runtimeAgentIdSchema,
 	selectedShortcutLabel: z.string().nullable(),
@@ -947,6 +957,10 @@ export const runtimeConfigResponseSchema = z.object({
 	globalConfigPath: z.string(),
 	projectConfigPath: z.string().nullable(),
 	readyForReviewNotificationsEnabled: z.boolean(),
+	autoCompactEnabled: z.boolean(),
+	compactAggressiveness: runtimeCompactAggressivenessSchema,
+	contextWindowOverride: z.number().int().positive().nullable(),
+	compactionStrategy: runtimeCompactionStrategySchema.nullable(),
 	detectedCommands: z.array(z.string()),
 	agents: z.array(runtimeAgentDefinitionSchema),
 	shortcuts: z.array(runtimeProjectShortcutSchema),
@@ -964,6 +978,10 @@ export const runtimeConfigSaveRequestSchema = z.object({
 	agentAutonomousModeEnabled: z.boolean().optional(),
 	shortcuts: z.array(runtimeProjectShortcutSchema).optional(),
 	readyForReviewNotificationsEnabled: z.boolean().optional(),
+	autoCompactEnabled: z.boolean().optional(),
+	compactAggressiveness: runtimeCompactAggressivenessSchema.optional(),
+	contextWindowOverride: z.number().int().positive().nullable().optional(),
+	compactionStrategy: runtimeCompactionStrategySchema.nullable().optional(),
 	commitPromptTemplate: z.string().optional(),
 	openPrPromptTemplate: z.string().optional(),
 });

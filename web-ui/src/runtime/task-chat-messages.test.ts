@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	areTaskChatMessagesEqual,
-	mergeTaskChatMessages,
-	upsertTaskChatMessage,
-} from "@/runtime/task-chat-messages";
+import { areTaskChatMessagesEqual, mergeTaskChatMessages, upsertTaskChatMessage } from "@/runtime/task-chat-messages";
 import type { RuntimeTaskChatMessage } from "@/runtime/types";
 
 function createMessage(overrides: Partial<RuntimeTaskChatMessage> = {}): RuntimeTaskChatMessage {

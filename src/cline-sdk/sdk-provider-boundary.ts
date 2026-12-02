@@ -385,6 +385,32 @@ export async function listSdkProviderModels(providerId: string): Promise<SdkProv
 
 const providerManager = new ProviderSettingsManager();
 
+// Resolves the model's context window from the SDK provider catalog. Prefers the
+// same catalog key resolution used for model listing so provider aliases (for
+// example "cline" -> "openrouter") resolve correctly. Returns null when unknown.
+export async function resolveSdkModelContextWindow(providerId: string, modelId: string): Promise<number | null> {
+	const normalizedProviderId = providerId.trim().toLowerCase();
+	const normalizedModelId = modelId.trim();
+	if (!normalizedProviderId || !normalizedModelId) {
+		return null;
+	}
+	const config = providerManager.getProviderConfig(normalizedProviderId);
+	const catalogProviderIds = ClineCore.Llms.resolveProviderModelCatalogKeys(normalizedProviderId);
+	const candidates = catalogProviderIds.length > 0 ? catalogProviderIds : [normalizedProviderId];
+	for (const catalogProviderId of candidates) {
+		const resolved = await resolveProviderConfig(
+			catalogProviderId,
+			CLINE_MODEL_CATALOG_DEFAULTS,
+			catalogProviderId === normalizedProviderId ? config : undefined,
+		).catch(() => undefined);
+		const contextWindow = resolved?.knownModels?.[normalizedModelId]?.contextWindow;
+		if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
+			return Math.floor(contextWindow);
+		}
+	}
+	return null;
+}
+
 function resolveModelsPath(): string {
 	return join(dirname(providerManager.getFilePath()), "models.json");
 }

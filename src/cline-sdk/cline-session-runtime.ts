@@ -2,6 +2,7 @@
 // This is the runtime-facing layer for starting, looking up, resuming, and
 // stopping native Cline sessions without exposing SDK details upstream.
 import type { RuntimeClineReasoningEffort, RuntimeTaskImage, RuntimeTaskSessionMode } from "../core/api-contract";
+import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import { extractClineSessionId } from "./cline-event-adapter";
 import {
 	type ClineMcpRuntimeService,
@@ -81,6 +82,8 @@ export interface StartClineSessionRuntimeRequest {
 	systemPrompt: string;
 	userInstructionService?: ClineSdkUserInstructionService;
 	requestToolApproval?: (request: ClineSdkToolApprovalRequest) => Promise<ClineSdkToolApprovalResult>;
+	/** Proactive context compaction config forwarded to the SDK session (config.compaction). */
+	compaction?: KanbanClineCompactionConfig;
 }
 
 export interface StartClineSessionRuntimeResult {
@@ -180,6 +183,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			taskTitle: request.taskTitle,
 			userInstructionService: request.userInstructionService,
 			requestToolApproval: request.requestToolApproval,
+			compaction: request.compaction,
 		});
 		this.bindTaskSession(request.taskId, requestedSessionId);
 
@@ -225,6 +229,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						maxConsecutiveMistakes: DEFAULT_CLINE_MAX_CONSECUTIVE_MISTAKES,
 					},
 					systemPrompt: request.systemPrompt,
+					...(request.compaction ? { compaction: request.compaction } : {}),
 				},
 				initialMessages: request.initialMessages,
 				interactive: true,

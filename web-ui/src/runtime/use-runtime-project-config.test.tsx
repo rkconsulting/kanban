@@ -33,6 +33,10 @@ function createRuntimeConfigResponse(
 		globalConfigPath: "/tmp/global-config.json",
 		projectConfigPath: "/tmp/project/.cline/kanban/config.json",
 		readyForReviewNotificationsEnabled: true,
+		autoCompactEnabled: true,
+		compactAggressiveness: "balanced",
+		contextWindowOverride: null,
+		compactionStrategy: null,
 		detectedCommands: [selectedAgentId],
 		agents: [
 			{

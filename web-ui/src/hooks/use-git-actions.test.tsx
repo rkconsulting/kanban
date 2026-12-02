@@ -85,6 +85,10 @@ function createRuntimeConfig(selectedAgentId: RuntimeConfigResponse["selectedAge
 		globalConfigPath: "/tmp/global-config.json",
 		projectConfigPath: "/tmp/project-config.json",
 		readyForReviewNotificationsEnabled: true,
+		autoCompactEnabled: true,
+		compactAggressiveness: "balanced",
+		contextWindowOverride: null,
+		compactionStrategy: null,
 		detectedCommands: [],
 		agents: [
 			{

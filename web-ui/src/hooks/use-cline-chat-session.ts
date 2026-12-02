@@ -3,10 +3,7 @@
 // switches so chat surfaces can stay reactive without duplicating logic.
 import { useCallback, useEffect, useState } from "react";
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
-import {
-	mergeTaskChatMessages,
-	upsertTaskChatMessage,
-} from "@/runtime/task-chat-messages";
+import { mergeTaskChatMessages, upsertTaskChatMessage } from "@/runtime/task-chat-messages";
 import type { RuntimeTaskChatMessage, RuntimeTaskImage, RuntimeTaskSessionMode } from "@/runtime/types";
 
 export type ClineChatMessage = RuntimeTaskChatMessage;

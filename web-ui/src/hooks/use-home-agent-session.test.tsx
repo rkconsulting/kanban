@@ -68,6 +68,10 @@ function createRuntimeConfig(overrides: Partial<RuntimeConfigResponse> = {}): Ru
 		globalConfigPath: "/tmp/global-config.json",
 		projectConfigPath: "/tmp/project-config.json",
 		readyForReviewNotificationsEnabled: true,
+		autoCompactEnabled: true,
+		compactAggressiveness: "balanced",
+		contextWindowOverride: null,
+		compactionStrategy: null,
 		detectedCommands: ["codex", "claude", "cline"],
 		agents: [
 			{

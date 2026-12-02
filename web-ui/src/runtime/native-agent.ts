@@ -1,9 +1,5 @@
 import { isRuntimeAgentLaunchSupported } from "@runtime-agent-catalog";
-import type {
-	RuntimeAgentId,
-	RuntimeClineProviderSettings,
-	RuntimeConfigResponse,
-} from "@/runtime/types";
+import type { RuntimeAgentId, RuntimeClineProviderSettings, RuntimeConfigResponse } from "@/runtime/types";
 
 export function isNativeClineAgentSelected(agentId: RuntimeAgentId | null | undefined): boolean {
 	return agentId === "cline";
@@ -92,4 +88,3 @@ export function getTaskAgentNavbarHint(
 	}
 	return "No agent configured";
 }
-
