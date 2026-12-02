@@ -298,6 +298,7 @@ export default function App(): ReactElement {
 		newTaskClineSettings,
 		setNewTaskClineSettings,
 		editingTaskId,
+		isEditTaskDialogOpen,
 		editTaskPrompt,
 		setEditTaskPrompt,
 		editTaskImages,
@@ -319,6 +320,8 @@ export default function App(): ReactElement {
 		handleCancelCreateTask,
 		handleOpenEditTask,
 		handleCancelEditTask,
+		handleExpandTaskEditToModal,
+		handleEditTaskDialogOpenChange,
 		handleSaveEditedTask,
 		handleSaveAndStartEditedTask,
 		handleSaveTaskTitle,
@@ -747,7 +750,15 @@ export default function App(): ReactElement {
 		[handleCancelCreateTask],
 	);
 
-	const inlineTaskEditor = editingTaskId ? (
+	// The inline editor must live on exactly one surface at a time. The detail view
+	// keeps the hidden home board mounted, so mounting the editor in both places
+	// gives each copy a document-level click-outside handler that closes the other.
+	// While the edit dialog is open, neither inline editor should mount.
+	const inlineEditorTaskId = isEditTaskDialogOpen ? null : editingTaskId;
+	const homeBoardOwnsInlineEditor = !selectedCard;
+	const detailOwnsInlineEditor = Boolean(selectedCard);
+
+	const inlineTaskEditor = inlineEditorTaskId ? (
 		<TaskInlineCreateCard
 			prompt={editTaskPrompt}
 			onPromptChange={setEditTaskPrompt}
@@ -756,6 +767,7 @@ export default function App(): ReactElement {
 			onCreate={handleSaveEditedTask}
 			onCreateAndStart={handleSaveAndStartEditedTask}
 			onCancel={handleCancelEditTask}
+			onExpandToModal={handleExpandTaskEditToModal}
 			startInPlanMode={editTaskStartInPlanMode}
 			onStartInPlanModeChange={setEditTaskStartInPlanMode}
 			startInPlanModeDisabled={isEditTaskStartInPlanModeDisabled}
@@ -926,8 +938,8 @@ export default function App(): ReactElement {
 												onStartTask={handleStartTaskFromBoard}
 												onStartAllTasks={handleStartAllBacklogTasksFromBoard}
 												onClearTrash={handleOpenClearTrash}
-												editingTaskId={editingTaskId}
-												inlineTaskEditor={inlineTaskEditor}
+												editingTaskId={homeBoardOwnsInlineEditor ? inlineEditorTaskId : null}
+												inlineTaskEditor={homeBoardOwnsInlineEditor ? inlineTaskEditor : undefined}
 												onEditTask={handleOpenEditTask}
 												onSaveTaskTitle={handleSaveTaskTitle}
 												onCommitTask={handleCommitTask}
@@ -1009,8 +1021,8 @@ export default function App(): ReactElement {
 									onStartTask={handleStartTaskFromBoard}
 									onStartAllTasks={handleStartAllBacklogTasksFromBoard}
 									onClearTrash={handleOpenClearTrash}
-									editingTaskId={editingTaskId}
-									inlineTaskEditor={inlineTaskEditor}
+									editingTaskId={detailOwnsInlineEditor ? inlineEditorTaskId : null}
+									inlineTaskEditor={detailOwnsInlineEditor ? inlineTaskEditor : undefined}
 									onEditTask={(task) => {
 										handleOpenEditTask(task, { preserveDetailSelection: true });
 									}}
@@ -1117,6 +1129,40 @@ export default function App(): ReactElement {
 					onAgentIdChange={setNewTaskAgentId}
 					clineSettings={newTaskClineSettings}
 					onClineSettingsChange={setNewTaskClineSettings}
+					defaultAgentId={runtimeProjectConfig?.selectedAgentId ?? null}
+					defaultProviderId={defaultTaskClineProviderId}
+					defaultModelId={runtimeProjectConfig?.clineProviderSettings?.modelId ?? null}
+					defaultReasoningEffort={runtimeProjectConfig?.clineProviderSettings?.reasoningEffort ?? null}
+				/>
+				<TaskCreateDialog
+					variant="edit"
+					open={isEditTaskDialogOpen}
+					onOpenChange={handleEditTaskDialogOpenChange}
+					prompt={editTaskPrompt}
+					onPromptChange={setEditTaskPrompt}
+					images={editTaskImages}
+					onImagesChange={setEditTaskImages}
+					onCreate={handleSaveEditedTask}
+					onCreateAndStart={() => {
+						handleSaveAndStartEditedTask();
+						return null;
+					}}
+					onCreateMultiple={handleCreateTasks}
+					startInPlanMode={editTaskStartInPlanMode}
+					onStartInPlanModeChange={setEditTaskStartInPlanMode}
+					startInPlanModeDisabled={isEditTaskStartInPlanModeDisabled}
+					autoReviewEnabled={editTaskAutoReviewEnabled}
+					onAutoReviewEnabledChange={setEditTaskAutoReviewEnabled}
+					autoReviewMode={editTaskAutoReviewMode}
+					onAutoReviewModeChange={setEditTaskAutoReviewMode}
+					workspaceId={currentProjectId}
+					branchRef={editTaskBranchRef}
+					branchOptions={createTaskBranchOptions}
+					onBranchRefChange={setEditTaskBranchRef}
+					agentId={editTaskAgentId}
+					onAgentIdChange={setEditTaskAgentId}
+					clineSettings={editTaskClineSettings}
+					onClineSettingsChange={setEditTaskClineSettings}
 					defaultAgentId={runtimeProjectConfig?.selectedAgentId ?? null}
 					defaultProviderId={defaultTaskClineProviderId}
 					defaultModelId={runtimeProjectConfig?.clineProviderSettings?.modelId ?? null}

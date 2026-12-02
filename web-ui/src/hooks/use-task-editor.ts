@@ -54,6 +54,8 @@ export interface UseTaskEditorResult {
 	newTaskClineSettings: RuntimeTaskClineSettings | undefined;
 	setNewTaskClineSettings: Dispatch<SetStateAction<RuntimeTaskClineSettings | undefined>>;
 	editingTaskId: string | null;
+	/** True when the inline edit is expanded into the full create/edit dialog. */
+	isEditTaskDialogOpen: boolean;
 	editTaskPrompt: string;
 	setEditTaskPrompt: Dispatch<SetStateAction<string>>;
 	editTaskImages: TaskImage[];
@@ -75,6 +77,8 @@ export interface UseTaskEditorResult {
 	handleCancelCreateTask: () => void;
 	handleOpenEditTask: (task: BoardCard, options?: OpenEditTaskOptions) => void;
 	handleCancelEditTask: () => void;
+	handleExpandTaskEditToModal: () => void;
+	handleEditTaskDialogOpenChange: (open: boolean) => void;
 	handleSaveEditedTask: () => string | null;
 	handleSaveAndStartEditedTask: () => void;
 	handleSaveTaskTitle: (taskId: string, title: string) => void;
@@ -113,6 +117,7 @@ export function useTaskEditor({
 	const [newTaskBranchRef, setNewTaskBranchRef] = useState("");
 	const [lastCreatedTaskBranchByProjectId, setLastCreatedTaskBranchByProjectId] = useState<Record<string, string>>({});
 	const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+	const [isEditTaskDialogOpen, setIsEditTaskDialogOpen] = useState(false);
 	const [editTaskPrompt, setEditTaskPrompt] = useState("");
 	const [editTaskImages, setEditTaskImages] = useState<TaskImage[]>([]);
 	const [editTaskStartInPlanMode, setEditTaskStartInPlanMode] = useState(false);
@@ -192,6 +197,7 @@ export function useTaskEditor({
 		const selection = findCardSelection(board, editingTaskId);
 		if (!selection || selection.column.id !== "backlog") {
 			setEditingTaskId(null);
+			setIsEditTaskDialogOpen(false);
 
 			setEditTaskPrompt("");
 			setEditTaskStartInPlanMode(false);
@@ -204,6 +210,7 @@ export function useTaskEditor({
 
 	const handleOpenCreateTask = useCallback(() => {
 		setEditingTaskId(null);
+		setIsEditTaskDialogOpen(false);
 		setEditTaskPrompt("");
 		setEditTaskImages([]);
 
@@ -233,6 +240,7 @@ export function useTaskEditor({
 			setNewTaskImages([]);
 			const taskPrompt = task.prompt.trim();
 			setEditingTaskId(task.id);
+			setIsEditTaskDialogOpen(false);
 
 			setEditTaskPrompt(taskPrompt);
 			setEditTaskImages(task.images ? task.images.map((image) => ({ ...image })) : []);
@@ -249,6 +257,7 @@ export function useTaskEditor({
 
 	const handleCancelEditTask = useCallback(() => {
 		setEditingTaskId(null);
+		setIsEditTaskDialogOpen(false);
 
 		setEditTaskPrompt("");
 		setEditTaskStartInPlanMode(false);
@@ -257,6 +266,19 @@ export function useTaskEditor({
 		setEditTaskImages([]);
 		setEditTaskBranchRef("");
 	}, []);
+
+	const handleExpandTaskEditToModal = useCallback(() => {
+		setIsEditTaskDialogOpen(true);
+	}, []);
+
+	const handleEditTaskDialogOpenChange = useCallback(
+		(open: boolean) => {
+			if (!open) {
+				handleCancelEditTask();
+			}
+		},
+		[handleCancelEditTask],
+	);
 
 	const handleSaveEditedTask = useCallback((): string | null => {
 		if (!editingTaskId) {
@@ -290,6 +312,7 @@ export function useTaskEditor({
 			return updated.updated ? updated.board : currentBoard;
 		});
 		setEditingTaskId(null);
+		setIsEditTaskDialogOpen(false);
 
 		setEditTaskPrompt("");
 		setEditTaskStartInPlanMode(false);
@@ -470,6 +493,7 @@ export function useTaskEditor({
 	const resetTaskEditorState = useCallback(() => {
 		setIsInlineTaskCreateOpen(false);
 		setEditingTaskId(null);
+		setIsEditTaskDialogOpen(false);
 
 		setNewTaskPrompt("");
 
@@ -506,6 +530,7 @@ export function useTaskEditor({
 		newTaskClineSettings,
 		setNewTaskClineSettings,
 		editingTaskId,
+		isEditTaskDialogOpen,
 		editTaskPrompt,
 		setEditTaskPrompt,
 		editTaskImages,
@@ -527,6 +552,8 @@ export function useTaskEditor({
 		handleCancelCreateTask,
 		handleOpenEditTask,
 		handleCancelEditTask,
+		handleExpandTaskEditToModal,
+		handleEditTaskDialogOpenChange,
 		handleSaveEditedTask,
 		handleSaveAndStartEditedTask,
 		handleSaveTaskTitle,

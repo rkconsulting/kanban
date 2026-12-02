@@ -1,6 +1,6 @@
 import * as RadixCheckbox from "@radix-ui/react-checkbox";
 import { deriveTaskTitleFromPrompt } from "@runtime-task-title";
-import { ArrowBigUp, Check, Command, CornerDownLeft } from "lucide-react";
+import { ArrowBigUp, Check, Command, CornerDownLeft, Maximize2 } from "lucide-react";
 import { type Dispatch, type ReactElement, type SetStateAction, useCallback, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
@@ -53,6 +53,7 @@ export function TaskInlineCreateCard({
 	onCreate,
 	onCreateAndStart,
 	onCancel,
+	onExpandToModal,
 	startInPlanMode,
 	onStartInPlanModeChange,
 	autoReviewEnabled,
@@ -85,6 +86,8 @@ export function TaskInlineCreateCard({
 	onCreate: () => void;
 	onCreateAndStart?: () => void;
 	onCancel?: () => void;
+	/** When provided in edit mode, shows an "expand to dialog" action. */
+	onExpandToModal?: () => void;
 	startInPlanMode: boolean;
 	onStartInPlanModeChange: (value: boolean) => void;
 	autoReviewEnabled: boolean;
@@ -187,7 +190,15 @@ export function TaskInlineCreateCard({
 			if (!container) {
 				return;
 			}
-			if (event.target instanceof Node && container.contains(event.target)) {
+			// Ignore pointerdowns that land inside *any* inline task editor, not just
+			// this instance. Two editors can briefly coexist (home board + detail
+			// sidebar), and without this guard clicking inside the visible one would
+			// be treated as an outside click by the hidden one and auto-save/close it.
+			const target = event.target;
+			if (target instanceof Element && target.closest("[data-kanban-inline-task-editor]")) {
+				return;
+			}
+			if (target instanceof Node && container.contains(target)) {
 				return;
 			}
 			onCreate();
@@ -198,6 +209,7 @@ export function TaskInlineCreateCard({
 	return (
 		<div
 			ref={setCardRef}
+			data-kanban-inline-task-editor=""
 			className="rounded-md border border-border-bright bg-surface-2 p-3"
 			style={{ flexShrink: 0, marginBottom: cardMarginBottom, fontSize: 12 }}
 		>
@@ -330,13 +342,23 @@ export function TaskInlineCreateCard({
 				) : null}
 			</div>
 
-			<div className={`flex gap-2 mt-3 ${mode === "edit" ? "justify-end" : "justify-between"}`}>
+			<div className="flex items-center gap-2 mt-3">
 				{mode === "create" && onCancel ? (
 					<Button variant="default" size="sm" className="whitespace-nowrap" onClick={onCancel}>
 						{cancelLabel}
 					</Button>
 				) : null}
-				<div className="flex gap-2">
+				{mode === "edit" && onExpandToModal ? (
+					<Button
+						variant="ghost"
+						size="sm"
+						icon={<Maximize2 size={14} />}
+						onClick={onExpandToModal}
+						aria-label="Edit in dialog"
+						title="Open this task editor in a dialog"
+					/>
+				) : null}
+				<div className="flex gap-2 ml-auto">
 					<Button
 						size="sm"
 						className="whitespace-nowrap"

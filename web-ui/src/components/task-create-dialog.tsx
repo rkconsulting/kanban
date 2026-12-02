@@ -114,6 +114,7 @@ export function TaskCreateDialog({
 	autoReviewMode,
 	onAutoReviewModeChange,
 	startInPlanModeDisabled = false,
+	variant = "create",
 	workspaceId,
 	branchRef,
 	branchOptions,
@@ -145,6 +146,8 @@ export function TaskCreateDialog({
 	autoReviewMode: TaskAutoReviewMode;
 	onAutoReviewModeChange: (value: TaskAutoReviewMode) => void;
 	startInPlanModeDisabled?: boolean;
+	/** "edit" reuses the create dialog to edit an existing backlog task. */
+	variant?: "create" | "edit";
 	workspaceId: string | null;
 	branchRef: string;
 	branchOptions: BranchSelectOption[];
@@ -171,6 +174,7 @@ export function TaskCreateDialog({
 	const startInPlanModeId = useId();
 	const autoReviewEnabledId = useId();
 	const createMoreId = useId();
+	const isEdit = variant === "edit";
 	const [primaryStartAction, setPrimaryStartAction] = useRawLocalStorageValue<TaskCreateStartAction>(
 		LocalStorageKey.TaskCreatePrimaryStartAction,
 		DEFAULT_PRIMARY_START_ACTION,
@@ -418,7 +422,11 @@ export function TaskCreateDialog({
 		[open, mode, handleRunSingleStartAction, onCreateStartAndOpen],
 	);
 
-	const dialogTitle = mode === "multi" ? `New tasks${validTaskCount > 0 ? ` (${validTaskCount})` : ""}` : "New task";
+	const dialogTitle = isEdit
+		? "Edit task"
+		: mode === "multi"
+			? `New tasks${validTaskCount > 0 ? ` (${validTaskCount})` : ""}`
+			: "New task";
 
 	const taskCountLabel = validTaskCount === 1 ? "task" : "tasks";
 	const primaryStartLabel = effectivePrimaryStartAction === "start" ? "Start task" : "Start and open";
@@ -454,7 +462,7 @@ export function TaskCreateDialog({
 								</code>{" "}
 								to add images.
 							</p>
-							{detectedItems.length >= 2 ? (
+							{!isEdit && detectedItems.length >= 2 ? (
 								<button
 									type="button"
 									onClick={handleSplitIntoTasks}
@@ -598,110 +606,142 @@ export function TaskCreateDialog({
 				</div>
 			</DialogBody>
 			<DialogFooter>
-				<label
-					htmlFor={createMoreId}
-					className="mr-auto flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
-				>
-					<RadixSwitch.Root
-						id={createMoreId}
-						checked={createMore}
-						onCheckedChange={setCreateMore}
-						className="relative h-5 w-9 rounded-full bg-surface-4 data-[state=checked]:bg-accent cursor-pointer"
-					>
-						<RadixSwitch.Thumb className="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform translate-x-0.5 data-[state=checked]:translate-x-[18px]" />
-					</RadixSwitch.Root>
-					<span>Create more</span>
-				</label>
-				{mode === "single" ? (
+				{isEdit ? (
 					<>
+						<Button size="sm" onClick={() => onOpenChange(false)}>
+							Cancel
+						</Button>
 						<Button size="sm" onClick={handleCreateSingle} disabled={!prompt.trim() || !branchRef}>
 							<span className="inline-flex items-center">
-								Create
+								Save
 								<ButtonShortcut />
 							</span>
 						</Button>
 						{onCreateAndStart ? (
-							<DropdownMenu.Root>
-								<div className="inline-flex items-center">
-									<Button
-										variant="primary"
-										size="sm"
-										onClick={() => handleRunSingleStartAction(primaryStartAction)}
-										disabled={!prompt.trim() || !branchRef}
-										className={onCreateStartAndOpen ? "rounded-r-none" : undefined}
-									>
-										<span className="inline-flex items-center">
-											{primaryStartLabel}
-											<ButtonShortcut includeShift modifier={primaryStartShortcutModifier} />
-										</span>
-									</Button>
-									{onCreateStartAndOpen ? (
-										<DropdownMenu.Trigger asChild>
-											<Button
-												variant="primary"
-												size="sm"
-												disabled={!prompt.trim() || !branchRef}
-												className="rounded-l-none border-l border-white/20 px-1"
-												aria-label="More start options"
-											>
-												<ChevronDown size={12} />
-											</Button>
-										</DropdownMenu.Trigger>
-									) : null}
-								</div>
-								<DropdownMenu.Portal>
-									<DropdownMenu.Content
-										side="bottom"
-										align="end"
-										sideOffset={4}
-										className="z-50 rounded-md border border-border-bright bg-surface-1 p-1 shadow-lg"
-										onCloseAutoFocus={(event) => event.preventDefault()}
-									>
-										<DropdownMenu.Item
-											className="flex items-center justify-between gap-2 rounded-sm px-2 py-1 text-[12px] text-text-primary cursor-pointer outline-none data-[highlighted]:bg-surface-3 whitespace-nowrap"
-											onSelect={() => handleRunSingleStartAction(secondaryStartAction)}
-										>
-											{secondaryStartLabel}
-											<span className="inline-flex items-center gap-0.5 text-text-tertiary" aria-hidden>
-												{secondaryStartShortcutModifier === "alt" ? (
-													isMacPlatform ? (
-														<Option size={10} />
-													) : (
-														<span className="text-[10px] font-medium leading-none">Alt</span>
-													)
-												) : (
-													<Command size={10} />
-												)}
-												<ArrowBigUp size={10} />
-												<CornerDownLeft size={10} />
-											</span>
-										</DropdownMenu.Item>
-									</DropdownMenu.Content>
-								</DropdownMenu.Portal>
-							</DropdownMenu.Root>
-						) : null}
-					</>
-				) : (
-					<>
-						<Button size="sm" onClick={handleCreateAll} disabled={validTaskCount === 0 || !branchRef}>
-							<span className="inline-flex items-center">
-								Create {validTaskCount} {taskCountLabel}
-								<ButtonShortcut />
-							</span>
-						</Button>
-						{onCreateAndStartMultiple ? (
 							<Button
 								variant="primary"
 								size="sm"
-								onClick={handleCreateAndStartAll}
-								disabled={validTaskCount === 0 || !branchRef}
+								onClick={handleCreateAndStartSingle}
+								disabled={!prompt.trim() || !branchRef}
 							>
 								<span className="inline-flex items-center">
-									Start {validTaskCount} {taskCountLabel}
+									Save &amp; start
 									<ButtonShortcut includeShift />
 								</span>
 							</Button>
 						) : null}
+					</>
+				) : (
+					<>
+						<label
+							htmlFor={createMoreId}
+							className="mr-auto flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
+						>
+							<RadixSwitch.Root
+								id={createMoreId}
+								checked={createMore}
+								onCheckedChange={setCreateMore}
+								className="relative h-5 w-9 rounded-full bg-surface-4 data-[state=checked]:bg-accent cursor-pointer"
+							>
+								<RadixSwitch.Thumb className="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform translate-x-0.5 data-[state=checked]:translate-x-[18px]" />
+							</RadixSwitch.Root>
+							<span>Create more</span>
+						</label>
+						{mode === "single" ? (
+							<>
+								<Button size="sm" onClick={handleCreateSingle} disabled={!prompt.trim() || !branchRef}>
+									<span className="inline-flex items-center">
+										Create
+										<ButtonShortcut />
+									</span>
+								</Button>
+								{onCreateAndStart ? (
+									<DropdownMenu.Root>
+										<div className="inline-flex items-center">
+											<Button
+												variant="primary"
+												size="sm"
+												onClick={() => handleRunSingleStartAction(primaryStartAction)}
+												disabled={!prompt.trim() || !branchRef}
+												className={onCreateStartAndOpen ? "rounded-r-none" : undefined}
+											>
+												<span className="inline-flex items-center">
+													{primaryStartLabel}
+													<ButtonShortcut includeShift modifier={primaryStartShortcutModifier} />
+												</span>
+											</Button>
+											{onCreateStartAndOpen ? (
+												<DropdownMenu.Trigger asChild>
+													<Button
+														variant="primary"
+														size="sm"
+														disabled={!prompt.trim() || !branchRef}
+														className="rounded-l-none border-l border-white/20 px-1"
+														aria-label="More start options"
+													>
+														<ChevronDown size={12} />
+													</Button>
+												</DropdownMenu.Trigger>
+											) : null}
+										</div>
+										<DropdownMenu.Portal>
+											<DropdownMenu.Content
+												side="bottom"
+												align="end"
+												sideOffset={4}
+												className="z-50 rounded-md border border-border-bright bg-surface-1 p-1 shadow-lg"
+												onCloseAutoFocus={(event) => event.preventDefault()}
+											>
+												<DropdownMenu.Item
+													className="flex items-center justify-between gap-2 rounded-sm px-2 py-1 text-[12px] text-text-primary cursor-pointer outline-none data-[highlighted]:bg-surface-3 whitespace-nowrap"
+													onSelect={() => handleRunSingleStartAction(secondaryStartAction)}
+												>
+													{secondaryStartLabel}
+													<span
+														className="inline-flex items-center gap-0.5 text-text-tertiary"
+														aria-hidden
+													>
+														{secondaryStartShortcutModifier === "alt" ? (
+															isMacPlatform ? (
+																<Option size={10} />
+															) : (
+																<span className="text-[10px] font-medium leading-none">Alt</span>
+															)
+														) : (
+															<Command size={10} />
+														)}
+														<ArrowBigUp size={10} />
+														<CornerDownLeft size={10} />
+													</span>
+												</DropdownMenu.Item>
+											</DropdownMenu.Content>
+										</DropdownMenu.Portal>
+									</DropdownMenu.Root>
+								) : null}
+							</>
+						) : (
+							<>
+								<Button size="sm" onClick={handleCreateAll} disabled={validTaskCount === 0 || !branchRef}>
+									<span className="inline-flex items-center">
+										Create {validTaskCount} {taskCountLabel}
+										<ButtonShortcut />
+									</span>
+								</Button>
+								{onCreateAndStartMultiple ? (
+									<Button
+										variant="primary"
+										size="sm"
+										onClick={handleCreateAndStartAll}
+										disabled={validTaskCount === 0 || !branchRef}
+									>
+										<span className="inline-flex items-center">
+											Start {validTaskCount} {taskCountLabel}
+											<ButtonShortcut includeShift />
+										</span>
+									</Button>
+								) : null}
+							</>
+						)}
 					</>
 				)}
 			</DialogFooter>
