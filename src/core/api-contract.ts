@@ -360,6 +360,13 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	/** Cumulative token and cost totals for the session; from SDK usage events. */
 	usage: runtimeTaskSessionUsageSchema.nullable().optional(),
 	/**
+	 * Spend this task already incurred before the current session run. The SDK's `usage` totals
+	 * only describe the run in the current runtime process, so replacing a summary (restore from
+	 * Done, rebinding a persisted session after a restart, `/clear`) carries the earlier figure
+	 * here instead of dropping it. Task spend is carried + `usage.totalCostUsd` + auto-continue.
+	 */
+	carriedCostUsd: z.number().nonnegative().nullable().optional(),
+	/**
 	 * Automatic nudges Kanban has sent for this task. Lives on the summary (not the card) because
 	 * every surface — composer, detail view, board card — already receives the summary, and the
 	 * runtime is what records a nudge. Optional so previously persisted summaries stay valid.
@@ -1455,15 +1462,39 @@ export const runtimeProjectMemorySettingsSaveRequestSchema = z.object({
 	consolidationEnabled: z.boolean().optional(),
 	compactionEnabled: z.boolean().optional(),
 	maxBytes: z.number().int().positive().optional(),
+});
+export type RuntimeProjectMemorySettingsSaveRequest = z.infer<typeof runtimeProjectMemorySettingsSaveRequestSchema>;
+
+/** Global memory prompts (Settings -> Memory) plus their built-in defaults. */
+export const runtimeProjectMemoryPromptsSchema = z.object({
+	creationPrompt: z.string(),
+	compactionPrompt: z.string(),
+	creationPromptDefault: z.string(),
+	compactionPromptDefault: z.string(),
+});
+export type RuntimeProjectMemoryPrompts = z.infer<typeof runtimeProjectMemoryPromptsSchema>;
+
+export const runtimeProjectMemoryPromptsSaveRequestSchema = z.object({
 	creationPrompt: z.string().optional(),
 	compactionPrompt: z.string().optional(),
 });
-export type RuntimeProjectMemorySettingsSaveRequest = z.infer<typeof runtimeProjectMemorySettingsSaveRequestSchema>;
+export type RuntimeProjectMemoryPromptsSaveRequest = z.infer<typeof runtimeProjectMemoryPromptsSaveRequestSchema>;
+
+export const runtimeProjectMemoryCommitSchema = z.object({
+	committed: z.boolean(),
+	commit: z.string().nullable(),
+	skipReason: z
+		.enum(["not_a_git_repository", "git_operation_in_progress", "memory_ignored_by_git", "no_memory_changes"])
+		.nullable(),
+	error: z.string().nullable(),
+});
+export type RuntimeProjectMemoryCommit = z.infer<typeof runtimeProjectMemoryCommitSchema>;
 
 export const runtimeProjectMemoryJobResponseSchema = z.object({
 	ok: z.boolean(),
 	processed: z.number().int().nonnegative(),
 	error: z.string().optional(),
+	commit: runtimeProjectMemoryCommitSchema.optional(),
 });
 export type RuntimeProjectMemoryJobResponse = z.infer<typeof runtimeProjectMemoryJobResponseSchema>;
 

@@ -3,6 +3,7 @@ import {
 	ArrowDown,
 	ArrowLeft,
 	ArrowUp,
+	Brain,
 	Bug,
 	Check,
 	ChevronDown,
@@ -298,6 +299,7 @@ export function TopBar({
 	onToggleGitHistory,
 	isGitHistoryOpen,
 	onOpenSettings,
+	onOpenProjectMemory,
 	showDebugButton,
 	onOpenDebugDialog,
 	shortcuts,
@@ -333,6 +335,7 @@ export function TopBar({
 	onToggleGitHistory?: () => void;
 	isGitHistoryOpen?: boolean;
 	onOpenSettings?: (section?: SettingsSection) => void;
+	onOpenProjectMemory?: () => void;
 	showDebugButton?: boolean;
 	onOpenDebugDialog?: () => void;
 	shortcuts?: RuntimeProjectShortcut[];
@@ -671,6 +674,21 @@ export function TopBar({
 								/>
 							) : null}
 						</>
+					) : null}
+
+					{/* Project memory: project-scoped surface, so it hides with the other project actions */}
+					{onOpenProjectMemory && !hideProjectDependentActions ? (
+						<Tooltip side="bottom" content="Project memory: memory file, size limit, and auto-consolidation.">
+							<Button
+								variant="ghost"
+								size="sm"
+								icon={<Brain size={16} />}
+								onClick={onOpenProjectMemory}
+								aria-label="Project memory"
+								data-testid="open-project-memory-button"
+								className={cn("ml-0.5", isMobile && MOBILE_TOUCH_TARGET)}
+							/>
+						</Tooltip>
 					) : null}
 
 					{/* Settings: always visible */}

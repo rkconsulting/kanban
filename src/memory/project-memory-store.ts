@@ -1,6 +1,6 @@
-// Reads and writes repo-local memories (`.kanban/memory.md`), the project's
-// memory overrides (`.kanban/config.json`), and global defaults. All writes are
-// atomic and confined to the `.kanban/` directory.
+// Reads and writes repo-local memories (`.kanban/memory.md`), the per-project
+// memory overrides (`.kanban/config.json`), and the global prompt defaults
+// (`~/.cline/kanban/memory-defaults.json`). All writes are atomic.
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { lockedFileSystem } from "../fs/locked-file-system";
@@ -12,7 +12,9 @@ import {
 } from "./project-memory-paths";
 import {
 	normalizeProjectMemoryOverrides,
+	normalizeProjectMemoryPromptOverrides,
 	type ProjectMemoryOverrides,
+	type ProjectMemoryPromptOverrides,
 	type ProjectMemorySettings,
 	resolveProjectMemorySettings,
 } from "./project-memory-settings";
@@ -47,20 +49,25 @@ export async function clearProjectMemoryContent(repoRoot: string): Promise<void>
 	await rm(getProjectMemoryPath(repoRoot), { force: true });
 }
 
-async function readJsonOverrides(path: string): Promise<ProjectMemoryOverrides> {
+async function readJsonOverrides<T extends object>(path: string, normalize: (raw: unknown) => T): Promise<T> {
 	const raw = await readTextFileOrNull(path);
 	if (!raw) {
-		return {};
+		return normalize(null);
 	}
 	try {
-		return normalizeProjectMemoryOverrides(JSON.parse(raw));
+		return normalize(JSON.parse(raw));
 	} catch {
-		return {};
+		return normalize(null);
 	}
 }
 
+async function writeJsonOverrides<T extends object>(path: string, value: T): Promise<void> {
+	await mkdir(dirname(path), { recursive: true });
+	await lockedFileSystem.writeJsonFileAtomic(path, value, { lock: null });
+}
+
 export async function loadProjectMemoryOverrides(repoRoot: string): Promise<ProjectMemoryOverrides> {
-	return await readJsonOverrides(getProjectMemoryConfigPath(repoRoot));
+	return await readJsonOverrides(getProjectMemoryConfigPath(repoRoot), normalizeProjectMemoryOverrides);
 }
 
 export async function saveProjectMemoryOverrides(
@@ -68,30 +75,29 @@ export async function saveProjectMemoryOverrides(
 	overrides: ProjectMemoryOverrides,
 ): Promise<ProjectMemoryOverrides> {
 	const normalized = normalizeProjectMemoryOverrides(overrides);
-	const path = getProjectMemoryConfigPath(repoRoot);
 	await mkdir(getProjectMemoryDir(repoRoot), { recursive: true });
-	await lockedFileSystem.writeJsonFileAtomic(path, normalized, { lock: null });
+	await writeJsonOverrides(getProjectMemoryConfigPath(repoRoot), normalized);
 	return normalized;
 }
 
-export async function loadGlobalMemoryDefaults(): Promise<ProjectMemoryOverrides> {
-	return await readJsonOverrides(getGlobalMemoryDefaultsPath());
+export async function loadGlobalMemoryPrompts(): Promise<ProjectMemoryPromptOverrides> {
+	return await readJsonOverrides(getGlobalMemoryDefaultsPath(), normalizeProjectMemoryPromptOverrides);
 }
 
-export async function saveGlobalMemoryDefaults(overrides: ProjectMemoryOverrides): Promise<ProjectMemoryOverrides> {
-	const normalized = normalizeProjectMemoryOverrides(overrides);
-	const path = getGlobalMemoryDefaultsPath();
-	await mkdir(dirname(path), { recursive: true });
-	await lockedFileSystem.writeJsonFileAtomic(path, normalized, { lock: null });
+export async function saveGlobalMemoryPrompts(
+	prompts: ProjectMemoryPromptOverrides,
+): Promise<ProjectMemoryPromptOverrides> {
+	const normalized = normalizeProjectMemoryPromptOverrides(prompts);
+	await writeJsonOverrides(getGlobalMemoryDefaultsPath(), normalized);
 	return normalized;
 }
 
 export async function resolveEffectiveProjectMemorySettings(repoRoot: string): Promise<ProjectMemorySettings> {
-	const [globalDefaults, projectOverrides] = await Promise.all([
-		loadGlobalMemoryDefaults(),
+	const [globalPrompts, projectOverrides] = await Promise.all([
+		loadGlobalMemoryPrompts(),
 		loadProjectMemoryOverrides(repoRoot),
 	]);
-	return resolveProjectMemorySettings(globalDefaults, projectOverrides);
+	return resolveProjectMemorySettings(globalPrompts, projectOverrides);
 }
 
 export async function getProjectMemorySize(repoRoot: string): Promise<ProjectMemorySize> {

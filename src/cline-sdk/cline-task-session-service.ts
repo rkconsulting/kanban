@@ -64,6 +64,7 @@ import {
 	listClineSdkWorkflowSlashCommands,
 	resolveClineSdkSystemPrompt,
 } from "./sdk-runtime-boundary.js";
+import { readPersistedSessionCostUsd, resolveCarriedSpendPatch } from "./task-spend-carry";
 
 export type { ClineTaskMessage } from "./cline-session-state";
 
@@ -95,6 +96,11 @@ export interface StartClineTaskSessionRequest {
 	baseRef?: string;
 	/** Proactive context compaction config forwarded to the SDK session. */
 	compaction?: KanbanClineCompactionConfig;
+	/**
+	 * Last Kanban summary known for this task. A cold start (no live entry after a runtime restart)
+	 * uses it to carry the task's already-incurred spend into the replaced summary.
+	 */
+	previousTaskSummary?: RuntimeTaskSessionSummary | null;
 }
 
 export interface ClineTaskSessionService {
@@ -391,6 +397,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const persistedResumeSnapshot = shouldHydratePersistedHistory
 			? await this.sessionRuntime.readPersistedTaskSession(request.taskId).catch(() => null)
 			: null;
+		// Replacing the summary must not reset what this task has already cost: the SDK reports
+		// `usage` for the current process run only, so the earlier spend is carried over.
+		const carriedSpend = resolveCarriedSpendPatch(
+			existing?.summary ?? request.previousTaskSummary ?? null,
+			readPersistedSessionCostUsd(persistedResumeSnapshot),
+		);
 
 		const entry = persistedResumeSnapshot
 			? createTaskEntryFromPersistedSession(request.taskId, persistedResumeSnapshot.messages, {
@@ -400,6 +412,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					startedAt: now(),
 					lastOutputAt: now(),
 					reviewReason: initialReviewReason,
+					...carriedSpend,
 				})
 			: ({
 					summary: {
@@ -410,6 +423,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 						startedAt: now(),
 						lastOutputAt: now(),
 						reviewReason: initialReviewReason,
+						...carriedSpend,
 					},
 					messages: [],
 					activeAssistantMessageId: null,
@@ -791,6 +805,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				...createDefaultSummary(taskId),
 				mode: existingEntry.summary.mode,
 				workspacePath: existingEntry.summary.workspacePath,
+				// `/clear` resets the conversation, not the money the task has already spent.
+				...resolveCarriedSpendPatch(existingEntry.summary),
 			},
 			messages: [],
 			activeAssistantMessageId: null,
@@ -821,6 +837,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const reboundReviewReason = existingEntry?.summary.state === "failed" ? "error" : "attention";
 		const entry = createTaskEntryFromPersistedSession(taskId, snapshot.messages, {
 			agentId: "cline",
+			// Rebinding after a restart rebuilds the summary, so the spend already reported for this
+			// task has to come along or the card's cost readout drops to nothing.
+			...resolveCarriedSpendPatch(existingEntry?.summary ?? null, readPersistedSessionCostUsd(snapshot)),
 			state: reboundState,
 			mode: existingEntry?.summary.mode ?? null,
 			reviewReason: reboundReviewReason,

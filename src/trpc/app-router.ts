@@ -65,6 +65,8 @@ import type {
 	RuntimeProjectAddResponse,
 	RuntimeProjectDirectoryPickerResponse,
 	RuntimeProjectMemoryJobResponse,
+	RuntimeProjectMemoryPrompts,
+	RuntimeProjectMemoryPromptsSaveRequest,
 	RuntimeProjectMemoryResponse,
 	RuntimeProjectMemorySaveRequest,
 	RuntimeProjectMemorySettingsSaveRequest,
@@ -167,6 +169,8 @@ import {
 	runtimeProjectDirectoryPickerResponseSchema,
 	runtimeProjectMemoryAppendRequestSchema,
 	runtimeProjectMemoryJobResponseSchema,
+	runtimeProjectMemoryPromptsSaveRequestSchema,
+	runtimeProjectMemoryPromptsSchema,
 	runtimeProjectMemoryResponseSchema,
 	runtimeProjectMemorySaveRequestSchema,
 	runtimeProjectMemorySettingsSaveRequestSchema,
@@ -415,6 +419,8 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeProjectMemorySettingsSaveRequest,
 		) => Promise<RuntimeProjectMemoryResponse>;
+		getProjectMemoryPrompts: () => Promise<RuntimeProjectMemoryPrompts>;
+		saveProjectMemoryPrompts: (input: RuntimeProjectMemoryPromptsSaveRequest) => Promise<RuntimeProjectMemoryPrompts>;
 		consolidateProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryJobResponse>;
 		compactProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryJobResponse>;
 	};
@@ -814,6 +820,17 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeProjectMemoryResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.memoryApi.saveProjectMemorySettings(ctx.workspaceScope, input);
+			}),
+		// Memory prompts are global defaults shared by every project, so they are
+		// deliberately not workspace-scoped like the rest of this router.
+		getPrompts: t.procedure.output(runtimeProjectMemoryPromptsSchema).query(async ({ ctx }) => {
+			return await ctx.memoryApi.getProjectMemoryPrompts();
+		}),
+		savePrompts: t.procedure
+			.input(runtimeProjectMemoryPromptsSaveRequestSchema)
+			.output(runtimeProjectMemoryPromptsSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.memoryApi.saveProjectMemoryPrompts(input);
 			}),
 		consolidate: workspaceProcedure.output(runtimeProjectMemoryJobResponseSchema).mutation(async ({ ctx }) => {
 			return await ctx.memoryApi.consolidateProjectMemory(ctx.workspaceScope);

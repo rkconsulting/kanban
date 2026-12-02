@@ -105,6 +105,7 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		contextTokens: null,
 		contextWindowTokens: null,
 		usage: null,
+		carriedCostUsd: null,
 		autoContinueCount: 0,
 		autoContinueCostUsd: null,
 		latestTurnCheckpoint: null,

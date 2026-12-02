@@ -4,6 +4,8 @@
 import { createClineProviderService } from "../cline-sdk/cline-provider-service";
 import type {
 	RuntimeProjectMemoryJobResponse,
+	RuntimeProjectMemoryPrompts,
+	RuntimeProjectMemoryPromptsSaveRequest,
 	RuntimeProjectMemoryResponse,
 	RuntimeProjectMemorySaveRequest,
 	RuntimeProjectMemorySettingsSaveRequest,
@@ -15,11 +17,14 @@ import {
 	type ProjectMemoryJobDeps,
 } from "../memory/project-memory-consolidation";
 import { getProjectMemoryPath } from "../memory/project-memory-paths";
+import { DEFAULT_MEMORY_COMPACTION_PROMPT, DEFAULT_MEMORY_CREATION_PROMPT } from "../memory/project-memory-settings";
 import {
 	getProjectMemorySize,
+	loadGlobalMemoryPrompts,
 	loadProjectMemoryContent,
 	loadProjectMemoryOverrides,
 	resolveEffectiveProjectMemorySettings,
+	saveGlobalMemoryPrompts,
 	saveProjectMemoryContent,
 	saveProjectMemoryOverrides,
 } from "../memory/project-memory-store";
@@ -81,13 +86,32 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 				...(input.consolidationEnabled !== undefined ? { consolidationEnabled: input.consolidationEnabled } : {}),
 				...(input.compactionEnabled !== undefined ? { compactionEnabled: input.compactionEnabled } : {}),
 				...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
-				...(input.creationPrompt !== undefined ? { creationPrompt: input.creationPrompt } : {}),
-				...(input.compactionPrompt !== undefined ? { compactionPrompt: input.compactionPrompt } : {}),
 			});
 			return await buildResponse(scope);
 		},
+		getProjectMemoryPrompts: async () => await buildPromptsResponse(),
+		saveProjectMemoryPrompts: async (input: RuntimeProjectMemoryPromptsSaveRequest) => {
+			const existing = await loadGlobalMemoryPrompts();
+			await saveGlobalMemoryPrompts({
+				...(existing.creationPrompt !== undefined ? { creationPrompt: existing.creationPrompt } : {}),
+				...(existing.compactionPrompt !== undefined ? { compactionPrompt: existing.compactionPrompt } : {}),
+				...(input.creationPrompt !== undefined ? { creationPrompt: input.creationPrompt } : {}),
+				...(input.compactionPrompt !== undefined ? { compactionPrompt: input.compactionPrompt } : {}),
+			});
+			return await buildPromptsResponse();
+		},
 		consolidateProjectMemory: async (scope) => await runJob(consolidateProjectMemory, jobDeps, scope, buildResponse),
 		compactProjectMemory: async (scope) => await runJob(compactProjectMemory, jobDeps, scope, buildResponse),
+	};
+}
+
+async function buildPromptsResponse(): Promise<RuntimeProjectMemoryPrompts> {
+	const prompts = await loadGlobalMemoryPrompts();
+	return {
+		creationPrompt: prompts.creationPrompt ?? DEFAULT_MEMORY_CREATION_PROMPT,
+		compactionPrompt: prompts.compactionPrompt ?? DEFAULT_MEMORY_COMPACTION_PROMPT,
+		creationPromptDefault: DEFAULT_MEMORY_CREATION_PROMPT,
+		compactionPromptDefault: DEFAULT_MEMORY_COMPACTION_PROMPT,
 	};
 }
 

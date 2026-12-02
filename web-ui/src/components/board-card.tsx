@@ -11,6 +11,7 @@ import {
 	formatClineSelectedModelButtonText,
 	resolveClineModelDisplayName,
 } from "@/components/detail-panels/cline-model-picker-options";
+import { CostPill } from "@/components/shared/cost-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
@@ -459,17 +460,22 @@ export const BoardCard = memo(function BoardCard({
 	// is priced, so an unpriced task never renders a confident `$0.00`.
 	const autoContinueCount = sessionSummary?.autoContinueCount ?? 0;
 	const taskCost = resolveTaskCost({
+		// Spend from runs before the session was replaced (restore from Done, runtime restart).
+		carriedCostUsd: sessionSummary?.carriedCostUsd ?? null,
 		agentCostUsd: sessionSummary?.usage?.totalCostUsd ?? null,
 		auxiliaryCostUsd: sessionSummary?.autoContinueCostUsd ?? null,
 	});
 	const taskTotalCostLabel = formatCostUsd(taskCost.totalCostUsd);
 	const taskCostTooltip = [
+		taskCost.carriedCostUsd ? `Earlier runs: ${formatCostUsdDetailed(taskCost.carriedCostUsd)}` : null,
 		`Agent: ${formatCostUsdDetailed(taskCost.agentCostUsd)}`,
 		taskCost.auxiliaryCostUsd
 			? `Auto-continue: ${formatCostUsdDetailed(taskCost.auxiliaryCostUsd)}`
 			: "Auto-continue: none",
 		`Task total: ${formatCostUsdDetailed(taskCost.totalCostUsd)}`,
-	].join("\n");
+	]
+		.filter((line): line is string => line !== null)
+		.join("\n");
 	const cancelAutomaticActionLabel =
 		!isTrashCard && card.autoReviewEnabled ? getTaskAutoReviewCancelButtonLabel(card.autoReviewMode) : null;
 	const agentOverrideLabel = useMemo(
@@ -583,7 +589,7 @@ export const BoardCard = memo(function BoardCard({
 					>
 						<div
 							className={cn(
-								"rounded-md border border-border-bright bg-surface-2 p-2.5",
+								"relative rounded-md border border-border-bright bg-surface-2 p-2.5",
 								isCardInteractive && "cursor-pointer hover:bg-surface-3 hover:border-border-bright",
 								isDragging && "shadow-lg",
 								isHovered && isCardInteractive && "bg-surface-3 border-border-bright",
@@ -767,25 +773,15 @@ export const BoardCard = memo(function BoardCard({
 									</span>
 								</div>
 							) : null}
-							{autoContinueCount || taskTotalCostLabel ? (
+							{autoContinueCount ? (
 								<div className="mt-1 flex flex-wrap items-center gap-1">
-									{autoContinueCount ? (
-										<span
-											title="Kanban nudged this task automatically after the agent stopped mid-task."
-											className="inline-flex items-center gap-1 rounded-md border border-status-orange/30 bg-status-orange/10 px-1.5 py-0.5 text-xs text-status-orange"
-										>
-											<RotateCcw size={12} className="shrink-0" />
-											<span>Auto-continue ×{autoContinueCount}</span>
-										</span>
-									) : null}
-									{taskTotalCostLabel ? (
-										<span
-											title={taskCostTooltip}
-											className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-1 px-1.5 py-0.5 text-xs text-text-secondary"
-										>
-											<span className="tabular-nums">{taskTotalCostLabel}</span>
-										</span>
-									) : null}
+									<span
+										title="Kanban nudged this task automatically after the agent stopped mid-task."
+										className="inline-flex items-center gap-1 rounded-md border border-status-orange/30 bg-status-orange/10 px-1.5 py-0.5 text-xs text-status-orange"
+									>
+										<RotateCcw size={12} className="shrink-0" />
+										<span>Auto-continue ×{autoContinueCount}</span>
+									</span>
 								</div>
 							) : null}
 							{sessionActivity ? (
@@ -861,7 +857,7 @@ export const BoardCard = memo(function BoardCard({
 								</p>
 							) : null}
 							{showReviewGitActions ? (
-								<div className="flex gap-1.5 mt-1.5">
+								<div className={cn("flex gap-1.5 mt-1.5", taskTotalCostLabel && "pr-16")}>
 									<Button
 										variant="primary"
 										size="sm"
@@ -893,18 +889,30 @@ export const BoardCard = memo(function BoardCard({
 								</div>
 							) : null}
 							{cancelAutomaticActionLabel && onCancelAutomaticAction ? (
-								<Button
-									size="sm"
-									fill
-									style={{ marginTop: 12 }}
-									onMouseDown={stopEvent}
-									onClick={(event) => {
-										stopEvent(event);
-										onCancelAutomaticAction(card.id);
-									}}
-								>
-									{cancelAutomaticActionLabel}
-								</Button>
+								<div className={cn("mt-3", taskTotalCostLabel && "pr-16")}>
+									<Button
+										size="sm"
+										fill
+										onMouseDown={stopEvent}
+										onClick={(event) => {
+											stopEvent(event);
+											onCancelAutomaticAction(card.id);
+										}}
+									>
+										{cancelAutomaticActionLabel}
+									</Button>
+								</div>
+							) : null}
+							{/*
+								Task total, pinned to the bottom-right corner so it hovers over whatever text
+								ends there. Rows that would otherwise sit under it reserve `pr-16`.
+							*/}
+							{taskTotalCostLabel ? (
+								<CostPill
+									label={taskTotalCostLabel}
+									title={taskCostTooltip}
+									className="absolute right-1.5 bottom-1.5 shadow-sm"
+								/>
 							) : null}
 						</div>
 					</div>

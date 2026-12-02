@@ -721,4 +721,79 @@ describe("BoardCard", () => {
 		expect(container.textContent).toContain("checking the next file");
 		expect(container.textContent).not.toContain("Agent:");
 	});
+
+	it("pins the task cost to the bottom-right corner and keeps the git buttons clear of it", async () => {
+		mockWorkspaceSnapshot = {
+			taskId: "task-1",
+			path: "/tmp/worktrees/task-1",
+			branch: "feature/cost",
+			isDetached: false,
+			headCommit: "1234567890abcdef",
+			changedFiles: 2,
+			additions: 5,
+			deletions: 1,
+		};
+
+		await act(async () => {
+			root.render(
+				<BoardCard
+					card={createCard()}
+					index={0}
+					columnId="review"
+					sessionSummary={createSummary("awaiting_review", {
+						usage: {
+							inputTokens: 42_000,
+							outputTokens: 3_500,
+							cacheReadTokens: 0,
+							cacheWriteTokens: 0,
+							totalCostUsd: 0.42,
+						},
+						autoContinueCount: 1,
+						autoContinueCostUsd: 0.0021,
+					})}
+				/>,
+			);
+		});
+
+		const costPill = container.querySelector<HTMLElement>('[title^="Agent:"]');
+		expect(costPill?.textContent).toBe("$0.42");
+		expect(costPill?.className).toContain("absolute");
+		expect(costPill?.className).toContain("bottom-1.5");
+		expect(costPill?.className).toContain("right-1.5");
+		expect(costPill?.getAttribute("title")).toContain("Task total: $0.4221");
+
+		// The pill hovers over the card body, so the row that would sit under it reserves room.
+		const openPrButton = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === "Open PR",
+		);
+		expect(openPrButton?.parentElement?.className).toContain("pr-16");
+
+		// The auto-continue badge stays in the metadata flow instead of moving into the corner.
+		const autoContinueBadge = container.querySelector<HTMLElement>('[title^="Kanban nudged"]');
+		expect(autoContinueBadge?.textContent).toContain("Auto-continue ×1");
+		expect(autoContinueBadge?.className).not.toContain("absolute");
+	});
+
+	it("renders no cost pill when the provider reports no cost", async () => {
+		await act(async () => {
+			root.render(
+				<BoardCard
+					card={createCard()}
+					index={0}
+					columnId="in_progress"
+					sessionSummary={createSummary("running", {
+						usage: {
+							inputTokens: 1_000,
+							outputTokens: 200,
+							cacheReadTokens: 0,
+							cacheWriteTokens: 0,
+							totalCostUsd: null,
+						},
+					})}
+				/>,
+			);
+		});
+
+		expect(container.querySelector('[title^="Agent:"]')).toBeNull();
+	});
 });

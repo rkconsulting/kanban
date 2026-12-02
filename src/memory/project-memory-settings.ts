@@ -1,6 +1,7 @@
 // Pure settings resolution for per-project memory.
-// Global defaults come from the runtime home; a project's `.kanban/config.json`
-// overrides them. No filesystem access here so this stays trivially testable.
+// The `.kanban/config.json` overrides in a repo are project-scoped (toggles and
+// size budget), while the LLM prompts are global defaults shared by every
+// project. No filesystem access here so this stays trivially testable.
 
 export interface ProjectMemorySettings {
 	enabled: boolean;
@@ -11,11 +12,16 @@ export interface ProjectMemorySettings {
 	compactionPrompt: string;
 }
 
+/** Per-project overrides stored in `<repo>/.kanban/config.json`. */
 export interface ProjectMemoryOverrides {
 	enabled?: boolean;
 	consolidationEnabled?: boolean;
 	compactionEnabled?: boolean;
 	maxBytes?: number;
+}
+
+/** Global prompt defaults stored in `~/.cline/kanban/memory-defaults.json`. */
+export interface ProjectMemoryPromptOverrides {
 	creationPrompt?: string;
 	compactionPrompt?: string;
 }
@@ -78,7 +84,7 @@ function normalizePrompt(value: unknown): string | undefined {
 	return value.trim().length > 0 ? value : undefined;
 }
 
-/** Sanitizes an untrusted override object (project file or global defaults). */
+/** Sanitizes an untrusted project override object from `.kanban/config.json`. */
 export function normalizeProjectMemoryOverrides(raw: unknown): ProjectMemoryOverrides {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
 		return {};
@@ -97,6 +103,16 @@ export function normalizeProjectMemoryOverrides(raw: unknown): ProjectMemoryOver
 	if (typeof record.maxBytes === "number") {
 		overrides.maxBytes = normalizeMaxBytes(record.maxBytes, DEFAULT_PROJECT_MEMORY_MAX_BYTES);
 	}
+	return overrides;
+}
+
+/** Sanitizes an untrusted global prompt object from `memory-defaults.json`. */
+export function normalizeProjectMemoryPromptOverrides(raw: unknown): ProjectMemoryPromptOverrides {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		return {};
+	}
+	const record = raw as Record<string, unknown>;
+	const overrides: ProjectMemoryPromptOverrides = {};
 	const creationPrompt = normalizePrompt(record.creationPrompt);
 	if (creationPrompt) {
 		overrides.creationPrompt = creationPrompt;
@@ -108,41 +124,26 @@ export function normalizeProjectMemoryOverrides(raw: unknown): ProjectMemoryOver
 	return overrides;
 }
 
-export function mergeProjectMemoryOverrides(
-	base: ProjectMemoryOverrides,
-	override: ProjectMemoryOverrides,
-): ProjectMemoryOverrides {
-	return {
-		...base,
-		...override,
-	};
-}
-
-/** Resolve effective settings: built-in defaults <- global defaults <- project override. */
+/**
+ * Resolve effective settings: built-in defaults <- global prompt defaults <- project overrides.
+ * Prompts are global only, so a project can never pin a prompt that differs from settings.
+ */
 export function resolveProjectMemorySettings(
-	globalDefaults: ProjectMemoryOverrides = {},
+	globalPrompts: ProjectMemoryPromptOverrides = {},
 	projectOverrides: ProjectMemoryOverrides = {},
 ): ProjectMemorySettings {
 	return {
-		enabled: normalizeBoolean(
-			projectOverrides.enabled,
-			normalizeBoolean(globalDefaults.enabled, DEFAULT_PROJECT_MEMORY_SETTINGS.enabled),
-		),
+		enabled: normalizeBoolean(projectOverrides.enabled, DEFAULT_PROJECT_MEMORY_SETTINGS.enabled),
 		consolidationEnabled: normalizeBoolean(
 			projectOverrides.consolidationEnabled,
-			normalizeBoolean(globalDefaults.consolidationEnabled, DEFAULT_PROJECT_MEMORY_SETTINGS.consolidationEnabled),
+			DEFAULT_PROJECT_MEMORY_SETTINGS.consolidationEnabled,
 		),
 		compactionEnabled: normalizeBoolean(
 			projectOverrides.compactionEnabled,
-			normalizeBoolean(globalDefaults.compactionEnabled, DEFAULT_PROJECT_MEMORY_SETTINGS.compactionEnabled),
+			DEFAULT_PROJECT_MEMORY_SETTINGS.compactionEnabled,
 		),
-		maxBytes: normalizeMaxBytes(
-			projectOverrides.maxBytes,
-			normalizeMaxBytes(globalDefaults.maxBytes, DEFAULT_PROJECT_MEMORY_SETTINGS.maxBytes),
-		),
-		creationPrompt:
-			projectOverrides.creationPrompt ?? globalDefaults.creationPrompt ?? DEFAULT_MEMORY_CREATION_PROMPT,
-		compactionPrompt:
-			projectOverrides.compactionPrompt ?? globalDefaults.compactionPrompt ?? DEFAULT_MEMORY_COMPACTION_PROMPT,
+		maxBytes: normalizeMaxBytes(projectOverrides.maxBytes, DEFAULT_PROJECT_MEMORY_SETTINGS.maxBytes),
+		creationPrompt: globalPrompts.creationPrompt ?? DEFAULT_MEMORY_CREATION_PROMPT,
+		compactionPrompt: globalPrompts.compactionPrompt ?? DEFAULT_MEMORY_COMPACTION_PROMPT,
 	};
 }

@@ -36,7 +36,7 @@ import { AccountOrganizationSection } from "@/components/shared/account-organiza
 import { AutoContinueSection } from "@/components/shared/auto-continue-section";
 import { ClineSetupSection } from "@/components/shared/cline-setup-section";
 import { ContextManagementSection } from "@/components/shared/context-management-section";
-import { ProjectMemorySection } from "@/components/shared/project-memory-section";
+import { MemoryPromptsSection } from "@/components/shared/memory-prompts-section";
 import {
 	getRuntimeShortcutIconComponent,
 	getRuntimeShortcutPickerOption,
@@ -399,6 +399,35 @@ function SettingsNav({
 				</button>
 			))}
 		</nav>
+	);
+}
+
+/**
+ * One settings section: the scroll anchor the nav tracks, plus the sticky title band.
+ *
+ * Sections must be rendered in `SETTINGS_NAV_ITEMS` order. `handleBodyScroll` picks the section
+ * from anchor geometry in document order, and that id is then highlighted in the sidebar, so a
+ * section rendered out of sidebar order makes the highlight jump backwards while scrolling.
+ */
+function SettingsSectionHeader({
+	id,
+	title,
+	icon,
+}: {
+	id: SettingsNavId;
+	title: string;
+	icon: React.ReactNode;
+}): React.ReactElement {
+	return (
+		<>
+			<div data-settings-section={id} />
+			<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
+				<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
+					<span className="flex items-center text-text-secondary">{icon}</span>
+					{title}
+				</h2>
+			</div>
+		</>
 	);
 }
 
@@ -875,13 +904,7 @@ export function RuntimeSettingsDialog({
 					className="px-5 pb-5 overflow-y-auto overscroll-contain flex-1 min-h-0 bg-surface-1"
 				>
 					{/* ---- General ---- */}
-					<div data-settings-section="general" />
-					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<SlidersHorizontal size={16} className="text-text-secondary" />
-							General
-						</h2>
-					</div>
+					<SettingsSectionHeader id="general" title="General" icon={<SlidersHorizontal size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary m-0 mb-1">
 							Agent
@@ -924,13 +947,7 @@ export function RuntimeSettingsDialog({
 					{/* ---- Cline ---- */}
 					{selectedAgentId === "cline" ? (
 						<>
-							<div data-settings-section="cline" />
-							<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-								<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-									<Bot size={16} className="text-text-secondary" />
-									Cline
-								</h2>
-							</div>
+							<SettingsSectionHeader id="cline" title="Cline" icon={<Bot size={16} />} />
 							<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 								<ClineSetupSection
 									controller={clineSettings}
@@ -956,13 +973,7 @@ export function RuntimeSettingsDialog({
 					{/* ---- Context ---- */}
 					{selectedAgentId === "cline" ? (
 						<>
-							<div data-settings-section="context" />
-							<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-								<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-									<Gauge size={16} className="text-text-secondary" />
-									Context
-								</h2>
-							</div>
+							<SettingsSectionHeader id="context" title="Context" icon={<Gauge size={16} />} />
 							<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 								<ContextManagementSection
 									autoCompactEnabled={autoCompactEnabled}
@@ -980,13 +991,7 @@ export function RuntimeSettingsDialog({
 					) : null}
 
 					{/* ---- Action Prompts ---- */}
-					<div data-settings-section="action-prompts" />
-					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<Wand2 size={16} className="text-text-secondary" />
-							Action Prompts
-						</h2>
-					</div>
+					<SettingsSectionHeader id="action-prompts" title="Action Prompts" icon={<Wand2 size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<p className="text-text-secondary text-[13px] mt-0 mb-2">
 							Modify the prompts sent to the agent by the task action buttons: Commit, Make PR, Create Project
@@ -1045,14 +1050,14 @@ export function RuntimeSettingsDialog({
 						))}
 					</div>
 
-					{/* ---- Notifications ---- */}
-					<div data-settings-section="notifications" />
-					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<Bell size={16} className="text-text-secondary" />
-							Notifications
-						</h2>
+					{/* ---- Auto-continue ---- */}
+					<SettingsSectionHeader id="auto-continue" title="Auto-continue" icon={<RefreshCw size={16} />} />
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<AutoContinueSection workspaceId={workspaceId} />
 					</div>
+
+					{/* ---- Notifications ---- */}
+					<SettingsSectionHeader id="notifications" title="Notifications" icon={<Bell size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<div className="flex items-center gap-2">
 							<RadixSwitch.Root
@@ -1080,13 +1085,7 @@ export function RuntimeSettingsDialog({
 					</div>
 
 					{/* ---- Appearance ---- */}
-					<div data-settings-section="appearance" />
-					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<Palette size={16} className="text-text-secondary" />
-							Appearance
-						</h2>
-					</div>
+					<SettingsSectionHeader id="appearance" title="Appearance" icon={<Palette size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary m-0 mb-2">
 							Theme
@@ -1183,36 +1182,15 @@ export function RuntimeSettingsDialog({
 							Reset sidebar, split pane, and terminal resize customizations back to their defaults.
 						</p>
 					</div>
-					{/* ---- Auto-continue ---- */}
-					<div data-settings-section="auto-continue" />
-					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<RefreshCw size={16} className="text-text-secondary" />
-							Auto-continue
-						</h2>
-					</div>
-					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
-						<AutoContinueSection workspaceId={workspaceId} />
-					</div>
 
 					{/* ---- Memory ---- */}
-					<div data-settings-section="memory" />
-					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<Brain size={16} className="text-text-secondary" />
-							Memory
-						</h2>
-					</div>
+					<SettingsSectionHeader id="memory" title="Memory" icon={<Brain size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
-						<ProjectMemorySection workspaceId={workspaceId} enabled={open} />
+						<MemoryPromptsSection workspaceId={workspaceId} enabled={open} />
 					</div>
-					<div data-settings-section="project" />
-					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
-						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
-							<FolderOpen size={16} className="text-text-secondary" />
-							Project
-						</h2>
-					</div>
+
+					{/* ---- Project ---- */}
+					<SettingsSectionHeader id="project" title="Project" icon={<FolderOpen size={16} />} />
 					<p
 						className="text-text-secondary font-mono text-xs m-0 mb-3 break-all"
 						style={{ cursor: config?.projectConfigPath ? "pointer" : undefined }}

@@ -6,7 +6,7 @@ import { createGitProcessEnv } from "../core/git-process-env";
 const execFileAsync = promisify(execFile);
 const GIT_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 
-interface GitCommandResult {
+export interface GitCommandResult {
 	ok: boolean;
 	stdout: string;
 	stderr: string;

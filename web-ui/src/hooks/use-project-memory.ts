@@ -1,6 +1,7 @@
 // Domain state for the project memory editor: fetches the current memory,
 // tracks local drafts, and runs save/consolidate/compact actions.
 import { useCallback, useEffect, useState } from "react";
+import { showAppToast } from "@/components/app-toaster";
 import {
 	compactProjectMemory,
 	consolidateProjectMemory,
@@ -8,7 +9,12 @@ import {
 	saveProjectMemory,
 	saveProjectMemorySettings,
 } from "@/runtime/project-memory-query";
-import type { RuntimeProjectMemoryResponse, RuntimeProjectMemorySettings } from "@/runtime/types";
+import type {
+	RuntimeProjectMemoryCommit,
+	RuntimeProjectMemoryJobResponse,
+	RuntimeProjectMemoryResponse,
+	RuntimeProjectMemorySettings,
+} from "@/runtime/types";
 import { useTrpcQuery } from "@/runtime/use-trpc-query";
 
 export interface UseProjectMemoryResult {
@@ -72,8 +78,6 @@ export function useProjectMemory(workspaceId: string | null, enabled: boolean): 
 				consolidationEnabled: draftSettings.consolidationEnabled,
 				compactionEnabled: draftSettings.compactionEnabled,
 				maxBytes: draftSettings.maxBytes,
-				creationPrompt: draftSettings.creationPrompt,
-				compactionPrompt: draftSettings.compactionPrompt,
 			});
 			setData(next);
 		} catch (saveError) {
@@ -84,13 +88,15 @@ export function useProjectMemory(workspaceId: string | null, enabled: boolean): 
 	}, [draftSettings, setData, workspaceId]);
 
 	const runJob = useCallback(
-		async (job: (id: string | null) => Promise<{ ok: boolean; error?: string }>) => {
+		async (job: (id: string | null) => Promise<RuntimeProjectMemoryJobResponse>) => {
 			setIsRunningJob(true);
 			setError(null);
 			try {
 				const result = await job(workspaceId);
 				if (!result.ok && result.error) {
 					setError(result.error);
+				} else {
+					notifyMemoryCommit(result.commit);
 				}
 				void query.refetch();
 			} catch (jobError) {
@@ -128,4 +134,38 @@ export function useProjectMemory(workspaceId: string | null, enabled: boolean): 
 
 function toMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Auto-generated memory is committed by the runtime. Say what happened to that
+ * commit, since a checkout that could not take it leaves the memory unversioned.
+ */
+function notifyMemoryCommit(commit: RuntimeProjectMemoryCommit | undefined): void {
+	if (!commit) {
+		return;
+	}
+	if (commit.error) {
+		showAppToast({
+			intent: "warning",
+			message: `Project memory updated, but committing it failed: ${commit.error}`,
+		});
+		return;
+	}
+	if (commit.committed) {
+		showAppToast({ intent: "success", message: "Project memory updated and committed." });
+		return;
+	}
+	if (commit.skipReason === "git_operation_in_progress") {
+		showAppToast({
+			intent: "warning",
+			message: "Project memory updated. Left uncommitted while a git operation is in progress.",
+		});
+		return;
+	}
+	if (commit.skipReason === "memory_ignored_by_git") {
+		showAppToast({
+			intent: "warning",
+			message: "Project memory updated, but .kanban/ is gitignored here.",
+		});
+	}
 }

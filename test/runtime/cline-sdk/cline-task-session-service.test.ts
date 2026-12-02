@@ -705,6 +705,116 @@ describe("InMemoryClineTaskSessionService", () => {
 		]);
 	});
 
+	it("carries the task's spend into the rebuilt summary when resuming from trash", async () => {
+		const { service, runtime } = createTrackedService();
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Original prompt",
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+		runtime.emitAgentEvent(sessionId, {
+			type: "usage",
+			inputTokens: 1_000,
+			outputTokens: 100,
+			totalInputTokens: 1_000,
+			totalOutputTokens: 100,
+			totalCost: 1.25,
+		});
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.usage?.totalCostUsd).toBe(1.25);
+		});
+		service.recordAutoContinue("task-1", 0.004);
+		service.recordAutoContinue("task-1", 0.004);
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(null);
+
+		const restored = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
+		});
+
+		// The rebuilt session reports no usage of its own yet, so the card's cost readout depends
+		// entirely on the carried figure, and the nudge history must survive too.
+		expect(restored.usage).toBeNull();
+		expect(restored.carriedCostUsd).toBe(1.25);
+		expect(restored.autoContinueCount).toBe(2);
+		expect(restored.autoContinueCostUsd).toBeCloseTo(0.008);
+	});
+
+	it("keeps the carried spend when the task is resumed from trash a second time", async () => {
+		const { service, runtime } = createTrackedService();
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Original prompt",
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+		runtime.emitAgentEvent(sessionId, {
+			type: "usage",
+			inputTokens: 1_000,
+			outputTokens: 100,
+			totalInputTokens: 1_000,
+			totalOutputTokens: 100,
+			totalCost: 1,
+		});
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.usage?.totalCostUsd).toBe(1);
+		});
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(null);
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
+		});
+		const restoredAgain = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
+		});
+
+		expect(restoredAgain.carriedCostUsd).toBe(1);
+	});
+
+	it("falls back to the persisted session cost when no summary is live", async () => {
+		const { service, runtime } = createTrackedService();
+		runtime.readPersistedTaskSessionMock.mockResolvedValue({
+			record: {
+				sessionId: "task-1-persisted",
+				source: "core" as ClinePersistedTaskSessionSnapshot["record"]["source"],
+				status: "completed",
+				startedAt: "2026-03-17T10:00:00.000Z",
+				updatedAt: "2026-03-17T10:05:00.000Z",
+				interactive: true,
+				provider: "anthropic",
+				model: "claude-sonnet-4-6",
+				cwd: "/tmp/worktree",
+				workspaceRoot: "/tmp/workspace-root",
+				enableTools: true,
+				enableSpawn: false,
+				enableTeams: false,
+				isSubagent: false,
+				metadata: { totalCost: 3.5 },
+			},
+			messages: [],
+		});
+
+		const restored = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
+		});
+
+		expect(restored.carriedCostUsd).toBe(3.5);
+	});
+
 	it("defaults to the SDK cline provider when provider is not explicitly configured", async () => {
 		const { service, runtime } = createTrackedService();
 

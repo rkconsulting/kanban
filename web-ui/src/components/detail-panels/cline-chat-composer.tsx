@@ -584,7 +584,7 @@ export function ClineChatComposer({
 					<Button
 						variant="default"
 						size="sm"
-						className="h-7 rounded-full border-border-bright bg-surface-4 px-8 text-text-primary hover:bg-surface-3"
+						className="h-7 rounded-full border-border-bright bg-surface-4 px-12 text-text-primary hover:bg-surface-3"
 						aria-label={canCancel ? "Cancel request" : "Send message"}
 						disabled={canCancel ? false : !canSubmit}
 						onClick={() => {

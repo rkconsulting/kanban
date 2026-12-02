@@ -2,6 +2,8 @@
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import type {
 	RuntimeProjectMemoryJobResponse,
+	RuntimeProjectMemoryPrompts,
+	RuntimeProjectMemoryPromptsSaveRequest,
 	RuntimeProjectMemoryResponse,
 	RuntimeProjectMemorySettingsSaveRequest,
 } from "@/runtime/types";
@@ -30,4 +32,16 @@ export async function consolidateProjectMemory(workspaceId: string | null): Prom
 
 export async function compactProjectMemory(workspaceId: string | null): Promise<RuntimeProjectMemoryJobResponse> {
 	return await getRuntimeTrpcClient(workspaceId).memory.compact.mutate();
+}
+
+/** Memory prompts are global defaults, so the workspace only identifies the runtime. */
+export async function fetchProjectMemoryPrompts(workspaceId: string | null): Promise<RuntimeProjectMemoryPrompts> {
+	return await getRuntimeTrpcClient(workspaceId).memory.getPrompts.query();
+}
+
+export async function saveProjectMemoryPrompts(
+	workspaceId: string | null,
+	input: RuntimeProjectMemoryPromptsSaveRequest,
+): Promise<RuntimeProjectMemoryPrompts> {
+	return await getRuntimeTrpcClient(workspaceId).memory.savePrompts.mutate(input);
 }

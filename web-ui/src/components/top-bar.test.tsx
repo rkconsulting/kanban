@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TopBar } from "@/components/top-bar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 function findButtonByText(container: HTMLElement, text: string): HTMLButtonElement | null {
 	return (Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === text) ??
@@ -101,6 +102,56 @@ describe("TopBar script shortcut onboarding", () => {
 			icon: "play",
 		});
 		expect(onRunShortcut).not.toHaveBeenCalled();
+	});
+
+	it("opens project memory from the header button", async () => {
+		const onOpenProjectMemory = vi.fn();
+
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<TopBar
+						openTargetOptions={[]}
+						selectedOpenTargetId="vscode"
+						onSelectOpenTarget={() => {}}
+						onOpenWorkspace={() => {}}
+						canOpenWorkspace={false}
+						isOpeningWorkspace={false}
+						onOpenProjectMemory={onOpenProjectMemory}
+					/>
+				</TooltipProvider>,
+			);
+		});
+
+		const memoryButton = container.querySelector("[data-testid='open-project-memory-button']");
+		expect(memoryButton).toBeInstanceOf(HTMLButtonElement);
+
+		await act(async () => {
+			memoryButton?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+			(memoryButton as HTMLButtonElement | null)?.click();
+		});
+
+		expect(onOpenProjectMemory).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides the project memory button while project actions are unavailable", async () => {
+		await act(async () => {
+			root.render(
+				<TopBar
+					openTargetOptions={[]}
+					selectedOpenTargetId="vscode"
+					onSelectOpenTarget={() => {}}
+					onOpenWorkspace={() => {}}
+					canOpenWorkspace={false}
+					isOpeningWorkspace={false}
+					onOpenProjectMemory={() => {}}
+					hideProjectDependentActions
+				/>,
+			);
+		});
+
+		expect(container.querySelector("[data-testid='open-project-memory-button']")).toBeNull();
+		expect(container.querySelector("[data-testid='open-settings-button']")).toBeInstanceOf(HTMLButtonElement);
 	});
 
 	it("opens settings when the runtime hint is clicked", async () => {

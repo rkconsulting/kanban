@@ -224,6 +224,23 @@ const configWithActionPrompts = {
 	clineRulesPromptTemplateDefault: "rules default prompt",
 } as unknown as RuntimeConfigResponse;
 
+/*
+ * Sidebar order and the order of the in-body section anchors must match. The scroll-spy marks
+ * whichever anchor is last above the fold, so a section rendered out of sidebar order makes the
+ * highlight jump backwards while scrolling down.
+ */
+const SETTINGS_SECTION_ORDER: ReadonlyArray<{ label: string; id: string }> = [
+	{ label: "General", id: "general" },
+	{ label: "Cline", id: "cline" },
+	{ label: "Context", id: "context" },
+	{ label: "Action Prompts", id: "action-prompts" },
+	{ label: "Auto-continue", id: "auto-continue" },
+	{ label: "Notifications", id: "notifications" },
+	{ label: "Appearance", id: "appearance" },
+	{ label: "Memory", id: "memory" },
+	{ label: "Project", id: "project" },
+];
+
 describe("RuntimeSettingsDialog", () => {
 	let container: HTMLDivElement;
 	let root: Root;
@@ -457,5 +474,29 @@ describe("RuntimeSettingsDialog", () => {
 		});
 
 		expect(document.body.textContent).toContain("has not reported a default for this prompt");
+	});
+
+	it("renders the sections in the same order as the sidebar nav", async () => {
+		await act(async () => {
+			root.render(
+				<RuntimeSettingsDialog
+					open={true}
+					workspaceId={"workspace-1"}
+					initialConfig={savedClineOauthConfig}
+					onOpenChange={() => {}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const navLabels = Array.from(document.body.querySelectorAll("nav button")).map((button) =>
+			button.textContent?.trim(),
+		);
+		const sectionIds = Array.from(document.body.querySelectorAll("[data-settings-section]")).map((element) =>
+			element.getAttribute("data-settings-section"),
+		);
+
+		expect(navLabels).toEqual(SETTINGS_SECTION_ORDER.map((section) => section.label));
+		expect(sectionIds).toEqual(SETTINGS_SECTION_ORDER.map((section) => section.id));
 	});
 });

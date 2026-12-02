@@ -310,9 +310,12 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				//   if the user changes the model on the card, the next session launch
 				//   (including trash-restore) uses the updated values.
 				const terminalManager = await deps.getScopedTerminalManager(workspaceScope);
-				const previousTerminalAgentId = body.resumeFromTrash
-					? (terminalManager.getSummary(body.taskId)?.agentId ?? null)
-					: null;
+				// The terminal manager also holds the summaries hydrated from `sessions.json` at
+				// startup, so this is the last known Kanban summary for the task. The Cline service
+				// uses it to keep a task's already-incurred spend when it has to rebuild the summary
+				// (a cold start after a runtime restart).
+				const previousTaskSummary = terminalManager.getSummary(body.taskId);
+				const previousTerminalAgentId = body.resumeFromTrash ? (previousTaskSummary?.agentId ?? null) : null;
 				const effectiveAgentId = previousTerminalAgentId ?? body.agentId ?? scopedRuntimeConfig.selectedAgentId;
 				let useClinePath = effectiveAgentId === "cline";
 				const shouldProbePersistedClineSession =
@@ -365,6 +368,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						baseUrl: clineLaunchConfig.baseUrl,
 						reasoningEffort: clineLaunchConfig.reasoningEffort,
 						compaction,
+						previousTaskSummary,
 					});
 
 					let nextSummary = summary;

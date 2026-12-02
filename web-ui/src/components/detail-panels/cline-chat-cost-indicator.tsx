@@ -4,6 +4,7 @@
 // misleading `$0.00`.
 import type { ReactElement } from "react";
 
+import { CostPill } from "@/components/shared/cost-pill";
 import { cn } from "@/components/ui/cn";
 import type { RuntimeTaskSessionUsage } from "@/runtime/types";
 import { formatCostUsd, formatCostUsdDetailed } from "@/utils/format-usage";
@@ -34,12 +35,5 @@ export function ClineChatCostIndicator({ usage, className }: ClineChatCostIndica
 		return null;
 	}
 
-	return (
-		<span
-			className={cn("shrink-0 whitespace-nowrap text-[11px] tabular-nums text-text-tertiary", className)}
-			title={buildCostTooltip(usage)}
-		>
-			{costLabel}
-		</span>
-	);
+	return <CostPill label={costLabel} title={buildCostTooltip(usage)} className={cn("shrink-0", className)} />;
 }

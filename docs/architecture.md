@@ -374,7 +374,8 @@ Kanban keeps a durable memory per project so knowledge survives across tasks and
 - Session start reads the **main repo root** memory and appends a `# Project Memory` block to the agent's system prompt (or prompt-prefix fallback for agents without an append channel). Worktrees therefore always see current memory.
 - `InMemoryClineMessageRepository.onDiscard` forwards messages trimmed from the in-memory window to the local archive. Full messages never enter git.
 - `project-memory-consolidation` turns archived history into memory through a single-shot LLM call via `sdk-provider-boundary.ts` (default model), and `project-memory-compaction` condenses memory when it exceeds `maxBytes`.
-- A best-effort, unref'd scheduler drains archives periodically; the Memory settings section also exposes manual consolidate/compact and a live size indicator.
+- A best-effort, unref'd scheduler drains archives periodically; the project memory dialog also exposes manual consolidate/compact and a live size indicator.
+- `project-memory-commit` commits the rewritten `memory.md` once per automatic pass. The commit is path-limited to that one file, so unrelated staged or unstaged work in the user's checkout is untouched, and it uses `--no-verify` because a background pass must never trigger project hooks (test suites, linters). It skips while git is mid operation, when `.kanban/` is gitignored, and when nothing changed; a failure is reported on the job response rather than failing the pass. Hand-edited memory stays a normal working-tree change.
 
 Key rule: `src/memory/*` never imports `@clinebot/*`. The LLM pass goes through the SDK boundary so provider settings and auth stay SDK-owned.
 

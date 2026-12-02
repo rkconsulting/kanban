@@ -1,6 +1,8 @@
 // Project memory editor: repo-local memories injected into agent sessions.
 // Auto-consolidation turns local raw history into these memories, and compaction
-// keeps them within the configured size budget.
+// keeps them within the configured size budget. Every setting here is stored in
+// the project's own `.kanban/config.json`; the LLM prompts are global defaults
+// edited in Settings -> Memory.
 import * as RadixSwitch from "@radix-ui/react-switch";
 import { Button } from "@/components/ui/button";
 import { useProjectMemory } from "@/hooks/use-project-memory";
@@ -30,7 +32,7 @@ export function ProjectMemorySection({ workspaceId, enabled }: ProjectMemorySect
 		<div className="grid gap-3">
 			<div className="flex items-center justify-between gap-2">
 				<div>
-					<div className="text-[13px] text-text-primary">Project memory</div>
+					<div className="text-[13px] text-text-primary">Memory file</div>
 					<div className="text-text-secondary text-[12px]">
 						{memory.memory ? formatSize(memory.memory.size) : "Empty"}
 					</div>
@@ -47,7 +49,8 @@ export function ProjectMemorySection({ workspaceId, enabled }: ProjectMemorySect
 
 			<p className="text-text-secondary text-[13px] m-0">
 				Memories live in <code className="font-mono">.kanban/memory.md</code> inside the repo. Raw history is
-				archived locally and consolidated into memories with the default model.
+				archived locally and consolidated into memories with the default model, and each automatic update is
+				committed for you so it travels with the project.
 			</p>
 
 			{settings ? (
@@ -84,47 +87,27 @@ export function ProjectMemorySection({ workspaceId, enabled }: ProjectMemorySect
 				</>
 			) : null}
 
-			<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary m-0 mt-1">Memory</h6>
+			<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary m-0 mt-1">
+				Memory content
+			</h6>
 			<textarea
-				rows={8}
+				rows={12}
 				value={memory.draftContent}
 				disabled={memory.isSaving}
 				onChange={(event) => memory.setDraftContent(event.target.value)}
 				placeholder="No project memory yet. Facts recorded by completed tasks will appear here."
 				className="w-full rounded-md border border-border bg-surface-2 p-3 text-[13px] text-text-primary font-mono placeholder:text-text-tertiary focus:border-border-focus focus:outline-none resize-none disabled:opacity-40"
 			/>
-			<div className="flex justify-end">
-				<Button size="sm" variant="primary" disabled={disabled} onClick={() => void memory.saveContent()}>
-					Save memory
-				</Button>
-			</div>
-
-			<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary m-0 mt-1">
-				Memory creation prompt
-			</h6>
-			<textarea
-				rows={5}
-				value={settings?.creationPrompt ?? ""}
-				disabled={disabled}
-				onChange={(event) => updateSettings({ creationPrompt: event.target.value })}
-				className="w-full rounded-md border border-border bg-surface-2 p-3 text-[13px] text-text-primary font-mono focus:border-border-focus focus:outline-none resize-none disabled:opacity-40"
-			/>
-
-			<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary m-0 mt-1">
-				Memory compaction prompt
-			</h6>
-			<textarea
-				rows={4}
-				value={settings?.compactionPrompt ?? ""}
-				disabled={disabled}
-				onChange={(event) => updateSettings({ compactionPrompt: event.target.value })}
-				className="w-full rounded-md border border-border bg-surface-2 p-3 text-[13px] text-text-primary font-mono focus:border-border-focus focus:outline-none resize-none disabled:opacity-40"
-			/>
-			<div className="flex items-center justify-between">
+			<div className="flex items-center justify-between gap-2">
 				{memory.error ? <p className="text-status-red text-[13px] m-0">{memory.error}</p> : <span />}
-				<Button size="sm" disabled={disabled} onClick={() => void memory.saveSettings()}>
-					Save settings
-				</Button>
+				<div className="flex gap-2">
+					<Button size="sm" disabled={disabled} onClick={() => void memory.saveSettings()}>
+						Save settings
+					</Button>
+					<Button size="sm" variant="primary" disabled={disabled} onClick={() => void memory.saveContent()}>
+						Save memory
+					</Button>
+				</div>
 			</div>
 		</div>
 	);

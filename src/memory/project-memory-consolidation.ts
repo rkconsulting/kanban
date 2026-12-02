@@ -4,6 +4,7 @@
 import type { ResolvedClineLaunchConfig } from "../cline-sdk/cline-provider-service";
 import { runSdkOneShotCompletion } from "../cline-sdk/sdk-provider-boundary";
 import { clearArchive, listArchiveTaskIds, readArchiveEntries, renderArchiveHistory } from "./project-memory-archive";
+import { commitProjectMemory, type ProjectMemoryCommitResult } from "./project-memory-commit";
 import { renderMemoryCompactionPrompt, renderMemoryCreationPrompt } from "./project-memory-prompt";
 import {
 	getProjectMemorySize,
@@ -16,11 +17,15 @@ export interface ProjectMemoryJobResult {
 	ok: boolean;
 	processed: number;
 	error?: string;
+	/** What happened to the git commit of the rewritten memory file. */
+	commit?: ProjectMemoryCommitResult;
 }
 
 export interface ProjectMemoryJobDeps {
 	resolveLaunchConfig: () => Promise<Pick<ResolvedClineLaunchConfig, "providerId" | "modelId" | "apiKey" | "baseUrl">>;
 	runCompletion?: typeof runSdkOneShotCompletion;
+	/** Auto-generated memory is committed for the user; injectable for tests. */
+	commitMemory?: typeof commitProjectMemory;
 }
 
 const MEMORY_SYSTEM_PROMPT =
@@ -142,7 +147,10 @@ export async function consolidateProjectMemory(
 					() => undefined,
 				);
 			}
-			return { ok: true, processed: consumedTaskIds.length };
+			// One commit per pass: consolidation may be followed by a compaction
+			// rewrite a moment later, and both land in the same memory file.
+			const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
+			return { ok: true, processed: consumedTaskIds.length, commit };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			lastErrorByWorkspaceId.set(input.workspaceId, message);
@@ -166,7 +174,11 @@ export async function compactProjectMemory(
 				return { ok: true, processed: 0 };
 			}
 			const processed = await compactCurrentMemory(deps, input, settings.compactionPrompt, settings.maxBytes);
-			return { ok: true, processed };
+			if (processed === 0) {
+				return { ok: true, processed };
+			}
+			const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
+			return { ok: true, processed, commit };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			lastErrorByWorkspaceId.set(input.workspaceId, message);
