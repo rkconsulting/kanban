@@ -738,3 +738,45 @@ export async function switchSdkClineAccount(
 	});
 	await accountService.switchAccount(input.organizationId ?? undefined);
 }
+
+export interface SdkOneShotCompletionInput {
+	providerId: string;
+	modelId: string;
+	apiKey?: string | null;
+	baseUrl?: string | null;
+	systemPrompt: string;
+	userPrompt: string;
+	maxOutputTokens?: number;
+	abortSignal?: AbortSignal;
+}
+
+/**
+ * Runs a single non-tool, non-streaming-to-caller completion through the SDK's
+ * provider handler. Used by background passes (memory consolidation/compaction)
+ * that want a plain text result without booting a full agent session.
+ */
+export async function runSdkOneShotCompletion(input: SdkOneShotCompletionInput): Promise<string> {
+	const baseConfig = providerManager.getProviderConfig(input.providerId);
+	if (!baseConfig) {
+		throw new Error(`No SDK provider configuration is available for "${input.providerId}".`);
+	}
+	const config = {
+		...baseConfig,
+		modelId: input.modelId,
+		...(input.apiKey?.trim() ? { apiKey: input.apiKey.trim() } : {}),
+		...(input.baseUrl?.trim() ? { baseUrl: input.baseUrl.trim() } : {}),
+		...(typeof input.maxOutputTokens === "number" && input.maxOutputTokens > 0
+			? { maxOutputTokens: Math.floor(input.maxOutputTokens) }
+			: {}),
+		...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+	};
+	const handler = await ClineCore.Llms.createHandlerAsync(config);
+	const stream = handler.createMessage(input.systemPrompt, [{ role: "user", content: input.userPrompt }]);
+	let text = "";
+	for await (const chunk of stream) {
+		if (chunk.type === "text" && typeof chunk.text === "string") {
+			text += chunk.text;
+		}
+	}
+	return text.trim();
+}

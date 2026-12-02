@@ -59,13 +59,21 @@ describe("ClineContextUsageMeter", () => {
 	it("renders nothing until a token count is known", () => {
 		render(null, 200_000);
 
-		expect(container.textContent).toBe("");
+		// The meter must be visible before the first usage event instead of popping in later.
+		expect(container.textContent).toContain("0/200k");
 	});
 
-	it("shows used and total tokens with a percentage", () => {
+	it("starts at zero when the token count is missing or invalid", () => {
+		render(null, 200_000);
+
+		const progressBar = container.querySelector("[role='progressbar']");
+		expect(progressBar?.getAttribute("aria-valuenow")).toBe("0");
+	});
+
+	it("shows used and total tokens", () => {
 		render(42_000, 200_000);
 
-		expect(container.textContent).toContain("42k / 200k (21%)");
+		expect(container.textContent).toContain("42k/200k");
 	});
 
 	it("exposes the usage as an accessible progress bar", () => {
@@ -76,10 +84,17 @@ describe("ClineContextUsageMeter", () => {
 		expect(progressBar?.getAttribute("aria-label")).toBe("Context window usage");
 	});
 
-	it("omits the progress bar when the window size is unknown", () => {
+	it("keeps the full numbers in the tooltip", () => {
+		render(42_000, 200_000);
+
+		const meter = container.querySelector("[title]");
+		expect(meter?.getAttribute("title")).toBe("42,000 of 200,000 context tokens used (21%)");
+	});
+
+	it("falls back to a token count when the window size is unknown", () => {
 		render(42_000, null);
 
-		expect(container.textContent).toContain("Context: 42k tokens");
+		expect(container.textContent).toContain("42k tokens");
 		expect(container.querySelector("[role='progressbar']")).toBeNull();
 	});
 
@@ -94,5 +109,6 @@ describe("ClineContextUsageMeter", () => {
 		render(42_000, 0);
 
 		expect(container.querySelector("[role='progressbar']")).toBeNull();
+		expect(container.textContent).toContain("42k tokens");
 	});
 });

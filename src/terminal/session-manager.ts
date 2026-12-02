@@ -90,6 +90,8 @@ export interface StartTaskSessionRequest {
 	rows?: number;
 	env?: Record<string, string | undefined>;
 	workspaceId?: string;
+	/** Canonical main repo root (not the task worktree) for repo-local project memory. */
+	workspacePath?: string;
 }
 
 export interface StartShellSessionRequest {
@@ -334,6 +336,7 @@ export class TerminalSessionManager implements TerminalSessionService {
 			resumeFromTrash: request.resumeFromTrash,
 			env: request.env,
 			workspaceId: request.workspaceId,
+			workspacePath: request.workspacePath,
 		});
 
 		const env = buildTerminalEnvironment(request.env, launch.env);

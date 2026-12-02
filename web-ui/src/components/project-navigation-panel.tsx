@@ -550,8 +550,16 @@ function ProjectSupportFooter({
 }: {
 	shouldShowFeaturebaseFeedback: boolean;
 	featurebaseFeedbackState?: FeaturebaseFeedbackState;
-}): React.ReactElement {
+}): React.ReactElement | null {
+	const [isDismissed, setIsDismissed] = useState(
+		() => readLocalStorageItem(LocalStorageKey.BetaNoticeDismissed) === "true",
+	);
 	const isOpening = featurebaseFeedbackState?.authState === "loading";
+
+	const dismiss = useCallback(() => {
+		setIsDismissed(true);
+		writeLocalStorageItem(LocalStorageKey.BetaNoticeDismissed, "true");
+	}, []);
 
 	const handleAction = () => {
 		if (shouldShowFeaturebaseFeedback) {
@@ -563,11 +571,15 @@ function ProjectSupportFooter({
 
 	const actionLabel = shouldShowFeaturebaseFeedback ? (isOpening ? "Opening..." : "Send feedback") : "Report issue";
 
+	if (isDismissed) {
+		return null;
+	}
+
 	return (
 		<div style={{ padding: "4px 12px 12px" }}>
 			<div className="flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2.5">
 				<Info size={14} className="mt-px shrink-0 text-text-tertiary" />
-				<div className="flex flex-col gap-1.5">
+				<div className="flex min-w-0 flex-1 flex-col gap-1.5">
 					<p className="m-0 text-xs text-text-secondary">
 						Kanban is in beta. Help us improve by sharing your experience.
 					</p>
@@ -580,6 +592,14 @@ function ProjectSupportFooter({
 						{actionLabel} {!isOpening && <ExternalLink size={11} />}
 					</button>
 				</div>
+				<button
+					type="button"
+					onClick={dismiss}
+					aria-label="Dismiss beta notice"
+					className="-mt-0.5 shrink-0 cursor-pointer border-none bg-transparent p-0 text-text-tertiary hover:text-text-secondary"
+				>
+					<X size={12} />
+				</button>
 			</div>
 		</div>
 	);
@@ -617,12 +637,35 @@ function ShortcutHint({ keys, label }: { keys: string[]; label: string }): React
 	);
 }
 
-function ShortcutsCard(): React.ReactElement {
+function ShortcutsCard(): React.ReactElement | null {
 	const [expanded, setExpanded] = useState(false);
+	const [isDismissed, setIsDismissed] = useState(
+		() => readLocalStorageItem(LocalStorageKey.ShortcutsCardDismissed) === "true",
+	);
+
+	const dismiss = useCallback(() => {
+		setIsDismissed(true);
+		writeLocalStorageItem(LocalStorageKey.ShortcutsCardDismissed, "true");
+	}, []);
+
+	if (isDismissed) {
+		return null;
+	}
 
 	return (
 		<div style={{ padding: "8px 12px" }}>
 			<div style={{ padding: "0 8px" }}>
+				<div className="flex items-center justify-between">
+					<span className="text-[11px] font-medium text-text-tertiary">Shortcuts</span>
+					<button
+						type="button"
+						onClick={dismiss}
+						aria-label="Dismiss keyboard shortcuts"
+						className="cursor-pointer border-none bg-transparent p-0 text-text-tertiary hover:text-text-secondary"
+					>
+						<X size={12} />
+					</button>
+				</div>
 				<div className="flex flex-col gap-0.5">
 					{ESSENTIAL_SHORTCUTS.map((s) => (
 						<ShortcutHint key={s.label} keys={s.keys} label={s.label} />

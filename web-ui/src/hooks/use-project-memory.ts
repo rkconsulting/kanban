@@ -1,0 +1,131 @@
+// Domain state for the project memory editor: fetches the current memory,
+// tracks local drafts, and runs save/consolidate/compact actions.
+import { useCallback, useEffect, useState } from "react";
+import {
+	compactProjectMemory,
+	consolidateProjectMemory,
+	fetchProjectMemory,
+	saveProjectMemory,
+	saveProjectMemorySettings,
+} from "@/runtime/project-memory-query";
+import type { RuntimeProjectMemoryResponse, RuntimeProjectMemorySettings } from "@/runtime/types";
+import { useTrpcQuery } from "@/runtime/use-trpc-query";
+
+export interface UseProjectMemoryResult {
+	memory: RuntimeProjectMemoryResponse | null;
+	draftContent: string;
+	draftSettings: RuntimeProjectMemorySettings | null;
+	isLoading: boolean;
+	isSaving: boolean;
+	isRunningJob: boolean;
+	error: string | null;
+	setDraftContent: (content: string) => void;
+	setDraftSettings: (settings: RuntimeProjectMemorySettings) => void;
+	saveContent: () => Promise<void>;
+	saveSettings: () => Promise<void>;
+	consolidate: () => Promise<void>;
+	compact: () => Promise<void>;
+	refresh: () => void;
+}
+
+export function useProjectMemory(workspaceId: string | null, enabled: boolean): UseProjectMemoryResult {
+	const queryFn = useCallback(async () => await fetchProjectMemory(workspaceId), [workspaceId]);
+	const query = useTrpcQuery<RuntimeProjectMemoryResponse>({ enabled: enabled && workspaceId !== null, queryFn });
+	const [draftContent, setDraftContent] = useState("");
+	const [draftSettings, setDraftSettings] = useState<RuntimeProjectMemorySettings | null>(null);
+	const [isSaving, setIsSaving] = useState(false);
+	const [isRunningJob, setIsRunningJob] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (!query.data) {
+			return;
+		}
+		setDraftContent(query.data.content);
+		setDraftSettings(query.data.settings);
+	}, [query.data]);
+
+	const setData = query.setData;
+
+	const saveContent = useCallback(async () => {
+		setIsSaving(true);
+		setError(null);
+		try {
+			const next = await saveProjectMemory(workspaceId, draftContent);
+			setData(next);
+		} catch (saveError) {
+			setError(toMessage(saveError));
+		} finally {
+			setIsSaving(false);
+		}
+	}, [draftContent, setData, workspaceId]);
+
+	const saveSettings = useCallback(async () => {
+		if (!draftSettings) {
+			return;
+		}
+		setIsSaving(true);
+		setError(null);
+		try {
+			const next = await saveProjectMemorySettings(workspaceId, {
+				enabled: draftSettings.enabled,
+				consolidationEnabled: draftSettings.consolidationEnabled,
+				compactionEnabled: draftSettings.compactionEnabled,
+				maxBytes: draftSettings.maxBytes,
+				creationPrompt: draftSettings.creationPrompt,
+				compactionPrompt: draftSettings.compactionPrompt,
+			});
+			setData(next);
+		} catch (saveError) {
+			setError(toMessage(saveError));
+		} finally {
+			setIsSaving(false);
+		}
+	}, [draftSettings, setData, workspaceId]);
+
+	const runJob = useCallback(
+		async (job: (id: string | null) => Promise<{ ok: boolean; error?: string }>) => {
+			setIsRunningJob(true);
+			setError(null);
+			try {
+				const result = await job(workspaceId);
+				if (!result.ok && result.error) {
+					setError(result.error);
+				}
+				void query.refetch();
+			} catch (jobError) {
+				setError(toMessage(jobError));
+			} finally {
+				setIsRunningJob(false);
+			}
+		},
+		[query.refetch, workspaceId],
+	);
+
+	const consolidate = useCallback(async () => await runJob(consolidateProjectMemory), [runJob]);
+	const compact = useCallback(async () => await runJob(compactProjectMemory), [runJob]);
+	const refresh = useCallback(() => {
+		void query.refetch();
+	}, [query.refetch]);
+
+	return {
+		memory: query.data,
+		draftContent,
+		draftSettings,
+		isLoading: query.isLoading && query.data === null,
+		isSaving,
+		isRunningJob,
+		error,
+		setDraftContent,
+		setDraftSettings,
+		saveContent,
+		saveSettings,
+		consolidate,
+		compact,
+		refresh,
+	};
+}
+
+function toMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}

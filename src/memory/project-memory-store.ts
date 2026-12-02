@@ -1,0 +1,111 @@
+// Reads and writes repo-local memories (`.kanban/memory.md`), the project's
+// memory overrides (`.kanban/config.json`), and global defaults. All writes are
+// atomic and confined to the `.kanban/` directory.
+import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { dirname } from "node:path";
+import { lockedFileSystem } from "../fs/locked-file-system";
+import {
+	getGlobalMemoryDefaultsPath,
+	getProjectMemoryConfigPath,
+	getProjectMemoryDir,
+	getProjectMemoryPath,
+} from "./project-memory-paths";
+import {
+	normalizeProjectMemoryOverrides,
+	type ProjectMemoryOverrides,
+	type ProjectMemorySettings,
+	resolveProjectMemorySettings,
+} from "./project-memory-settings";
+
+export interface ProjectMemorySize {
+	bytes: number;
+	approxTokens: number;
+	files: number;
+	updatedAt: number | null;
+}
+
+async function readTextFileOrNull(path: string): Promise<string | null> {
+	try {
+		return await readFile(path, "utf8");
+	} catch {
+		return null;
+	}
+}
+
+export async function loadProjectMemoryContent(repoRoot: string): Promise<string> {
+	return (await readTextFileOrNull(getProjectMemoryPath(repoRoot))) ?? "";
+}
+
+export async function saveProjectMemoryContent(repoRoot: string, content: string): Promise<void> {
+	const path = getProjectMemoryPath(repoRoot);
+	await mkdir(dirname(path), { recursive: true });
+	const normalized = content.trim().length > 0 ? `${content.replace(/\s+$/u, "")}\n` : "";
+	await lockedFileSystem.writeTextFileAtomic(path, normalized, { executable: false });
+}
+
+export async function clearProjectMemoryContent(repoRoot: string): Promise<void> {
+	await rm(getProjectMemoryPath(repoRoot), { force: true });
+}
+
+async function readJsonOverrides(path: string): Promise<ProjectMemoryOverrides> {
+	const raw = await readTextFileOrNull(path);
+	if (!raw) {
+		return {};
+	}
+	try {
+		return normalizeProjectMemoryOverrides(JSON.parse(raw));
+	} catch {
+		return {};
+	}
+}
+
+export async function loadProjectMemoryOverrides(repoRoot: string): Promise<ProjectMemoryOverrides> {
+	return await readJsonOverrides(getProjectMemoryConfigPath(repoRoot));
+}
+
+export async function saveProjectMemoryOverrides(
+	repoRoot: string,
+	overrides: ProjectMemoryOverrides,
+): Promise<ProjectMemoryOverrides> {
+	const normalized = normalizeProjectMemoryOverrides(overrides);
+	const path = getProjectMemoryConfigPath(repoRoot);
+	await mkdir(getProjectMemoryDir(repoRoot), { recursive: true });
+	await lockedFileSystem.writeJsonFileAtomic(path, normalized, { lock: null });
+	return normalized;
+}
+
+export async function loadGlobalMemoryDefaults(): Promise<ProjectMemoryOverrides> {
+	return await readJsonOverrides(getGlobalMemoryDefaultsPath());
+}
+
+export async function saveGlobalMemoryDefaults(overrides: ProjectMemoryOverrides): Promise<ProjectMemoryOverrides> {
+	const normalized = normalizeProjectMemoryOverrides(overrides);
+	const path = getGlobalMemoryDefaultsPath();
+	await mkdir(dirname(path), { recursive: true });
+	await lockedFileSystem.writeJsonFileAtomic(path, normalized, { lock: null });
+	return normalized;
+}
+
+export async function resolveEffectiveProjectMemorySettings(repoRoot: string): Promise<ProjectMemorySettings> {
+	const [globalDefaults, projectOverrides] = await Promise.all([
+		loadGlobalMemoryDefaults(),
+		loadProjectMemoryOverrides(repoRoot),
+	]);
+	return resolveProjectMemorySettings(globalDefaults, projectOverrides);
+}
+
+export async function getProjectMemorySize(repoRoot: string): Promise<ProjectMemorySize> {
+	const path = getProjectMemoryPath(repoRoot);
+	try {
+		const info = await stat(path);
+		const bytes = info.size;
+		return {
+			bytes,
+			approxTokens: Math.ceil(bytes / 4),
+			files: 1,
+			updatedAt: info.mtimeMs,
+		};
+	} catch {
+		return { bytes: 0, approxTokens: 0, files: 0, updatedAt: null };
+	}
+}

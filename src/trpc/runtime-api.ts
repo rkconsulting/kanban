@@ -238,6 +238,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					const summary = await clineTaskSessionService.startTaskSession({
 						taskId: body.taskId,
 						cwd: taskCwd,
+						workspacePath: workspaceScope.workspacePath,
 						prompt: body.prompt,
 						taskTitle: resolvedClineTitle.length > 0 ? resolvedClineTitle : undefined,
 						images: body.images,
@@ -299,6 +300,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					cols: body.cols,
 					rows: body.rows,
 					workspaceId: workspaceScope.workspaceId,
+					workspacePath: workspaceScope.workspacePath,
 				});
 
 				let nextSummary = summary;
@@ -441,6 +443,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					summary = await clineTaskSessionService.startTaskSession({
 						taskId: body.taskId,
 						cwd: workspaceScope.workspacePath,
+						workspacePath: workspaceScope.workspacePath,
 						prompt: "",
 						resumeFromPersistence: true,
 						providerId: clineLaunchConfig.providerId,
@@ -649,6 +652,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						summary = await clineTaskSessionService.startTaskSession({
 							taskId: body.taskId,
 							cwd: workspaceScope.workspacePath,
+							workspacePath: workspaceScope.workspacePath,
 							prompt: body.text,
 							images: body.images,
 							resumeFromPersistence: true,

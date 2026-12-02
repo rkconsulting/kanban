@@ -324,6 +324,24 @@ cline-compaction-settings.ts -> CoreSessionConfig.compaction on the SDK session
 
 The UI surfaces this in two places: a "Context" section in Settings (the knob and overrides) and a usage meter above the chat composer.
 
+### Per-project memory
+
+Kanban keeps a durable memory per project so knowledge survives across tasks and worktrees.
+
+```text
+<repoRoot>/.kanban/memory.md          # distilled memories (committed, injected)
+<repoRoot>/.kanban/config.json        # per-project memory overrides
+~/.cline/kanban/workspaces/<id>/archive/*.jsonl   # raw history (LOCAL, never git)
+~/.cline/kanban/memory-defaults.json  # global defaults (prompts, size, toggles)
+```
+
+- Session start reads the **main repo root** memory and appends a `# Project Memory` block to the agent's system prompt (or prompt-prefix fallback for agents without an append channel). Worktrees therefore always see current memory.
+- `InMemoryClineMessageRepository.onDiscard` forwards messages trimmed from the in-memory window to the local archive. Full messages never enter git.
+- `project-memory-consolidation` turns archived history into memory through a single-shot LLM call via `sdk-provider-boundary.ts` (default model), and `project-memory-compaction` condenses memory when it exceeds `maxBytes`.
+- A best-effort, unref'd scheduler drains archives periodically; the Memory settings section also exposes manual consolidate/compact and a live size indicator.
+
+Key rule: `src/memory/*` never imports `@clinebot/*`. The LLM pass goes through the SDK boundary so provider settings and auth stay SDK-owned.
+
 ## Configuration and Persistence
 
 Different state lives in different places on purpose.
@@ -332,6 +350,8 @@ Different state lives in different places on purpose.
 | --- | --- | --- |
 | selected agent, shortcuts, Kanban prompt templates | Kanban runtime config | these are Kanban preferences |
 | per-project UI or workflow state | workspace state or project config | this is workspace-scoped product state |
+| per-project memory | `<repo>/.kanban/memory.md` + `.kanban/config.json` | memories are versioned with the project; config carries project overrides |
+| raw memory history archive | local runtime home (`~/.cline/kanban/workspaces/<id>/archive`) | full messages must never enter git; only distilled memories do |
 | Cline provider settings, API keys, OAuth tokens | SDK-backed provider store | the SDK already owns auth and provider persistence |
 | Cline session history | SDK persisted session artifacts | this allows recovery without rebuilding another persistence layer |
 | task runtime summaries | Kanban runtime memory and state stream | the board needs a lightweight product-shaped summary of current work |
@@ -424,6 +444,7 @@ When you are making a change, this table is often more useful than a file list.
 | Cline provider settings, models, or OAuth | the Cline provider service and SDK provider boundary | storing secrets in Kanban config or duplicating OAuth policy |
 | Cline message rendering or send/cancel behavior | the shared Cline hooks and task-session service | making detail view and sidebar behave differently |
 | context limits, compaction, or token usage | `cline-compaction-*`, runtime config, and the SDK's own compaction pipeline | reimplementing summarization or token estimation inside Kanban |
+| per-project memory, consolidation, or memory prompts | `src/memory/*`, `sdk-provider-boundary.ts` for the LLM call, and the session start path | committing raw messages or importing `@clinebot/*` outside the boundary |
 | live board updates | the runtime state hub and browser stream consumers | falling back to polling or duplicating summary logic |
 | home sidebar agent behavior | the synthetic home session lifecycle | treating the sidebar like a normal task with a real worktree |
 | new architectural boundaries | the existing lint rules and ownership model | adding a rule that is too broad and becomes a nuisance |

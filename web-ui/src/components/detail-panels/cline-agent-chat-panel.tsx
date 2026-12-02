@@ -15,7 +15,6 @@ import React, {
 
 import { ClineChatComposer } from "@/components/detail-panels/cline-chat-composer";
 import { ClineChatMessageList } from "@/components/detail-panels/cline-chat-message-list";
-import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 import {
 	buildClineAgentModelPickerOptions,
 	buildClineSelectedModelButtonText,
@@ -420,9 +419,6 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 						warningMessage={summary?.warningMessage ?? null}
 						attachmentWarningMessage={attachmentWarningMessage}
 						workspaceId={workspaceId}
-					/>
-					<ClineContextUsageMeter
-						className="px-3 pb-1"
 						contextTokens={summary?.contextTokens ?? null}
 						contextWindowTokens={summary?.contextWindowTokens ?? null}
 					/>

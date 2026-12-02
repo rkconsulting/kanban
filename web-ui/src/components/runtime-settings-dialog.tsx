@@ -10,6 +10,7 @@ import { areRuntimeProjectShortcutsEqual } from "@runtime-shortcuts";
 import {
 	Bell,
 	Bot,
+	Brain,
 	Check,
 	ChevronDown,
 	Circle,
@@ -28,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountOrganizationSection } from "@/components/shared/account-organization-section";
 import { ClineSetupSection } from "@/components/shared/cline-setup-section";
 import { ContextManagementSection } from "@/components/shared/context-management-section";
+import { ProjectMemorySection } from "@/components/shared/project-memory-section";
 import {
 	getRuntimeShortcutIconComponent,
 	getRuntimeShortcutPickerOption,
@@ -98,7 +100,15 @@ export type RuntimeSettingsSection = "shortcuts";
 
 const SETTINGS_AGENT_ORDER: readonly RuntimeAgentId[] = ["cline", "claude", "codex", "droid", "kiro"];
 
-type SettingsNavId = "general" | "cline" | "context" | "git-prompts" | "notifications" | "appearance" | "project";
+type SettingsNavId =
+	| "general"
+	| "cline"
+	| "context"
+	| "git-prompts"
+	| "notifications"
+	| "appearance"
+	| "memory"
+	| "project";
 
 const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	id: SettingsNavId;
@@ -112,6 +122,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	{ id: "git-prompts", label: "Git Prompts", icon: <GitCommit size={16} /> },
 	{ id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
 	{ id: "appearance", label: "Appearance", icon: <Palette size={16} /> },
+	{ id: "memory", label: "Memory", icon: <Brain size={16} /> },
 	{ id: "project", label: "Project", icon: <FolderOpen size={16} /> },
 ];
 
@@ -1111,6 +1122,17 @@ export function RuntimeSettingsDialog({
 						<p className="text-text-secondary text-[13px] mt-2 mb-0">
 							Reset sidebar, split pane, and terminal resize customizations back to their defaults.
 						</p>
+					</div>
+					{/* ---- Memory ---- */}
+					<div data-settings-section="memory" />
+					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
+						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
+							<Brain size={16} className="text-text-secondary" />
+							Memory
+						</h2>
+					</div>
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<ProjectMemorySection workspaceId={workspaceId} enabled={open} />
 					</div>
 					<div data-settings-section="project" />
 					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">

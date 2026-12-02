@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { createHTTPHandler } from "@trpc/server/adapters/standalone";
 import { handleClineMcpOauthCallback } from "../cline-sdk/cline-mcp-runtime-service";
+import { createInMemoryClineMessageRepository } from "../cline-sdk/cline-message-repository";
 import {
 	type ClineTaskSessionService,
 	createInMemoryClineTaskSessionService,
@@ -24,6 +25,8 @@ import {
 	getKanbanRuntimeTls,
 	isKanbanRemoteHost,
 } from "../core/runtime-endpoint";
+import { archiveDiscardedMessages } from "../memory/project-memory-archive";
+import { startMemoryConsolidationScheduler } from "../memory/project-memory-scheduler";
 import {
 	checkRateLimit,
 	clearRateLimit,
@@ -41,6 +44,7 @@ import type { TerminalSessionManager } from "../terminal/session-manager";
 import { createTerminalWebSocketBridge } from "../terminal/ws-server";
 import { type RuntimeTrpcContext, type RuntimeTrpcWorkspaceScope, runtimeAppRouter } from "../trpc/app-router";
 import { createHooksApi } from "../trpc/hooks-api";
+import { createMemoryApi } from "../trpc/memory-api";
 import { createProjectsApi } from "../trpc/projects-api";
 import { createRuntimeApi } from "../trpc/runtime-api";
 import { createWorkspaceApi } from "../trpc/workspace-api";
@@ -143,6 +147,9 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 		await deps.ensureTerminalManagerForWorkspace(scope.workspaceId, scope.workspacePath);
 	const clineTaskSessionServiceByWorkspaceId = new Map<string, ClineTaskSessionService>();
 	const clineWatcherRegistry = createClineWatcherRegistry();
+	const memoryConsolidationScheduler = startMemoryConsolidationScheduler({
+		listWorkspaces: () => deps.workspaceRegistry.listManagedWorkspaces(),
+	});
 	const getScopedClineTaskSessionService = async (
 		scope: RuntimeTrpcWorkspaceScope,
 	): Promise<ClineTaskSessionService> => {
@@ -150,6 +157,14 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 		if (!service) {
 			service = createInMemoryClineTaskSessionService({
 				watcherRegistry: clineWatcherRegistry,
+				createMessageRepository: () =>
+					createInMemoryClineMessageRepository({
+						onDiscard: (taskId, messages) => {
+							// Archive messages dropped from the in-memory window so the
+							// consolidation pass can turn them into durable memories.
+							void archiveDiscardedMessages(scope.workspaceId, taskId, messages).catch(() => undefined);
+						},
+					}),
 			});
 			clineTaskSessionServiceByWorkspaceId.set(scope.workspaceId, service);
 			deps.runtimeStateHub.trackClineTaskSessionService(scope.workspaceId, scope.workspacePath, service);
@@ -246,6 +261,7 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 				broadcastRuntimeWorkspaceStateUpdated: deps.runtimeStateHub.broadcastRuntimeWorkspaceStateUpdated,
 				broadcastTaskReadyForReview: deps.runtimeStateHub.broadcastTaskReadyForReview,
 			}),
+			memoryApi: createMemoryApi(),
 		};
 	};
 
@@ -502,6 +518,7 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 				}),
 			);
 			clineTaskSessionServiceByWorkspaceId.clear();
+			memoryConsolidationScheduler.stop();
 			await clineWatcherRegistry.close();
 			await deps.runtimeStateHub.close();
 			await terminalWebSocketBridge.close();

@@ -42,12 +42,22 @@ export interface ClineMessageRepository {
 	dispose(): void;
 }
 
+export interface InMemoryClineMessageRepositoryOptions {
+	/** Called with messages about to be dropped from the in-memory window (archived for memory). */
+	onDiscard?: (taskId: string, messages: ReadonlyArray<ClineTaskMessage>) => void;
+}
+
 // Own the in-memory task entries plus summary and message fanout, so future SDK-backed hydration can slot in behind one boundary.
 export class InMemoryClineMessageRepository implements ClineMessageRepository {
 	private readonly entries = new Map<string, ClineTaskSessionEntry>();
 	private readonly hydratedMessagesByTaskId = new Map<string, ClineTaskMessage[]>();
 	private readonly summaryListeners = new Set<(summary: RuntimeTaskSessionSummary) => void>();
 	private readonly messageListeners = new Set<(taskId: string, message: ClineTaskMessage) => void>();
+	private readonly onDiscard: InMemoryClineMessageRepositoryOptions["onDiscard"];
+
+	constructor(options: InMemoryClineMessageRepositoryOptions = {}) {
+		this.onDiscard = options.onDiscard;
+	}
 
 	onSummary(listener: (summary: RuntimeTaskSessionSummary) => void): () => void {
 		this.summaryListeners.add(listener);
@@ -118,7 +128,13 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 	emitSummary(summary: RuntimeTaskSessionSummary): void {
 		const entry = this.entries.get(summary.taskId);
 		if (entry && summary.state !== "running" && entry.messages.length > MAX_RETAINED_ENTRY_MESSAGES) {
-			entry.messages.splice(0, entry.messages.length - MAX_RETAINED_ENTRY_MESSAGES);
+			const discarded = entry.messages.splice(0, entry.messages.length - MAX_RETAINED_ENTRY_MESSAGES);
+			if (discarded.length > 0) {
+				this.onDiscard?.(
+					summary.taskId,
+					discarded.map((message) => cloneMessage(message)),
+				);
+			}
 		}
 		const snapshot = cloneSummary(summary);
 		for (const listener of this.summaryListeners) {
@@ -175,8 +191,10 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 	}
 }
 
-export function createInMemoryClineMessageRepository(): ClineMessageRepository {
-	return new InMemoryClineMessageRepository();
+export function createInMemoryClineMessageRepository(
+	options: InMemoryClineMessageRepositoryOptions = {},
+): ClineMessageRepository {
+	return new InMemoryClineMessageRepository(options);
 }
 
 export function createTaskEntryFromPersistedSession(

@@ -1277,6 +1277,68 @@ export const runtimeGitRefsResponseSchema = z.object({
 });
 export type RuntimeGitRefsResponse = z.infer<typeof runtimeGitRefsResponseSchema>;
 
+export const runtimeProjectMemorySettingsSchema = z.object({
+	enabled: z.boolean(),
+	consolidationEnabled: z.boolean(),
+	compactionEnabled: z.boolean(),
+	maxBytes: z.number().int().positive(),
+	creationPrompt: z.string(),
+	compactionPrompt: z.string(),
+});
+export type RuntimeProjectMemorySettings = z.infer<typeof runtimeProjectMemorySettingsSchema>;
+
+export const runtimeProjectMemorySizeSchema = z.object({
+	bytes: z.number().int().nonnegative(),
+	approxTokens: z.number().int().nonnegative(),
+	files: z.number().int().nonnegative(),
+	updatedAt: z.number().nullable(),
+});
+export type RuntimeProjectMemorySize = z.infer<typeof runtimeProjectMemorySizeSchema>;
+
+export const runtimeProjectMemoryJobStateSchema = z.object({
+	running: z.boolean(),
+	lastError: z.string().nullable(),
+});
+export type RuntimeProjectMemoryJobState = z.infer<typeof runtimeProjectMemoryJobStateSchema>;
+
+export const runtimeProjectMemoryResponseSchema = z.object({
+	workspaceId: z.string(),
+	path: z.string(),
+	exists: z.boolean(),
+	content: z.string(),
+	size: runtimeProjectMemorySizeSchema,
+	settings: runtimeProjectMemorySettingsSchema,
+	job: runtimeProjectMemoryJobStateSchema,
+});
+export type RuntimeProjectMemoryResponse = z.infer<typeof runtimeProjectMemoryResponseSchema>;
+
+export const runtimeProjectMemorySaveRequestSchema = z.object({
+	content: z.string(),
+});
+export type RuntimeProjectMemorySaveRequest = z.infer<typeof runtimeProjectMemorySaveRequestSchema>;
+
+export const runtimeProjectMemoryAppendRequestSchema = z.object({
+	text: z.string().min(1),
+});
+export type RuntimeProjectMemoryAppendRequest = z.infer<typeof runtimeProjectMemoryAppendRequestSchema>;
+
+export const runtimeProjectMemorySettingsSaveRequestSchema = z.object({
+	enabled: z.boolean().optional(),
+	consolidationEnabled: z.boolean().optional(),
+	compactionEnabled: z.boolean().optional(),
+	maxBytes: z.number().int().positive().optional(),
+	creationPrompt: z.string().optional(),
+	compactionPrompt: z.string().optional(),
+});
+export type RuntimeProjectMemorySettingsSaveRequest = z.infer<typeof runtimeProjectMemorySettingsSaveRequestSchema>;
+
+export const runtimeProjectMemoryJobResponseSchema = z.object({
+	ok: z.boolean(),
+	processed: z.number().int().nonnegative(),
+	error: z.string().optional(),
+});
+export type RuntimeProjectMemoryJobResponse = z.infer<typeof runtimeProjectMemoryJobResponseSchema>;
+
 export const runtimeHookEventSchema = z.enum(["to_review", "to_in_progress", "activity"]);
 export type RuntimeHookEvent = z.infer<typeof runtimeHookEventSchema>;
 

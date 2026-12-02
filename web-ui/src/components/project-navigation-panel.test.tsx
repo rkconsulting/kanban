@@ -211,6 +211,33 @@ describe("ProjectNavigationPanel width persistence", () => {
 		expect(container.textContent).not.toContain("Report issue");
 	});
 
+	it("dismisses the beta notice and persists the dismissal", () => {
+		renderPanel();
+		expect(container.textContent).toContain("Kanban is in beta.");
+
+		const dismissButton = container.querySelector('[aria-label="Dismiss beta notice"]') as HTMLButtonElement;
+		expect(dismissButton).not.toBeNull();
+		act(() => {
+			dismissButton.click();
+		});
+
+		expect(container.textContent).not.toContain("Kanban is in beta.");
+		expect(localStorage.getItem(LocalStorageKey.BetaNoticeDismissed)).toBe("true");
+	});
+
+	it("dismisses the keyboard shortcuts card and persists the dismissal", () => {
+		renderPanel();
+
+		const dismissButton = container.querySelector('[aria-label="Dismiss keyboard shortcuts"]') as HTMLButtonElement;
+		expect(dismissButton).not.toBeNull();
+		act(() => {
+			dismissButton.click();
+		});
+
+		expect(container.querySelector('[aria-label="Dismiss keyboard shortcuts"]')).toBeNull();
+		expect(localStorage.getItem(LocalStorageKey.ShortcutsCardDismissed)).toBe("true");
+	});
+
 	it("persists terminal tips dismissal", () => {
 		renderPanel({
 			activeSection: "agent",

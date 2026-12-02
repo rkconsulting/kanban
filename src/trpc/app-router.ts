@@ -58,6 +58,10 @@ import type {
 	RuntimeProjectAddRequest,
 	RuntimeProjectAddResponse,
 	RuntimeProjectDirectoryPickerResponse,
+	RuntimeProjectMemoryJobResponse,
+	RuntimeProjectMemoryResponse,
+	RuntimeProjectMemorySaveRequest,
+	RuntimeProjectMemorySettingsSaveRequest,
 	RuntimeProjectRemoveRequest,
 	RuntimeProjectRemoveResponse,
 	RuntimeProjectsResponse,
@@ -149,6 +153,11 @@ import {
 	runtimeProjectAddRequestSchema,
 	runtimeProjectAddResponseSchema,
 	runtimeProjectDirectoryPickerResponseSchema,
+	runtimeProjectMemoryAppendRequestSchema,
+	runtimeProjectMemoryJobResponseSchema,
+	runtimeProjectMemoryResponseSchema,
+	runtimeProjectMemorySaveRequestSchema,
+	runtimeProjectMemorySettingsSaveRequestSchema,
 	runtimeProjectRemoveRequestSchema,
 	runtimeProjectRemoveResponseSchema,
 	runtimeProjectsResponseSchema,
@@ -369,6 +378,20 @@ export interface RuntimeTrpcContext {
 	};
 	hooksApi: {
 		ingest: (input: RuntimeHookIngestRequest) => Promise<RuntimeHookIngestResponse>;
+	};
+	memoryApi: {
+		getProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryResponse>;
+		saveProjectMemory: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeProjectMemorySaveRequest,
+		) => Promise<RuntimeProjectMemoryResponse>;
+		appendProjectMemory: (scope: RuntimeTrpcWorkspaceScope, text: string) => Promise<RuntimeProjectMemoryResponse>;
+		saveProjectMemorySettings: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeProjectMemorySettingsSaveRequest,
+		) => Promise<RuntimeProjectMemoryResponse>;
+		consolidateProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryJobResponse>;
+		compactProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryJobResponse>;
 	};
 }
 
@@ -723,6 +746,35 @@ export const runtimeAppRouter = t.router({
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.hooksApi.ingest(input);
 			}),
+	}),
+	memory: t.router({
+		get: workspaceProcedure.output(runtimeProjectMemoryResponseSchema).query(async ({ ctx }) => {
+			return await ctx.memoryApi.getProjectMemory(ctx.workspaceScope);
+		}),
+		save: workspaceProcedure
+			.input(runtimeProjectMemorySaveRequestSchema)
+			.output(runtimeProjectMemoryResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.memoryApi.saveProjectMemory(ctx.workspaceScope, input);
+			}),
+		append: workspaceProcedure
+			.input(runtimeProjectMemoryAppendRequestSchema)
+			.output(runtimeProjectMemoryResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.memoryApi.appendProjectMemory(ctx.workspaceScope, input.text);
+			}),
+		saveSettings: workspaceProcedure
+			.input(runtimeProjectMemorySettingsSaveRequestSchema)
+			.output(runtimeProjectMemoryResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.memoryApi.saveProjectMemorySettings(ctx.workspaceScope, input);
+			}),
+		consolidate: workspaceProcedure.output(runtimeProjectMemoryJobResponseSchema).mutation(async ({ ctx }) => {
+			return await ctx.memoryApi.consolidateProjectMemory(ctx.workspaceScope);
+		}),
+		compact: workspaceProcedure.output(runtimeProjectMemoryJobResponseSchema).mutation(async ({ ctx }) => {
+			return await ctx.memoryApi.compactProjectMemory(ctx.workspaceScope);
+		}),
 	}),
 });
 

@@ -10,6 +10,7 @@ import type {
 	RuntimeTaskTurnCheckpoint,
 } from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
+import { resolveProjectMemoryInjection } from "../memory/project-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
@@ -77,6 +78,8 @@ export interface StartClineTaskSessionRequest {
 	baseUrl?: string | null;
 	reasoningEffort?: RuntimeClineReasoningEffort | null;
 	systemPrompt?: string | null;
+	/** Canonical main repo root (not the task worktree) for repo-local project memory. */
+	workspacePath?: string;
 	/** Proactive context compaction config forwarded to the SDK session. */
 	compaction?: KanbanClineCompactionConfig;
 }
@@ -422,6 +425,10 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				const appendedSystemPrompt = resolveHomeAgentAppendSystemPrompt(request.taskId);
 				if (appendedSystemPrompt) {
 					systemPrompt = `${systemPrompt}\n\n${appendedSystemPrompt}`;
+				}
+				const projectMemoryPrompt = await resolveProjectMemoryInjection({ repoPath: request.workspacePath });
+				if (projectMemoryPrompt) {
+					systemPrompt = `${systemPrompt}\n\n${projectMemoryPrompt}`;
 				}
 
 				const startResult = await this.sessionRuntime.startTaskSession({

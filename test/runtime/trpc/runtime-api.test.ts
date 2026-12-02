@@ -1595,6 +1595,7 @@ describe("createRuntimeApi startTaskSession", () => {
 		expect(clineTaskSessionService.startTaskSession).toHaveBeenCalledWith({
 			taskId: "__home_agent__:workspace-1:cline",
 			cwd: "/tmp/repo",
+			workspacePath: "/tmp/repo",
 			prompt: "",
 			resumeFromPersistence: true,
 			providerId: "openrouter",

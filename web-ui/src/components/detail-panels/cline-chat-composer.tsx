@@ -21,6 +21,7 @@ import {
 	detectActiveClineComposerToken,
 } from "@/components/detail-panels/cline-chat-composer-completion";
 import { ClineChatModelSelector } from "@/components/detail-panels/cline-chat-model-selector";
+import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 import { type InlineCompletionItem, InlineCompletionPicker } from "@/components/inline-completion-picker";
 import type { SearchSelectOption } from "@/components/search-select-dropdown";
 import { collectImageFilesFromDataTransfer, extractImagesFromDataTransfer } from "@/components/task-image-input-utils";
@@ -70,6 +71,8 @@ export function ClineChatComposer({
 	warningMessage = null,
 	attachmentWarningMessage = null,
 	workspaceId = null,
+	contextTokens = null,
+	contextWindowTokens = null,
 }: {
 	taskId: string;
 	draft: string;
@@ -100,6 +103,8 @@ export function ClineChatComposer({
 	warningMessage?: string | null;
 	attachmentWarningMessage?: string | null;
 	workspaceId?: string | null;
+	contextTokens?: number | null;
+	contextWindowTokens?: number | null;
 }): ReactElement {
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const mentionSearchRequestIdRef = useRef(0);
@@ -508,6 +513,11 @@ export function ClineChatComposer({
 						isModelSaving={isModelSaving}
 					/>
 				</div>
+				<ClineContextUsageMeter
+					className="ml-1"
+					contextTokens={contextTokens}
+					contextWindowTokens={contextWindowTokens}
+				/>
 				<div className="ml-auto flex shrink-0 items-center gap-2">
 					{showModeToggle ? (
 						<Tooltip

@@ -36,11 +36,13 @@ export function ClineContextUsageMeter({
 	contextTokens,
 	contextWindowTokens,
 	className,
-}: ClineContextUsageMeterProps): React.ReactElement | null {
-	if (typeof contextTokens !== "number" || !Number.isFinite(contextTokens) || contextTokens < 0) {
-		return null;
-	}
-	const usedTokens = Math.floor(contextTokens);
+}: ClineContextUsageMeterProps): React.ReactElement {
+	// Before the first usage event there is no token count yet; start at 0 rather than
+	// hiding the meter, which made it appear to pop in after the first response.
+	const usedTokens =
+		typeof contextTokens === "number" && Number.isFinite(contextTokens) && contextTokens > 0
+			? Math.floor(contextTokens)
+			: 0;
 	const windowTokens =
 		typeof contextWindowTokens === "number" && Number.isFinite(contextWindowTokens) && contextWindowTokens > 0
 			? Math.floor(contextWindowTokens)
@@ -48,40 +50,43 @@ export function ClineContextUsageMeter({
 
 	if (windowTokens === null) {
 		return (
-			<div className={cn("flex items-center gap-1.5 text-xs text-text-tertiary", className)}>
-				<span>Context: {formatTokenCount(usedTokens)} tokens</span>
-			</div>
+			<span className={cn("shrink-0 whitespace-nowrap text-[11px] text-text-tertiary", className)}>
+				{formatTokenCount(usedTokens)} tokens
+			</span>
 		);
 	}
 
 	const rawUtilization = usedTokens / windowTokens;
 	const utilization = Math.min(1, Math.max(0, rawUtilization));
-	const percentLabel = `${Math.round(utilization * 100)}%`;
+	const percent = Math.round(utilization * 100);
 	const isOverCapacity = rawUtilization >= 1;
 
 	return (
 		<div
-			className={cn("flex items-center gap-2 text-xs text-text-tertiary", className)}
-			title={`${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} context tokens used`}
+			className={cn(
+				"flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-text-tertiary",
+				className,
+			)}
+			title={`${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} context tokens used (${percent}%)`}
 		>
 			<div
 				role="progressbar"
 				aria-label="Context window usage"
 				aria-valuemin={0}
 				aria-valuemax={100}
-				aria-valuenow={Math.round(utilization * 100)}
-				className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-surface-4"
+				aria-valuenow={percent}
+				className="h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-surface-4"
 			>
 				<div
 					className={cn(
 						"h-full rounded-full transition-[width] duration-300",
 						getUtilizationBarClassName(utilization),
 					)}
-					style={{ width: `${Math.max(utilization * 100, utilization > 0 ? 4 : 0)}%` }}
+					style={{ width: `${Math.max(utilization * 100, utilization > 0 ? 6 : 0)}%` }}
 				/>
 			</div>
 			<span className={cn("tabular-nums", isOverCapacity && "text-status-red")}>
-				{formatTokenCount(usedTokens)} / {formatTokenCount(windowTokens)} ({percentLabel})
+				{formatTokenCount(usedTokens)}/{formatTokenCount(windowTokens)}
 			</span>
 		</div>
 	);
