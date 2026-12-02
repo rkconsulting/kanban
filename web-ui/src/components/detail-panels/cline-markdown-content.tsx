@@ -77,6 +77,17 @@ function toCodeString(children: ReactNode): string {
 	return value.endsWith("\n") ? value.slice(0, -1) : value;
 }
 
+// Preserve GFM column alignment (`:---:`/`---:`) while defaulting to left-aligned cells.
+function tableCellAlignmentClass(align: string | undefined): string {
+	if (align === "center") {
+		return "text-center";
+	}
+	if (align === "right") {
+		return "text-right";
+	}
+	return "text-left";
+}
+
 const markdownComponents: Components = {
 	h1: ({ className, ...props }) => (
 		<h1 className={cn("mt-3 text-base font-semibold text-text-primary", className)} {...props} />
@@ -109,6 +120,34 @@ const markdownComponents: Components = {
 		/>
 	),
 	hr: ({ className, ...props }) => <hr className={cn("border-border", className)} {...props} />,
+	table: ({ className, children, ...props }) => (
+		<div className="max-w-full overflow-x-auto">
+			<table className={cn("w-full border-collapse text-sm", className)} {...props}>
+				{children}
+			</table>
+		</div>
+	),
+	thead: ({ className, ...props }) => <thead className={cn("bg-surface-1", className)} {...props} />,
+	th: ({ className, align, ...props }) => (
+		<th
+			className={cn(
+				"border border-border px-2 py-1 align-top font-semibold text-text-primary",
+				tableCellAlignmentClass(align),
+				className,
+			)}
+			{...props}
+		/>
+	),
+	td: ({ className, align, ...props }) => (
+		<td
+			className={cn(
+				"border border-border px-2 py-1 align-top text-text-primary",
+				tableCellAlignmentClass(align),
+				className,
+			)}
+			{...props}
+		/>
+	),
 	code: ({ className, children, ...props }) => {
 		const code = toCodeString(children);
 		const isInline = !className || !className.includes("language-");

@@ -62,7 +62,7 @@ function VirtualizedMessageList({ messages, footer }: ClineChatMessageListProps)
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 			<Virtuoso
 				style={{ height: "100%" }}
-				className="px-2 py-3"
+				className="overflow-x-hidden px-2 py-3"
 				data={messages}
 				computeItemKey={(_, message) => message.id}
 				followOutput="smooth"
