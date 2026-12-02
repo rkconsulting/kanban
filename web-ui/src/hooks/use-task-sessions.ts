@@ -223,6 +223,7 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 					taskId,
 					text,
 					appendNewline,
+					...(options?.origin ? { origin: options.origin } : {}),
 				});
 				if (!payload.ok) {
 					const errorMessage = payload.error || "Task session input failed.";

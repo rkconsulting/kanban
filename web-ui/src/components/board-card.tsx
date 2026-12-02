@@ -19,8 +19,10 @@ import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { useTaskWorkspaceSnapshotValue } from "@/stores/workspace-metadata-store";
 import type { BoardCard as BoardCardModel, BoardColumnId } from "@/types";
 import { getTaskAutoReviewCancelButtonLabel } from "@/types";
+import { formatCostUsd, formatCostUsdDetailed } from "@/utils/format-usage";
 import { formatPathForDisplay } from "@/utils/path-display";
 import { useMeasure } from "@/utils/react-use";
+import { resolveTaskCost } from "@/utils/task-cost";
 import {
 	clampTextWithInlineSuffix,
 	getTaskPromptDescription,
@@ -452,6 +454,22 @@ export const BoardCard = memo(function BoardCard({
 		: null;
 	const showReviewGitActions = columnId === "review" && (reviewWorkspaceSnapshot?.changedFiles ?? 0) > 0;
 	const isAnyGitActionLoading = isCommitLoading || isOpenPrLoading;
+	// Task total = what the provider charged for the agent session plus Kanban's own auxiliary
+	// spend (auto-continue judgements), tallied the way Cline reports a task. `null` when nothing
+	// is priced, so an unpriced task never renders a confident `$0.00`.
+	const autoContinueCount = sessionSummary?.autoContinueCount ?? 0;
+	const taskCost = resolveTaskCost({
+		agentCostUsd: sessionSummary?.usage?.totalCostUsd ?? null,
+		auxiliaryCostUsd: sessionSummary?.autoContinueCostUsd ?? null,
+	});
+	const taskTotalCostLabel = formatCostUsd(taskCost.totalCostUsd);
+	const taskCostTooltip = [
+		`Agent: ${formatCostUsdDetailed(taskCost.agentCostUsd)}`,
+		taskCost.auxiliaryCostUsd
+			? `Auto-continue: ${formatCostUsdDetailed(taskCost.auxiliaryCostUsd)}`
+			: "Auto-continue: none",
+		`Task total: ${formatCostUsdDetailed(taskCost.totalCostUsd)}`,
+	].join("\n");
 	const cancelAutomaticActionLabel =
 		!isTrashCard && card.autoReviewEnabled ? getTaskAutoReviewCancelButtonLabel(card.autoReviewMode) : null;
 	const agentOverrideLabel = useMemo(
@@ -747,6 +765,27 @@ export const BoardCard = memo(function BoardCard({
 										<Bot size={12} className="shrink-0" />
 										<span className="truncate">{taskAgentSettingsLabel}</span>
 									</span>
+								</div>
+							) : null}
+							{autoContinueCount || taskTotalCostLabel ? (
+								<div className="mt-1 flex flex-wrap items-center gap-1">
+									{autoContinueCount ? (
+										<span
+											title="Kanban nudged this task automatically after the agent stopped mid-task."
+											className="inline-flex items-center gap-1 rounded-md border border-status-orange/30 bg-status-orange/10 px-1.5 py-0.5 text-xs text-status-orange"
+										>
+											<RotateCcw size={12} className="shrink-0" />
+											<span>Auto-continue ×{autoContinueCount}</span>
+										</span>
+									) : null}
+									{taskTotalCostLabel ? (
+										<span
+											title={taskCostTooltip}
+											className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-1 px-1.5 py-0.5 text-xs text-text-secondary"
+										>
+											<span className="tabular-nums">{taskTotalCostLabel}</span>
+										</span>
+									) : null}
 								</div>
 							) : null}
 							{sessionActivity ? (

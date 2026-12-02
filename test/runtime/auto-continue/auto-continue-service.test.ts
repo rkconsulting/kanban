@@ -1,0 +1,159 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { AutoContinueJudge } from "../../../src/auto-continue/auto-continue-judge";
+import {
+	type EvaluateAutoContinueRequest,
+	evaluateAutoContinue,
+} from "../../../src/auto-continue/auto-continue-service";
+import type { RuntimeTaskSessionSummary } from "../../../src/core/api-contract";
+
+const REQUEST: EvaluateAutoContinueRequest = {
+	taskId: "task-1",
+	taskTitle: "Startup freeze",
+	taskPrompt: "Fix the startup freeze.",
+	finalMessage: "All wired up.\n\nKANBAN_STATUS: partial",
+	nudgesUsed: 0,
+	planMode: false,
+	cancelled: false,
+};
+
+function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): RuntimeTaskSessionSummary {
+	return {
+		taskId: "task-1",
+		state: "idle",
+		agentId: "cline",
+		workspacePath: "/tmp/worktree",
+		pid: null,
+		startedAt: 1,
+		updatedAt: 2,
+		lastOutputAt: null,
+		reviewReason: null,
+		exitCode: null,
+		lastHookAt: null,
+		latestHookActivity: null,
+		latestTurnCheckpoint: { turn: 2, ref: "refs/kanban/turn-2", commit: "commit-2", createdAt: 2 },
+		previousTurnCheckpoint: { turn: 1, ref: "refs/kanban/turn-1", commit: "commit-1", createdAt: 1 },
+		...overrides,
+	};
+}
+
+function judgeStub(shouldContinue: boolean, costUsd: number | null = 0.00002): AutoContinueJudge {
+	return { judge: vi.fn(async () => ({ shouldContinue, reason: "judged", costUsd })) };
+}
+
+describe("evaluateAutoContinue", () => {
+	it("stops on the tier-0 gates without calling the judge", async () => {
+		const judge = judgeStub(true);
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary(),
+			enabled: false,
+			nudgeBudget: 3,
+			judge,
+		});
+
+		expect(result).toEqual({ action: "stop", reason: "disabled", source: "heuristic" });
+		expect(judge.judge).not.toHaveBeenCalled();
+	});
+
+	it("stops when the user cancelled before judging", async () => {
+		const judge = judgeStub(true);
+		const result = await evaluateAutoContinue({
+			request: { ...REQUEST, cancelled: true },
+			summary: createSummary(),
+			enabled: true,
+			nudgeBudget: 3,
+			judge,
+		});
+
+		expect(result).toMatchObject({ action: "stop", reason: "cancelled", source: "heuristic" });
+		expect(judge.judge).not.toHaveBeenCalled();
+	});
+
+	it("stops the nudge when the judge is unconvinced", async () => {
+		const judge = judgeStub(false);
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary(),
+			enabled: true,
+			nudgeBudget: 3,
+			judge,
+		});
+
+		expect(result).toEqual({ action: "stop", reason: "judged", source: "judge", costUsd: 0.00002 });
+	});
+
+	it("nudges when tier 0 and the judge both agree", async () => {
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary(),
+			enabled: true,
+			nudgeBudget: 3,
+			judge: judgeStub(true, 0.0001),
+		});
+
+		expect(result.action).toBe("continue");
+		expect(result.source).toBe("judge");
+		expect(result.attempt).toBe(1);
+		expect(result.prompt).toContain("Kanban auto-continue 1/3");
+		expect(result.costUsd).toBe(0.0001);
+	});
+
+	it("still nudges on tier 0 alone when no judge is configured", async () => {
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary(),
+			enabled: true,
+			nudgeBudget: 3,
+			judge: null,
+		});
+
+		expect(result.action).toBe("continue");
+		expect(result.source).toBe("heuristic");
+		expect(result.costUsd).toBeNull();
+	});
+
+	it("fails closed when the judge throws", async () => {
+		const judge: AutoContinueJudge = {
+			judge: vi.fn(async () => {
+				throw new Error("Insufficient credits");
+			}),
+		};
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary(),
+			enabled: true,
+			nudgeBudget: 3,
+			judge,
+		});
+
+		expect(result.action).toBe("stop");
+		expect(result.reason).toContain("judge_failed");
+	});
+
+	it("treats a missing session summary as an idle session", async () => {
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: null,
+			enabled: true,
+			nudgeBudget: 3,
+			judge: judgeStub(true),
+		});
+
+		expect(result.action).toBe("continue");
+	});
+
+	it("does not judge a turn that is still running", async () => {
+		const judge = judgeStub(true);
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary({ state: "running" }),
+			enabled: true,
+			nudgeBudget: 3,
+			judge,
+		});
+
+		expect(result).toMatchObject({ action: "stop", reason: "session_not_idle", source: "heuristic" });
+		expect(judge.judge).not.toHaveBeenCalled();
+	});
+});

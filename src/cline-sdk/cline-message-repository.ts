@@ -39,6 +39,8 @@ export interface ClineMessageRepository {
 	emitSummary(summary: RuntimeTaskSessionSummary): void;
 	emitMessage(taskId: string, message: ClineTaskMessage): void;
 	applyTurnCheckpoint(taskId: string, checkpoint: RuntimeTaskTurnCheckpoint): RuntimeTaskSessionSummary | null;
+	/** Records one automatic nudge and its judged cost against the task summary. */
+	recordAutoContinue(taskId: string, costUsd: number): RuntimeTaskSessionSummary | null;
 	dispose(): void;
 }
 
@@ -180,6 +182,17 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 		return updateSummary(entry, {
 			latestTurnCheckpoint: checkpoint,
 			previousTurnCheckpoint: entry.summary.latestTurnCheckpoint ?? null,
+		});
+	}
+
+	recordAutoContinue(taskId: string, costUsd: number): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		return updateSummary(entry, {
+			autoContinueCount: (entry.summary.autoContinueCount ?? 0) + 1,
+			autoContinueCostUsd: (entry.summary.autoContinueCostUsd ?? 0) + Math.max(0, costUsd),
 		});
 	}
 

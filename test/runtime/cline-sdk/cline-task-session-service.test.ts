@@ -1068,6 +1068,46 @@ describe("InMemoryClineTaskSessionService", () => {
 		expect(service.listMessages("task-1").map((message) => message.content)).toEqual(["Initial prompt", "Continue"]);
 	});
 
+	it("records an auto-continue nudge as a system note instead of a user message", async () => {
+		const { service } = createTrackedService();
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Initial prompt",
+		});
+
+		await service.sendTaskSessionInput(
+			"task-1",
+			"Kanban auto-continue 1/3: your last message reported partial",
+			undefined,
+			undefined,
+			"auto_continue",
+		);
+
+		const messages = service.listMessages("task-1");
+		expect(messages.map((message) => message.role)).toEqual(["user", "system"]);
+		expect(messages.at(-1)?.content).toContain("Auto-continue");
+		expect(messages.some((message) => message.content.includes("auto-continue 1/3"))).toBe(false);
+	});
+
+	it("records auto-continue nudges and their judged cost on the summary", async () => {
+		const { service } = createTrackedService();
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Initial prompt",
+		});
+
+		expect(service.getSummary("task-1")?.autoContinueCount).toBe(0);
+		service.recordAutoContinue("task-1", 0.0021);
+		service.recordAutoContinue("task-1", 0.0009);
+
+		const summary = service.getSummary("task-1");
+		expect(summary?.autoContinueCount).toBe(2);
+		expect(summary?.autoContinueCostUsd).toBeCloseTo(0.003, 6);
+		expect(service.recordAutoContinue("missing-task", 0.5)).toBeNull();
+	});
+
 	it("rebinds a persisted session after restart and resumes chat on the next message", async () => {
 		const { service, runtime } = createTrackedService();
 		runtime.readPersistedTaskSessionMock.mockResolvedValue({

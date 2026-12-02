@@ -314,6 +314,14 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	contextWindowTokens: z.number().int().positive().nullable().optional(),
 	/** Cumulative token and cost totals for the session; from SDK usage events. */
 	usage: runtimeTaskSessionUsageSchema.nullable().optional(),
+	/**
+	 * Automatic nudges Kanban has sent for this task. Lives on the summary (not the card) because
+	 * every surface — composer, detail view, board card — already receives the summary, and the
+	 * runtime is what records a nudge. Optional so previously persisted summaries stay valid.
+	 */
+	autoContinueCount: z.number().int().nonnegative().optional(),
+	/** What those nudges cost, summed into the task's total spend alongside `usage.totalCostUsd`. */
+	autoContinueCostUsd: z.number().nonnegative().nullable().optional(),
 	latestTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 	previousTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 });
@@ -1009,6 +1017,51 @@ export const runtimeConfigSaveRequestSchema = z.object({
 });
 export type RuntimeConfigSaveRequest = z.infer<typeof runtimeConfigSaveRequestSchema>;
 
+/**
+ * Auto-continue settings as the browser sees them. The OpenRouter key is never sent back —
+ * only whether one is configured, so the field can render as "already set".
+ */
+export const runtimeAutoContinueSettingsSchema = z.object({
+	enabled: z.boolean(),
+	openRouterApiKeyConfigured: z.boolean(),
+	model: z.string(),
+	finishedThreshold: z.number(),
+	nudgeBudget: z.number().int(),
+});
+export type RuntimeAutoContinueSettings = z.infer<typeof runtimeAutoContinueSettingsSchema>;
+
+export const runtimeAutoContinueSettingsSaveRequestSchema = z.object({
+	enabled: z.boolean().optional(),
+	openRouterApiKey: z.string().nullable().optional(),
+	model: z.string().optional(),
+	finishedThreshold: z.number().min(0).max(1).optional(),
+	nudgeBudget: z.number().int().min(1).optional(),
+});
+export type RuntimeAutoContinueSettingsSaveRequest = z.infer<typeof runtimeAutoContinueSettingsSaveRequestSchema>;
+
+export const runtimeAutoContinueEvaluateRequestSchema = z.object({
+	taskId: z.string(),
+	taskTitle: z.string(),
+	taskPrompt: z.string(),
+	finalMessage: z.string().nullable(),
+	nudgesUsed: z.number().int().min(0),
+	planMode: z.boolean(),
+	cancelled: z.boolean(),
+});
+export type RuntimeAutoContinueEvaluateRequest = z.infer<typeof runtimeAutoContinueEvaluateRequestSchema>;
+
+export const runtimeAutoContinueEvaluateResponseSchema = z.object({
+	ok: z.boolean(),
+	action: z.enum(["continue", "stop"]).nullable(),
+	reason: z.string().nullable(),
+	source: z.enum(["heuristic", "judge"]).nullable(),
+	prompt: z.string().nullable(),
+	attempt: z.number().int().nullable(),
+	costUsd: z.number().nullable(),
+	error: z.string().nullable(),
+});
+export type RuntimeAutoContinueEvaluateResponse = z.infer<typeof runtimeAutoContinueEvaluateResponseSchema>;
+
 export const runtimeTaskSessionStartRequestSchema = z.object({
 	taskId: z.string(),
 	prompt: z.string(),
@@ -1045,10 +1098,18 @@ export const runtimeTaskSessionStopResponseSchema = z.object({
 });
 export type RuntimeTaskSessionStopResponse = z.infer<typeof runtimeTaskSessionStopResponseSchema>;
 
+/**
+ * Who authored a turn sent into a session. `auto_continue` turns come from Kanban's own nudge, so
+ * the transcript shows an automatic note instead of pretending the user typed it.
+ */
+export const runtimeTaskSessionInputOriginSchema = z.enum(["user", "auto_continue"]);
+export type RuntimeTaskSessionInputOrigin = z.infer<typeof runtimeTaskSessionInputOriginSchema>;
+
 export const runtimeTaskSessionInputRequestSchema = z.object({
 	taskId: z.string(),
 	text: z.string(),
 	appendNewline: z.boolean().optional(),
+	origin: runtimeTaskSessionInputOriginSchema.optional(),
 });
 export type RuntimeTaskSessionInputRequest = z.infer<typeof runtimeTaskSessionInputRequestSchema>;
 

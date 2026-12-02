@@ -1,0 +1,111 @@
+// Joins tier 0 (free heuristics) and tier 1 (the Jev decision) into one answer for a finished turn.
+//
+// Tier 0 always runs first and always runs alone when it says stop: the judge is only asked about
+// the ambiguous `partial` turns that survived every gate. The judge may downgrade a `continue` into
+// a `stop`, never the reverse.
+
+import type { RuntimeTaskSessionSummary } from "../core/api-contract";
+import type { AutoContinueJudge } from "./auto-continue-judge";
+import { type AutoContinueDecision, decideAutoContinue } from "./decide-auto-continue";
+
+export interface EvaluateAutoContinueRequest {
+	taskId: string;
+	taskTitle: string;
+	taskPrompt: string;
+	/** Final assistant message of the turn that just finished. */
+	finalMessage: string | null;
+	/** Nudges already spent on this task. */
+	nudgesUsed: number;
+	planMode: boolean;
+	/** True when the user stopped the session or a newer turn superseded this one. */
+	cancelled: boolean;
+}
+
+export type AutoContinueDecisionSource = "heuristic" | "judge";
+
+export interface EvaluateAutoContinueResult {
+	action: "continue" | "stop";
+	reason: string;
+	source: AutoContinueDecisionSource;
+	/** Prompt to send into the session; only present when `action` is `continue`. */
+	prompt?: string;
+	/** 1-based attempt number; only present when `action` is `continue`. */
+	attempt?: number;
+	/** USD spent on the decision call, when the judge ran and the provider reported a price. */
+	costUsd?: number | null;
+}
+
+export interface EvaluateAutoContinueInput {
+	request: EvaluateAutoContinueRequest;
+	summary: RuntimeTaskSessionSummary | null;
+	enabled: boolean;
+	nudgeBudget: number;
+	/** Absent when no API key is configured: tier 0 still decides, tier 1 is skipped. */
+	judge?: AutoContinueJudge | null;
+}
+
+function toStop(reason: string, source: AutoContinueDecisionSource): EvaluateAutoContinueResult {
+	return { action: "stop", reason, source };
+}
+
+export async function evaluateAutoContinue(input: EvaluateAutoContinueInput): Promise<EvaluateAutoContinueResult> {
+	const tierZero: AutoContinueDecision = decideAutoContinue({
+		enabled: input.enabled,
+		// Every task session the runtime launches belongs to Kanban; a hand-typed session in a
+		// task terminal shows up as an interrupted/idle summary without our provenance.
+		provenance: "kanban",
+		cancelled: input.request.cancelled,
+		planMode: input.request.planMode,
+		sessionState: input.summary?.state ?? "idle",
+		finalMessage: input.request.finalMessage,
+		latestTurnCheckpoint: input.summary?.latestTurnCheckpoint ?? null,
+		previousTurnCheckpoint: input.summary?.previousTurnCheckpoint ?? null,
+		nudgesUsed: input.request.nudgesUsed,
+		nudgeBudget: input.nudgeBudget,
+	});
+
+	if (tierZero.action === "stop") {
+		return toStop(tierZero.reason, "heuristic");
+	}
+
+	const judge = input.judge ?? null;
+	if (!judge) {
+		return {
+			action: "continue",
+			reason: `${tierZero.reason} (no judge configured)`,
+			source: "heuristic",
+			prompt: tierZero.prompt,
+			attempt: tierZero.attempt,
+			costUsd: null,
+		};
+	}
+
+	let judgement: Awaited<ReturnType<AutoContinueJudge["judge"]>>;
+	try {
+		judgement = await judge.judge({
+			taskId: input.request.taskId,
+			taskTitle: input.request.taskTitle,
+			taskPrompt: input.request.taskPrompt,
+			finalMessage: input.request.finalMessage ?? "",
+			attempt: tierZero.attempt,
+			nudgeBudget: input.nudgeBudget,
+		});
+	} catch (error) {
+		// A judge failure is not a reason to nudge: fail closed.
+		const message = error instanceof Error ? error.message : String(error);
+		return toStop(`judge_failed: ${message}`, "judge");
+	}
+
+	if (!judgement.shouldContinue) {
+		return { action: "stop", reason: judgement.reason, source: "judge", costUsd: judgement.costUsd ?? null };
+	}
+
+	return {
+		action: "continue",
+		reason: judgement.reason,
+		source: "judge",
+		prompt: tierZero.prompt,
+		attempt: tierZero.attempt,
+		costUsd: judgement.costUsd ?? null,
+	};
+}

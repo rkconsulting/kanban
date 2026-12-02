@@ -6,6 +6,10 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type {
+	RuntimeAutoContinueEvaluateRequest,
+	RuntimeAutoContinueEvaluateResponse,
+	RuntimeAutoContinueSettings,
+	RuntimeAutoContinueSettingsSaveRequest,
 	RuntimeClineAccountBalanceResponse,
 	RuntimeClineAccountOrganizationsResponse,
 	RuntimeClineAccountProfileResponse,
@@ -101,6 +105,10 @@ import type {
 	RuntimeWorktreeEnsureResponse,
 } from "../core/api-contract";
 import {
+	runtimeAutoContinueEvaluateRequestSchema,
+	runtimeAutoContinueEvaluateResponseSchema,
+	runtimeAutoContinueSettingsSaveRequestSchema,
+	runtimeAutoContinueSettingsSchema,
 	runtimeClineAccountBalanceResponseSchema,
 	runtimeClineAccountOrganizationsResponseSchema,
 	runtimeClineAccountProfileResponseSchema,
@@ -211,6 +219,15 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeConfigSaveRequest,
 		) => Promise<RuntimeConfigResponse>;
+		getAutoContinueSettings: () => Promise<RuntimeAutoContinueSettings>;
+		saveAutoContinueSettings: (
+			scope: RuntimeTrpcWorkspaceScope | null,
+			input: RuntimeAutoContinueSettingsSaveRequest,
+		) => Promise<RuntimeAutoContinueSettings>;
+		evaluateAutoContinue: (
+			scope: RuntimeTrpcWorkspaceScope | null,
+			input: RuntimeAutoContinueEvaluateRequest,
+		) => Promise<RuntimeAutoContinueEvaluateResponse>;
 		saveClineProviderSettings: (
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeClineProviderSettingsSaveRequest,
@@ -459,6 +476,21 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeConfigResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.saveConfig(ctx.workspaceScope, input);
+			}),
+		getAutoContinueSettings: t.procedure.output(runtimeAutoContinueSettingsSchema).query(async ({ ctx }) => {
+			return await ctx.runtimeApi.getAutoContinueSettings();
+		}),
+		saveAutoContinueSettings: t.procedure
+			.input(runtimeAutoContinueSettingsSaveRequestSchema)
+			.output(runtimeAutoContinueSettingsSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.saveAutoContinueSettings(ctx.workspaceScope, input);
+			}),
+		evaluateAutoContinue: t.procedure
+			.input(runtimeAutoContinueEvaluateRequestSchema)
+			.output(runtimeAutoContinueEvaluateResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.evaluateAutoContinue(ctx.workspaceScope, input);
 			}),
 		saveClineProviderSettings: t.procedure
 			.input(runtimeClineProviderSettingsSaveRequestSchema)

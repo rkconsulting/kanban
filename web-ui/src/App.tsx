@@ -36,6 +36,7 @@ import { createIdleTaskSession } from "@/hooks/app-utils";
 import { KanbanAccessBlockedFallback } from "@/hooks/kanban-access-blocked-fallback";
 import { RuntimeDisconnectedFallback } from "@/hooks/runtime-disconnected-fallback";
 import { useAppHotkeys } from "@/hooks/use-app-hotkeys";
+import { useAutoContinueSettings } from "@/hooks/use-auto-continue-settings";
 import { useBoardInteractions } from "@/hooks/use-board-interactions";
 import { useDebugTools } from "@/hooks/use-debug-tools";
 import { useDetailTaskNavigation } from "@/hooks/use-detail-task-navigation";
@@ -59,6 +60,7 @@ import { useWorkspaceSync } from "@/hooks/use-workspace-sync";
 import { LayoutCustomizationsProvider } from "@/resize/layout-customizations";
 import { ResizableBottomPane } from "@/resize/resizable-bottom-pane";
 import { useProjectNavigationLayout } from "@/resize/use-project-navigation-layout";
+import { requestAutoContinueDecision } from "@/runtime/auto-continue-query";
 import { getTaskAgentNavbarHint, isTaskAgentSetupSatisfied } from "@/runtime/native-agent";
 import type { RuntimeClineReasoningEffort, RuntimeTaskSessionSummary } from "@/runtime/types";
 import { useRuntimeProjectConfig } from "@/runtime/use-runtime-project-config";
@@ -174,6 +176,23 @@ export default function App(): ReactElement {
 		prepareWaitForConnection: prepareWaitForTerminalConnectionReady,
 	} = useTerminalConnectionReady();
 	const readyForReviewNotificationsEnabled = runtimeProjectConfig?.readyForReviewNotificationsEnabled ?? true;
+	const { settings: autoContinueSettings } = useAutoContinueSettings(currentProjectId);
+	const evaluateAutoContinue = useCallback(
+		async (request: Parameters<typeof requestAutoContinueDecision>[1]) => {
+			const response = await requestAutoContinueDecision(currentProjectId, request);
+			if (!response.ok || response.action === null) {
+				return null;
+			}
+			return {
+				action: response.action,
+				prompt: response.prompt,
+				attempt: response.attempt,
+				costUsd: response.costUsd,
+				reason: response.reason ?? "",
+			};
+		},
+		[currentProjectId],
+	);
 	const shortcuts = runtimeProjectConfig?.shortcuts ?? [];
 	const selectedShortcutLabel = useMemo(() => {
 		if (shortcuts.length === 0) {
@@ -594,6 +613,8 @@ export default function App(): ReactElement {
 		readyForReviewNotificationsEnabled,
 		taskGitActionLoadingByTaskId,
 		runAutoReviewGitAction,
+		autoContinueEnabled: autoContinueSettings?.enabled === true,
+		evaluateAutoContinue,
 	});
 
 	const {

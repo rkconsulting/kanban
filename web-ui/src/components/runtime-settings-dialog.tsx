@@ -20,6 +20,7 @@ import {
 	Gauge,
 	Palette,
 	Plus,
+	RefreshCw,
 	Settings,
 	SlidersHorizontal,
 	Wand2,
@@ -32,6 +33,7 @@ import {
 	type TaskKnowledgeAction,
 } from "@/agent-actions/task-knowledge-prompts";
 import { AccountOrganizationSection } from "@/components/shared/account-organization-section";
+import { AutoContinueSection } from "@/components/shared/auto-continue-section";
 import { ClineSetupSection } from "@/components/shared/cline-setup-section";
 import { ContextManagementSection } from "@/components/shared/context-management-section";
 import { ProjectMemorySection } from "@/components/shared/project-memory-section";
@@ -142,6 +144,7 @@ type SettingsNavId =
 	| "cline"
 	| "context"
 	| "action-prompts"
+	| "auto-continue"
 	| "notifications"
 	| "appearance"
 	| "memory"
@@ -157,6 +160,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	{ id: "cline", label: "Cline", icon: <Bot size={16} />, clineOnly: true },
 	{ id: "context", label: "Context", icon: <Gauge size={16} />, clineOnly: true },
 	{ id: "action-prompts", label: "Action Prompts", icon: <Wand2 size={16} /> },
+	{ id: "auto-continue", label: "Auto-continue", icon: <RefreshCw size={16} /> },
 	{ id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
 	{ id: "appearance", label: "Appearance", icon: <Palette size={16} /> },
 	{ id: "memory", label: "Memory", icon: <Brain size={16} /> },
@@ -1179,6 +1183,18 @@ export function RuntimeSettingsDialog({
 							Reset sidebar, split pane, and terminal resize customizations back to their defaults.
 						</p>
 					</div>
+					{/* ---- Auto-continue ---- */}
+					<div data-settings-section="auto-continue" />
+					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">
+						<h2 className="flex items-center gap-2 text-base font-semibold text-text-primary m-0">
+							<RefreshCw size={16} className="text-text-secondary" />
+							Auto-continue
+						</h2>
+					</div>
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<AutoContinueSection workspaceId={workspaceId} />
+					</div>
+
 					{/* ---- Memory ---- */}
 					<div data-settings-section="memory" />
 					<div className="sticky top-0 -mx-5 px-5 pt-4 pb-2 bg-surface-1 z-10">

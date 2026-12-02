@@ -123,6 +123,8 @@ function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary {
 		lastHookAt: null,
 		latestHookActivity: null,
 		warningMessage: null,
+		autoContinueCount: 0,
+		autoContinueCostUsd: null,
 		latestTurnCheckpoint: null,
 		previousTurnCheckpoint: null,
 	};
@@ -889,6 +891,22 @@ export class TerminalSessionManager implements TerminalSessionService {
 			}
 			this.emitSummary(summary);
 		}
+		return cloneSummary(summary);
+	}
+
+	recordAutoContinue(taskId: string, costUsd: number): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		const summary = updateSummary(entry, {
+			autoContinueCount: (entry.summary.autoContinueCount ?? 0) + 1,
+			autoContinueCostUsd: (entry.summary.autoContinueCostUsd ?? 0) + Math.max(0, costUsd),
+		});
+		for (const listener of entry.listeners.values()) {
+			listener.onState?.(cloneSummary(summary));
+		}
+		this.emitSummary(summary);
 		return cloneSummary(summary);
 	}
 
