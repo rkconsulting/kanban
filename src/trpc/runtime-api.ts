@@ -17,7 +17,7 @@ import {
 	resolveAutoContinueTypeSafeKey,
 	saveAutoContinueSettings,
 } from "../auto-continue/auto-continue-settings";
-import { resolveTaskSessionPrompt } from "../auto-continue/task-status-marker";
+import { resolveTaskSessionPrompt } from "../auto-continue/task-status-prompt";
 import { resolveKanbanCompactionConfig } from "../cline-sdk/cline-compaction-resolver";
 import { createClineMcpRuntimeService } from "../cline-sdk/cline-mcp-runtime-service";
 import { createClineMcpSettingsService } from "../cline-sdk/cline-mcp-settings-service";

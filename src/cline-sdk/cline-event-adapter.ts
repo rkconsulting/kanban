@@ -96,6 +96,11 @@ export interface ApplyClineSessionEventInput {
 	taskId: string;
 	entry: ClineTaskSessionEntry;
 	pendingTurnCancelTaskIds: Set<string>;
+	/**
+	 * Tasks whose current turn was started with "plan first, do not modify files". A plan turn
+	 * cannot publish anything, so its `GIT_STATUS:` line is not a report.
+	 */
+	planOnlyTurnTaskIds: Set<string>;
 	isClineProvider: boolean;
 	/**
 	 * Verbose provider text the SDK logger reported for this task. The SDK emits
@@ -310,6 +315,18 @@ function buildUsageSummaryPatch(
 }
 
 /**
+ * A turn that was only allowed to plan cannot have published anything, so whatever its
+ * `GIT_STATUS:` line says is not a report: agents answer the protocol by copying its example
+ * instead of stating that nothing was committed. Plan-mode sessions have no write tools at all.
+ */
+function canReportPublishedWork(entry: ClineTaskSessionEntry, input: ApplyClineSessionEventInput): boolean {
+	if (input.planOnlyTurnTaskIds.has(entry.summary.taskId)) {
+		return false;
+	}
+	return entry.summary.mode !== "plan";
+}
+
+/**
  * Patch that closes a turn. Both turn-end events (`run-finished`, `done`) build the same summary,
  * including the `GIT_STATUS:` marker the agent reported, so the card can say whether the work is
  * committed / pushed without re-parsing the transcript on every render. A turn that reports no
@@ -318,12 +335,13 @@ function buildUsageSummaryPatch(
 function buildTurnFinishedSummaryPatch(
 	entry: ClineTaskSessionEntry,
 	finalText: string,
+	canReportGitStatus: boolean,
 ): Partial<RuntimeTaskSessionSummary> {
 	const previousHookActivity = entry.summary.latestHookActivity;
 	return {
 		lastOutputAt: now(),
 		lastHookAt: now(),
-		reportedGitStatus: finalText ? parseGitStatusMarker(finalText) : null,
+		reportedGitStatus: finalText && canReportGitStatus ? parseGitStatusMarker(finalText) : null,
 		latestHookActivity: {
 			activityText: finalText ? `Final: ${finalText}` : (previousHookActivity?.activityText ?? null),
 			toolName: previousHookActivity?.toolName ?? null,
@@ -606,7 +624,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			...buildTurnFinishedSummaryPatch(entry, finalText),
+			...buildTurnFinishedSummaryPatch(entry, finalText, canReportPublishedWork(entry, input)),
 			...(status === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: { state: "awaiting_review", reviewReason: status === "failed" ? "error" : "hook" }),
@@ -637,7 +655,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			...buildTurnFinishedSummaryPatch(entry, finalText),
+			...buildTurnFinishedSummaryPatch(entry, finalText, canReportPublishedWork(entry, input)),
 			...(doneReason === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: { state: "awaiting_review", reviewReason: doneReason === "error" ? "error" : "hook" }),

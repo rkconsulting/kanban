@@ -2,6 +2,34 @@
 
 Current track: none.
 
+## Shipped — the `git` publication chip only reports what an agent actually claimed
+
+- [x] Root cause: `parseGitStatusMarker` matched `GIT_STATUS:` **anywhere** in the final message, so
+      an agent that quoted the protocol back (`GIT_STATUS: pushed` copied from the block, inline or
+      in a fence) was recorded as having pushed. A "plan first" launch turn is told to plan only and
+      not modify files, yet it carries the same block — that is why a `git ✓✓` chip appeared right
+      after the first plan-mode answer, with the green accent and the Commit / Open PR prompts retired
+- [x] `src/auto-continue/task-status-marker.ts` — one trailer-line scanner now backs both parsers and
+      the transcript stripper: the marker must *start* its line (indent/bullet tolerated), the value
+      ends where the other marker begins, and fenced code blocks are ignored. A marker mentioned
+      mid-sentence or quoted in a fence reports `null`
+- [x] `renderTaskStatusProtocol` ships placeholders (`<uncommitted|committed|pushed>`,
+      `<complete|partial|blocked>`) instead of copyable sample values, and says that planning or
+      investigating is not publishing
+- [x] `src/auto-continue/task-status-prompt.ts` — the prompt seam (`prependTaskStatusProtocol`,
+      `resolveTaskSessionPrompt`) lives on its own so the protocol module stays under the line budget
+- [x] `cline-task-session-service` keeps a `planOnlyTurnTaskIds` marker for a "plan first" launch
+      turn (cleared when a turn of its own is dispatched, kept for a steered reply);
+      `cline-event-adapter` records no `reportedGitStatus` for that turn (or for a `mode: "plan"`
+      session), so a plan turn can never claim a publication state
+- [x] `web-ui/src/components/shared/git-status-pill.tsx` — 11px label, opaque `bg-surface-1` body
+      (a translucent green shifted shade on the hover surface), and the checks sit in one gap-free
+      group so `git ✓✓` reads as a single mark
+- [x] Tests: trailer-line parsing, fenced/inline/placeholder negatives, plan-only + plan-mode adapter
+      cases, chip class assertions; `npm run test:fast` + `test:integration` + `web:test` + both
+      typechecks + biome clean
+- [x] Docs: `STRUCTURE.md` (protocol + card publication state), `AGENTS.md`
+
 ## Shipped — a mid-turn reply steers the running turn instead of vanishing
 
 - [x] Root cause: `sendTaskSessionInput` interrupted the running turn, then dispatched the reply

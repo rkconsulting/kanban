@@ -4,28 +4,36 @@ import {
 	hasTaskStatusProtocol,
 	parseGitStatusMarker,
 	parseTaskStatusMarker,
-	prependTaskStatusProtocol,
 	renderTaskStatusProtocol,
-	resolveTaskSessionPrompt,
 	stripTaskStatusMarkers,
 	stripTaskStatusProtocol,
 } from "../../../src/auto-continue/task-status-marker";
+import { prependTaskStatusProtocol, resolveTaskSessionPrompt } from "../../../src/auto-continue/task-status-prompt";
 
 describe("renderTaskStatusProtocol", () => {
 	it("documents the marker and every status word", () => {
 		const protocol = renderTaskStatusProtocol();
 		expect(protocol).toContain("# Task status protocol");
-		expect(protocol).toContain("KANBAN_STATUS: complete");
+		expect(protocol).toContain("KANBAN_STATUS: <complete|partial|blocked>");
 		expect(protocol).toContain("`partial`");
 		expect(protocol).toContain("`blocked`");
 	});
 
 	it("documents the publication marker and every git status word", () => {
 		const protocol = renderTaskStatusProtocol();
-		expect(protocol).toContain("GIT_STATUS: pushed");
+		expect(protocol).toContain("GIT_STATUS: <uncommitted|committed|pushed>");
 		expect(protocol).toContain("`uncommitted`");
 		expect(protocol).toContain("`committed`");
 		expect(protocol).toContain("`pushed`");
+	});
+
+	it("ships placeholders instead of sample values an agent could copy as its report", () => {
+		const protocol = renderTaskStatusProtocol();
+		expect(protocol).not.toContain("GIT_STATUS: pushed");
+		expect(protocol).not.toContain("KANBAN_STATUS: complete");
+		// The placeholders must not parse as a report either.
+		expect(parseGitStatusMarker(protocol)).toBeNull();
+		expect(parseTaskStatusMarker(protocol)).toBeNull();
 	});
 });
 
@@ -142,6 +150,25 @@ describe("parseGitStatusMarker", () => {
 		expect(parseGitStatusMarker("GIT_STATUS: uncommitted\nlater\nGIT_STATUS: pushed")).toBe("pushed");
 	});
 
+	it("ignores a marker mentioned inside a sentence", () => {
+		expect(parseGitStatusMarker("I will report GIT_STATUS: pushed once the branch is on origin.")).toBeNull();
+		expect(parseGitStatusMarker("The closer asks for GIT_STATUS: committed at the end.")).toBeNull();
+	});
+
+	it("ignores a marker quoted in a fenced code block", () => {
+		// Agents paraphrase the protocol instructions back at the user; a quoted example is not a
+		// report about this task's work.
+		const message = ["As instructed:", "", "```", "GIT_STATUS: pushed", "KANBAN_STATUS: complete", "```"].join("\n");
+		expect(parseGitStatusMarker(message)).toBeNull();
+		expect(parseTaskStatusMarker(message)).toBeNull();
+	});
+
+	it("ignores an unanswered placeholder line", () => {
+		const message = "GIT_STATUS: <uncommitted|committed|pushed>\nKANBAN_STATUS: <complete|partial|blocked>";
+		expect(parseGitStatusMarker(message)).toBeNull();
+		expect(parseTaskStatusMarker(message)).toBeNull();
+	});
+
 	it("sits next to the kanban marker in one message", () => {
 		const message = "Pushed the branch.\n\nGIT_STATUS: pushed\nKANBAN_STATUS: complete";
 		expect(parseGitStatusMarker(message)).toBe("pushed");
@@ -163,6 +190,11 @@ describe("stripTaskStatusMarkers", () => {
 
 	it("keeps prose that only mentions a marker mid-sentence", () => {
 		const text = "Kanban reads KANBAN_STATUS: complete from the agent's final message.";
+		expect(stripTaskStatusMarkers(text)).toBe(text);
+	});
+
+	it("keeps a fenced quote of the protocol visible", () => {
+		const text = "As instructed:\n```\nGIT_STATUS: pushed\n```";
 		expect(stripTaskStatusMarkers(text)).toBe(text);
 	});
 

@@ -1113,7 +1113,7 @@ describe("createRuntimeApi startTaskSession", () => {
 
 		expect(terminalManager.startTaskSession).toHaveBeenCalledWith(
 			expect.objectContaining({
-				prompt: expect.stringContaining("KANBAN_STATUS: complete"),
+				prompt: expect.stringContaining("KANBAN_STATUS: <complete|partial|blocked>"),
 			}),
 		);
 		expect(terminalManager.startTaskSession).toHaveBeenCalledWith(

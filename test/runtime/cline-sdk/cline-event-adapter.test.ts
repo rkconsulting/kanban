@@ -23,6 +23,7 @@ function applyEvent(input: {
 	entry?: ClineTaskSessionEntry;
 	event: unknown;
 	pendingTurnCancelTaskIds?: Set<string>;
+	planOnlyTurnTaskIds?: Set<string>;
 	isClineProvider?: boolean;
 	providerErrorDetail?: string | null;
 }) {
@@ -31,6 +32,7 @@ function applyEvent(input: {
 	const summaries: RuntimeTaskSessionSummary[] = [];
 	const messages: ClineTaskMessage[] = [];
 	const pendingTurnCancelTaskIds = input.pendingTurnCancelTaskIds ?? new Set<string>();
+	const planOnlyTurnTaskIds = input.planOnlyTurnTaskIds ?? new Set<string>();
 	let turnSettledCount = 0;
 
 	applyClineSessionEvent({
@@ -38,6 +40,7 @@ function applyEvent(input: {
 		taskId,
 		entry,
 		pendingTurnCancelTaskIds,
+		planOnlyTurnTaskIds,
 		isClineProvider: input.isClineProvider ?? true,
 		providerErrorDetail: input.providerErrorDetail ?? null,
 		onTurnSettled: () => {
@@ -567,6 +570,55 @@ describe("applyClineSessionEvent", () => {
 				payload: {
 					sessionId: "session-1",
 					event: { type: "done", reason: "completed", text: "Still investigating." },
+				},
+			},
+		});
+
+		expect(result.entry.summary.reportedGitStatus).toBeNull();
+	});
+
+	it("does not read a plan-first turn as a publication report", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		entry.summary.reportedGitStatus = "committed";
+
+		// A plan-first turn is told not to modify files, so a `pushed` line in it is the agent
+		// parroting the protocol, not a report about work it published.
+		const result = applyEvent({
+			entry,
+			planOnlyTurnTaskIds: new Set(["task-1"]),
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "completed",
+						text: "Here is the plan.\n\nGIT_STATUS: pushed\nKANBAN_STATUS: complete",
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.reportedGitStatus).toBeNull();
+	});
+
+	it("does not read a plan-mode turn as a publication report", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		entry.summary.mode = "plan";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "completed",
+						text: "Plan ready.\n\nGIT_STATUS: pushed\nKANBAN_STATUS: partial",
+					},
 				},
 			},
 		});

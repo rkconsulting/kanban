@@ -262,8 +262,9 @@ user message in the transcript
    -> stripTaskStatusProtocol + stripPlanModePrompt              only what the user typed
 
 any agent message
-   -> parseTaskStatusMarker           complete | partial | blocked | null
-   -> parseGitStatusMarker            uncommitted | committed | pushed | null
+   -> task-status-marker              one trailer-line scanner feeds both readers
+        parseTaskStatusMarker         complete | partial | blocked | null
+        parseGitStatusMarker          uncommitted | committed | pushed | null
                                       (turn end) -> summary.reportedGitStatus -> card badge
 
 decideAutoContinue(input)   (pure; the runtime reaches it through evaluateAutoContinue)
@@ -295,6 +296,18 @@ Key invariants:
   reports nothing clears it. It is the agent's claim, not a git probe — the card chip
   (`components/shared/git-status-pill.tsx`) says so in its tooltip, and PTY agents never produce one
   because they have no final message to parse.
+- A report is only a **trailer line**: the scanner in `task-status-marker.ts` requires the marker to
+  start its line (indentation and a list bullet are tolerated), cuts the value where the other
+  marker begins, and ignores fenced code blocks. Agents paraphrase the protocol back at the user, so
+  a `GIT_STATUS: pushed` quoted mid-sentence or inside a code fence is a description of the
+  protocol, not a claim. The block ships placeholders (`<uncommitted|committed|pushed>`) rather than
+  sample values for the same reason: an agent that repeats the example cannot look like it
+  published anything.
+- A plan turn **never claims** a publication state. `cline-task-session-service` marks the launch
+  turn of a "plan first" card (`planOnlyTurnTaskIds`, cleared as soon as a later turn of its own is
+  dispatched — a steered reply stays part of the running turn), and `cline-event-adapter` records no
+  `reportedGitStatus` for that turn or for a `mode: "plan"` session: those turns are told not to
+  modify files, so there is nothing to publish.
 - Neither the protocol block nor the plan-mode preamble is **shown in a chat message**:
   `cline-chat-message-item` renders a user message as
   `stripTaskStatusProtocol(stripPlanModePrompt(content))` and an assistant message through
@@ -375,6 +388,12 @@ Key invariants:
   the CLI or a hand-typed turn.
 - `GitStatusPill` renders nothing for `uncommitted` / unknown on purpose; if you add a second
   surface for it, keep the chip's "one check = committed, two = pushed" reading.
+- The chip is deliberately opaque (`bg-surface-1` body, green text and border): a translucent green
+  read as a different shade on the hover surface, so the pill changed colour under the cursor. Its
+  label is 11px, and the two checks share one gap-free group so `git ✓✓` reads as a single mark.
+- A chip can only come from a genuine report: see the protocol section — only a trailer line counts
+  (quoted or fenced mentions do not), and a plan turn records no claim at all. A card showing
+  `git ✓✓` therefore means some turn claimed it pushed, not that git was probed.
 - The accent lives on the card's inner div (`gitAccentClass`), and hover no longer rewrites the
   border, otherwise the state colour would disappear on mouse-over.
 

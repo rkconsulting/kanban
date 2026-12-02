@@ -52,13 +52,17 @@ export function GitStatusPill({ status, className }: GitStatusPillProps): React.
 		<span
 			title={display.title}
 			className={cn(
-				"inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs",
-				"border-status-green/30 bg-status-green/10 text-status-green",
+				"inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px]",
+				// Opaque body on purpose: a translucent tint reads as a different green on
+				// surface-2 (card) than on surface-3 (hover), so the chip changed shade under
+				// the cursor.
+				"border-status-green/40 bg-surface-1 text-status-green",
 				className,
 			)}
 		>
 			<span className="font-mono leading-none">git</span>
-			{renderChecks(display.checks)}
+			{/* Grouped with no gap: the checks read as one mark, not as two loose glyphs. */}
+			<span className="inline-flex items-center">{renderChecks(display.checks)}</span>
 		</span>
 	);
 }

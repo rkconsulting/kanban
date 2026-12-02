@@ -848,6 +848,12 @@ describe("BoardCard", () => {
 		await renderCard("committed");
 		expect(findChip()?.textContent).toContain("git");
 		expect(findChip()?.querySelectorAll("svg")).toHaveLength(1);
+		// Opaque body: a translucent tint read as a different green on the hover surface.
+		expect(findChip()?.className).toContain("bg-surface-1");
+		// The checks share one gap-free group, so `git ✓✓` reads as a single mark.
+		const checkGroup = findChip()?.querySelector("svg")?.parentElement;
+		expect(checkGroup?.className).toContain("inline-flex");
+		expect(checkGroup?.className).not.toContain("gap");
 		// Pinned in the corner group, left of the cost pill.
 		expect(findChip()?.parentElement?.className).toContain("absolute");
 		expect(findChip()?.parentElement?.className).toContain("bottom-1.5");

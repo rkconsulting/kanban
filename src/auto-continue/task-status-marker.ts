@@ -1,4 +1,4 @@
-// Task-prompt protocol block + marker parsers for the task status protocol.
+// Protocol block + marker parsers for the task status protocol.
 //
 // A finished agent turn and an out-of-turn agent look identical from the outside: the session
 // just stops producing output. Rather than guessing, Kanban asks every task agent to close its
@@ -7,12 +7,11 @@
 // decide-auto-continue) so a chatty agent can never trap itself in a nudge loop, and a missing
 // `GIT_STATUS` only hides the publication badge.
 //
-// The instruction block is prepended to the task prompt, so the user's own request stays the last
-// thing the agent reads. It is Kanban talking, not the user, so the transcript strips it back out
-// again (see stripTaskStatusProtocol).
+// The instruction block is prepended to the task prompt (`task-status-prompt.ts` owns that seam),
+// so the user's own request stays the last thing the agent reads. It is Kanban talking, not the
+// user, so the transcript strips it back out again (see stripTaskStatusProtocol).
 
 import type { RuntimeTaskGitStatus } from "../core/api-contract";
-import { isHomeAgentSessionId } from "../core/home-agent-session";
 
 export const KANBAN_STATUS_MARKER = "KANBAN_STATUS";
 export const GIT_STATUS_MARKER = "GIT_STATUS";
@@ -34,15 +33,20 @@ function isKanbanTaskStatus(value: string): value is KanbanTaskStatus {
 	return KANBAN_TASK_STATUS_VALUES.includes(value as KanbanTaskStatus);
 }
 
-/** Instruction block prepended to a task prompt, independent of the agent runtime. */
+/**
+ * Instruction block prepended to a task prompt, independent of the agent runtime.
+ *
+ * The two marker lines carry placeholders rather than sample values on purpose: an agent that
+ * repeats the example instead of answering it must not look like it reported published work.
+ */
 export function renderTaskStatusProtocol(): string {
 	return [
 		TASK_STATUS_PROTOCOL_HEADING,
 		"",
-		"Kanban needs to know whether this task is finished and whether its work is published. As the very last lines of your final message each turn, write:",
+		"Kanban needs to know whether this task is finished and whether its work is published. As the very last lines of your final message each turn, write one word per marker:",
 		"",
-		`${GIT_STATUS_MARKER}: pushed`,
-		`${KANBAN_STATUS_MARKER}: complete`,
+		`${GIT_STATUS_MARKER}: <uncommitted|committed|pushed>`,
+		`${KANBAN_STATUS_MARKER}: <complete|partial|blocked>`,
 		"",
 		`Use exactly one ${GIT_STATUS_MARKER} word — did you publish the work?`,
 		"- `uncommitted` — the task worktree still holds changes you have not committed.",
@@ -54,6 +58,8 @@ export function renderTaskStatusProtocol(): string {
 		"- `partial` — work remains and you know the next step.",
 		"- `blocked` — you need information, access, or a decision only the user can provide.",
 		"",
+		"Replace the placeholders above with your own answer; never repeat a placeholder line as your report.",
+		`Report ${GIT_STATUS_MARKER} as \`uncommitted\` unless this very turn published work — planning or investigating is not publishing.`,
 		TASK_STATUS_PROTOCOL_LAST_LINE,
 	].join("\n");
 }
@@ -62,29 +68,74 @@ export function hasTaskStatusProtocol(prompt: string): boolean {
 	return prompt.includes(TASK_STATUS_PROTOCOL_HEADING);
 }
 
-/**
- * Prepends the protocol block to a task prompt, so the user's own request stays the last thing the
- * agent reads. Empty prompts and prompts that already carry the block are returned unchanged, so
- * re-sends and trash restores never stack duplicates.
- */
-export function prependTaskStatusProtocol(prompt: string): string {
-	const trimmed = prompt.trim();
-	if (!trimmed || hasTaskStatusProtocol(trimmed)) {
-		return prompt;
+/** Agents phrase the answer loosely ("not yet committed", "`committed + pushed`"). */
+function normalizeMarkerValue(raw: string): string {
+	return raw
+		.toLowerCase()
+		.replace(/[`*'"_.:,!?]+/gu, " ")
+		.replace(/\s+/gu, " ")
+		.trim();
+}
+
+// A marker token: the marker name, the markdown an agent may wrap it in, and its colon.
+const MARKER_TOKEN_PATTERN = new RegExp(
+	`${MARKDOWN_PADDING}(${GIT_STATUS_MARKER}|${KANBAN_STATUS_MARKER})\\s*${MARKDOWN_PADDING}\\s*:`,
+	"giu",
+);
+// What may sit in front of a trailer's marker: indentation and a list bullet, nothing else.
+const TRAILER_PREFIX_PATTERN = /^\s*(?:[-*+>]\s*)?$/u;
+const FENCE_PATTERN = /^\s*(?:```|~~~)/u;
+
+interface StatusMarkerHit {
+	/** Line the marker was reported on, so a caller can drop exactly that line. */
+	line: number;
+	marker: "git" | "kanban";
+	/** Normalized value after the colon, cut where the next marker starts. */
+	value: string;
+}
+
+function readLineHits(line: string, lineIndex: number): StatusMarkerHit[] {
+	const matches = [...line.matchAll(MARKER_TOKEN_PATTERN)];
+	const first = matches[0];
+	// A marker that only appears inside a sentence ("I will report GIT_STATUS: pushed once done")
+	// describes the protocol, it does not report anything.
+	if (!first || !TRAILER_PREFIX_PATTERN.test(line.slice(0, first.index))) {
+		return [];
 	}
-	return `${renderTaskStatusProtocol()}\n\n${trimmed}`;
+	return matches.map((match, position) => {
+		const next = matches[position + 1];
+		const value = line.slice(match.index + match[0].length, next ? next.index : line.length);
+		return {
+			line: lineIndex,
+			marker: match[1]?.toUpperCase() === GIT_STATUS_MARKER ? "git" : "kanban",
+			value: normalizeMarkerValue(value),
+		};
+	});
 }
 
 /**
- * Prompt handed to the agent for a task session. Home sidebar sessions are chat, not tasks, so
- * they keep the user's prompt verbatim — instructing those would fight the person typing in the
- * panel.
+ * Every protocol trailer in an agent message, in document order. This is the one definition of "a
+ * report": only a line that *starts* with a marker counts, and markers quoted inside a fenced code
+ * block (agents do paraphrase the instructions that way) never do. Parsing and transcript
+ * stripping share it so they cannot drift apart.
  */
-export function resolveTaskSessionPrompt(input: { taskId: string; prompt: string }): string {
-	if (isHomeAgentSessionId(input.taskId)) {
-		return input.prompt;
+function scanStatusMarkerHits(text: string | null | undefined): StatusMarkerHit[] {
+	if (!text) {
+		return [];
 	}
-	return prependTaskStatusProtocol(input.prompt);
+	const hits: StatusMarkerHit[] = [];
+	let inFence = false;
+	for (const [index, line] of text.split("\n").entries()) {
+		if (FENCE_PATTERN.test(line)) {
+			inFence = !inFence;
+			continue;
+		}
+		if (inFence) {
+			continue;
+		}
+		hits.push(...readLineHits(line, index));
+	}
+	return hits;
 }
 
 /**
@@ -92,13 +143,12 @@ export function resolveTaskSessionPrompt(input: { taskId: string; prompt: string
  * spacing; the last marker wins because agents report status after their summary.
  */
 export function parseTaskStatusMarker(text: string | null | undefined): KanbanTaskStatus | null {
-	if (!text) {
-		return null;
-	}
-	const pattern = new RegExp(`${KANBAN_STATUS_MARKER}\\s*:\\s*${MARKDOWN_PADDING}([A-Za-z]+)`, "gi");
 	let latest: KanbanTaskStatus | null = null;
-	for (const match of text.matchAll(pattern)) {
-		const candidate = match[1]?.toLowerCase() ?? "";
+	for (const hit of scanStatusMarkerHits(text)) {
+		if (hit.marker !== "kanban") {
+			continue;
+		}
+		const candidate = hit.value.split(" ")[0] ?? "";
 		if (isKanbanTaskStatus(candidate)) {
 			latest = candidate;
 		}
@@ -120,46 +170,25 @@ const GIT_STATUS_ALIASES: Record<string, RuntimeTaskGitStatus> = {
 	"pushed to origin": "pushed",
 };
 
-/** Agents phrase the answer loosely ("not yet committed", "`committed + pushed`"). */
-function normalizeGitStatusValue(raw: string): string {
-	return raw
-		.toLowerCase()
-		.replace(/[`*'"_.:,!?]+/gu, " ")
-		.replace(/\s+/gu, " ")
-		.trim();
-}
-
 /**
  * Extracts the publication marker from an agent message: did the work get committed, and was it
  * pushed? Tolerates case, markdown emphasis, spacing and the loose phrasings agents reach for
- * instead of the protocol word. The last marker wins; an answer we cannot read reports null, which
+ * instead of the protocol word. The last report wins; an answer we cannot read reports null, which
  * hides the badge rather than guessing at the worktree state.
  */
 export function parseGitStatusMarker(text: string | null | undefined): RuntimeTaskGitStatus | null {
-	if (!text) {
-		return null;
-	}
-	const pattern = new RegExp(`${GIT_STATUS_MARKER}\\s*:\\s*${MARKDOWN_PADDING}([^\\n${BACKTICK}]*)`, "gi");
 	let latest: RuntimeTaskGitStatus | null = null;
-	for (const match of text.matchAll(pattern)) {
-		const raw = match[1] ?? "";
-		// `GIT_STATUS: pushed KANBAN_STATUS: complete` on one line: the value ends where the
-		// next marker starts.
-		const nextMarkerIndex = raw.search(/KANBAN_STATUS|GIT_STATUS/iu);
-		const value = normalizeGitStatusValue(nextMarkerIndex > 0 ? raw.slice(0, nextMarkerIndex) : raw);
-		const status = GIT_STATUS_ALIASES[value];
+	for (const hit of scanStatusMarkerHits(text)) {
+		if (hit.marker !== "git") {
+			continue;
+		}
+		const status = GIT_STATUS_ALIASES[hit.value];
 		if (status) {
 			latest = status;
 		}
 	}
 	return latest;
 }
-
-// A protocol trailer line, including the bullet or markdown emphasis an agent may wrap it in.
-const STATUS_MARKER_LINE_PATTERN = new RegExp(
-	`^\\s*(?:[-*+>]\\s*)?${MARKDOWN_PADDING}\\s*(?:${KANBAN_STATUS_MARKER}|${GIT_STATUS_MARKER})\\s*${MARKDOWN_PADDING}\\s*:`,
-	"iu",
-);
 
 const HAS_STATUS_MARKER_PATTERN = new RegExp(`${KANBAN_STATUS_MARKER}|${GIT_STATUS_MARKER}`, "iu");
 
@@ -172,11 +201,12 @@ export function stripTaskStatusMarkers(text: string): string {
 	if (!text || !HAS_STATUS_MARKER_PATTERN.test(text)) {
 		return text;
 	}
-	const lines = text.split("\n");
-	const keptLines = lines.filter((line) => !STATUS_MARKER_LINE_PATTERN.test(line));
-	if (keptLines.length === lines.length) {
+	const hits = scanStatusMarkerHits(text);
+	if (hits.length === 0) {
 		return text;
 	}
+	const markerLines = new Set(hits.map((hit) => hit.line));
+	const keptLines = text.split("\n").filter((_line, index) => !markerLines.has(index));
 	return keptLines.join("\n").replace(/\s+$/u, "");
 }
 

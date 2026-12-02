@@ -191,6 +191,12 @@ function formatStartWarnings(warnings: readonly string[] | undefined): string | 
 export class InMemoryClineTaskSessionService implements ClineTaskSessionService {
 	private readonly pendingTurnCancelTaskIds = new Set<string>();
 	/**
+	 * Tasks whose current turn was launched with "plan first, do not modify files". A plan turn
+	 * cannot publish anything, so the adapter must not read its `GIT_STATUS:` line as a report.
+	 * Cleared as soon as a later turn of its own is dispatched.
+	 */
+	private readonly planOnlyTurnTaskIds = new Set<string>();
+	/**
 	 * Turn-end count observed when Kanban asked for the abort behind each pending cancel, so the
 	 * reply that follows can tell whether that turn already reported back.
 	 */
@@ -508,6 +514,13 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.clearPendingTurnCancel(request.taskId);
+		// The launch turn is plan-only when the card asks for a plan first: it is told not to modify
+		// files, so it cannot publish anything and must not claim it did (see the adapter).
+		if (request.startInPlanMode) {
+			this.planOnlyTurnTaskIds.add(request.taskId);
+		} else {
+			this.planOnlyTurnTaskIds.delete(request.taskId);
+		}
 
 		if (!request.resumeFromTrash && (normalizedPrompt.length > 0 || hasRequestImages)) {
 			const message = createMessage(request.taskId, "user", normalizedPrompt, request.images);
@@ -723,6 +736,11 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// Decided before the transcript is touched: a steered reply joins the running turn, while
 		// a reply that needs a turn of its own waits for any canceled turn to report back first.
 		const delivery = await this.prepareInputDelivery({ taskId, entry, hasImages });
+		if (delivery !== "steer") {
+			// A turn of its own is a normal act turn: it may publish, so it may report on it. A
+			// steered reply stays part of the running turn, plan-only or not.
+			this.planOnlyTurnTaskIds.delete(taskId);
+		}
 		{
 			// An auto-continue nudge is Kanban talking, not the user. Record it as a system note so
 			// the transcript reads as an event ("the agent stalled, so we nudged it") instead of
@@ -880,6 +898,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	async clearTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null> {
 		const existingEntry = this.messageRepository.getTaskEntry(taskId);
 		this.clearPendingTurnCancel(taskId);
+		this.planOnlyTurnTaskIds.delete(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
 		this.providerErrorDetailByTaskId.delete(taskId);
@@ -992,6 +1011,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	async dispose(): Promise<void> {
 		await this.sessionRuntime.dispose();
 		this.pendingTurnCancelTaskIds.clear();
+		this.planOnlyTurnTaskIds.clear();
 		this.turnEndCountAtCancelByTaskId.clear();
 		this.providerErrorDetailByTaskId.clear();
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
@@ -1075,6 +1095,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			taskId,
 			entry,
 			pendingTurnCancelTaskIds: this.pendingTurnCancelTaskIds,
+			planOnlyTurnTaskIds: this.planOnlyTurnTaskIds,
 			isClineProvider: this.isClineProviderForTask(taskId),
 			providerErrorDetail: this.providerErrorDetailByTaskId.get(taskId) ?? null,
 			onTurnSettled: () => {
