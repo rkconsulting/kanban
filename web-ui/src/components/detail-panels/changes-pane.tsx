@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { Maximize2, Minimize2, PanelRightClose, X } from "lucide-react";
 import { useRef } from "react";
 
 import { ChangesPaneEmpty, ChangesPaneLoading } from "@/components/detail-panels/changes-pane-states";
@@ -10,7 +10,6 @@ import { useRatioResizeHandler } from "@/resize/use-ratio-resize-handler";
 import { useResizeDrag } from "@/resize/use-resize-drag";
 import type { RuntimeWorkspaceChangesMode, RuntimeWorkspaceFileChange } from "@/runtime/types";
 
-export const CHANGES_PANE_RAIL_WIDTH = 40;
 const DIFF_MODE_ACTIVE_BACKGROUND = "color-mix(in srgb, var(--color-surface-3) 80%, var(--color-text-primary))";
 
 function DiffModeButton({
@@ -105,26 +104,9 @@ function ChangesPaneToolbar({
 	);
 }
 
-function ChangesPaneRail({ onShow }: { onShow: () => void }): React.ReactElement {
-	return (
-		<div className="flex min-h-0 min-w-0 flex-col items-center border-l border-divider bg-surface-0 pt-1">
-			<Button
-				variant="ghost"
-				size="sm"
-				icon={<PanelRightOpen size={16} />}
-				onClick={onShow}
-				title="Show changes pane"
-				aria-label="Show changes pane"
-			/>
-		</div>
-	);
-}
-
 interface ChangesPaneProps {
 	layout: "desktop" | "mobile";
-	isHidden: boolean;
 	onHide: () => void;
-	onShow: () => void;
 	isExpanded: boolean;
 	onToggleExpand: () => void;
 	mode: RuntimeWorkspaceChangesMode;
@@ -146,9 +128,7 @@ interface ChangesPaneProps {
 
 export function ChangesPane({
 	layout,
-	isHidden,
 	onHide,
-	onShow,
 	isExpanded,
 	onToggleExpand,
 	mode,
@@ -170,10 +150,6 @@ export function ChangesPane({
 	const diffRowRef = useRef<HTMLDivElement | null>(null);
 	const { startDrag } = useResizeDrag();
 	const handleDiffResize = useRatioResizeHandler(diffRowRef, fileTreeRatio, onFileTreeRatioChange, startDrag, true);
-
-	if (isHidden) {
-		return layout === "desktop" ? <ChangesPaneRail onShow={onShow} /> : <></>;
-	}
 
 	const fileTreePercent = `${(fileTreeRatio * 100).toFixed(1)}%`;
 	const contentPercent = `${((1 - fileTreeRatio) * 100).toFixed(1)}%`;
