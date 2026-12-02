@@ -1,24 +1,19 @@
-// OpenRouter Decisions API client (alpha).
+// Typed client for the Jev Decisions / System One API, shared by every provider.
 //
 // Jev is a TypeSafe "System One" decision model: instead of generating text it answers typed
 // questions about `state` and returns a value *with probabilities*. That is exactly what
 // auto-continue needs — a probability to threshold on, not free-form prose to coerce.
 //
-// Contract (verified against the Decisions API reference):
-//   POST https://openrouter.ai/api/alpha/decisions
+// The envelope is the same on OpenRouter's alpha proxy and TypeSafe's direct API:
+//   POST <endpoint>
 //   { model, state, questions } -> { model, answers, usage, id?, provider? }
 //   answers.<key> is discriminated on `type`: noul | choice | score | box | refusal
 //   usage is { input_tokens, output_tokens, cost? }
 //
-// The endpoint is alpha, so everything we depend on is validated and an unrecognised shape is
-// an error, never a guess. Callers fail closed on errors (see jev-auto-continue-judge.ts).
+// Everything we depend on is validated, and an unrecognised shape is an error, never a guess.
+// Callers fail closed on errors (see jev-auto-continue-judge.ts).
 
 import { z } from "zod";
-
-export const OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
-
-/** OpenRouter's alias for the newest Jev release. Pin `typesafe/jev-1.13` to freeze thresholds. */
-export const DEFAULT_JEV_DECISIONS_MODEL = "~typesafe/jev-latest";
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 
@@ -104,31 +99,33 @@ export interface DecisionsRequest {
 	model: string;
 	state: string | Record<string, unknown> | unknown[];
 	questions: Record<string, DecisionsQuestion>;
-	/** Groups related requests for observability; never sent to the provider. */
+	/** Groups related requests for observability; never sent to TypeSafe's direct API. */
 	sessionId?: string;
 }
 
-export class OpenRouterDecisionsError extends Error {
+export class DecisionsError extends Error {
 	readonly status: number | null;
 
 	constructor(message: string, status: number | null = null) {
 		super(message);
-		this.name = "OpenRouterDecisionsError";
+		this.name = "DecisionsError";
 		this.status = status;
 	}
 }
 
-export interface OpenRouterDecisionsClientOptions {
+export interface DecisionsClientOptions {
 	apiKey: string;
-	/** Override for tests or a proxy; defaults to the production endpoint. */
-	url?: string;
+	/** Full decisions endpoint for the selected provider. */
+	url: string;
 	/** Sent as `X-OpenRouter-Title` for OpenRouter app attribution. */
 	appTitle?: string;
+	/** Whether the provider accepts `session_id`; defaults to true. */
+	includeSessionId?: boolean;
 	timeoutMs?: number;
 	fetchImpl?: typeof globalThis.fetch;
 }
 
-export interface OpenRouterDecisionsClient {
+export interface DecisionsClient {
 	create(request: DecisionsRequest): Promise<DecisionsResponse>;
 }
 
@@ -139,16 +136,17 @@ function readErrorMessage(payload: unknown): string | null {
 	return parsed.success ? (parsed.data.error.message ?? null) : null;
 }
 
-export function createOpenRouterDecisionsClient(options: OpenRouterDecisionsClientOptions): OpenRouterDecisionsClient {
-	const url = options.url ?? OPENROUTER_DECISIONS_URL;
+export function createDecisionsClient(options: DecisionsClientOptions): DecisionsClient {
+	const url = options.url;
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+	const includeSessionId = options.includeSessionId ?? true;
 	const apiKey = options.apiKey.trim();
 
 	return {
 		async create(request: DecisionsRequest): Promise<DecisionsResponse> {
 			if (!apiKey) {
-				throw new OpenRouterDecisionsError("An OpenRouter API key is required for decisions requests.");
+				throw new DecisionsError("An API key is required for decisions requests.");
 			}
 
 			let response: Response;
@@ -164,30 +162,27 @@ export function createOpenRouterDecisionsClient(options: OpenRouterDecisionsClie
 						model: request.model,
 						state: request.state,
 						questions: request.questions,
-						...(request.sessionId ? { session_id: request.sessionId } : {}),
+						...(includeSessionId && request.sessionId ? { session_id: request.sessionId } : {}),
 					}),
 					signal: AbortSignal.timeout(timeoutMs),
 				});
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
-				throw new OpenRouterDecisionsError(`OpenRouter decisions request failed: ${message}`);
+				throw new DecisionsError(`Decisions request failed: ${message}`);
 			}
 
 			const payload: unknown = await response.json().catch(() => null);
 			if (!response.ok) {
 				const detail = readErrorMessage(payload);
-				throw new OpenRouterDecisionsError(
-					`OpenRouter decisions request failed (${response.status})${detail ? `: ${detail}` : "."}`,
+				throw new DecisionsError(
+					`Decisions request failed (${response.status})${detail ? `: ${detail}` : "."}`,
 					response.status,
 				);
 			}
 
 			const parsed = decisionsResponseSchema.safeParse(payload);
 			if (!parsed.success) {
-				throw new OpenRouterDecisionsError(
-					"OpenRouter decisions response did not match the documented shape.",
-					response.status,
-				);
+				throw new DecisionsError("Decisions response did not match the documented shape.", response.status);
 			}
 			return parsed.data;
 		},

@@ -3,12 +3,20 @@
 // Kept in one module so the hook and the settings panel cannot drift on payload shape, and so the
 // OpenRouter key is only ever part of a *save* payload — the runtime never sends it back.
 
-import type { RuntimeAutoContinueEvaluateRequest, RuntimeAutoContinueEvaluateResponse } from "@runtime-contract";
+import type {
+	RuntimeAutoContinueDecisionsProvider,
+	RuntimeAutoContinueEvaluateRequest,
+	RuntimeAutoContinueEvaluateResponse,
+} from "@runtime-contract";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 
 export interface AutoContinueSettingsView {
 	enabled: boolean;
+	provider: RuntimeAutoContinueDecisionsProvider;
 	openRouterApiKeyConfigured: boolean;
+	/** The OpenRouter key comes from the main Cline provider connection. */
+	openRouterApiKeyShared: boolean;
+	typeSafeApiKeyConfigured: boolean;
 	model: string;
 	finishedThreshold: number;
 	nudgeBudget: number;
@@ -16,7 +24,9 @@ export interface AutoContinueSettingsView {
 
 export interface AutoContinueSettingsPatch {
 	enabled?: boolean;
+	provider?: RuntimeAutoContinueDecisionsProvider;
 	openRouterApiKey?: string | null;
+	typeSafeApiKey?: string | null;
 	model?: string;
 	finishedThreshold?: number;
 	nudgeBudget?: number;

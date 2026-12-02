@@ -7,15 +7,16 @@ import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { TRPCError } from "@trpc/server";
+import { createAutoContinueJudge } from "../auto-continue/auto-continue-judge-factory";
 import { evaluateAutoContinue } from "../auto-continue/auto-continue-service";
 import {
 	type AutoContinueSettings,
 	loadAutoContinueSettings,
 	resolveAutoContinueApiKey,
+	resolveAutoContinueOpenRouterKey,
+	resolveAutoContinueTypeSafeKey,
 	saveAutoContinueSettings,
 } from "../auto-continue/auto-continue-settings";
-import { createJevAutoContinueJudge } from "../auto-continue/jev-auto-continue-judge";
-import { createOpenRouterDecisionsClient } from "../auto-continue/openrouter-decisions";
 import { resolveTaskSessionPrompt } from "../auto-continue/task-status-marker";
 import { resolveKanbanCompactionConfig } from "../cline-sdk/cline-compaction-resolver";
 import { createClineMcpRuntimeService } from "../cline-sdk/cline-mcp-runtime-service";
@@ -81,10 +82,19 @@ export interface CreateRuntimeApiDependencies {
 	runUpdateNow: () => Promise<RuntimeRunUpdateResponse>;
 }
 
-function toAutoContinueSettingsResponse(settings: AutoContinueSettings): RuntimeAutoContinueSettings {
+function toAutoContinueSettingsResponse(
+	settings: AutoContinueSettings,
+	sharedOpenRouterApiKeyConfigured: boolean,
+): RuntimeAutoContinueSettings {
+	const dedicatedOpenRouterKey = resolveAutoContinueOpenRouterKey(settings) !== null;
 	return {
 		enabled: settings.enabled,
-		openRouterApiKeyConfigured: resolveAutoContinueApiKey(settings) !== null,
+		provider: settings.provider,
+		openRouterApiKeyConfigured: dedicatedOpenRouterKey,
+		// Only claim a shared key when it is the one the OpenRouter provider would actually use.
+		openRouterApiKeyShared:
+			settings.provider === "openrouter" && !dedicatedOpenRouterKey && sharedOpenRouterApiKeyConfigured,
+		typeSafeApiKeyConfigured: resolveAutoContinueTypeSafeKey(settings) !== null,
 		model: settings.model,
 		finishedThreshold: settings.finishedThreshold,
 		nudgeBudget: settings.nudgeBudget,
@@ -170,11 +180,14 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 			return buildConfigResponse(nextRuntimeConfig);
 		},
 		getAutoContinueSettings: async () => {
-			return toAutoContinueSettingsResponse(loadAutoContinueSettings());
+			return toAutoContinueSettingsResponse(
+				loadAutoContinueSettings(),
+				clineProviderService.getSharedOpenRouterApiKey() !== null,
+			);
 		},
 		saveAutoContinueSettings: async (_workspaceScope, input) => {
 			const saved = await saveAutoContinueSettings(input);
-			return toAutoContinueSettingsResponse(saved);
+			return toAutoContinueSettingsResponse(saved, clineProviderService.getSharedOpenRouterApiKey() !== null);
 		},
 		evaluateAutoContinue: async (workspaceScope, input) => {
 			if (!workspaceScope) {
@@ -196,14 +209,17 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				const summary =
 					terminalManager.getSummary(input.taskId) ?? clineTaskSessionService.getSummary(input.taskId) ?? null;
 
-				const apiKey = resolveAutoContinueApiKey(settings);
-				const judge = apiKey
-					? createJevAutoContinueJudge({
-							client: createOpenRouterDecisionsClient({ apiKey, appTitle: "Kanban" }),
-							model: settings.model,
-							finishedThreshold: settings.finishedThreshold,
-						})
-					: null;
+				// Reuse the main provider's key when it is OpenRouter, so a single connection can
+				// power both the agent and the auto-continue judge.
+				const apiKey = resolveAutoContinueApiKey(settings, {
+					sharedOpenRouterApiKey: clineProviderService.getSharedOpenRouterApiKey(),
+				});
+				const judge = createAutoContinueJudge({
+					provider: settings.provider,
+					apiKey,
+					model: settings.model,
+					finishedThreshold: settings.finishedThreshold,
+				});
 
 				const decision = await evaluateAutoContinue({
 					request: input,

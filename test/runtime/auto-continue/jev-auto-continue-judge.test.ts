@@ -1,18 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AutoContinueJudgeRequest } from "../../../src/auto-continue/auto-continue-judge";
+import type { DecisionsClient, DecisionsRequest, DecisionsResponse } from "../../../src/auto-continue/decisions-client";
 import {
 	createJevAutoContinueJudge,
-	createJevAutoContinueJudgeFromEnv,
 	DEFAULT_FINISHED_PROBABILITY_THRESHOLD,
 	FINISHED_QUESTION_KEY,
 } from "../../../src/auto-continue/jev-auto-continue-judge";
-import {
-	DEFAULT_JEV_DECISIONS_MODEL,
-	type DecisionsRequest,
-	type DecisionsResponse,
-	type OpenRouterDecisionsClient,
-} from "../../../src/auto-continue/openrouter-decisions";
+
+const MODEL = "~typesafe/jev-latest";
 
 const REQUEST: AutoContinueJudgeRequest = {
 	taskId: "task-1",
@@ -24,7 +20,7 @@ const REQUEST: AutoContinueJudgeRequest = {
 };
 
 function clientReturning(response: DecisionsResponse): {
-	client: OpenRouterDecisionsClient;
+	client: DecisionsClient;
 	create: ReturnType<typeof vi.fn>;
 } {
 	const create = vi.fn(async (_request: DecisionsRequest) => response);
@@ -44,7 +40,7 @@ function noulResponse(noul: number, cost?: number): DecisionsResponse {
 describe("createJevAutoContinueJudge", () => {
 	it("continues when Jev is not convinced the task is finished", async () => {
 		const { client } = clientReturning(noulResponse(0.12, 0.00002));
-		const judge = createJevAutoContinueJudge({ client });
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
 
 		const judgement = await judge.judge(REQUEST);
 
@@ -55,7 +51,7 @@ describe("createJevAutoContinueJudge", () => {
 
 	it("stops when P(finished) reaches the threshold", async () => {
 		const { client } = clientReturning(noulResponse(DEFAULT_FINISHED_PROBABILITY_THRESHOLD));
-		const judge = createJevAutoContinueJudge({ client });
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
 
 		const judgement = await judge.judge(REQUEST);
 		expect(judgement.shouldContinue).toBe(false);
@@ -63,7 +59,7 @@ describe("createJevAutoContinueJudge", () => {
 
 	it("honours a custom threshold", async () => {
 		const { client } = clientReturning(noulResponse(0.5));
-		const judge = createJevAutoContinueJudge({ client, finishedThreshold: 0.4 });
+		const judge = createJevAutoContinueJudge({ client, model: MODEL, finishedThreshold: 0.4 });
 
 		expect((await judge.judge(REQUEST)).shouldContinue).toBe(false);
 	});
@@ -74,7 +70,7 @@ describe("createJevAutoContinueJudge", () => {
 			answers: { [FINISHED_QUESTION_KEY]: { type: "refusal" } },
 			usage: { input_tokens: 10, output_tokens: 0 },
 		});
-		const judge = createJevAutoContinueJudge({ client });
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
 
 		const judgement = await judge.judge(REQUEST);
 		expect(judgement.shouldContinue).toBe(false);
@@ -87,7 +83,7 @@ describe("createJevAutoContinueJudge", () => {
 			answers: {},
 			usage: { input_tokens: 10, output_tokens: 0 },
 		});
-		const judge = createJevAutoContinueJudge({ client });
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
 
 		const judgement = await judge.judge(REQUEST);
 		expect(judgement.shouldContinue).toBe(false);
@@ -96,12 +92,12 @@ describe("createJevAutoContinueJudge", () => {
 
 	it("sends the task prompt and final message as typed state", async () => {
 		const { client, create } = clientReturning(noulResponse(0.2));
-		const judge = createJevAutoContinueJudge({ client });
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
 
 		await judge.judge(REQUEST);
 
 		const sent = create.mock.calls[0]?.[0] as DecisionsRequest;
-		expect(sent.model).toBe(DEFAULT_JEV_DECISIONS_MODEL);
+		expect(sent.model).toBe(MODEL);
 		expect(sent.sessionId).toBe("task-1");
 		expect(sent.state).toEqual({
 			task_title: "Startup freeze",
@@ -119,15 +115,5 @@ describe("createJevAutoContinueJudge", () => {
 
 		await judge.judge(REQUEST);
 		expect((create.mock.calls[0]?.[0] as DecisionsRequest).model).toBe("typesafe/jev-1.13");
-	});
-});
-
-describe("createJevAutoContinueJudgeFromEnv", () => {
-	it("returns null without an API key", () => {
-		expect(createJevAutoContinueJudgeFromEnv({ apiKey: "  " })).toBeNull();
-	});
-
-	it("builds a judge when a key is configured", () => {
-		expect(createJevAutoContinueJudgeFromEnv({ apiKey: "sk-or-test" })).not.toBeNull();
 	});
 });

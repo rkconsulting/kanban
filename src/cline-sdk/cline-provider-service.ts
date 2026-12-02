@@ -493,6 +493,18 @@ export function createClineProviderService() {
 			return getProviderSettingsSummary();
 		},
 
+		/**
+		 * The main connection's key when it is OpenRouter, so auxiliary features (auto-continue's
+		 * Jev calls) can reuse it instead of requiring a second key. Null for every other provider.
+		 */
+		getSharedOpenRouterApiKey(): string | null {
+			const providerId = getProviderSettingsSummary().providerId?.trim().toLowerCase() ?? "";
+			if (providerId !== "openrouter") {
+				return null;
+			}
+			return resolveVisibleApiKey(getSdkProviderSettings("openrouter"));
+		},
+
 		async getClineAccountProfile(): Promise<RuntimeClineAccountProfileResponse> {
 			try {
 				const selectedSettings = getSelectedProviderSettings();

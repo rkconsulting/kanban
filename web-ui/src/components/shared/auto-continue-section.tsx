@@ -1,11 +1,14 @@
 // Auto-continue settings: nudge an agent that stopped mid-task instead of finishing.
 //
-// The decision is made runtime-side (`evaluateAutoContinue`) because tier 1 calls Jev through
-// OpenRouter, and that key never leaves the runtime — this panel can only tell you whether one is
-// already configured, never read it back.
+// The decision is made runtime-side (`evaluateAutoContinue`) because tier 1 calls a decision model
+// with an API key, and that key never leaves the runtime — this panel can only tell you whether one
+// is already configured, never read it back.
+
 import * as RadixSwitch from "@radix-ui/react-switch";
+import type { RuntimeAutoContinueDecisionsProvider } from "@runtime-contract";
 import { useEffect, useState } from "react";
 
+import { AutoContinueProviderFields, defaultModelForProvider } from "@/components/shared/auto-continue-provider-fields";
 import { Button } from "@/components/ui/button";
 import { useAutoContinueSettings } from "@/hooks/use-auto-continue-settings";
 
@@ -15,7 +18,9 @@ export interface AutoContinueSectionProps {
 
 interface DraftSettings {
 	enabled: boolean;
-	apiKey: string;
+	provider: RuntimeAutoContinueDecisionsProvider;
+	openRouterApiKey: string;
+	typeSafeApiKey: string;
 	model: string;
 	finishedThreshold: string;
 	nudgeBudget: string;
@@ -44,7 +49,9 @@ export function AutoContinueSection({ workspaceId }: AutoContinueSectionProps): 
 		}
 		setDraft({
 			enabled: settings.enabled,
-			apiKey: "",
+			provider: settings.provider,
+			openRouterApiKey: "",
+			typeSafeApiKey: "",
 			model: settings.model,
 			finishedThreshold: String(settings.finishedThreshold),
 			nudgeBudget: String(settings.nudgeBudget),
@@ -66,10 +73,23 @@ export function AutoContinueSection({ workspaceId }: AutoContinueSectionProps): 
 	const isValid = threshold !== null && nudgeBudget !== null && model.length > 0;
 	const isDirty =
 		draft.enabled !== settings.enabled ||
+		draft.provider !== settings.provider ||
 		model !== settings.model ||
 		threshold !== settings.finishedThreshold ||
 		nudgeBudget !== settings.nudgeBudget ||
-		draft.apiKey.trim().length > 0;
+		draft.openRouterApiKey.trim().length > 0 ||
+		draft.typeSafeApiKey.trim().length > 0;
+
+	const handleProviderChange = (nextProvider: RuntimeAutoContinueDecisionsProvider) => {
+		const currentModel = draft.model.trim();
+		// Keep the field in step when it still holds the previous provider's default; a custom model
+		// is left alone and the runtime normalizes it into the new provider's scheme on save.
+		const nextModel =
+			currentModel === "" || currentModel === defaultModelForProvider(draft.provider)
+				? defaultModelForProvider(nextProvider)
+				: draft.model;
+		update({ provider: nextProvider, model: nextModel });
+	};
 
 	const handleSave = async () => {
 		if (!isValid) {
@@ -80,10 +100,12 @@ export function AutoContinueSection({ workspaceId }: AutoContinueSectionProps): 
 		try {
 			await save({
 				enabled: draft.enabled,
+				provider: draft.provider,
 				model,
 				finishedThreshold: threshold,
 				nudgeBudget,
-				...(draft.apiKey.trim().length > 0 ? { openRouterApiKey: draft.apiKey.trim() } : {}),
+				...(draft.openRouterApiKey.trim().length > 0 ? { openRouterApiKey: draft.openRouterApiKey.trim() } : {}),
+				...(draft.typeSafeApiKey.trim().length > 0 ? { typeSafeApiKey: draft.typeSafeApiKey.trim() } : {}),
 			});
 		} catch (error) {
 			setSaveError(error instanceof Error ? error.message : String(error));
@@ -105,38 +127,20 @@ export function AutoContinueSection({ workspaceId }: AutoContinueSectionProps): 
 				nudge appears in the chat as an automatic note, never as a message from you.
 			</p>
 
-			<label className="grid gap-1 text-[13px] text-text-primary">
-				<span>OpenRouter API key</span>
-				<input
-					type="password"
-					value={draft.apiKey}
-					disabled={isSaving}
-					placeholder={
-						settings.openRouterApiKeyConfigured ? "Already set — enter a new key to replace it" : "sk-or-…"
-					}
-					onChange={(event) => update({ apiKey: event.target.value })}
-					className="rounded-md border border-border bg-surface-2 px-3 py-2 text-[13px] text-text-primary font-mono focus:border-border-focus focus:outline-none disabled:opacity-40"
-				/>
-				<span className="text-text-secondary text-[12px]">
-					Stored in the runtime's settings file and never sent back to the browser. Falls back to the
-					OPENROUTER_API_KEY environment variable.
-				</span>
-			</label>
-
-			<label className="grid gap-1 text-[13px] text-text-primary">
-				<span>Decision model</span>
-				<input
-					type="text"
-					value={draft.model}
-					disabled={isSaving}
-					onChange={(event) => update({ model: event.target.value })}
-					className="rounded-md border border-border bg-surface-2 px-3 py-2 text-[13px] text-text-primary font-mono focus:border-border-focus focus:outline-none disabled:opacity-40"
-				/>
-				<span className="text-text-secondary text-[12px]">
-					<code className="font-mono">~typesafe/jev-latest</code> tracks the newest Jev release; pin{" "}
-					<code className="font-mono">typesafe/jev-1.13</code> to keep a tuned threshold stable.
-				</span>
-			</label>
+			<AutoContinueProviderFields
+				provider={draft.provider}
+				model={draft.model}
+				openRouterApiKey={draft.openRouterApiKey}
+				typeSafeApiKey={draft.typeSafeApiKey}
+				openRouterApiKeyConfigured={settings.openRouterApiKeyConfigured}
+				openRouterApiKeyShared={settings.openRouterApiKeyShared}
+				typeSafeApiKeyConfigured={settings.typeSafeApiKeyConfigured}
+				disabled={isSaving}
+				onProviderChange={handleProviderChange}
+				onModelChange={(nextModel) => update({ model: nextModel })}
+				onOpenRouterApiKeyChange={(apiKey) => update({ openRouterApiKey: apiKey })}
+				onTypeSafeApiKeyChange={(apiKey) => update({ typeSafeApiKey: apiKey })}
+			/>
 
 			<div className="grid gap-3 sm:grid-cols-2">
 				<label className="grid gap-1 text-[13px] text-text-primary">

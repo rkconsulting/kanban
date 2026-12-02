@@ -1070,12 +1070,32 @@ export const runtimeConfigSaveRequestSchema = z.object({
 export type RuntimeConfigSaveRequest = z.infer<typeof runtimeConfigSaveRequestSchema>;
 
 /**
- * Auto-continue settings as the browser sees them. The OpenRouter key is never sent back —
- * only whether one is configured, so the field can render as "already set".
+ * Where the auto-continue judge runs its decision model. `openrouter` proxies Jev through
+ * OpenRouter; `typesafe` calls TypeSafe's System One API directly.
+ */
+export const runtimeAutoContinueDecisionsProviderSchema = z.enum(["openrouter", "typesafe"]);
+export type RuntimeAutoContinueDecisionsProvider = z.infer<typeof runtimeAutoContinueDecisionsProviderSchema>;
+
+/**
+ * Default Jev model per provider. Direct TypeSafe addresses models by bare name, while
+ * OpenRouter requires the `typesafe/` namespace.
+ */
+export const RUNTIME_AUTO_CONTINUE_PROVIDER_DEFAULT_MODEL: Record<RuntimeAutoContinueDecisionsProvider, string> = {
+	openrouter: "~typesafe/jev-latest",
+	typesafe: "jev-latest",
+};
+
+/**
+ * Auto-continue settings as the browser sees them. API keys are never sent back — only whether
+ * one is configured, so the fields can render as "already set". `openRouterApiKeyShared` means the
+ * key comes from the main Cline provider connection rather than these settings.
  */
 export const runtimeAutoContinueSettingsSchema = z.object({
 	enabled: z.boolean(),
+	provider: runtimeAutoContinueDecisionsProviderSchema,
 	openRouterApiKeyConfigured: z.boolean(),
+	openRouterApiKeyShared: z.boolean(),
+	typeSafeApiKeyConfigured: z.boolean(),
 	model: z.string(),
 	finishedThreshold: z.number(),
 	nudgeBudget: z.number().int(),
@@ -1084,7 +1104,9 @@ export type RuntimeAutoContinueSettings = z.infer<typeof runtimeAutoContinueSett
 
 export const runtimeAutoContinueSettingsSaveRequestSchema = z.object({
 	enabled: z.boolean().optional(),
+	provider: runtimeAutoContinueDecisionsProviderSchema.optional(),
 	openRouterApiKey: z.string().nullable().optional(),
+	typeSafeApiKey: z.string().nullable().optional(),
 	model: z.string().optional(),
 	finishedThreshold: z.number().min(0).max(1).optional(),
 	nudgeBudget: z.number().int().min(1).optional(),

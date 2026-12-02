@@ -1,4 +1,4 @@
-// Auto-continue judge backed by Jev (TypeSafe System One) over OpenRouter's Decisions API.
+// Auto-continue judge backed by Jev (TypeSafe System One) over a Decisions endpoint.
 //
 // The question is deliberately a single `noul`: "is the task finished?". Jev answers with
 // P(finished) in [0,1] and we threshold it — no text to parse, one cheap call, and the answer
@@ -9,13 +9,7 @@
 // an opinion, waiting for the user is the safe branch.
 
 import type { AutoContinueJudge, AutoContinueJudgement, AutoContinueJudgeRequest } from "./auto-continue-judge";
-import {
-	createOpenRouterDecisionsClient,
-	DEFAULT_JEV_DECISIONS_MODEL,
-	type DecisionsQuestion,
-	type DecisionsResponse,
-	type OpenRouterDecisionsClient,
-} from "./openrouter-decisions";
+import type { DecisionsClient, DecisionsQuestion, DecisionsResponse } from "./decisions-client";
 
 /**
  * P(finished) at or above this stops the loop. Tune from the cost of each mistake: a false
@@ -26,9 +20,9 @@ export const DEFAULT_FINISHED_PROBABILITY_THRESHOLD = 0.7;
 export const FINISHED_QUESTION_KEY = "task_finished";
 
 export interface JevAutoContinueJudgeOptions {
-	client: OpenRouterDecisionsClient;
-	/** Defaults to `~typesafe/jev-latest`; pin `typesafe/jev-1.13` to freeze thresholds. */
-	model?: string;
+	client: DecisionsClient;
+	/** Provider-specific model id; the provider profile owns the default. */
+	model: string;
 	finishedThreshold?: number;
 }
 
@@ -84,13 +78,12 @@ function resolveJudgement(response: DecisionsResponse, threshold: number): AutoC
 }
 
 export function createJevAutoContinueJudge(options: JevAutoContinueJudgeOptions): AutoContinueJudge {
-	const model = options.model ?? DEFAULT_JEV_DECISIONS_MODEL;
 	const threshold = options.finishedThreshold ?? DEFAULT_FINISHED_PROBABILITY_THRESHOLD;
 
 	return {
 		async judge(request: AutoContinueJudgeRequest): Promise<AutoContinueJudgement> {
 			const response = await options.client.create({
-				model,
+				model: options.model,
 				sessionId: request.taskId,
 				state: buildDecisionState(request),
 				questions: { [FINISHED_QUESTION_KEY]: buildFinishedQuestion() },
@@ -98,23 +91,4 @@ export function createJevAutoContinueJudge(options: JevAutoContinueJudgeOptions)
 			return resolveJudgement(response, threshold);
 		},
 	};
-}
-
-/**
- * Builds the default judge from `OPENROUTER_API_KEY`. Returns null when no key is configured so
- * callers can simply skip judging instead of handling an error.
- */
-export function createJevAutoContinueJudgeFromEnv(
-	options: Omit<JevAutoContinueJudgeOptions, "client"> & { apiKey?: string } = {},
-): AutoContinueJudge | null {
-	const apiKey = (options.apiKey ?? process.env.OPENROUTER_API_KEY ?? "").trim();
-	if (!apiKey) {
-		return null;
-	}
-	const client = createOpenRouterDecisionsClient({ apiKey, appTitle: "Kanban" });
-	return createJevAutoContinueJudge({
-		client,
-		...(options.model ? { model: options.model } : {}),
-		...(options.finishedThreshold !== undefined ? { finishedThreshold: options.finishedThreshold } : {}),
-	});
 }
