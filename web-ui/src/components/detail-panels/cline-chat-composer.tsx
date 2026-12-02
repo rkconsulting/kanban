@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowBigUp, Command, Pause, SendHorizontal } from "lucide-react";
+import { ArrowBigUp, Command, Pause, SendHorizontal } from "lucide-react";
 import {
 	type ClipboardEvent,
 	type DragEvent,
@@ -21,6 +21,7 @@ import {
 	detectActiveClineComposerToken,
 } from "@/components/detail-panels/cline-chat-composer-completion";
 import { ClineChatCostIndicator } from "@/components/detail-panels/cline-chat-cost-indicator";
+import { ClineChatErrorRow } from "@/components/detail-panels/cline-chat-error-row";
 import { ClineChatModelSelector } from "@/components/detail-panels/cline-chat-model-selector";
 import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 import { type InlineCompletionItem, InlineCompletionPicker } from "@/components/inline-completion-picker";
@@ -602,28 +603,8 @@ export function ClineChatComposer({
 					</Button>
 				</div>
 			</div>
-			{warningMessage ? (
-				<div className="mt-2 flex items-start gap-1.5 text-xs text-status-orange" title={warningMessage}>
-					<AlertTriangle size={14} className="mt-0.5 shrink-0" />
-					<p
-						className="m-0 min-w-0"
-						style={{
-							display: "-webkit-box",
-							WebkitBoxOrient: "vertical",
-							WebkitLineClamp: 2,
-							overflow: "hidden",
-						}}
-					>
-						{warningMessage}
-					</p>
-				</div>
-			) : null}
-			{attachmentWarningMessage ? (
-				<div className="mt-2 flex items-start gap-1.5 text-xs text-status-orange" title={attachmentWarningMessage}>
-					<AlertTriangle size={14} className="mt-0.5 shrink-0" />
-					<p className="m-0 min-w-0">{attachmentWarningMessage}</p>
-				</div>
-			) : null}
+			{warningMessage ? <ClineChatErrorRow message={warningMessage} className="mt-2" /> : null}
+			{attachmentWarningMessage ? <ClineChatErrorRow message={attachmentWarningMessage} className="mt-2" /> : null}
 		</div>
 	);
 }

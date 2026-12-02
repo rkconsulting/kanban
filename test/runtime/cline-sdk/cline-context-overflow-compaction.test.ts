@@ -26,6 +26,19 @@ describe("isContextOverflowMessage", () => {
 });
 
 describe("isContextOverflowError", () => {
+	it("finds the overflow code inside a generic provider wrapper", () => {
+		const wrapped = {
+			responseBody: JSON.stringify({
+				error: {
+					message: "Provider returned error",
+					metadata: { raw: JSON.stringify({ error: { code: "context_length_exceeded" } }) },
+				},
+			}),
+		};
+
+		expect(isContextOverflowError(wrapped)).toBe(true);
+	});
+
 	it("matches Error instances by message", () => {
 		expect(isContextOverflowError(new Error("prompt is too long"))).toBe(true);
 	});

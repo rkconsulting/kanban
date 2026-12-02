@@ -59,7 +59,21 @@ function logToConsole(_level: LogLevel, _message: string, _metadata?: Record<str
 	// Console logging intentionally disabled; re-enable by routing to console.debug/info/warn/error.
 }
 
-export function createKanbanClineLogger(bindings?: Record<string, unknown>): BasicLogger {
+export interface KanbanClineLoggerOptions {
+	/**
+	 * Observes the error value the SDK reports through its logger. The SDK
+	 * collapses provider HTTP bodies into a one-line message before it emits an
+	 * `error` agent event, so this is the only point where the raw payload (an
+	 * AI SDK `APICallError` with `responseBody` / `data` / `cause`) is still
+	 * reachable.
+	 */
+	onError?: (error: unknown) => void;
+}
+
+export function createKanbanClineLogger(
+	bindings?: Record<string, unknown>,
+	options: KanbanClineLoggerOptions = {},
+): BasicLogger {
 	const minLevel = normalizeLogLevel(process.env.CLINE_LOG_LEVEL);
 	const shouldLog = (level: LogLevel) => LOG_LEVEL_PRIORITY[level] >= LOG_LEVEL_PRIORITY[minLevel];
 	const emit = (level: LogLevel, message: string, metadata?: Record<string, unknown>) => {
@@ -77,6 +91,19 @@ export function createKanbanClineLogger(bindings?: Record<string, unknown>): Bas
 		logToConsole(level, message, mergedMetadata);
 	};
 
+	const reportError = (metadata?: Record<string, unknown>) => {
+		const error = metadata?.error;
+		if (!options.onError || error === undefined) {
+			return;
+		}
+		// Observing an SDK error must never break the log call itself.
+		try {
+			options.onError(error);
+		} catch {
+			// Best-effort observation only.
+		}
+	};
+
 	return {
 		debug: (message: string, metadata?: Record<string, unknown>) => emit("debug", message, metadata),
 		log: (message: string, metadata?: Record<string, unknown>) => {
@@ -87,6 +114,9 @@ export function createKanbanClineLogger(bindings?: Record<string, unknown>): Bas
 				emit("info", message, metadata);
 			}
 		},
-		error: (message: string, metadata?: Record<string, unknown>) => emit("error", message, metadata),
+		error: (message: string, metadata?: Record<string, unknown>) => {
+			reportError(metadata);
+			emit("error", message, metadata);
+		},
 	};
 }

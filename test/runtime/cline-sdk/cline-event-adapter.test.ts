@@ -24,6 +24,7 @@ function applyEvent(input: {
 	event: unknown;
 	pendingTurnCancelTaskIds?: Set<string>;
 	isClineProvider?: boolean;
+	providerErrorDetail?: string | null;
 }) {
 	const taskId = input.taskId ?? "task-1";
 	const entry = input.entry ?? createEntry(taskId);
@@ -38,6 +39,7 @@ function applyEvent(input: {
 		entry,
 		pendingTurnCancelTaskIds,
 		isClineProvider: input.isClineProvider ?? true,
+		providerErrorDetail: input.providerErrorDetail ?? null,
 		onTurnEnded: () => {
 			turnEndedCount += 1;
 		},
@@ -805,6 +807,78 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.warningMessage).toBe("Unauthorized");
 		expect(result.entry.summary.latestHookActivity?.finalMessage).toBe("Unauthorized");
 		expect(result.entry.activeAssistantMessageId).toBeNull();
+	});
+
+	it("shows the provider detail instead of the generic wrapper message", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			providerErrorDetail: "max_tokens must be less than 8192",
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "error",
+						error: new Error("Provider returned error"),
+						recoverable: false,
+						iteration: 1,
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.warningMessage).toBe("max_tokens must be less than 8192");
+		expect(result.entry.summary.latestHookActivity?.finalMessage).toBe("max_tokens must be less than 8192");
+	});
+
+	it("keeps a specific SDK error message over an unrelated provider detail", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			providerErrorDetail: "max_tokens must be less than 8192",
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "error",
+						error: new Error("Unauthorized"),
+						recoverable: false,
+						iteration: 1,
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.warningMessage).toBe("Unauthorized");
+	});
+
+	it("uses the provider detail for run failures too", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			providerErrorDetail: "Your credit balance is too low",
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "run-failed",
+						error: new Error("Provider returned error"),
+						snapshot: runtimeSnapshot(),
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.warningMessage).toBe("Your credit balance is too low");
 	});
 
 	it("records real context usage from usage events without touching chat messages", () => {

@@ -1,3 +1,4 @@
+import { extractProviderErrorDetail } from "./cline-provider-error";
 import type { ClineSdkPersistedMessage } from "./sdk-runtime-boundary";
 
 /**
@@ -60,6 +61,15 @@ export function isContextOverflowMessage(text: string): boolean {
 }
 
 export function isContextOverflowError(error: unknown): boolean {
+	// Providers often wrap the real body ("context_length_exceeded") in a generic
+	// top-level message, so check the unwrapped detail before `Error.message`.
+	// Plain strings stay rejected: only structured failures are inspected.
+	if (typeof error === "object" && error !== null) {
+		const detail = extractProviderErrorDetail(error);
+		if (detail && isContextOverflowMessage(detail)) {
+			return true;
+		}
+	}
 	if (!(error instanceof Error)) {
 		return false;
 	}

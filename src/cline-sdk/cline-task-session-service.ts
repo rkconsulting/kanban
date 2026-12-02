@@ -28,6 +28,7 @@ import {
 	createInMemoryClineMessageRepository,
 	createTaskEntryFromPersistedSession,
 } from "./cline-message-repository";
+import { extractProviderErrorDetail, preferProviderErrorDetail } from "./cline-provider-error";
 import { type ClineRuntimeSetup, createClineRuntimeSetup } from "./cline-runtime-setup";
 import {
 	type ClineSessionRuntime,
@@ -141,6 +142,12 @@ export interface CreateInMemoryClineTaskSessionServiceOptions {
 }
 
 function toErrorMessage(error: unknown): string {
+	// Provider payloads (JSON bodies, AI SDK errors) hold a more useful message
+	// than the collapsed `Error.message` the SDK surfaces.
+	const providerMessage = extractProviderErrorDetail(error);
+	if (providerMessage) {
+		return providerMessage;
+	}
 	if (error instanceof Error) {
 		const message = error.message.trim();
 		if (message.length > 0) {
@@ -194,6 +201,8 @@ function buildClineStartPrompt(prompt: string, startInPlanMode?: boolean): strin
 export class InMemoryClineTaskSessionService implements ClineTaskSessionService {
 	private readonly pendingTurnCancelTaskIds = new Set<string>();
 	private readonly providerIdByTaskId = new Map<string, string>();
+	/** Raw provider text the SDK logger reported, per task, for the current turn. */
+	private readonly providerErrorDetailByTaskId = new Map<string, string>();
 	private readonly sessionRuntime: ClineSessionRuntime;
 	private readonly messageRepository: ClineMessageRepository;
 	private readonly watcherRegistry: ClineWatcherRegistry;
@@ -214,6 +223,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.sessionRuntime = createSessionRuntime({
 			onTaskEvent: (taskId: string, event: unknown) => {
 				this.handleTaskEvent(taskId, event);
+			},
+			onProviderErrorDetail: (taskId: string, detail: string) => {
+				this.providerErrorDetailByTaskId.set(taskId, detail);
 			},
 		});
 		this.messageRepository = createMessageRepository();
@@ -251,7 +263,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		context: "start" | "send",
 		error: unknown,
 	): void {
-		const errorMessage = toErrorMessage(error);
+		const sdkErrorMessage = toErrorMessage(error);
+		const errorMessage =
+			preferProviderErrorDetail(sdkErrorMessage, this.providerErrorDetailByTaskId.get(taskId)) ?? sdkErrorMessage;
 		const creditLimitError = this.isClineProviderForTask(taskId) && isCreditLimitError(errorMessage);
 		const displayMessage = isContextOverflowMessage(errorMessage) ? formatContextOverflowMessage() : errorMessage;
 		if (!creditLimitError) {
@@ -383,6 +397,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 		const providerId = request.providerId?.trim().toLowerCase() || SDK_DEFAULT_PROVIDER_ID;
 		this.providerIdByTaskId.set(request.taskId, providerId);
+		// A new session's failures are not described by the previous session's payload.
+		this.providerErrorDetailByTaskId.delete(request.taskId);
 		const modelId = request.modelId?.trim() || SDK_DEFAULT_MODEL_ID;
 		const resolvedMode: RuntimeTaskSessionMode = request.startInPlanMode ? "act" : (request.mode ?? "act");
 		const normalizedPrompt = request.prompt.trim();
@@ -682,6 +698,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				},
 			});
 			this.emitSummary(waitingSummary);
+			this.providerErrorDetailByTaskId.delete(taskId);
 			const assistantCountBeforeSend = entry.messages.filter((message) => message.role === "assistant").length;
 			void this.ensureRuntimeSetup(entry.summary.workspacePath ?? "")
 				.then(async (runtimeSetup) => {
@@ -767,6 +784,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				return null;
 			}
 		}
+		this.providerErrorDetailByTaskId.delete(taskId);
 		try {
 			const { warnings } = await this.dispatchResolvedTaskInput({
 				taskId,
@@ -794,6 +812,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.pendingTurnCancelTaskIds.delete(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
+		this.providerErrorDetailByTaskId.delete(taskId);
 		await this.sessionRuntime.clearTaskSessions(taskId).catch(() => undefined);
 		this.messageRepository.clearHydratedTaskMessages(taskId);
 		if (!existingEntry) {
@@ -903,6 +922,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	async dispose(): Promise<void> {
 		await this.sessionRuntime.dispose();
 		this.pendingTurnCancelTaskIds.clear();
+		this.providerErrorDetailByTaskId.clear();
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
 			try {
 				const lease = await leasePromise;
@@ -985,6 +1005,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			entry,
 			pendingTurnCancelTaskIds: this.pendingTurnCancelTaskIds,
 			isClineProvider: this.isClineProviderForTask(taskId),
+			providerErrorDetail: this.providerErrorDetailByTaskId.get(taskId) ?? null,
 			onTurnEnded: () => {
 				this.turnSettleTracker.settle(taskId);
 			},

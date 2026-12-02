@@ -9,6 +9,7 @@ import {
 	type ClineMcpToolBundle,
 	createClineMcpRuntimeService,
 } from "./cline-mcp-runtime-service";
+import { extractProviderErrorDetail } from "./cline-provider-error";
 import { createKanbanClineLogger } from "./cline-runtime-logger";
 import { buildSessionIdPrefix, createSessionId } from "./cline-session-state";
 import { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
@@ -125,6 +126,8 @@ export interface ClineSessionRuntime {
 
 export interface CreateInMemoryClineSessionRuntimeOptions {
 	onTaskEvent?: (taskId: string, event: unknown) => void;
+	/** Verbose provider text the SDK logger reported for a task, if any. */
+	onProviderErrorDetail?: (taskId: string, detail: string) => void;
 	createSessionHost?: () => Promise<ClineSessionHostBoundary>;
 	createMcpRuntimeService?: () => ClineMcpRuntimeService;
 }
@@ -148,6 +151,7 @@ async function persistKanbanTitleToClineSessionMetadata(
 // Own the SDK session host plus the taskId <-> sessionId bindings so higher layers can stay task-oriented.
 export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 	private readonly onTaskEvent: ((taskId: string, event: unknown) => void) | null;
+	private readonly onProviderErrorDetail: ((taskId: string, detail: string) => void) | null;
 	private readonly createSessionHost: () => Promise<ClineSessionHostBoundary>;
 	private readonly clineMcpRuntimeService: ClineMcpRuntimeService;
 	private readonly sessionIdByTaskId = new Map<string, string>();
@@ -161,6 +165,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 
 	constructor(options: CreateInMemoryClineSessionRuntimeOptions = {}) {
 		this.onTaskEvent = options.onTaskEvent ?? null;
+		this.onProviderErrorDetail = options.onProviderErrorDetail ?? null;
 		this.createSessionHost = options.createSessionHost ?? createClineSdkSessionHost;
 		const createMcpRuntimeService = options.createMcpRuntimeService ?? createClineMcpRuntimeService;
 		this.clineMcpRuntimeService = createMcpRuntimeService();
@@ -235,13 +240,18 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 				localRuntime: {
 					modelCatalogDefaults: CLINE_MODEL_CATALOG_DEFAULTS,
 					...(request.userInstructionService ? { userInstructionService: request.userInstructionService } : {}),
-					logger: createKanbanClineLogger({
-						runtime: "kanban",
-						taskId: request.taskId,
-						requestedSessionId,
-						providerId: request.providerId,
-						modelId: request.modelId,
-					}),
+					logger: createKanbanClineLogger(
+						{
+							runtime: "kanban",
+							taskId: request.taskId,
+							requestedSessionId,
+							providerId: request.providerId,
+							modelId: request.modelId,
+						},
+						{
+							onError: (error: unknown) => this.reportProviderErrorDetail(request.taskId, error),
+						},
+					),
 					...(hasMcpExtraTools ? { extraTools: mcpToolBundle?.tools ?? [] } : {}),
 				},
 				...(request.requestToolApproval
@@ -553,6 +563,23 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			...lastStartRequest,
 			mode,
 		});
+	}
+
+	/**
+	 * The SDK reports a stream failure to the logger with the untouched error
+	 * object, then emits an `error` agent event whose message has already been
+	 * flattened to the provider's top-level text. Keep the readable detail from
+	 * the logger call so the task summary can show it instead.
+	 */
+	private reportProviderErrorDetail(taskId: string, error: unknown): void {
+		if (!this.onProviderErrorDetail) {
+			return;
+		}
+		const detail = extractProviderErrorDetail(error);
+		if (!detail) {
+			return;
+		}
+		this.onProviderErrorDetail(taskId, detail);
 	}
 
 	private handleSessionEvent(event: unknown): void {

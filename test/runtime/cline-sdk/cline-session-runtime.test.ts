@@ -929,4 +929,101 @@ describe("InMemoryClineSessionRuntime", () => {
 		expect(fakeHost.dispose).toHaveBeenCalledWith("kanban-runtime-dispose");
 		expect(runtime.getTaskSessionId("task-1")).toBeNull();
 	});
+
+	it("reports the provider error detail the SDK hands to the logger", async () => {
+		const reported: Array<{ taskId: string; detail: string }> = [];
+		type CapturedLogger = { error?: (message: string, metadata?: Record<string, unknown>) => void };
+		let capturedLogger: CapturedLogger | undefined;
+		const fakeHost = {
+			start: vi.fn(
+				async (input: { config?: { sessionId?: string }; localRuntime?: { logger?: CapturedLogger } }) => {
+					capturedLogger = input.localRuntime?.logger;
+					return { sessionId: input.config?.sessionId ?? "session-1", result: {} };
+				},
+			),
+			send: vi.fn(async () => ({})),
+			stop: vi.fn(async () => {}),
+			abort: vi.fn(async () => {}),
+			delete: vi.fn(async () => true),
+			dispose: vi.fn(async () => {}),
+			get: vi.fn(async () => undefined),
+			list: vi.fn(async () => []),
+			readMessages: vi.fn(async () => []),
+			subscribe: vi.fn(() => () => {}),
+		};
+
+		const runtime = createInMemoryClineSessionRuntime({
+			createSessionHost: async () => fakeHost,
+			createMcpRuntimeService: createNoopMcpRuntimeService,
+			onProviderErrorDetail: (taskId, detail) => {
+				reported.push({ taskId, detail });
+			},
+		});
+
+		await runtime.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			providerId: "cline",
+			modelId: "claude-sonnet-4-6",
+			systemPrompt: "You are a helpful coding assistant.",
+		});
+
+		capturedLogger?.error?.("[ai-sdk] stream error", {
+			error: {
+				responseBody: JSON.stringify({
+					error: {
+						message: "Provider returned error",
+						metadata: { raw: JSON.stringify({ error: { message: "Model not found" } }) },
+					},
+				}),
+			},
+		});
+
+		expect(reported).toEqual([{ taskId: "task-1", detail: "Model not found" }]);
+	});
+
+	it("ignores logger errors that carry no readable message", async () => {
+		const reported: string[] = [];
+		type CapturedLogger = { error?: (message: string, metadata?: Record<string, unknown>) => void };
+		let capturedLogger: CapturedLogger | undefined;
+		const fakeHost = {
+			start: vi.fn(
+				async (input: { config?: { sessionId?: string }; localRuntime?: { logger?: CapturedLogger } }) => {
+					capturedLogger = input.localRuntime?.logger;
+					return { sessionId: input.config?.sessionId ?? "session-1", result: {} };
+				},
+			),
+			send: vi.fn(async () => ({})),
+			stop: vi.fn(async () => {}),
+			abort: vi.fn(async () => {}),
+			delete: vi.fn(async () => true),
+			dispose: vi.fn(async () => {}),
+			get: vi.fn(async () => undefined),
+			list: vi.fn(async () => []),
+			readMessages: vi.fn(async () => []),
+			subscribe: vi.fn(() => () => {}),
+		};
+
+		const runtime = createInMemoryClineSessionRuntime({
+			createSessionHost: async () => fakeHost,
+			createMcpRuntimeService: createNoopMcpRuntimeService,
+			onProviderErrorDetail: (_taskId, detail) => {
+				reported.push(detail);
+			},
+		});
+
+		await runtime.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			providerId: "cline",
+			modelId: "claude-sonnet-4-6",
+			systemPrompt: "You are a helpful coding assistant.",
+		});
+
+		capturedLogger?.error?.("Agent run failed", { statusCode: 500 });
+
+		expect(reported).toEqual([]);
+	});
 });

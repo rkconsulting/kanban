@@ -7,6 +7,7 @@ import {
 	formatContextOverflowMessage,
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
+import { extractProviderErrorDetail, preferProviderErrorDetail } from "./cline-provider-error";
 import {
 	appendAssistantChunk,
 	appendReasoningChunk,
@@ -80,6 +81,12 @@ export interface ApplyClineSessionEventInput {
 	entry: ClineTaskSessionEntry;
 	pendingTurnCancelTaskIds: Set<string>;
 	isClineProvider: boolean;
+	/**
+	 * Verbose provider text the SDK logger reported for this task. The SDK emits
+	 * `error` events with the provider's top-level message only, so this is what
+	 * turns "Provider returned error" into something actionable.
+	 */
+	providerErrorDetail?: string | null;
 	/**
 	 * Invoked when the event ends the current agent turn (completed, aborted or
 	 * failed). Callers use this to know an interrupted turn has actually stopped
@@ -186,19 +193,9 @@ function getRetainedClineToolActivity(entry: ClineTaskSessionEntry): {
 }
 
 function extractAgentErrorMessage(error: unknown): string | null {
-	if (typeof error === "string") {
-		const normalized = error.trim();
-		return normalized.length > 0 ? normalized : null;
-	}
-	if (error instanceof Error) {
-		const normalized = error.message.trim();
-		return normalized.length > 0 ? normalized : null;
-	}
-	if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
-		const normalized = error.message.trim();
-		return normalized.length > 0 ? normalized : null;
-	}
-	return null;
+	// Structured provider payloads (JSON bodies, AI SDK errors) carry the real
+	// message deeper than `error.message`; the shared extractor finds it.
+	return extractProviderErrorDetail(error);
 }
 
 function readNonNegativeNumber(record: Record<string, unknown> | null, key: string): number | null {
@@ -323,17 +320,20 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const errorMessage = "error" in agentEvent ? extractAgentErrorMessage(agentEvent.error) : null;
 		const eventRecord = asRecord(agentEvent);
 		const rawMessage = typeof eventRecord?.message === "string" ? eventRecord.message.trim() || null : null;
-		const creditLimitSource = errorMessage ?? rawMessage;
+		// The SDK reports the provider's top-level phrase here; prefer the body it
+		// reported to the logger so the summary explains the failure.
+		const detailedErrorMessage = preferProviderErrorDetail(errorMessage, input.providerErrorDetail);
+		const creditLimitSource = detailedErrorMessage ?? rawMessage;
 		const sdkRecoverable = typeof agentEvent.recoverable === "boolean" ? agentEvent.recoverable : false;
 		const creditLimitError = input.isClineProvider && isCreditLimitError(creditLimitSource);
 		const recoverable = sdkRecoverable && !creditLimitError;
-		const displayMessage = toDisplayErrorMessage(errorMessage, recoverable ? "retrying" : "terminal");
+		const displayMessage = toDisplayErrorMessage(detailedErrorMessage, recoverable ? "retrying" : "terminal");
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		if (!recoverable) {
 			clearActiveTurnState(entry);
 			input.onTurnEnded?.();
 		}
-		if (recoverable && errorMessage) {
+		if (recoverable && detailedErrorMessage) {
 			const retryMsg = createMessage(taskId, "system", `Retrying: ${displayMessage}`);
 			entry.messages.push(retryMsg);
 			input.emitMessage(taskId, retryMsg);
@@ -368,7 +368,8 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			return;
 		}
 		const errorMessage = "error" in agentEvent ? extractAgentErrorMessage(agentEvent.error) : null;
-		const displayMessage = toDisplayErrorMessage(errorMessage, "terminal");
+		const detailedErrorMessage = preferProviderErrorDetail(errorMessage, input.providerErrorDetail);
+		const displayMessage = toDisplayErrorMessage(detailedErrorMessage, "terminal");
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		clearActiveTurnState(entry);
 		emitSummary(input, {
@@ -383,7 +384,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 				toolInputSummary: retainedToolActivity.toolInputSummary,
 				finalMessage: displayMessage,
 				hookEventName: "agent_error",
-				notificationType: input.isClineProvider && isCreditLimitError(errorMessage) ? "credit_limit" : null,
+				notificationType: input.isClineProvider && isCreditLimitError(detailedErrorMessage) ? "credit_limit" : null,
 				source: "cline-sdk",
 			},
 		});

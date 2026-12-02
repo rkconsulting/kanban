@@ -15,6 +15,7 @@ import React, {
 
 import type { TaskKnowledgePromptTemplates } from "@/agent-actions/task-knowledge-prompts";
 import { ClineChatComposer } from "@/components/detail-panels/cline-chat-composer";
+import { ClineChatErrorRow } from "@/components/detail-panels/cline-chat-error-row";
 import { ClineChatMessageList } from "@/components/detail-panels/cline-chat-message-list";
 import {
 	buildClineAgentModelPickerOptions,
@@ -405,8 +406,8 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 					}
 				/>
 				{panelError ? (
-					<div className="border-t border-status-red/30 bg-status-red/10 px-2 py-2 text-xs text-status-red">
-						{panelError}
+					<div className="border-t border-status-red/30 bg-status-red/10 px-2 py-2">
+						<ClineChatErrorRow message={panelError} tone="error" />
 					</div>
 				) : null}
 				<div className="px-2 py-3">
