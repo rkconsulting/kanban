@@ -510,7 +510,12 @@ export function ClineChatComposer({
 			{images.length > 0 ? (
 				<TaskImageStrip images={images} onRemoveImage={handleRemoveImage} className="mt-2" />
 			) : null}
-			<div className="mt-2 flex min-w-0 items-center gap-2">
+			{/*
+				Bottom-aligned footer: the context meter is a caption-sized readout, so it has to sit
+				flush with the bottom edge of the model select. `items-end` owns that alignment for
+				the select, the meter and the action cluster instead of centring them.
+			*/}
+			<div className="mt-2 flex min-w-0 items-end gap-2">
 				<div className="min-w-0 shrink overflow-hidden">
 					<ClineChatModelSelector
 						modelOptions={modelOptions}

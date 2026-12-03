@@ -283,6 +283,7 @@ export const BoardCard = memo(function BoardCard({
 	const [descriptionFont, setDescriptionFont] = useState(DEFAULT_TEXT_MEASURE_FONT);
 	const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 	const reviewWorkspaceSnapshot = useTaskWorkspaceSnapshotValue(card.id);
+	// Done (trash) cards are muted, but their titles stay readable — no strikethrough.
 	const isTrashCard = columnId === "trash";
 	const isCardInteractive = !isTrashCard;
 	const descriptionWidth = descriptionRect.width > 0 ? descriptionRect.width : descriptionWidthFallback;
@@ -626,7 +627,7 @@ export const BoardCard = memo(function BoardCard({
 											<p
 												className={cn(
 													"kb-line-clamp-1 m-0 min-w-0 font-medium text-sm",
-													isTrashCard && "line-through text-text-tertiary",
+													isTrashCard && "text-text-tertiary",
 												)}
 											>
 												{displayTitle}
@@ -652,7 +653,7 @@ export const BoardCard = memo(function BoardCard({
 										<p
 											className={cn(
 												"kb-line-clamp-1 m-0 font-medium text-sm",
-												isTrashCard && "line-through text-text-tertiary",
+												isTrashCard && "text-text-tertiary",
 											)}
 										>
 											{displayTitle}

@@ -265,6 +265,22 @@ describe("BoardCard", () => {
 		expect(container.textContent).toContain("~/.cline/worktrees/trash-task-1/kanban");
 	});
 
+	it("keeps the done card title readable instead of striking it through", async () => {
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<BoardCard card={createCard({ title: "Ship the release" })} index={0} columnId="trash" />
+				</TooltipProvider>,
+			);
+		});
+
+		const title = container.querySelector("p.kb-line-clamp-1");
+		expect(title?.textContent).toBe("Ship the release");
+		// Done cards stay muted, but the title itself must not read as deleted text.
+		expect(title?.className).not.toContain("line-through");
+		expect(title?.className).toContain("text-text-tertiary");
+	});
+
 	it("shows formatted agent override details with model name and reasoning effort", async () => {
 		mockWorkspaceSnapshot = {
 			taskId: "task-1",

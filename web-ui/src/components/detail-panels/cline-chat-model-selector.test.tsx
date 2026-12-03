@@ -322,4 +322,44 @@ describe("ClineChatModelSelector", () => {
 			cancelAnimationFrameSpy.mockRestore();
 		}
 	});
+
+	it("keeps the trigger compact in the composer and regular in the task dialog", async () => {
+		const renderSelectorWithTriggerVariant = async (triggerVariant: "default" | "subtle") => {
+			await act(async () => {
+				renderSelector(
+					root,
+					<ClineChatModelSelector
+						modelOptions={[{ value: "openai/gpt-5.4", label: "GPT-5.4" }]}
+						selectedModelId="openai/gpt-5.4"
+						selectedModelButtonText="GPT-5.4"
+						onSelectModel={() => {}}
+						selectedReasoningEffort=""
+						onSelectReasoningEffort={() => {}}
+						triggerVariant={triggerVariant}
+					/>,
+				);
+				await Promise.resolve();
+			});
+
+			const trigger = container.querySelector("#cline-chat-model-picker");
+			expect(trigger).toBeInstanceOf(HTMLButtonElement);
+			if (!(trigger instanceof HTMLButtonElement)) {
+				throw new Error("Expected model selector trigger");
+			}
+			return trigger;
+		};
+
+		// The composer trigger is a caption-sized ghost chip, not the raised button.
+		const subtleTrigger = await renderSelectorWithTriggerVariant("subtle");
+		expect(hasClass(subtleTrigger, "h-6")).toBe(true);
+		expect(hasClass(subtleTrigger, "text-[11px]")).toBe(true);
+		expect(hasClass(subtleTrigger, "bg-transparent")).toBe(true);
+		expect(hasClass(subtleTrigger, "bg-surface-3")).toBe(false);
+
+		// The task dialog keeps the regular button so the picker still reads as a control there.
+		const dialogTrigger = await renderSelectorWithTriggerVariant("default");
+		expect(hasClass(dialogTrigger, "h-7")).toBe(true);
+		expect(hasClass(dialogTrigger, "text-xs")).toBe(true);
+		expect(hasClass(dialogTrigger, "bg-surface-2")).toBe(true);
+	});
 });

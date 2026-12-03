@@ -56,6 +56,11 @@ export function ClineChatModelSelector({
 }): ReactElement {
 	const [isOpen, setIsOpen] = useState(false);
 	const [query, setQuery] = useState("");
+	// The composer renders this picker as a compact, low-chrome chip next to the context meter,
+	// while the task dialog keeps the regular button. Both looks come from real `Button` presets:
+	// `cn` only joins classes, so overriding a preset's `text-*`/`bg-*` would be resolved by
+	// stylesheet order instead of class order.
+	const isCompactTrigger = triggerVariant === "subtle";
 	const [activeOptionIndex, setActiveOptionIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const menuRef = useRef<HTMLDivElement | null>(null);
@@ -310,15 +315,13 @@ export function ClineChatModelSelector({
 			<RadixPopover.Trigger asChild>
 				<Button
 					id="cline-chat-model-picker"
-					size="sm"
-					variant="default"
+					size={isCompactTrigger ? "xs" : "sm"}
+					variant={isCompactTrigger ? "ghost" : "default"}
 					disabled={disabled}
-					iconRight={<ChevronDown size={14} />}
+					iconRight={<ChevronDown size={isCompactTrigger ? 12 : 14} />}
 					className={cn(
-						"min-w-0 max-w-full justify-between px-2 text-left shadow-none",
-						triggerVariant === "subtle" &&
-							"bg-surface-3 text-text-secondary hover:bg-surface-4 hover:text-text-primary",
-						(isModelLoading || isModelSaving) && "text-text-tertiary",
+						"min-w-0 max-w-full justify-between text-left shadow-none",
+						(isModelLoading || isModelSaving) && "opacity-60",
 						fill && "w-full",
 					)}
 				>
