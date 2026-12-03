@@ -12,6 +12,11 @@ const agentRegistryMocks = vi.hoisted(() => ({
 
 const taskWorktreeMocks = vi.hoisted(() => ({
 	resolveTaskCwd: vi.fn(),
+	resolveTaskSessionWorktree: vi.fn(),
+}));
+
+const workspaceStateMocks = vi.hoisted(() => ({
+	loadWorkspaceState: vi.fn(),
 }));
 
 const turnCheckpointMocks = vi.hoisted(() => ({
@@ -65,6 +70,11 @@ vi.mock("../../../src/terminal/agent-registry.js", () => ({
 
 vi.mock("../../../src/workspace/task-worktree.js", () => ({
 	resolveTaskCwd: taskWorktreeMocks.resolveTaskCwd,
+	resolveTaskSessionWorktree: taskWorktreeMocks.resolveTaskSessionWorktree,
+}));
+
+vi.mock("../../../src/state/workspace-state.js", () => ({
+	loadWorkspaceState: workspaceStateMocks.loadWorkspaceState,
 }));
 
 vi.mock("../../../src/workspace/turn-checkpoints.js", () => ({
@@ -255,6 +265,7 @@ function createClineTaskSessionServiceMock() {
 		listMessages: vi.fn<(...args: unknown[]) => unknown[]>(() => []),
 		loadTaskSessionMessages: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []),
 		applyTurnCheckpoint: vi.fn<(...args: unknown[]) => RuntimeTaskSessionSummary | null>(() => null),
+		noteTaskSessionWarning: vi.fn<(...args: unknown[]) => RuntimeTaskSessionSummary | null>(() => null),
 		dispose: vi.fn<(...args: unknown[]) => Promise<void>>(async () => {}),
 	};
 }
@@ -275,6 +286,26 @@ describe("createRuntimeApi startTaskSession", () => {
 		agentRegistryMocks.resolveAgentCommand.mockReset();
 		agentRegistryMocks.buildRuntimeConfigResponse.mockReset();
 		taskWorktreeMocks.resolveTaskCwd.mockReset();
+		taskWorktreeMocks.resolveTaskSessionWorktree.mockReset();
+		// The real resolver probes and then ensures; the mock mirrors the "existing worktree" half so
+		// the many tests that only stub `resolveTaskCwd` keep their shape.
+		taskWorktreeMocks.resolveTaskSessionWorktree.mockImplementation(
+			async (options: { cwd: string; taskId: string; baseRef: string }) => ({
+				path: await taskWorktreeMocks.resolveTaskCwd({ ...options, ensure: false }),
+			}),
+		);
+		workspaceStateMocks.loadWorkspaceState.mockReset();
+		workspaceStateMocks.loadWorkspaceState.mockResolvedValue({
+			repoPath: "/tmp/repo",
+			statePath: "/tmp/repo/.kanban",
+			git: { currentBranch: "main", defaultBranch: "main", branches: ["main"] },
+			board: {
+				columns: [{ id: "review", title: "Review", cards: [{ id: "task-1", baseRef: "main" }] }],
+				dependencies: [],
+			},
+			sessions: {},
+			revision: 1,
+		} as never);
 		turnCheckpointMocks.captureTaskTurnCheckpoint.mockReset();
 		oauthMocks.addLocalProvider.mockReset();
 		oauthMocks.ensureCustomProvidersLoaded.mockReset();
@@ -425,8 +456,8 @@ describe("createRuntimeApi startTaskSession", () => {
 		rmSync(`${mcpOauthSettingsPath}.lock`, { force: true });
 	});
 
-	it("reuses an existing worktree path before falling back to ensure", async () => {
-		taskWorktreeMocks.resolveTaskCwd.mockResolvedValue("/tmp/existing-worktree");
+	it("resolves the task worktree (probing, then ensuring) before starting the session", async () => {
+		taskWorktreeMocks.resolveTaskSessionWorktree.mockResolvedValue({ path: "/tmp/existing-worktree" });
 
 		const terminalManager = {
 			getSummary: vi.fn(() => null),
@@ -457,12 +488,11 @@ describe("createRuntimeApi startTaskSession", () => {
 		);
 
 		expect(response.ok).toBe(true);
-		expect(taskWorktreeMocks.resolveTaskCwd).toHaveBeenCalledTimes(1);
-		expect(taskWorktreeMocks.resolveTaskCwd).toHaveBeenCalledWith({
+		expect(taskWorktreeMocks.resolveTaskSessionWorktree).toHaveBeenCalledTimes(1);
+		expect(taskWorktreeMocks.resolveTaskSessionWorktree).toHaveBeenCalledWith({
 			cwd: "/tmp/repo",
 			taskId: "task-1",
 			baseRef: "main",
-			ensure: false,
 		});
 		expect(terminalManager.startTaskSession).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -471,10 +501,17 @@ describe("createRuntimeApi startTaskSession", () => {
 		);
 	});
 
-	it("ensures the worktree when no existing task cwd is available", async () => {
-		taskWorktreeMocks.resolveTaskCwd
-			.mockRejectedValueOnce(new Error("missing"))
-			.mockResolvedValueOnce("/tmp/new-worktree");
+	it("reports a rebuilt worktree on the session summary", async () => {
+		taskWorktreeMocks.resolveTaskSessionWorktree.mockResolvedValue({
+			path: "/tmp/rebuilt-worktree",
+			warning: "Restored the task worktree at its last saved commit 1111111.",
+		});
+		agentRegistryMocks.resolveAgentCommand.mockReturnValue(null);
+		setSelectedProviderSettings({
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			apiKey: "anthropic-api-key",
+		});
 
 		const terminalManager = {
 			getSummary: vi.fn(() => null),
@@ -482,9 +519,22 @@ describe("createRuntimeApi startTaskSession", () => {
 			applyTurnCheckpoint: vi.fn(),
 		};
 		const clineTaskSessionService = createClineTaskSessionServiceMock();
+		clineTaskSessionService.startTaskSession.mockResolvedValue(createSummary({ agentId: "cline", pid: null }));
+		clineTaskSessionService.noteTaskSessionWarning.mockReturnValue(
+			createSummary({
+				agentId: "cline",
+				pid: null,
+				warningMessage: "Restored the task worktree at its last saved commit 1111111.",
+			}),
+		);
+
 		const api = createTestRuntimeApi({
 			getActiveWorkspaceId: vi.fn(() => "workspace-1"),
-			loadScopedRuntimeConfig: vi.fn(async () => createRuntimeConfigState()),
+			loadScopedRuntimeConfig: vi.fn(async () => {
+				const runtimeConfigState = createRuntimeConfigState();
+				runtimeConfigState.selectedAgentId = "cline";
+				return runtimeConfigState;
+			}),
 			setActiveRuntimeConfig: vi.fn(),
 			getScopedTerminalManager: vi.fn(async () => terminalManager as never),
 			getScopedClineTaskSessionService: vi.fn(async () => clineTaskSessionService as never),
@@ -505,18 +555,14 @@ describe("createRuntimeApi startTaskSession", () => {
 		);
 
 		expect(response.ok).toBe(true);
-		expect(taskWorktreeMocks.resolveTaskCwd).toHaveBeenNthCalledWith(1, {
-			cwd: "/tmp/repo",
-			taskId: "task-1",
-			baseRef: "main",
-			ensure: false,
-		});
-		expect(taskWorktreeMocks.resolveTaskCwd).toHaveBeenNthCalledWith(2, {
-			cwd: "/tmp/repo",
-			taskId: "task-1",
-			baseRef: "main",
-			ensure: true,
-		});
+		expect(clineTaskSessionService.startTaskSession).toHaveBeenCalledWith(
+			expect.objectContaining({ cwd: "/tmp/rebuilt-worktree" }),
+		);
+		expect(clineTaskSessionService.noteTaskSessionWarning).toHaveBeenCalledWith(
+			"task-1",
+			"Restored the task worktree at its last saved commit 1111111.",
+		);
+		expect(response.summary?.warningMessage).toBe("Restored the task worktree at its last saved commit 1111111.");
 	});
 
 	it("routes cline start sessions to cline task session service", async () => {
@@ -1723,6 +1769,55 @@ describe("createRuntimeApi startTaskSession", () => {
 			undefined,
 		);
 		expect(response.message).toEqual(latestMessage);
+	});
+
+	it("prepares the task worktree before restarting a rebound session, then reports the rebuild", async () => {
+		const summary = createSummary({ agentId: "cline", pid: null });
+		const warnedSummary = createSummary({
+			agentId: "cline",
+			pid: null,
+			warningMessage: "Restored the task worktree at its last saved commit 1111111.",
+		});
+		const clineTaskSessionService = createClineTaskSessionServiceMock();
+		clineTaskSessionService.sendTaskSessionInput.mockResolvedValueOnce(null).mockResolvedValueOnce(summary);
+		clineTaskSessionService.rebindPersistedTaskSession.mockResolvedValue(summary);
+		clineTaskSessionService.noteTaskSessionWarning.mockReturnValue(warnedSummary);
+		taskWorktreeMocks.resolveTaskSessionWorktree.mockResolvedValue({
+			path: "/tmp/rebuilt-worktree",
+			warning: "Restored the task worktree at its last saved commit 1111111.",
+		});
+
+		const api = createTestRuntimeApi({
+			getActiveWorkspaceId: vi.fn(() => "workspace-1"),
+			loadScopedRuntimeConfig: vi.fn(async () => createRuntimeConfigState()),
+			setActiveRuntimeConfig: vi.fn(),
+			getScopedTerminalManager: vi.fn(async () => ({}) as never),
+			getScopedClineTaskSessionService: vi.fn(async () => clineTaskSessionService as never),
+			resolveInteractiveShellCommand: vi.fn(),
+			runCommand: vi.fn(),
+		});
+
+		const response = await api.sendTaskChatMessage(
+			{ workspaceId: "workspace-1", workspacePath: "/tmp/repo" },
+			{ taskId: "task-1", text: "continue" },
+		);
+
+		expect(response.ok).toBe(true);
+		// The base branch comes from the board card, and the worktree is prepared *before* the
+		// persisted session is rebound (that restart reuses the worktree path from before).
+		expect(taskWorktreeMocks.resolveTaskSessionWorktree).toHaveBeenCalledWith({
+			cwd: "/tmp/repo",
+			taskId: "task-1",
+			baseRef: "main",
+		});
+		expect(taskWorktreeMocks.resolveTaskSessionWorktree.mock.invocationCallOrder[0]).toBeLessThan(
+			clineTaskSessionService.rebindPersistedTaskSession.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+		);
+		expect(clineTaskSessionService.noteTaskSessionWarning).toHaveBeenCalledWith(
+			"task-1",
+			"Restored the task worktree at its last saved commit 1111111.",
+		);
+		expect(response.summary?.warningMessage).toBe("Restored the task worktree at its last saved commit 1111111.");
 	});
 
 	it("auto-starts home chat sessions when the first message is sent", async () => {

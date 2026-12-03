@@ -21,6 +21,42 @@ Current track: none.
 - [x] Project-memory prompt no longer implies it must be run from the project root
 - [x] Tests: roots/owner unit tests, worktree remap + hidden/prune integration tests, `projects.add` rejection
 - [x] Docs: `STRUCTURE.md` task-worktree invariants, `docs/architecture.md` workspace section, `AGENTS.md`
+## Shipped — a worktree rebuild can no longer hand a running agent a missing directory
+
+- [x] Root cause: a reopened Done card's agent could not read a file in its own worktree once and
+      the retry worked. Not a permission problem (Kanban has no read allowlist for task files; the
+      SDK derives its workspace root from the session `cwd` = the worktree), but two seams let a
+      session be bound to a directory that was missing or half-built: `resolveTaskCwd({ ensure:
+      false })` accepted any *existing* path, and `sendTaskChatMessage` rebinds a persisted session
+      and restarts it at its **old** worktree path with no ensure while the restore's rebuild runs
+      fire-and-forget from the UI
+- [x] `resolveTaskCwd({ ensure: false })` probes (`rev-parse --verify HEAD`) and distinguishes
+      "missing" from "not usable", so a path that merely exists is never handed to a session
+- [x] `resolveTaskSessionWorktree` (probe -> ensure, warning carried back) is the one way a session
+      gets its cwd: `startTaskSession` and the cold chat-send path, which resolves the card's
+      `baseRef` from workspace state (`resolveTaskBaseRef` -> `loadWorkspaceState`)
+- [x] `src/workspace/task-worktree-swap.ts` — staged rebuild: build at a `*.staging-*` sibling,
+      `git worktree prune` once the old tree is aside, rename the staged tree onto the live path,
+      `git worktree repair` + readiness probe after it, retired tree removed only once verified,
+      `*.staging-*` / `*.retired-*` leftovers swept by ensure and delete, failed promote restores
+      the previous tree and falls back to the old in-place rebuild
+- [x] `cline-task-session-service.noteTaskSessionWarning` — a rebuild/restore warning lands on
+      `summary.warningMessage` (composer row) and the rebuild text says a failed tool call can be
+      retried; recorded after the start/send because a dispatch clears the warning
+- [x] Tests: staged rebuild keeps the live path git-consistent (exactly one registration, survives
+      a later `git worktree prune`, no leftovers), an exists-only directory is rejected by
+      `resolveTaskCwd` and rebuilt by `resolveTaskSessionWorktree`, cold send prepares the worktree
+      before the rebind and reports the rebuild
+- [x] Docs: `STRUCTURE.md` (worktree flow + invariants), `AGENTS.md` (rebuild race, not a sandbox)
+- [x] `npm run typecheck`, `npm run test:fast` (826), `npm run test:integration` (48), biome clean
+
+Future improvements:
+- The retired tree (`*.retired-*`) is removed with `rm -rf`; a crash between promote and cleanup
+  leaves it behind until the next ensure sweeps it.
+- `git worktree repair` needs git >= 2.30. Older git falls back to the in-place rebuild (same
+  behaviour as before), so a retry-succeeds read failure is still possible there.
+- `resolveTaskBaseRef` reads the whole board to find one card's base branch; a task index would
+  make the cold send path cheaper.
 
 ## Shipped — memory consolidate / compact stopped being dead buttons
 

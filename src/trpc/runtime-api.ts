@@ -57,9 +57,10 @@ import {
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { resolveTaskTitle } from "../core/task-title.js";
 import { openInBrowser } from "../server/browser";
+import { loadWorkspaceState } from "../state/workspace-state";
 import { buildRuntimeConfigResponse, resolveAgentCommand } from "../terminal/agent-registry";
 import type { TerminalSessionManager } from "../terminal/session-manager";
-import { resolveTaskCwd } from "../workspace/task-worktree";
+import { resolveTaskCwd, resolveTaskSessionWorktree } from "../workspace/task-worktree";
 import { captureTaskTurnCheckpoint } from "../workspace/turn-checkpoints";
 import type { RuntimeTrpcContext, RuntimeTrpcWorkspaceScope } from "./app-router";
 
@@ -101,26 +102,22 @@ function toAutoContinueSettingsResponse(
 	};
 }
 
-async function resolveExistingTaskCwdOrEnsure(options: {
-	cwd: string;
-	taskId: string;
-	baseRef: string;
-}): Promise<string> {
-	try {
-		return await resolveTaskCwd({
-			cwd: options.cwd,
-			taskId: options.taskId,
-			baseRef: options.baseRef,
-			ensure: false,
-		});
-	} catch {
-		return await resolveTaskCwd({
-			cwd: options.cwd,
-			taskId: options.taskId,
-			baseRef: options.baseRef,
-			ensure: true,
-		});
+/**
+ * Resolve the task's base branch from the board.
+ *
+ * Only the cold session paths need it: a worktree that has to be created (a card restored from
+ * Done, a restart after its directory was cleaned up) is built from that branch. Everywhere else
+ * the base ref travels with the request.
+ */
+async function resolveTaskBaseRef(workspacePath: string, taskId: string): Promise<string> {
+	const state = await loadWorkspaceState(workspacePath);
+	for (const column of state.board.columns) {
+		const card = column.cards.find((candidate) => candidate.id === taskId);
+		if (card) {
+			return card.baseRef;
+		}
 	}
+	throw new Error(`Task "${taskId}" is not on this board, so its base branch could not be resolved.`);
 }
 
 export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrpcContext["runtimeApi"] {
@@ -303,13 +300,16 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				const taskPrompt = resolveTaskSessionPrompt({ taskId: body.taskId, prompt: body.prompt });
 				const requestedClineTaskMode = body.mode ?? "act";
 				const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
-				const taskCwd = isHomeAgentSessionId(body.taskId)
-					? workspaceScope.workspacePath
-					: await resolveExistingTaskCwdOrEnsure({
+				// A task session is only ever started in a worktree that is a usable git worktree, so
+				// the agent cannot end up reading a directory that is missing or half built.
+				const taskWorktree = isHomeAgentSessionId(body.taskId)
+					? null
+					: await resolveTaskSessionWorktree({
 							cwd: workspaceScope.workspacePath,
 							taskId: body.taskId,
 							baseRef: body.baseRef,
 						});
+				const taskCwd = taskWorktree?.path ?? workspaceScope.workspacePath;
 				const shouldCaptureTurnCheckpoint = !body.resumeFromTrash && !isHomeAgentSessionId(body.taskId);
 
 				// Per-task config source-of-truth precedence:
@@ -400,6 +400,12 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						} catch {
 							// Best effort checkpointing only.
 						}
+					}
+					// A rebuilt/restored worktree is worth saying out loud, and the note has to land
+					// after the checkpoint patch: the agent may have lost a tool call to the rebuild.
+					if (taskWorktree?.warning) {
+						nextSummary =
+							clineTaskSessionService.noteTaskSessionWarning(body.taskId, taskWorktree.warning) ?? nextSummary;
 					}
 
 					return {
@@ -767,6 +773,16 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				);
 				if (!summary) {
 					if (!isHomeAgentSessionId(body.taskId)) {
+						// A task whose session is gone (runtime restart, a card restored from Done, a
+						// worktree cleaned up) restarts from its persisted config — i.e. at the worktree
+						// path it used before. Prepare that worktree first: a restart into a deleted or
+						// half-built directory makes every tool call fail until something else
+						// re-creates it, which reads to the agent like a transient sandbox error.
+						const worktree = await resolveTaskSessionWorktree({
+							cwd: workspaceScope.workspacePath,
+							taskId: body.taskId,
+							baseRef: await resolveTaskBaseRef(workspaceScope.workspacePath, body.taskId),
+						});
 						const reboundSummary = await clineTaskSessionService.rebindPersistedTaskSession(body.taskId);
 						if (reboundSummary) {
 							summary = await clineTaskSessionService.sendTaskSessionInput(
@@ -775,6 +791,11 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 								requestedMode,
 								body.images,
 							);
+							// Noted after the send: dispatching a turn clears the previous warning.
+							if (summary && worktree.warning) {
+								summary =
+									clineTaskSessionService.noteTaskSessionWarning(body.taskId, worktree.warning) ?? summary;
+							}
 						}
 						if (!summary) {
 							return {

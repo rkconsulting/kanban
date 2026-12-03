@@ -1,10 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { deleteTaskWorktree, ensureTaskWorktreeIfDoesntExist } from "../../src/workspace/task-worktree";
+import {
+	deleteTaskWorktree,
+	ensureTaskWorktreeIfDoesntExist,
+	getTaskWorkspacePathInfo,
+	resolveTaskCwd,
+	resolveTaskSessionWorktree,
+} from "../../src/workspace/task-worktree";
 import { createGitTestEnv } from "../utilities/git-env";
 import { createTempDir } from "../utilities/temp-dir";
 
@@ -564,6 +570,116 @@ describe.sequential("task-worktree integration", () => {
 				expect(runGit(rebuilt.path, ["rev-parse", "HEAD"])).toBe(taskCommit);
 				expect(existsSync(join(rebuilt.path, ".git"))).toBe(true);
 				expect(readFileSync(join(rebuilt.path, "feature.txt"), "utf8")).toBe("task work\n");
+			} finally {
+				cleanup();
+			}
+		});
+	});
+
+	it("rebuilds through a staged swap that leaves no stale registration or leftover directory", async () => {
+		await withTemporaryHome(async () => {
+			const { path: sandboxRoot, cleanup } = createTempDir("kanban-task-worktree-swap-");
+			try {
+				const repoPath = join(sandboxRoot, "repo");
+				mkdirSync(repoPath, { recursive: true });
+
+				runGit(repoPath, ["init"]);
+				runGit(repoPath, ["config", "user.name", "Kanban Test"]);
+				runGit(repoPath, ["config", "user.email", "kanban-test@example.com"]);
+
+				writeFileSync(join(repoPath, "README.md"), "hello\n", "utf8");
+				runGit(repoPath, ["add", "README.md"]);
+				runGit(repoPath, ["commit", "-m", "init"]);
+
+				const taskId = `task-swap-${Date.now()}`;
+				const ensured = await ensureTaskWorktreeIfDoesntExist({ cwd: repoPath, taskId, baseRef: "HEAD" });
+				expect(ensured.ok).toBe(true);
+				if (!ensured.ok || !ensured.path) {
+					throw new Error("Task worktree was not created");
+				}
+
+				writeFileSync(join(ensured.path, "feature.txt"), "task work\n", "utf8");
+				runGit(ensured.path, ["add", "feature.txt"]);
+				runGit(ensured.path, ["commit", "-m", "task commit"]);
+				const taskCommit = runGit(ensured.path, ["rev-parse", "HEAD"]);
+
+				// Ensure runs on every task start, so this records the commit the agent just made.
+				const healthy = await ensureTaskWorktreeIfDoesntExist({ cwd: repoPath, taskId, baseRef: "HEAD" });
+				expect(healthy.ok).toBe(true);
+
+				// Corrupt the worktree in place: the directory and its files stay, the git link goes.
+				rmSync(join(ensured.path, ".git"), { force: true });
+				writeFileSync(join(ensured.path, "notes.txt"), "untracked\n", "utf8");
+
+				const rebuilt = await ensureTaskWorktreeIfDoesntExist({ cwd: repoPath, taskId, baseRef: "HEAD" });
+				expect(rebuilt.ok).toBe(true);
+				if (!rebuilt.ok || !rebuilt.path) {
+					throw new Error("Task worktree was not rebuilt");
+				}
+
+				// The live path is a working worktree again...
+				expect(runGit(rebuilt.path, ["rev-parse", "HEAD"])).toBe(taskCommit);
+				expect(readFileSync(join(rebuilt.path, "feature.txt"), "utf8")).toBe("task work\n");
+				// ...no staging/retired sibling survived the swap...
+				const leftovers = readdirSync(dirname(rebuilt.path)).filter(
+					(entry) => entry.includes(".staging-") || entry.includes(".retired-"),
+				);
+				expect(leftovers).toEqual([]);
+				// ...and exactly one registration points at it (main checkout + task worktree).
+				expect(
+					runGit(repoPath, ["worktree", "list", "--porcelain"])
+						.split("\n")
+						.filter((line) => line.startsWith("worktree ")),
+				).toHaveLength(2);
+
+				// A later prune must not be able to drop the rebuilt worktree's registration: this is
+				// what used to leave a live session reading a directory git no longer knows about.
+				runGit(repoPath, ["worktree", "prune"]);
+				expect(runGit(rebuilt.path, ["rev-parse", "HEAD"])).toBe(taskCommit);
+				const ensuredAgain = await ensureTaskWorktreeIfDoesntExist({ cwd: repoPath, taskId, baseRef: "HEAD" });
+				if (!ensuredAgain.ok) {
+					throw new Error(ensuredAgain.error ?? "Task worktree was lost after the rebuild");
+				}
+				expect(ensuredAgain.warning).toBeUndefined();
+			} finally {
+				cleanup();
+			}
+		});
+	});
+
+	it("resolves a session cwd only for a usable worktree, rebuilding a directory that is not one", async () => {
+		await withTemporaryHome(async () => {
+			const { path: sandboxRoot, cleanup } = createTempDir("kanban-task-worktree-resolve-");
+			try {
+				const repoPath = join(sandboxRoot, "repo");
+				mkdirSync(repoPath, { recursive: true });
+
+				runGit(repoPath, ["init"]);
+				runGit(repoPath, ["config", "user.name", "Kanban Test"]);
+				runGit(repoPath, ["config", "user.email", "kanban-test@example.com"]);
+
+				writeFileSync(join(repoPath, "README.md"), "hello\n", "utf8");
+				runGit(repoPath, ["add", "README.md"]);
+				runGit(repoPath, ["commit", "-m", "init"]);
+
+				const taskId = `task-resolve-${Date.now()}`;
+				const pathInfo = await getTaskWorkspacePathInfo({ cwd: repoPath, taskId, baseRef: "HEAD" });
+
+				// A directory that merely exists must not be accepted as a session cwd.
+				mkdirSync(pathInfo.path, { recursive: true });
+				writeFileSync(join(pathInfo.path, "stray.txt"), "not a worktree\n", "utf8");
+				await expect(resolveTaskCwd({ cwd: repoPath, taskId, baseRef: "HEAD" })).rejects.toThrow(
+					/not usable|not a git repository|must be run in a work tree/u,
+				);
+
+				const prepared = await resolveTaskSessionWorktree({ cwd: repoPath, taskId, baseRef: "HEAD" });
+				expect(prepared.path).toBe(pathInfo.path);
+				expect(prepared.warning).toContain("rebuilt the task worktree");
+				expect(runGit(prepared.path, ["rev-parse", "HEAD"])).toBe(runGit(repoPath, ["rev-parse", "HEAD"]));
+
+				// A healthy worktree resolves without a warning and without being rebuilt.
+				const healthy = await resolveTaskSessionWorktree({ cwd: repoPath, taskId, baseRef: "HEAD" });
+				expect(healthy).toEqual({ path: prepared.path });
 			} finally {
 				cleanup();
 			}

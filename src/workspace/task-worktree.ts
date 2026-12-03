@@ -1,4 +1,4 @@
-import { access, lstat, mkdir, readdir, readFile, rm, symlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 
 import type {
@@ -16,6 +16,12 @@ import {
 	refreshTaskWorktreeState,
 	saveTaskWorktreeState,
 } from "./task-worktree-state";
+import {
+	buildSwapStagingPath,
+	cleanupStaleSwapDirectories,
+	pathExists,
+	swapStagedDirectoryIntoPlace,
+} from "./task-worktree-swap";
 import { listTurbopackNodeModulesSymlinkSkipPaths } from "./task-worktree-turbopack";
 
 const KANBAN_MANAGED_EXCLUDE_BLOCK_START = "# kanban-managed-symlinked-ignored-paths:start";
@@ -59,15 +65,6 @@ function toPlatformRelativePath(path: string): string {
 		.split("/")
 		.filter((segment) => segment.length > 0)
 		.join("/");
-}
-
-async function pathExists(path: string): Promise<boolean> {
-	try {
-		await access(path);
-		return true;
-	} catch {
-		return false;
-	}
 }
 
 function isMissingInitialCommitError(message: string): boolean {
@@ -543,6 +540,85 @@ async function pruneEmptyParents(rootPath: string, fromPath: string): Promise<vo
 	}
 }
 
+const WORKTREE_REBUILD_RETRY_HINT = "A tool call that ran while the worktree was rebuilt may have failed; retry it.";
+
+async function applyStoredTaskPatch(options: {
+	storedPatch: { path: string; commit: string } | null;
+	baseCommit: string;
+	worktreePath: string;
+}): Promise<{ applied: boolean; warning?: string }> {
+	if (!options.storedPatch || options.baseCommit !== options.storedPatch.commit) {
+		return { applied: false };
+	}
+	try {
+		await applyTaskPatch(options.storedPatch.path, options.worktreePath);
+		return { applied: true };
+	} catch (error) {
+		return {
+			applied: false,
+			warning: `Saved task changes could not be reapplied automatically. ${getGitCommandErrorMessage(error)}`,
+		};
+	}
+}
+
+/**
+ * Move a fully prepared staging worktree onto the live path.
+ *
+ * The live directory is only renamed aside once the replacement is complete, so a running
+ * session never reads a directory that is still being checked out. If git cannot re-point the
+ * worktree registration (or the promoted tree does not probe as usable) the previous in-place
+ * rebuild runs instead: that keeps the task working at the cost of the window this avoids.
+ */
+async function promoteStagedWorktree(options: {
+	repoPath: string;
+	worktreePath: string;
+	stagingPath: string;
+	baseCommit: string;
+	storedPatch: { path: string; commit: string } | null;
+}): Promise<{ patchApplied: boolean; warning?: string }> {
+	const stagedPatch = await applyStoredTaskPatch({
+		storedPatch: options.storedPatch,
+		baseCommit: options.baseCommit,
+		worktreePath: options.stagingPath,
+	});
+	try {
+		await swapStagedDirectoryIntoPlace({
+			stagingPath: options.stagingPath,
+			targetPath: options.worktreePath,
+			beforePromote: async () => {
+				// The previous tree was just moved aside, so its registration is stale.
+				await runGit(options.repoPath, ["worktree", "prune"]);
+			},
+			finalize: async (targetPath) => {
+				const repaired = await runGit(options.repoPath, ["worktree", "repair", targetPath]);
+				if (!repaired.ok) {
+					throw new Error(repaired.stderr || repaired.output || "git worktree repair failed.");
+				}
+				const probe = await probeTaskWorktree(targetPath);
+				if (probe.state !== "ready") {
+					throw new Error(`The rebuilt task worktree at "${targetPath}" is not usable.`);
+				}
+			},
+		});
+		return { patchApplied: stagedPatch.applied, warning: stagedPatch.warning };
+	} catch {
+		await cleanupStaleSwapDirectories(options.worktreePath);
+		await runGit(options.repoPath, ["worktree", "prune"]);
+		await removeTaskWorktreeInternal(options.repoPath, options.worktreePath);
+		await getGitStdout(["worktree", "add", "--detach", options.worktreePath, options.baseCommit], options.repoPath);
+		await prepareNewTaskWorktree(options.repoPath, options.worktreePath);
+		const reappliedPatch = await applyStoredTaskPatch({
+			storedPatch: options.storedPatch,
+			baseCommit: options.baseCommit,
+			worktreePath: options.worktreePath,
+		});
+		return {
+			patchApplied: reappliedPatch.applied,
+			warning: stagedPatch.warning ?? reappliedPatch.warning,
+		};
+	}
+}
+
 export async function ensureTaskWorktreeIfDoesntExist(options: {
 	cwd: string;
 	taskId: string;
@@ -633,13 +709,14 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 			let rebuiltBrokenWorktree = false;
 			let rebuiltWithSavedChanges = false;
 			if (lockedProbe.state === "broken") {
+				// Capture the broken tree before anything touches it. The directory itself is only
+				// renamed aside once its replacement is complete.
 				const preserved = await preserveTaskWorktreeState({
 					repoPath: context.repoPath,
 					taskId,
 					baseRef: requestedBaseRef,
 					worktreePath,
 				});
-				await removeTaskWorktreeInternal(context.repoPath, worktreePath);
 				rebuiltBrokenWorktree = true;
 				rebuiltWithSavedChanges = preserved.patchSaved;
 			}
@@ -650,14 +727,19 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 			const restoringSavedTaskState = baseCommit !== requestedBaseCommit;
 			let warning: string | undefined;
 
-			// Clean up stale worktree registrations that can linger when git
-			// worktree remove fails or the process is interrupted. Without this,
-			// git worktree add refuses with "missing but already registered".
+			// Build the replacement next to the live path, then promote it. Running
+			// `git worktree add` at the final path would remove the previous tree first and hand a
+			// running agent a directory that is still being checked out.
+			await cleanupStaleSwapDirectories(worktreePath);
+			// Stale worktree registrations linger when a remove fails or the process is
+			// interrupted; without this `git worktree add` refuses with "missing but already
+			// registered".
 			await runGit(context.repoPath, ["worktree", "prune"]);
-
 			await mkdir(dirname(worktreePath), { recursive: true });
-			const addResult = await runGit(context.repoPath, ["worktree", "add", "--detach", worktreePath, baseCommit]);
+			const stagingPath = buildSwapStagingPath(worktreePath);
+			const addResult = await runGit(context.repoPath, ["worktree", "add", "--detach", stagingPath, baseCommit]);
 			if (!addResult.ok) {
+				await removeTaskWorktreeInternal(context.repoPath, stagingPath).catch(() => {});
 				if (!storedPatch && !storedState) {
 					return {
 						ok: false,
@@ -671,25 +753,30 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 				baseCommit = requestedBaseCommit;
 				warning =
 					"Could not restore the saved task state onto its original commit. Started from the task base ref instead.";
-				await getGitStdout(["worktree", "add", "--detach", worktreePath, baseCommit], context.repoPath);
+				await getGitStdout(["worktree", "add", "--detach", stagingPath, baseCommit], context.repoPath);
 			}
-			await prepareNewTaskWorktree(context.repoPath, worktreePath);
+			// A failure here (submodule update, ignored-path mirroring) discards only the staged
+			// tree; the live worktree is still exactly what it was.
+			await prepareNewTaskWorktree(context.repoPath, stagingPath);
 
-			if (storedPatch && baseCommit === storedPatch.commit) {
-				try {
-					await applyTaskPatch(storedPatch.path, worktreePath);
-					await rm(storedPatch.path, { force: true });
-				} catch (error) {
-					warning = `Saved task changes could not be reapplied automatically. ${getGitCommandErrorMessage(error)}`;
-				}
+			const promoted = await promoteStagedWorktree({
+				repoPath: context.repoPath,
+				worktreePath,
+				stagingPath,
+				baseCommit,
+				storedPatch,
+			});
+			warning = warning ?? promoted.warning;
+			if (promoted.patchApplied && storedPatch) {
+				await rm(storedPatch.path, { force: true });
 			}
 			if (!warning) {
 				if (rebuiltBrokenWorktree) {
 					warning = restoringSavedTaskState
-						? `Kanban rebuilt the task worktree at "${worktreePath}" because it was no longer a valid git worktree. Restored it at the last saved commit ${baseCommit}${rebuiltWithSavedChanges ? " with its saved uncommitted changes" : ""}.`
-						: `Kanban rebuilt the task worktree at "${worktreePath}" because it was no longer a valid git worktree. Its previous HEAD and uncommitted changes could not be recovered.`;
+						? `Kanban rebuilt the task worktree at "${worktreePath}" because it was no longer a valid git worktree. Restored it at the last saved commit ${baseCommit}${rebuiltWithSavedChanges ? " with its saved uncommitted changes" : ""}. ${WORKTREE_REBUILD_RETRY_HINT}`
+						: `Kanban rebuilt the task worktree at "${worktreePath}" because it was no longer a valid git worktree. Its previous HEAD and uncommitted changes could not be recovered. ${WORKTREE_REBUILD_RETRY_HINT}`;
 				} else if (restoringSavedTaskState) {
-					warning = `Restored the task worktree at its last saved commit ${baseCommit}.`;
+					warning = `Restored the task worktree at its last saved commit ${baseCommit}. ${WORKTREE_REBUILD_RETRY_HINT}`;
 				}
 			}
 
@@ -722,6 +809,7 @@ export async function deleteTaskWorktree(options: {
 		const rootPath = getWorktreesBaseRootPath();
 		const worktreePath = getTaskWorktreePath(options.repoPath, taskId);
 		if (!(await pathExists(worktreePath))) {
+			await cleanupStaleSwapDirectories(worktreePath);
 			await deleteTaskPatchFiles(taskId);
 			await deleteTaskWorktreeState(taskId);
 			await pruneEmptyParents(rootPath, dirname(worktreePath));
@@ -742,6 +830,7 @@ export async function deleteTaskWorktree(options: {
 			worktreePath,
 		});
 		const removed = await removeTaskWorktreeInternal(options.repoPath, worktreePath);
+		await cleanupStaleSwapDirectories(worktreePath);
 		await pruneEmptyParents(rootPath, dirname(worktreePath));
 
 		return {
@@ -784,10 +873,39 @@ export async function resolveTaskCwd(options: {
 	}
 
 	const worktreePath = getTaskWorktreePath(context.repoPath, options.taskId);
-	if (await pathExists(worktreePath)) {
+	const probe = await probeTaskWorktree(worktreePath);
+	if (probe.state === "ready") {
 		return worktreePath;
 	}
-	throw new Error(`Task worktree not found for task "${options.taskId}".`);
+	if (probe.state === "missing") {
+		throw new Error(`Task worktree not found for task "${options.taskId}".`);
+	}
+	throw new Error(`Task worktree for "${options.taskId}" is not usable: ${probe.message}`);
+}
+
+/**
+ * Resolve the cwd a task session should run in, creating or repairing the worktree when it is
+ * missing or no longer a usable git worktree.
+ *
+ * Every session start — including a restart of a persisted session — goes through this. Binding
+ * a session to a directory that only *exists* (half-built, already removed) is how an agent ends
+ * up unable to read files that are there a moment later.
+ */
+export async function resolveTaskSessionWorktree(options: {
+	cwd: string;
+	taskId: string;
+	baseRef: string;
+}): Promise<{ path: string; warning?: string }> {
+	try {
+		return { path: await resolveTaskCwd({ ...options, ensure: false }) };
+	} catch {
+		// Missing or unusable: `ensure` rebuilds it losslessly and reports what it did.
+	}
+	const ensured = await ensureTaskWorktreeIfDoesntExist(options);
+	if (!ensured.ok || !ensured.path) {
+		throw new Error(ensured.error ?? "Worktree setup failed.");
+	}
+	return ensured.warning ? { path: ensured.path, warning: ensured.warning } : { path: ensured.path };
 }
 
 export async function getTaskWorkspacePathInfo(options: {

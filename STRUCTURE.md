@@ -81,16 +81,21 @@ Key invariants:
 ### Task worktrees
 
 ```text
-card -> in progress / session start
-   -> ensureTaskWorktreeIfDoesntExist
-        probe worktree path
-          ready       -> reuse, refresh the saved head record, mirror ignored paths
-          missing     -> git worktree add --detach <commit>
-          broken      -> preserve patch + head commit, rebuild, warn
-          unavailable -> return ok:false, touch nothing
-        rebuild commit = saved patch commit > saved head commit > task base ref
+card -> in progress / cold chat send
+   -> resolveTaskSessionWorktree            (the one way a session gets its cwd)
+        resolveTaskCwd (probe: rev-parse --verify HEAD)
+          ready       -> use it, nothing is built
+          missing / unusable
+             -> ensureTaskWorktreeIfDoesntExist
+                  probe worktree path
+                    ready       -> reuse, refresh the saved head record, mirror ignored paths
+                    missing     -> build a staging tree, then promote it
+                    broken      -> preserve patch + head commit, build staging, warn
+                    unavailable -> return ok:false, touch nothing
+                  rebuild commit = saved patch commit > saved head commit > task base ref
 trash / shutdown cleanup / project removal
    -> deleteTaskWorktree: capture dirty patch + always record HEAD commit -> remove
+                           + sweep *.staging-* / *.retired-* leftovers
 ```
 
 Key invariants:
@@ -104,6 +109,21 @@ Key invariants:
   (`isRebuildableWorktreeProbeError`) may trigger a rebuild. Every other git failure
   returns `ok:false`: force-removing a healthy worktree on a transient git error is how
   uncommitted task work was lost.
+- A rebuild is **staged, not destructive** (`task-worktree-swap.ts`): the replacement is built
+  at a sibling `*.staging-*` path, then renamed in — `target -> *.retired-*` first, then
+  `staging -> target`, with `git worktree prune` before the promote and `git worktree repair`
+  plus a readiness probe after it. The retired tree is removed only once the new one is
+  verified; a failed promote restores it and falls back to the previous in-place rebuild.
+  Running `git worktree add` at the live path is what handed a running agent a directory that
+  was still being checked out, i.e. a tool call that failed once and succeeded on retry.
+- `resolveTaskCwd({ ensure: false })` **probes**; a path that merely exists is never handed to
+  a session, because an exists-only directory (half-built, already removed) is exactly the
+  case `ensure` exists to repair.
+- A rebuild is **reported, not silent**: the ensure `warning` rides back through
+  `resolveTaskSessionWorktree`, and `cline-task-session-service.noteTaskSessionWarning` puts it
+  on the session summary's `warningMessage`, which the composer renders as a one-line row
+  ("a tool call that ran while the worktree was rebuilt may have failed; retry it"). It is
+  recorded *after* the start/send, because dispatching a turn clears the previous warning.
 - Shutdown cleanup only interrupts, trashes and deletes worktrees for workspaces this
   runtime **manages**. An indexed workspace it never opened belongs to another Kanban
   instance, whose live tasks must not be destroyed.

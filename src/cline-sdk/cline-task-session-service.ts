@@ -131,6 +131,12 @@ export interface ClineTaskSessionService {
 	applyTurnCheckpoint(taskId: string, checkpoint: RuntimeTaskTurnCheckpoint): RuntimeTaskSessionSummary | null;
 	/** Records one automatic nudge and its judged cost against the task summary. */
 	recordAutoContinue(taskId: string, costUsd: number): RuntimeTaskSessionSummary | null;
+	/**
+	 * Records an informational warning on the task summary (a rebuilt worktree, say) so the
+	 * composer can say what happened. Call it **after** the start/send it belongs to: dispatching
+	 * a turn clears the previous warning.
+	 */
+	noteTaskSessionWarning(taskId: string, message: string): RuntimeTaskSessionSummary | null;
 	dispose(): Promise<void>;
 }
 
@@ -1004,6 +1010,17 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (!summary) {
 			return null;
 		}
+		this.emitSummary(summary);
+		return summary;
+	}
+
+	noteTaskSessionWarning(taskId: string, message: string): RuntimeTaskSessionSummary | null {
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		const warning = message.trim();
+		if (!entry || warning.length === 0) {
+			return null;
+		}
+		const summary = updateSummary(entry, { warningMessage: warning });
 		this.emitSummary(summary);
 		return summary;
 	}
