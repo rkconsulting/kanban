@@ -1532,9 +1532,30 @@ export const runtimeProjectMemoryCommitSchema = z.object({
 });
 export type RuntimeProjectMemoryCommit = z.infer<typeof runtimeProjectMemoryCommitSchema>;
 
+/**
+ * Why a memory pass had nothing to do. A pass that did no work still reports
+ * success, so this is what lets the UI explain the click instead of looking
+ * dead: `consolidation_disabled` / `compaction_disabled` are the project
+ * toggles, `no_archived_history` is an empty local archive, `memory_empty` is
+ * an empty memory file, `within_size_limit` is an automatic compaction below
+ * its budget, `memory_too_small` is a manual compaction that is not worth a
+ * model call, and `empty_result` is a model reply that would have wiped memory.
+ */
+export const runtimeProjectMemoryJobSkipReasonSchema = z.enum([
+	"consolidation_disabled",
+	"compaction_disabled",
+	"no_archived_history",
+	"memory_empty",
+	"within_size_limit",
+	"memory_too_small",
+	"empty_result",
+]);
+export type RuntimeProjectMemoryJobSkipReason = z.infer<typeof runtimeProjectMemoryJobSkipReasonSchema>;
+
 export const runtimeProjectMemoryJobResponseSchema = z.object({
 	ok: z.boolean(),
 	processed: z.number().int().nonnegative(),
+	skipped: runtimeProjectMemoryJobSkipReasonSchema.optional(),
 	error: z.string().optional(),
 	commit: runtimeProjectMemoryCommitSchema.optional(),
 });

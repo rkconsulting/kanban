@@ -11,11 +11,16 @@ import {
 } from "@/runtime/project-memory-query";
 import type {
 	RuntimeProjectMemoryCommit,
-	RuntimeProjectMemoryJobResponse,
 	RuntimeProjectMemoryResponse,
 	RuntimeProjectMemorySettings,
 } from "@/runtime/types";
 import { useTrpcQuery } from "@/runtime/use-trpc-query";
+import {
+	describeMemoryJobSkip,
+	describeMemoryJobSuccess,
+	MEMORY_JOB_LABELS,
+	type ProjectMemoryJobKind,
+} from "@/utils/project-memory-job";
 
 export interface UseProjectMemoryResult {
 	memory: RuntimeProjectMemoryResponse | null;
@@ -23,7 +28,8 @@ export interface UseProjectMemoryResult {
 	draftSettings: RuntimeProjectMemorySettings | null;
 	isLoading: boolean;
 	isSaving: boolean;
-	isRunningJob: boolean;
+	/** Which job is in flight, so the buttons can say what they are doing. */
+	runningJob: ProjectMemoryJobKind | null;
 	error: string | null;
 	setDraftContent: (content: string) => void;
 	setDraftSettings: (settings: RuntimeProjectMemorySettings) => void;
@@ -40,7 +46,7 @@ export function useProjectMemory(workspaceId: string | null, enabled: boolean): 
 	const [draftContent, setDraftContent] = useState("");
 	const [draftSettings, setDraftSettings] = useState<RuntimeProjectMemorySettings | null>(null);
 	const [isSaving, setIsSaving] = useState(false);
-	const [isRunningJob, setIsRunningJob] = useState(false);
+	const [runningJob, setRunningJob] = useState<ProjectMemoryJobKind | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -88,28 +94,42 @@ export function useProjectMemory(workspaceId: string | null, enabled: boolean): 
 	}, [draftSettings, setData, workspaceId]);
 
 	const runJob = useCallback(
-		async (job: (id: string | null) => Promise<RuntimeProjectMemoryJobResponse>) => {
-			setIsRunningJob(true);
+		async (kind: ProjectMemoryJobKind) => {
+			setRunningJob(kind);
 			setError(null);
 			try {
-				const result = await job(workspaceId);
-				if (!result.ok && result.error) {
-					setError(result.error);
+				const result =
+					kind === "consolidate"
+						? await consolidateProjectMemory(workspaceId)
+						: await compactProjectMemory(workspaceId);
+				// A pass that did no work is still a successful pass. Say what
+				// happened either way, or the click looks like it did nothing.
+				if (!result.ok) {
+					if (result.error) {
+						setError(result.error);
+						showAppToast({
+							intent: "danger",
+							message: `Project memory ${MEMORY_JOB_LABELS[kind].noun} failed: ${result.error}`,
+						});
+					}
+				} else if (result.processed === 0) {
+					showAppToast({ intent: "primary", message: describeMemoryJobSkip(result.skipped) });
 				} else {
+					showAppToast({ intent: "success", message: describeMemoryJobSuccess(kind, result.processed) });
 					notifyMemoryCommit(result.commit);
 				}
 				void query.refetch();
 			} catch (jobError) {
 				setError(toMessage(jobError));
 			} finally {
-				setIsRunningJob(false);
+				setRunningJob(null);
 			}
 		},
 		[query.refetch, workspaceId],
 	);
 
-	const consolidate = useCallback(async () => await runJob(consolidateProjectMemory), [runJob]);
-	const compact = useCallback(async () => await runJob(compactProjectMemory), [runJob]);
+	const consolidate = useCallback(async () => await runJob("consolidate"), [runJob]);
+	const compact = useCallback(async () => await runJob("compact"), [runJob]);
 	const refresh = useCallback(() => {
 		void query.refetch();
 	}, [query.refetch]);
@@ -120,7 +140,7 @@ export function useProjectMemory(workspaceId: string | null, enabled: boolean): 
 		draftSettings,
 		isLoading: query.isLoading && query.data === null,
 		isSaving,
-		isRunningJob,
+		runningJob,
 		error,
 		setDraftContent,
 		setDraftSettings,
@@ -167,5 +187,13 @@ function notifyMemoryCommit(commit: RuntimeProjectMemoryCommit | undefined): voi
 			intent: "warning",
 			message: "Project memory updated, but .kanban/ is gitignored here.",
 		});
+		return;
 	}
+	if (commit.skipReason === "not_a_git_repository") {
+		showAppToast({
+			intent: "warning",
+			message: "Project memory updated. This project is not a git repository, so it stays uncommitted.",
+		});
+	}
+	// `no_memory_changes` is silent on purpose: the rewrite produced the same file.
 }

@@ -2,6 +2,7 @@
 // completions are appended here (JSONL) as input to memory consolidation.
 // This never lives inside the repository, so full messages never enter git.
 import { appendFile, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { stripTaskStatusMarkers } from "../auto-continue/task-status-marker";
 import { getWorkspaceArchiveDir, getWorkspaceArchivePath } from "./project-memory-paths";
 
 export interface ProjectMemoryArchiveEntry {
@@ -131,4 +132,25 @@ export async function archiveDiscardedMessages(
 		});
 	}
 	await appendArchiveEntries(workspaceId, taskId, entries);
+}
+
+/**
+ * Archive one finished agent turn as a single entry.
+ *
+ * The discard feed above only fires when a task holds more than 400 messages,
+ * which a normal task never reaches, so without this the archive stays empty and
+ * the consolidation pass has nothing to turn into memory. One short entry per
+ * turn keeps the prompt small and the signal high.
+ *
+ * The status protocol trailer is Kanban's own bookkeeping and is not knowledge,
+ * so it is stripped before the text ever reaches the archive.
+ */
+export async function archiveTurnCompletion(workspaceId: string, taskId: string, finalMessage: string): Promise<void> {
+	const content = stripTaskStatusMarkers(finalMessage).trim();
+	if (!content) {
+		return;
+	}
+	await appendArchiveEntries(workspaceId, taskId, [
+		{ ts: Date.now(), taskId, role: "assistant", content, meta: { kind: "turn_finished" } },
+	]);
 }

@@ -47,7 +47,20 @@ export interface ClineMessageRepository {
 export interface InMemoryClineMessageRepositoryOptions {
 	/** Called with messages about to be dropped from the in-memory window (archived for memory). */
 	onDiscard?: (taskId: string, messages: ReadonlyArray<ClineTaskMessage>) => void;
+	/**
+	 * Called once per finished agent turn. This is the archive's high-volume-free
+	 * feed: the discard callback above only fires past 400 retained messages,
+	 * which a normal task never reaches.
+	 */
+	onTurnFinished?: (taskId: string, summary: RuntimeTaskSessionSummary) => void;
 }
+
+/**
+ * The SDK reports a run ending more than once (`run-finished` and then `done`),
+ * and both carry `hookEventName: "agent_end"`. The same completion text within
+ * this window is one turn, not two.
+ */
+const TURN_FINISHED_DEDUPE_MS = 5000;
 
 // Own the in-memory task entries plus summary and message fanout, so future SDK-backed hydration can slot in behind one boundary.
 export class InMemoryClineMessageRepository implements ClineMessageRepository {
@@ -56,9 +69,12 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 	private readonly summaryListeners = new Set<(summary: RuntimeTaskSessionSummary) => void>();
 	private readonly messageListeners = new Set<(taskId: string, message: ClineTaskMessage) => void>();
 	private readonly onDiscard: InMemoryClineMessageRepositoryOptions["onDiscard"];
+	private readonly onTurnFinished: InMemoryClineMessageRepositoryOptions["onTurnFinished"];
+	private readonly lastTurnFinishedByTaskId = new Map<string, { finalMessage: string; at: number }>();
 
 	constructor(options: InMemoryClineMessageRepositoryOptions = {}) {
 		this.onDiscard = options.onDiscard;
+		this.onTurnFinished = options.onTurnFinished;
 	}
 
 	onSummary(listener: (summary: RuntimeTaskSessionSummary) => void): () => void {
@@ -138,10 +154,35 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 				);
 			}
 		}
+		this.observeTurnFinished(summary);
 		const snapshot = cloneSummary(summary);
 		for (const listener of this.summaryListeners) {
 			listener(snapshot);
 		}
+	}
+
+	/**
+	 * One callback per finished turn.
+	 *
+	 * The adapter stamps every turn end with `hookEventName: "agent_end"`, while
+	 * the mid-turn `awaiting_review` a user-attention tool produces carries none,
+	 * so this is the turn boundary and `state` is not. The SDK also reports a run
+	 * ending twice (`run-finished`, then `done`), hence the text-plus-window
+	 * dedupe.
+	 */
+	private observeTurnFinished(summary: RuntimeTaskSessionSummary): void {
+		const activity = summary.latestHookActivity;
+		if (!activity || activity.hookEventName !== "agent_end") {
+			return;
+		}
+		const finalMessage = activity.finalMessage ?? "";
+		const at = Date.now();
+		const previous = this.lastTurnFinishedByTaskId.get(summary.taskId);
+		if (previous && previous.finalMessage === finalMessage && at - previous.at < TURN_FINISHED_DEDUPE_MS) {
+			return;
+		}
+		this.lastTurnFinishedByTaskId.set(summary.taskId, { finalMessage, at });
+		this.onTurnFinished?.(summary.taskId, cloneSummary(summary));
 	}
 
 	private getCachedHydratedMessages(taskId: string): ClineTaskMessage[] | null {
@@ -199,6 +240,7 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 	dispose(): void {
 		this.entries.clear();
 		this.hydratedMessagesByTaskId.clear();
+		this.lastTurnFinishedByTaskId.clear();
 		this.summaryListeners.clear();
 		this.messageListeners.clear();
 	}

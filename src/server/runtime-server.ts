@@ -25,7 +25,7 @@ import {
 	getKanbanRuntimeTls,
 	isKanbanRemoteHost,
 } from "../core/runtime-endpoint";
-import { archiveDiscardedMessages } from "../memory/project-memory-archive";
+import { archiveDiscardedMessages, archiveTurnCompletion } from "../memory/project-memory-archive";
 import { startMemoryConsolidationScheduler } from "../memory/project-memory-scheduler";
 import {
 	checkRateLimit,
@@ -163,6 +163,12 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 							// Archive messages dropped from the in-memory window so the
 							// consolidation pass can turn them into durable memories.
 							void archiveDiscardedMessages(scope.workspaceId, taskId, messages).catch(() => undefined);
+						},
+						onTurnFinished: (taskId, summary) => {
+							// The high-signal feed: one short entry per finished turn, so the
+							// archive has material without waiting for the 400-message trim.
+							const finalMessage = summary.latestHookActivity?.finalMessage ?? "";
+							void archiveTurnCompletion(scope.workspaceId, taskId, finalMessage).catch(() => undefined);
 						},
 					}),
 			});

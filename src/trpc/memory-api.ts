@@ -15,6 +15,7 @@ import {
 	consolidateProjectMemory,
 	getProjectMemoryJobState,
 	type ProjectMemoryJobDeps,
+	type ProjectMemoryJobResult,
 } from "../memory/project-memory-consolidation";
 import { getProjectMemoryPath } from "../memory/project-memory-paths";
 import { DEFAULT_MEMORY_COMPACTION_PROMPT, DEFAULT_MEMORY_CREATION_PROMPT } from "../memory/project-memory-settings";
@@ -100,8 +101,16 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 			});
 			return await buildPromptsResponse();
 		},
-		consolidateProjectMemory: async (scope) => await runJob(consolidateProjectMemory, jobDeps, scope, buildResponse),
-		compactProjectMemory: async (scope) => await runJob(compactProjectMemory, jobDeps, scope, buildResponse),
+		consolidateProjectMemory: async (scope) =>
+			await runJob(async () => await consolidateProjectMemory(jobDeps, jobInput(scope)), scope, buildResponse),
+		// The size budget gates the automatic pass; an explicit click is a request
+		// to condense now, so the manual job is forced.
+		compactProjectMemory: async (scope) =>
+			await runJob(
+				async () => await compactProjectMemory(jobDeps, jobInput(scope), { force: true }),
+				scope,
+				buildResponse,
+			),
 	};
 }
 
@@ -124,13 +133,16 @@ async function saveAndBuild(
 	return await buildResponse(scope);
 }
 
+function jobInput(scope: RuntimeTrpcWorkspaceScope): { workspaceId: string; repoRoot: string } {
+	return { workspaceId: scope.workspaceId, repoRoot: scope.workspacePath };
+}
+
 async function runJob(
-	job: typeof consolidateProjectMemory,
-	deps: ProjectMemoryJobDeps,
+	job: () => Promise<ProjectMemoryJobResult>,
 	scope: RuntimeTrpcWorkspaceScope,
 	buildResponse: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryResponse>,
 ): Promise<RuntimeProjectMemoryJobResponse> {
-	const result = await job(deps, { workspaceId: scope.workspaceId, repoRoot: scope.workspacePath });
+	const result = await job();
 	// Touch buildResponse so callers can refresh job/size state immediately after.
 	await buildResponse(scope);
 	return result;

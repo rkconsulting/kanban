@@ -2,6 +2,31 @@
 
 Current track: none.
 
+## Shipped — memory consolidate / compact stopped being dead buttons
+
+- [x] Root cause: every early exit returned `{ ok: true, processed: 0 }` and the UI only reacted to
+      `!ok` or a `commit`, so a click was pixel-identical to a dead button. On top of that,
+      compaction was gated on `maxBytes` (16 KB default vs a ~10.9 KB memory here, so it could never
+      run), and the archive was only fed by a >400-message trim that a normal task never reaches
+      while the 5-minute scheduler drained whatever did land
+- [x] `runtimeProjectMemoryJobSkipReasonSchema` + `skipped?` on
+      `runtimeProjectMemoryJobResponseSchema`; every early exit in `project-memory-consolidation.ts`
+      reports why (`consolidation_disabled`, `compaction_disabled`, `no_archived_history`,
+      `memory_empty`, `within_size_limit`, `memory_too_small`, `empty_result`)
+- [x] Manual compaction is **forced**: the tRPC surface passes `{ force: true }` (the size budget
+      only gates the automatic pass) while a forced pass still refuses an empty memory or one under
+      `MANUAL_COMPACTION_MIN_BYTES`
+- [x] Turn-level archive feed: `InMemoryClineMessageRepository.onTurnFinished` (the adapter's
+      `agent_end` stamp, deduped across the SDK's double `run-finished` / `done` report) ->
+      `archiveTurnCompletion`, one short entry per turn with the task-status trailer stripped
+- [x] `use-project-memory` toasts the outcome (processed count, skip reason, failure), names the
+      running job, and reports `not_a_git_repository` / gitignored skips that were previously silent
+- [x] `ProjectMemorySection` shows a spinner + "Consolidating…" / "Compacting…" and renders
+      `response.job` (background pass running / last error)
+- [x] Tests: consolidation + compaction skips and forced compaction, archive turn feed, repository
+      turn observer, tRPC force wiring, hook feedback, section rendering
+- [x] Docs: `STRUCTURE.md` project-memory flow + invariants, `docs/architecture.md`
+
 ## Shipped — the `git` publication chip only reports what an agent actually claimed
 
 - [x] Root cause: `parseGitStatusMarker` matched `GIT_STATUS:` **anywhere** in the final message, so
@@ -443,19 +468,22 @@ Future improvements:
 - [ ] Split `App.tsx` (1200+ lines), `board-card.tsx`, and `runtime-settings-dialog.tsx`
       (1300+ lines, one section block per settings surface) into smaller modules
 - [ ] Split `cline-agent-chat-panel.tsx` (~450 lines) into layout + composer wiring pieces
-- [ ] Add unit/integration tests for the memory pipeline (mock `runCompletion`)
 - [ ] Extract the shared task settings cluster out of `task-create-dialog.tsx` and
       `task-inline-create-card.tsx` into one reusable component
 - [ ] Let users reorder / hide action-row buttons
 - [ ] Per-project (not just global) action prompt overrides — reuse the memory-defaults global
       default + project override mechanism
-- [ ] Surface memory job progress (running/queued) in the project memory modal header
 - [ ] Expose `kanban memory prompts` CLI subcommands for the global memory prompt defaults
+- [ ] Prune consumed archive files older than N days — the turn-level feed keeps adding
+      `~/.cline/kanban/workspaces/<id>/archive/*.jsonl` for tasks whose consolidation already ran
+- [ ] Let the dialog undo a compaction (keep the pre-pass memory as a recoverable revision)
 - [ ] Show a composer hint while the agent owns the turn ("Enter steers the running turn")
 - [ ] Surface a steered reply in the transcript (a marker on the message the agent picked up
       mid-turn) instead of only showing it as a normal user message
 - [ ] Split `src/cline-sdk/cline-task-session-service.ts` (~950 lines) into turn and
       lifecycle modules
+- [ ] Split the persisted-message hydration half out of
+      `src/cline-sdk/cline-message-repository.ts` (~470 lines) into its own module
 - [ ] Path fencing in `requestToolApproval` so a task cannot write outside its own worktree
       (enforcement; the prompts and the contract are persuasion only)
 - [ ] Give CLI agents the task-worktree contract too, as a prompt prefix — only the native

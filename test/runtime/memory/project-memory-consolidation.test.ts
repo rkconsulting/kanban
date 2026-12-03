@@ -99,7 +99,9 @@ describe("automatic memory passes commit the memory file", () => {
 		expect(await loadProjectMemoryContent(repoDir.path)).toContain("tests run with vitest");
 	});
 
-	it("does not commit when there is no archived history to consolidate", async () => {
+	// A pass that did no work is still `ok`, so the reason travels with it —
+	// otherwise the dialog has nothing to tell the user who just clicked.
+	it("explains an empty archive instead of committing", async () => {
 		const harness = createHarness("# Memory\n");
 
 		const result = await consolidateProjectMemory(harness.deps, {
@@ -107,11 +109,11 @@ describe("automatic memory passes commit the memory file", () => {
 			repoRoot: repoDir.path,
 		});
 
-		expect(result).toEqual({ ok: true, processed: 0 });
+		expect(result).toEqual({ ok: true, processed: 0, skipped: "no_archived_history" });
 		expect(harness.committedPaths).toEqual([]);
 	});
 
-	it("does not commit when the pass is disabled for the project", async () => {
+	it("explains a pass the project turned off", async () => {
 		const workspaceId = nextWorkspaceId();
 		await saveProjectMemoryOverrides(repoDir.path, { consolidationEnabled: false });
 		await appendArchiveEntries(workspaceId, "task-1", [
@@ -121,7 +123,7 @@ describe("automatic memory passes commit the memory file", () => {
 
 		const result = await consolidateProjectMemory(harness.deps, { workspaceId, repoRoot: repoDir.path });
 
-		expect(result).toEqual({ ok: true, processed: 0 });
+		expect(result).toEqual({ ok: true, processed: 0, skipped: "consolidation_disabled" });
 		expect(harness.committedPaths).toEqual([]);
 	});
 
@@ -150,8 +152,82 @@ describe("automatic memory passes commit the memory file", () => {
 			repoRoot: repoDir.path,
 		});
 
-		expect(result).toEqual({ ok: true, processed: 0 });
+		expect(result).toEqual({ ok: true, processed: 0, skipped: "within_size_limit" });
 		expect(harness.committedPaths).toEqual([]);
 		expect(harness.completionPrompts).toEqual([]);
+	});
+
+	// The size budget is what keeps the *automatic* pass cheap. A user who clicks
+	// "Compact now" is asking for a condensation, so the budget must not veto it —
+	// but the request still has to be worth a model call.
+	it("honours a manual compaction below the size budget", async () => {
+		const memory = `# Memory\n\n- ${"y".repeat(2000)}\n`;
+		await saveProjectMemoryContent(repoDir.path, memory);
+		const harness = createHarness("# Memory\n\n- condensed\n");
+
+		const result = await compactProjectMemory(
+			harness.deps,
+			{ workspaceId: nextWorkspaceId(), repoRoot: repoDir.path },
+			{ force: true },
+		);
+
+		expect(result.processed).toBe(1);
+		expect(result.skipped).toBeUndefined();
+		expect(await loadProjectMemoryContent(repoDir.path)).toContain("condensed");
+	});
+
+	it("refuses a manual compaction too small to be worth a model call", async () => {
+		await saveProjectMemoryContent(repoDir.path, `# Memory\n\n- ${"z".repeat(64)}\n`);
+		const harness = createHarness("# Memory\n");
+
+		const result = await compactProjectMemory(
+			harness.deps,
+			{ workspaceId: nextWorkspaceId(), repoRoot: repoDir.path },
+			{ force: true },
+		);
+
+		expect(result).toEqual({ ok: true, processed: 0, skipped: "memory_too_small" });
+		expect(harness.completionPrompts).toEqual([]);
+		expect(harness.committedPaths).toEqual([]);
+	});
+
+	it("explains an empty memory for a manual compaction", async () => {
+		await saveProjectMemoryContent(repoDir.path, "");
+		const harness = createHarness("# Memory\n");
+
+		const result = await compactProjectMemory(
+			harness.deps,
+			{ workspaceId: nextWorkspaceId(), repoRoot: repoDir.path },
+			{ force: true },
+		);
+
+		expect(result).toEqual({ ok: true, processed: 0, skipped: "memory_empty" });
+		expect(harness.completionPrompts).toEqual([]);
+	});
+
+	it("explains a compaction the project turned off", async () => {
+		await saveProjectMemoryOverrides(repoDir.path, { compactionEnabled: false });
+		await saveProjectMemoryContent(repoDir.path, `# Memory\n\n- ${"y".repeat(2000)}\n`);
+		const harness = createHarness("# Memory\n");
+
+		const result = await compactProjectMemory(
+			harness.deps,
+			{ workspaceId: nextWorkspaceId(), repoRoot: repoDir.path },
+			{ force: true },
+		);
+
+		expect(result).toEqual({ ok: true, processed: 0, skipped: "compaction_disabled" });
+		expect(harness.completionPrompts).toEqual([]);
+	});
+
+	it("keeps the skip reasons inside the job-response contract", async () => {
+		const reasons = ["no_archived_history", "compaction_disabled", "memory_too_small"] as const;
+		for (const skipped of reasons) {
+			expect(runtimeProjectMemoryJobResponseSchema.parse({ ok: true, processed: 0, skipped })).toEqual({
+				ok: true,
+				processed: 0,
+				skipped,
+			});
+		}
 	});
 });

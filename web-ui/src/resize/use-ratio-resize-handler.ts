@@ -1,7 +1,7 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useCallback } from "react";
 
-import { useResizeDrag } from "@/resize/use-resize-drag";
+import type { useResizeDrag } from "@/resize/use-resize-drag";
 
 /**
  * Builds a horizontal resize-drag handler that updates a ratio relative to the

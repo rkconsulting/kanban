@@ -372,9 +372,11 @@ Kanban keeps a durable memory per project so knowledge survives across tasks and
 ```
 
 - Session start reads the **main repo root** memory and appends a `# Project Memory` block to the agent's system prompt (or prompt-prefix fallback for agents without an append channel). Worktrees therefore always see current memory.
-- `InMemoryClineMessageRepository.onDiscard` forwards messages trimmed from the in-memory window to the local archive. Full messages never enter git.
-- `project-memory-consolidation` turns archived history into memory through a single-shot LLM call via `sdk-provider-boundary.ts` (default model), and `project-memory-compaction` condenses memory when it exceeds `maxBytes`.
-- A best-effort, unref'd scheduler drains archives periodically; the project memory dialog also exposes manual consolidate/compact and a live size indicator.
+- The local archive has two feeds. `InMemoryClineMessageRepository.onTurnFinished` appends one short entry per finished agent turn (the adapter's `agent_end` stamp, deduped across the SDK's double `run-finished` / `done` report) with the task-status trailer stripped; `onDiscard` forwards messages trimmed from the in-memory window. The turn feed is what a normal task actually produces, and without it the archive stays empty. Full messages never enter git.
+- `project-memory-consolidation` turns archived history into memory through a single-shot LLM call via `sdk-provider-boundary.ts` (default model), then condenses it when it exceeds `maxBytes`.
+- Compaction is size-gated only for **automatic** passes. The dialog's "Compact now" runs it with `{ force: true }`, because a click asks for a condensation; a forced pass still refuses an empty memory or one below `MANUAL_COMPACTION_MIN_BYTES`.
+- A pass that did no work returns `skipped` (`consolidation_disabled`, `compaction_disabled`, `no_archived_history`, `memory_empty`, `within_size_limit`, `memory_too_small`, `empty_result`) so the dialog can say why nothing happened instead of looking inert.
+- A best-effort, unref'd scheduler drains archives periodically; the project memory dialog also exposes manual consolidate/compact, a live size indicator, and the current background job state.
 - `project-memory-commit` commits the rewritten `memory.md` once per automatic pass. The commit is path-limited to that one file, so unrelated staged or unstaged work in the user's checkout is untouched, and it uses `--no-verify` because a background pass must never trigger project hooks (test suites, linters). It skips while git is mid operation, when `.kanban/` is gitignored, and when nothing changed; a failure is reported on the job response rather than failing the pass. Hand-edited memory stays a normal working-tree change.
 
 Key rule: `src/memory/*` never imports `@clinebot/*`. The LLM pass goes through the SDK boundary so provider settings and auth stay SDK-owned.

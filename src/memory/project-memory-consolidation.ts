@@ -3,9 +3,11 @@
 // rest of the runtime never imports the SDK directly.
 import type { ResolvedClineLaunchConfig } from "../cline-sdk/cline-provider-service";
 import { runSdkOneShotCompletion } from "../cline-sdk/sdk-provider-boundary";
+import type { RuntimeProjectMemoryJobSkipReason } from "../core/api-contract";
 import { clearArchive, listArchiveTaskIds, readArchiveEntries, renderArchiveHistory } from "./project-memory-archive";
 import { commitProjectMemory, type ProjectMemoryCommitResult } from "./project-memory-commit";
 import { renderMemoryCompactionPrompt, renderMemoryCreationPrompt } from "./project-memory-prompt";
+import type { ProjectMemorySettings } from "./project-memory-settings";
 import {
 	getProjectMemorySize,
 	loadProjectMemoryContent,
@@ -17,6 +19,8 @@ export interface ProjectMemoryJobResult {
 	ok: boolean;
 	processed: number;
 	error?: string;
+	/** Why the pass did no work, so a no-op click can explain itself. */
+	skipped?: RuntimeProjectMemoryJobSkipReason;
 	/** What happened to the git commit of the rewritten memory file. */
 	commit?: ProjectMemoryCommitResult;
 }
@@ -28,10 +32,21 @@ export interface ProjectMemoryJobDeps {
 	commitMemory?: typeof commitProjectMemory;
 }
 
+export interface ProjectMemoryJobOptions {
+	/**
+	 * The size budget is a maintenance threshold for automatic passes, so a
+	 * manual compaction honours the click instead of refusing it. The result
+	 * still has to be worth a model call (`MANUAL_COMPACTION_MIN_BYTES`).
+	 */
+	force?: boolean;
+}
+
 const MEMORY_SYSTEM_PROMPT =
 	"You maintain concise, durable project memory for a coding agent. Follow the user instructions exactly and output only markdown.";
 const MAX_TASKS_PER_CONSOLIDATION = 20;
 const MAX_HISTORY_BYTES = 48 * 1024;
+/** A manual compaction below this size would only burn a model call. */
+export const MANUAL_COMPACTION_MIN_BYTES = 1024;
 
 const jobChainByWorkspaceId = new Map<string, Promise<unknown>>();
 const runningWorkspaceIds = new Set<string>();
@@ -83,11 +98,11 @@ export async function consolidateProjectMemory(
 		try {
 			const settings = await resolveEffectiveProjectMemorySettings(input.repoRoot);
 			if (!settings.consolidationEnabled) {
-				return { ok: true, processed: 0 };
+				return { ok: true, processed: 0, skipped: "consolidation_disabled" };
 			}
 			const archiveTaskIds = (await listArchiveTaskIds(input.workspaceId)).slice(0, MAX_TASKS_PER_CONSOLIDATION);
 			if (archiveTaskIds.length === 0) {
-				return { ok: true, processed: 0 };
+				return { ok: true, processed: 0, skipped: "no_archived_history" };
 			}
 
 			const historyParts: string[] = [];
@@ -111,7 +126,7 @@ export async function consolidateProjectMemory(
 				consumedTaskIds.push(taskId);
 			}
 			if (historyParts.length === 0) {
-				return { ok: true, processed: 0 };
+				return { ok: true, processed: 0, skipped: "no_archived_history" };
 			}
 
 			const launchConfig = await deps.resolveLaunchConfig();
@@ -143,9 +158,9 @@ export async function consolidateProjectMemory(
 				await clearArchive(input.workspaceId, taskId).catch(() => undefined);
 			}
 			if (settings.compactionEnabled) {
-				await compactCurrentMemory(deps, input, settings.compactionPrompt, settings.maxBytes).catch(
-					() => undefined,
-				);
+				// A best-effort trim: the pass already rewrote memory, so a
+				// compaction failure must never fail consolidation.
+				await compactCurrentMemory(deps, input, settings).catch(() => undefined);
 			}
 			// One commit per pass: consolidation may be followed by a compaction
 			// rewrite a moment later, and both land in the same memory file.
@@ -164,6 +179,7 @@ export async function consolidateProjectMemory(
 export async function compactProjectMemory(
 	deps: ProjectMemoryJobDeps,
 	input: { workspaceId: string; repoRoot: string },
+	options: ProjectMemoryJobOptions = {},
 ): Promise<ProjectMemoryJobResult> {
 	return await enqueue(input.workspaceId, async () => {
 		runningWorkspaceIds.add(input.workspaceId);
@@ -171,14 +187,14 @@ export async function compactProjectMemory(
 		try {
 			const settings = await resolveEffectiveProjectMemorySettings(input.repoRoot);
 			if (!settings.compactionEnabled) {
-				return { ok: true, processed: 0 };
+				return { ok: true, processed: 0, skipped: "compaction_disabled" };
 			}
-			const processed = await compactCurrentMemory(deps, input, settings.compactionPrompt, settings.maxBytes);
-			if (processed === 0) {
-				return { ok: true, processed };
+			const outcome = await compactCurrentMemory(deps, input, settings, options);
+			if (outcome.processed === 0) {
+				return { ok: true, processed: 0, skipped: outcome.skipped };
 			}
 			const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
-			return { ok: true, processed, commit };
+			return { ok: true, processed: outcome.processed, commit };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			lastErrorByWorkspaceId.set(input.workspaceId, message);
@@ -189,19 +205,30 @@ export async function compactProjectMemory(
 	});
 }
 
+interface CompactOutcome {
+	processed: number;
+	skipped?: RuntimeProjectMemoryJobSkipReason;
+}
+
 async function compactCurrentMemory(
 	deps: ProjectMemoryJobDeps,
 	input: { workspaceId: string; repoRoot: string },
-	promptTemplate: string,
-	maxBytes: number,
-): Promise<number> {
+	settings: ProjectMemorySettings,
+	options: ProjectMemoryJobOptions = {},
+): Promise<CompactOutcome> {
 	const current = await loadProjectMemoryContent(input.repoRoot);
 	if (!current.trim()) {
-		return 0;
+		return { processed: 0, skipped: "memory_empty" };
 	}
 	const size = await getProjectMemorySize(input.repoRoot);
-	if (size.bytes <= maxBytes) {
-		return 0;
+	if (options.force) {
+		// The size budget is a maintenance threshold for automatic passes, so an
+		// explicit compaction only has to be worth a model call.
+		if (size.bytes < MANUAL_COMPACTION_MIN_BYTES) {
+			return { processed: 0, skipped: "memory_too_small" };
+		}
+	} else if (size.bytes <= settings.maxBytes) {
+		return { processed: 0, skipped: "within_size_limit" };
 	}
 	const launchConfig = await deps.resolveLaunchConfig();
 	if (!launchConfig.modelId) {
@@ -214,12 +241,16 @@ async function compactCurrentMemory(
 		apiKey: launchConfig.apiKey,
 		baseUrl: launchConfig.baseUrl,
 		systemPrompt: MEMORY_SYSTEM_PROMPT,
-		userPrompt: renderMemoryCompactionPrompt({ template: promptTemplate, memory: current, maxBytes }),
-		maxOutputTokens: estimateMaxOutputTokens(maxBytes),
+		userPrompt: renderMemoryCompactionPrompt({
+			template: settings.compactionPrompt,
+			memory: current,
+			maxBytes: settings.maxBytes,
+		}),
+		maxOutputTokens: estimateMaxOutputTokens(settings.maxBytes),
 	});
 	if (!completion.trim()) {
-		return 0;
+		return { processed: 0, skipped: "empty_result" };
 	}
-	await saveProjectMemoryContent(input.repoRoot, boundMemory(completion, maxBytes));
-	return 1;
+	await saveProjectMemoryContent(input.repoRoot, boundMemory(completion, settings.maxBytes));
+	return { processed: 1 };
 }

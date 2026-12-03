@@ -202,8 +202,13 @@ session starts (task + home)
    -> resolveProjectMemoryInjection(repoPath)   (reads <repo>/.kanban/memory.md)
    -> appended to the agent's system prompt (or prompt-prefix fallback)
 
-Cline chat trims in-memory window
+every finished agent turn                     (the high-signal feed)
+   -> InMemoryClineMessageRepository.onTurnFinished   (hookEventName "agent_end")
+   -> archiveTurnCompletion      one entry per turn, status markers stripped
+
+Cline chat trims past 400 retained messages   (the bulk feed)
    -> InMemoryClineMessageRepository.onDiscard
+   -> archiveDiscardedMessages
    -> project-memory-archive (LOCAL: ~/.cline/kanban/workspaces/<id>/archive/*.jsonl)
 
 consolidation scheduler / manual job
@@ -211,8 +216,11 @@ consolidation scheduler / manual job
         reads archive + existing memory
         -> runSdkOneShotCompletion (default model, via sdk-provider-boundary)
         -> writes <repo>/.kanban/memory.md (size-capped), clears consumed archive
-   -> project-memory-compaction when memory exceeds maxBytes
+   -> compaction when memory exceeds maxBytes   (automatic) / on demand (manual)
    -> project-memory-commit   one path-limited commit of memory.md for the whole pass
+
+no work to do
+   -> ProjectMemoryJobResult.skipped           why, so the dialog can say so
 ```
 
 Memory settings are split by scope, and the UI mirrors that split:
@@ -241,6 +249,22 @@ Key invariants:
   `.kanban/`, and when the file did not change; `--no-verify` keeps project hooks (test suites,
   linters) out of a background pass. Hand-edited memory (dialog, `kanban memory …`) stays a
   normal working-tree change.
+- The archive has **two feeds**, and it needs both. `onTurnFinished` appends one short entry per
+  finished turn (`hookEventName: "agent_end"`, deduped against the SDK's double `run-finished` /
+  `done` report) with the status-protocol trailer stripped, which is what a normal task actually
+  produces; `onDiscard` only fires past 400 retained messages. Without the turn feed the archive
+  stays empty and every consolidation pass is a silent no-op.
+- **Automatic** compaction is gated by `maxBytes`; a **manual** compaction is not. The dialog's
+  "Compact now" calls `compactProjectMemory(…, { force: true })` because a click is a request to
+  condense now — the budget exists to keep the background pass cheap. A forced pass still refuses
+  an empty memory (`memory_empty`) or one below `MANUAL_COMPACTION_MIN_BYTES`
+  (`memory_too_small`), because those would only burn a model call.
+- A pass that does no work **reports why** rather than looking dead: `ProjectMemoryJobResult.skipped`
+  carries `consolidation_disabled` / `compaction_disabled` / `no_archived_history` / `memory_empty` /
+  `within_size_limit` / `memory_too_small` / `empty_result`, and
+  `utils/project-memory-job.ts` turns it into the dialog's message. `useProjectMemory` also toasts a
+  successful pass (with the processed count) and names the job that is running, and the section
+  renders `response.job` (background pass running / last error) so an automatic pass is visible too.
 
 ### Task status protocol & auto-continue
 

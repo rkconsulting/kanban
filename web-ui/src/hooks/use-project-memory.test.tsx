@@ -138,12 +138,60 @@ describe("useProjectMemory commit feedback", () => {
 		});
 	});
 
-	it("stays quiet when the pass did not touch the memory file", async () => {
-		consolidateProjectMemoryMock.mockResolvedValue(jobResponse());
+	// A pass that did no work still reports success, so the button used to look
+	// dead: the click finished, nothing changed, nothing was said.
+	it("explains a pass that had nothing to do", async () => {
+		consolidateProjectMemoryMock.mockResolvedValue({
+			ok: true,
+			processed: 0,
+			skipped: "no_archived_history",
+		});
 
 		await run();
 
-		expect(showAppToastMock).not.toHaveBeenCalled();
+		expect(showAppToastMock).toHaveBeenCalledWith({
+			intent: "primary",
+			message: "No new archived activity since the last pass — nothing to consolidate yet.",
+		});
+	});
+
+	it("falls back to a generic explanation when the runtime gave no reason", async () => {
+		consolidateProjectMemoryMock.mockResolvedValue({ ok: true, processed: 0 });
+
+		await run();
+
+		expect(showAppToastMock).toHaveBeenCalledWith({
+			intent: "primary",
+			message: "The pass finished without changing anything.",
+		});
+	});
+
+	it("says how many tasks a consolidation folded in", async () => {
+		consolidateProjectMemoryMock.mockResolvedValue({
+			ok: true,
+			processed: 3,
+			commit: { committed: true, commit: "abc1234", skipReason: null, error: null },
+		});
+
+		await run();
+
+		expect(showAppToastMock).toHaveBeenCalledWith({
+			intent: "success",
+			message: "Consolidated 3 tasks of archived activity into project memory.",
+		});
+	});
+
+	it("explains a compaction that is already within its size limit", async () => {
+		compactProjectMemoryMock.mockResolvedValue({ ok: true, processed: 0, skipped: "within_size_limit" });
+
+		await act(async () => {
+			await snapshot?.compact();
+		});
+
+		expect(showAppToastMock).toHaveBeenCalledWith({
+			intent: "primary",
+			message: "Memory is already within its size limit — nothing to compact.",
+		});
 	});
 
 	it("reports a failed pass instead of a commit", async () => {
@@ -151,7 +199,32 @@ describe("useProjectMemory commit feedback", () => {
 
 		await run();
 
-		expect(showAppToastMock).not.toHaveBeenCalled();
 		expect(snapshot?.error).toBe("no model configured");
+		expect(showAppToastMock).toHaveBeenCalledWith({
+			intent: "danger",
+			message: "Project memory consolidation failed: no model configured",
+		});
+	});
+
+	it("says which pass is running while it is in flight", async () => {
+		let release: (() => void) | null = null;
+		consolidateProjectMemoryMock.mockImplementation(
+			async () =>
+				await new Promise<RuntimeProjectMemoryJobResponse>((resolve) => {
+					release = () => resolve(jobResponse());
+				}),
+		);
+
+		await act(async () => {
+			void snapshot?.consolidate();
+		});
+
+		expect(snapshot?.runningJob).toBe("consolidate");
+
+		await act(async () => {
+			release?.();
+		});
+
+		expect(snapshot?.runningJob).toBeNull();
 	});
 });
