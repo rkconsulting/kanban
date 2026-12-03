@@ -19,7 +19,7 @@ export function renderProjectMemoryInjectionBlock(input: {
 
 Persistent notes for this repository, maintained automatically across tasks. Treat this as authoritative project context and prefer it over assumptions.
 
-To save a durable fact for future tasks, append it with: \`${command} memory append "<fact>"\` (run from the project root).
+To save a durable fact for future tasks, append it with: \`${command} memory append "<fact>"\`. It is safe to run from a task worktree — Kanban resolves it to this project's memory.
 
 <project-memory>
 ${bounded}

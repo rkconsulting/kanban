@@ -19,10 +19,15 @@ import {
 import { createGitProcessEnv } from "../core/git-process-env";
 import { updateTaskDependencies } from "../core/task-board-mutations";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
+import {
+	getReconcileWorktreesRootPath,
+	getTaskWorktreesRootPath,
+	isKanbanWorktreePath,
+	resolveOwningRepositoryPath,
+} from "../workspace/kanban-worktree-roots";
 
 const RUNTIME_HOME_PARENT_DIR = ".cline";
 const RUNTIME_HOME_DIR = "kanban";
-const RUNTIME_WORKTREES_DIR = "worktrees";
 const WORKSPACES_DIR = "workspaces";
 const INDEX_FILENAME = "index.json";
 const BOARD_FILENAME = "board.json";
@@ -163,7 +168,7 @@ export function getRuntimeHomePath(): string {
 }
 
 export function getTaskWorktreesHomePath(): string {
-	return join(homedir(), RUNTIME_HOME_PARENT_DIR, RUNTIME_WORKTREES_DIR);
+	return getTaskWorktreesRootPath();
 }
 
 export function getWorkspacesRootPath(): string {
@@ -647,11 +652,42 @@ async function resolveWorkspacePath(cwd: string): Promise<string> {
 	} catch {
 		workspacePath = resolvedGitRoot;
 	}
+	workspacePath = await resolveProjectRootForWorktree(workspacePath);
 	resolvedWorkspacePathCache.set(cwd, {
 		path: workspacePath,
 		expiresAt: now + RESOLVED_WORKSPACE_PATH_CACHE_TTL_MS,
 	});
 	return workspacePath;
+}
+
+/**
+ * A Kanban-owned worktree is never a project.
+ *
+ * Task worktrees and the agent's reconcile scratch worktree are disposable: Kanban
+ * rebuilds them on demand and deletes them when the task is done. Registering one as a
+ * project created a sidebar entry that kept reappearing every time the worktree was
+ * recreated, and it also pointed that worktree's agents at a copy of the project
+ * (`.kanban/memory.md` written inside the worktree instead of the real repository).
+ * Remapping to the owning checkout makes `kanban task …` / `kanban memory …` run from
+ * inside a worktree act on the real project.
+ */
+async function resolveProjectRootForWorktree(workspacePath: string): Promise<string> {
+	if (!isKanbanWorktreePath(workspacePath)) {
+		return workspacePath;
+	}
+	const ownerPath = await resolveOwningRepositoryPath(workspacePath);
+	if (!ownerPath || isKanbanWorktreePath(ownerPath)) {
+		throw new Error(
+			`Refusing to treat the Kanban worktree at ${workspacePath} as a project. ` +
+				`Worktrees under ${getTaskWorktreesRootPath()} and ${getReconcileWorktreesRootPath()} are ` +
+				"disposable and owned by Kanban; use the repository they belong to instead.",
+		);
+	}
+	try {
+		return await realpath(ownerPath);
+	} catch {
+		return ownerPath;
+	}
 }
 
 function toWorkspaceStateResponse(
@@ -736,11 +772,39 @@ export async function loadWorkspaceContextById(workspaceId: string): Promise<Run
 export async function listWorkspaceIndexEntries(): Promise<RuntimeWorkspaceIndexEntry[]> {
 	const index = await readWorkspaceIndex();
 	return Object.values(index.entries)
+		.filter((entry) => !isKanbanWorktreePath(entry.repoPath))
 		.map((entry) => ({
 			workspaceId: entry.workspaceId,
 			repoPath: entry.repoPath,
 		}))
 		.sort((left, right) => left.repoPath.localeCompare(right.repoPath));
+}
+
+/**
+ * Delete project index entries that point into a Kanban-owned worktree.
+ *
+ * Older builds registered a task worktree as a project whenever a CLI command ran inside
+ * one. Those entries are hidden by `listWorkspaceIndexEntries` already; this removes them
+ * (and their state directory) so `index.json` stops carrying them. Call it on registry
+ * startup: they cannot be created any more, so one pass heals an existing install.
+ */
+export async function pruneKanbanWorktreeWorkspaceEntries(): Promise<string[]> {
+	const index = await readWorkspaceIndex();
+	const worktreeWorkspaceIds = Object.values(index.entries)
+		.filter((entry) => isKanbanWorktreePath(entry.repoPath))
+		.map((entry) => entry.workspaceId);
+	const removedWorkspaceIds: string[] = [];
+	for (const workspaceId of worktreeWorkspaceIds) {
+		try {
+			// Both helpers take the index/state locks themselves; nested locks deadlock.
+			await removeWorkspaceIndexEntry(workspaceId);
+			await removeWorkspaceStateFiles(workspaceId);
+			removedWorkspaceIds.push(workspaceId);
+		} catch {
+			// Best effort: a busy index or state directory is retried on the next launch.
+		}
+	}
+	return removedWorkspaceIds;
 }
 
 export async function removeWorkspaceIndexEntry(workspaceId: string): Promise<boolean> {

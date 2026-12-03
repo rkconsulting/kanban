@@ -234,6 +234,18 @@ checkout. Configs still holding the retired "check out the base ref inside the
 worktree" prompt text are migrated to the current default on load
 (`src/config/legacy-default-prompt-templates.ts`).
 
+Kanban-owned worktrees are never projects. `~/.cline/worktrees/<taskId>/<repo>` and the
+conflict-resolution scratch area under `~/.cline/kanban/reconcile-worktrees/` are
+disposable: Kanban rebuilds them on demand and deletes them when the task is done.
+`src/workspace/kanban-worktree-roots.ts` owns both roots and the `git worktree list`
+lookup that finds the checkout a worktree belongs to, so `loadWorkspaceContext` resolves a
+cwd inside one of them to that owning repository. That keeps a CLI command an agent runs
+from its worktree (`kanban task …`, `kanban memory append …`) acting on the real project
+and the real `.kanban/memory.md`, and it keeps the project list free of entries that keep
+reappearing as worktrees are recreated. `listWorkspaceIndexEntries` filters such entries,
+the registry prunes leftovers from older builds at startup, and `projects.add` refuses one
+with the owning repository named in the error.
+
 Keeping the user's checkout current is Kanban's job.
 `src/workspace/base-branch-sync.ts` finds the worktree that has the base ref
 checked out, fetches it, and decides what is safe from two independent signals:

@@ -2,6 +2,26 @@
 
 Current track: none.
 
+## Shipped — a Kanban worktree can no longer become a project
+
+- [x] Root cause: projects are only ever created by `loadWorkspaceContext(cwd, { autoCreateIfMissing: true })`,
+      which resolves `git rev-parse --show-toplevel` — inside a linked worktree that is *the worktree*. Any
+      Kanban command run from a task worktree (`kanban task …`, and `kanban memory append …`, which the
+      injected memory block invites) registered `~/.cline/worktrees/<taskId>/<repo>` as a project, and every
+      worktree rebuild made the same entry look resurrected. The same seam wrote `memory append` into the
+      worktree's own `.kanban/memory.md` instead of the real project memory
+- [x] `src/workspace/kanban-worktree-roots.ts`: `~/.cline/worktrees` and
+      `~/.cline/kanban/reconcile-worktrees` roots (path-format aware, cached per home so symlinked homes
+      resolve too) + `resolveOwningRepositoryPath` from `git worktree list` (main tree first)
+- [x] `resolveWorkspacePath` remaps a Kanban-worktree cwd to the owning checkout and refuses when no owner can
+      be resolved; `getTaskWorktreesHomePath` and the claude workspace-trust check share the same predicate
+- [x] `listWorkspaceIndexEntries` filters worktree entries; `pruneKanbanWorktreeWorkspaceEntries()` deletes
+      leftovers (entry + state directory) at registry startup; `projects.add` refuses one and names the owner
+- [x] `reconcile-worktrees` root moved out of `base-branch-reconcile-worktree.ts` into the shared module
+- [x] Project-memory prompt no longer implies it must be run from the project root
+- [x] Tests: roots/owner unit tests, worktree remap + hidden/prune integration tests, `projects.add` rejection
+- [x] Docs: `STRUCTURE.md` task-worktree invariants, `docs/architecture.md` workspace section, `AGENTS.md`
+
 ## Shipped — memory consolidate / compact stopped being dead buttons
 
 - [x] Root cause: every early exit returned `{ ok: true, processed: 0 }` and the UI only reacted to

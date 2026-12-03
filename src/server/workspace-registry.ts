@@ -11,6 +11,7 @@ import {
 	loadWorkspaceBoardById,
 	loadWorkspaceContext,
 	loadWorkspaceState,
+	pruneKanbanWorktreeWorkspaceEntries,
 	type RuntimeWorkspaceIndexEntry,
 	removeWorkspaceIndexEntry,
 	removeWorkspaceStateFiles,
@@ -193,6 +194,10 @@ function toProjectSummary(project: {
 }
 
 export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDependencies): Promise<WorkspaceRegistry> {
+	// `index.json` can still carry entries that point into a task or reconcile worktree
+	// from an older build. They are hidden from every list and cannot be created any more,
+	// so one pass at startup removes them for good.
+	await pruneKanbanWorktreeWorkspaceEntries();
 	const launchedFromGitRepo = deps.hasGitRepository(deps.cwd);
 	const initialWorkspace = launchedFromGitRepo ? await loadWorkspaceContext(deps.cwd) : null;
 	let indexedWorkspace: RuntimeWorkspaceIndexEntry | null = null;

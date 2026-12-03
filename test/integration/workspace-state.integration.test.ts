@@ -1,17 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import type { RuntimeBoardData, RuntimeTaskSessionSummary } from "../../src/core/api-contract";
 import type { WorkspaceStateConflictError } from "../../src/state/workspace-state";
 import {
+	getTaskWorktreesHomePath,
+	getWorkspaceDirectoryPath,
 	getWorkspacesRootPath,
 	listWorkspaceIndexEntries,
 	loadWorkspaceContext,
 	loadWorkspaceContextById,
 	loadWorkspaceState,
+	pruneKanbanWorktreeWorkspaceEntries,
 	removeWorkspaceIndexEntry,
 	saveWorkspaceState,
 } from "../../src/state/workspace-state";
@@ -93,6 +96,35 @@ function initGitRepository(path: string): void {
 	if (init.status !== 0) {
 		throw new Error(`Failed to initialize git repository at ${path}`);
 	}
+}
+
+function runGit(cwd: string, args: string[]): string {
+	const result = spawnSync("git", args, {
+		cwd,
+		encoding: "utf8",
+		env: createGitTestEnv(),
+	});
+	if (result.status !== 0) {
+		throw new Error(
+			[`git ${args.join(" ")} failed in ${cwd}`, result.stdout?.trim(), result.stderr?.trim()]
+				.filter((part) => part && part.length > 0)
+				.join("\n"),
+		);
+	}
+	return String(result.stdout ?? "").trim();
+}
+
+function initGitRepositoryWithCommit(path: string): void {
+	mkdirSync(path, { recursive: true });
+	initGitRepository(path);
+	writeFileSync(join(path, "README.md"), "# test\n", "utf8");
+	runGit(path, ["add", "-A"]);
+	runGit(path, ["commit", "-m", "initial commit"]);
+}
+
+function createTaskWorktree(worktreePath: string, repoPath: string): void {
+	mkdirSync(dirname(worktreePath), { recursive: true });
+	runGit(repoPath, ["worktree", "add", "--detach", worktreePath, "HEAD"]);
 }
 
 describe.sequential("workspace-state integration", () => {
@@ -340,6 +372,68 @@ describe.sequential("workspace-state integration", () => {
 
 				await expect(loadWorkspaceState(workspacePath)).rejects.toThrow("sessions.json");
 				await expect(loadWorkspaceState(workspacePath)).rejects.toThrow("state");
+			} finally {
+				cleanup();
+			}
+		});
+	});
+
+	it("resolves a Kanban task worktree to the project that owns it", async () => {
+		await withTemporaryHome(async () => {
+			const { path: sandboxRoot, cleanup } = createTempDir("kanban-task-worktree-project-");
+			try {
+				const repoPath = join(sandboxRoot, "repo");
+				initGitRepositoryWithCommit(repoPath);
+				const worktreePath = join(getTaskWorktreesHomePath(), "task-1", "repo");
+				createTaskWorktree(worktreePath, repoPath);
+
+				const repoContext = await loadWorkspaceContext(repoPath);
+				const worktreeContext = await loadWorkspaceContext(worktreePath);
+				expect(worktreeContext.repoPath).toBe(repoContext.repoPath);
+				expect(worktreeContext.workspaceId).toBe(repoContext.workspaceId);
+
+				// No phantom project: the worktree never entered the index.
+				const entries = await listWorkspaceIndexEntries();
+				expect(entries).toHaveLength(1);
+				expect(entries[0]?.repoPath).toBe(repoContext.repoPath);
+			} finally {
+				cleanup();
+			}
+		});
+	});
+
+	it("hides and prunes project entries that point into a Kanban worktree", async () => {
+		await withTemporaryHome(async () => {
+			const { path: sandboxRoot, cleanup } = createTempDir("kanban-worktree-project-prune-");
+			try {
+				const repoPath = join(sandboxRoot, "repo");
+				initGitRepositoryWithCommit(repoPath);
+				const repoContext = await loadWorkspaceContext(repoPath);
+
+				// Simulate an older build that registered a task worktree as a project.
+				const ghostRepoPath = join(getTaskWorktreesHomePath(), "task-9", "repo");
+				const ghostWorkspaceId = "repo-ghost";
+				const indexPath = join(getWorkspacesRootPath(), "index.json");
+				const index = JSON.parse(readFileSync(indexPath, "utf8")) as {
+					entries: Record<string, { workspaceId: string; repoPath: string }>;
+					repoPathToId: Record<string, string>;
+				};
+				index.entries[ghostWorkspaceId] = { workspaceId: ghostWorkspaceId, repoPath: ghostRepoPath };
+				index.repoPathToId[ghostRepoPath] = ghostWorkspaceId;
+				writeFileSync(indexPath, JSON.stringify(index, null, 2), "utf8");
+				mkdirSync(getWorkspaceDirectoryPath(ghostWorkspaceId), { recursive: true });
+
+				const entries = await listWorkspaceIndexEntries();
+				expect(entries.map((entry) => entry.workspaceId)).toEqual([repoContext.workspaceId]);
+
+				expect(await pruneKanbanWorktreeWorkspaceEntries()).toEqual([ghostWorkspaceId]);
+				expect(existsSync(getWorkspaceDirectoryPath(ghostWorkspaceId))).toBe(false);
+
+				const indexAfterPrune = JSON.parse(readFileSync(indexPath, "utf8")) as {
+					entries: Record<string, { workspaceId: string; repoPath: string }>;
+				};
+				expect(Object.keys(indexAfterPrune.entries)).toEqual([repoContext.workspaceId]);
+				expect(await pruneKanbanWorktreeWorkspaceEntries()).toEqual([]);
 			} finally {
 				cleanup();
 			}

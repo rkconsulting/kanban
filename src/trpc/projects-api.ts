@@ -19,6 +19,7 @@ import {
 import type { TerminalSessionManager } from "../terminal/session-manager";
 import { cloneGitRepository } from "../workspace/git-clone";
 import { ensureInitialCommit, initializeGitRepository } from "../workspace/initialize-repo";
+import { isKanbanWorktreePath, resolveOwningRepositoryPath } from "../workspace/kanban-worktree-roots";
 import { isPathWithinRoot } from "../workspace/path-sandbox";
 import { deleteTaskWorktree } from "../workspace/task-worktree";
 import type { RuntimeTrpcContext } from "./app-router";
@@ -97,6 +98,20 @@ export function createProjectsApi(deps: CreateProjectsApiDependencies): RuntimeT
 				} else {
 					// path is guaranteed to exist here by the schema refine and the gitUrl branch above.
 					projectPath = deps.resolveProjectInputPath(body.path as string, resolveBasePath);
+				}
+				// A Kanban task worktree (or an agent's reconcile scratch worktree) is not a
+				// project: Kanban rebuilds and deletes those directories, so a project entry
+				// for one keeps coming back as the worktree is recreated. Name the owning
+				// repository instead of silently registering a different path.
+				if (isKanbanWorktreePath(projectPath)) {
+					const owningRepositoryPath = await resolveOwningRepositoryPath(projectPath);
+					return {
+						ok: false,
+						project: null,
+						error: owningRepositoryPath
+							? `That path is a Kanban worktree of ${owningRepositoryPath}. Add the repository itself instead — Kanban worktrees are disposable and rebuilt on demand.`
+							: "That path is inside a Kanban-owned worktree directory. Add the repository itself instead — Kanban worktrees are disposable and rebuilt on demand.",
+					} satisfies RuntimeProjectAddResponse;
 				}
 				await deps.assertPathIsDirectory(projectPath);
 				if (!deps.hasGitRepository(projectPath)) {

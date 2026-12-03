@@ -29,7 +29,7 @@ kanban/
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`) |
 | `terminal/` | PTY sessions, terminal state mirror, websocket bridge |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
-| `workspace/` | worktrees, git operations, diffs, checkpoints, file search |
+| `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, local raw-history archive, consolidation/compaction, automatic memory commits |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
@@ -107,6 +107,13 @@ Key invariants:
 - Shutdown cleanup only interrupts, trashes and deletes worktrees for workspaces this
   runtime **manages**. An indexed workspace it never opened belongs to another Kanban
   instance, whose live tasks must not be destroyed.
+- `~/.cline/worktrees/<taskId>/<repo>` and `~/.cline/kanban/reconcile-worktrees/<id>` are
+  Kanban-owned and are **never projects**. `workspace/kanban-worktree-roots.ts` owns the
+  roots and `git worktree list` owner lookup; `loadWorkspaceContext` remaps a cwd inside
+  one of them to the repository that owns it (so `kanban task …` / `kanban memory …` run
+  from a task worktree act on the real project and memory), `listWorkspaceIndexEntries`
+  filters them out, `pruneKanbanWorktreeWorkspaceEntries` deletes leftover entries at
+  registry startup, and `projects.add` refuses one with the owner named.
 - The commit/PR prompt templates never check out the base ref inside the task worktree;
   they publish via `git push origin HEAD:refs/heads/<base>` or a scratch worktree. Prompts
   saved verbatim from older defaults are migrated on load

@@ -12,7 +12,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import type { RuntimeBranchReconcileWorktreePrepareResponse } from "../core/api-contract";
@@ -20,14 +19,12 @@ import { readInProgressGitOperation } from "./base-branch-reconcile";
 import { landBranchReconcileWorktree } from "./base-branch-reconcile-land";
 import { findBranchCheckoutPath, readAheadBehind } from "./base-branch-sync-git";
 import { runGit } from "./git-utils";
-
-/** Kanban-owned scratch area, outside the repo so it can never be committed. */
-const RECONCILE_WORKTREE_ROOT = join(homedir(), ".cline", "kanban", "reconcile-worktrees");
+import { getReconcileWorktreesRootPath } from "./kanban-worktree-roots";
 
 /** True only for paths this module created, so a hostile path cannot be removed. */
 export function isReconcileWorktreePath(candidate: string): boolean {
 	const normalized = resolve(candidate.trim());
-	return normalized.startsWith(`${resolve(RECONCILE_WORKTREE_ROOT)}/`);
+	return normalized.startsWith(`${resolve(getReconcileWorktreesRootPath())}/`);
 }
 
 /**
@@ -99,7 +96,7 @@ export async function prepareBranchReconcileWorktree(options: {
 		};
 	}
 
-	const worktreePath = join(RECONCILE_WORKTREE_ROOT, `reconcile-${randomUUID().slice(0, 8)}`);
+	const worktreePath = join(getReconcileWorktreesRootPath(), `reconcile-${randomUUID().slice(0, 8)}`);
 	const addResult = await runGit(checkoutPath, ["worktree", "add", "--detach", worktreePath, `refs/heads/${baseRef}`]);
 	if (!addResult.ok) {
 		return {

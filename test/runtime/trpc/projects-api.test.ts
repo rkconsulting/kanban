@@ -287,6 +287,36 @@ describe("addProject", () => {
 		expect(typeof result.ok).toBe("boolean");
 	});
 
+	it("rejects a path inside a Kanban worktree instead of registering a phantom project", async () => {
+		const previousHome = process.env.HOME;
+		const previousUserProfile = process.env.USERPROFILE;
+		process.env.HOME = testCwd;
+		process.env.USERPROFILE = testCwd;
+		try {
+			const worktreePath = join(testCwd, ".cline", "worktrees", "task-1", "kanban");
+			mkdirSync(worktreePath, { recursive: true });
+			const deps = createDefaultDeps(testCwd);
+			const api = createProjectsApi(deps);
+			const result = await api.addProject(null, { path: worktreePath });
+			expect(result.ok).toBe(false);
+			expect(result.error).toMatch(/Kanban worktree|Kanban-owned worktree/);
+			// The guard runs before anything would touch git or the filesystem contract.
+			expect(deps.assertPathIsDirectory).not.toHaveBeenCalled();
+			expect(deps.hasGitRepository).not.toHaveBeenCalled();
+		} finally {
+			if (previousHome === undefined) {
+				delete process.env.HOME;
+			} else {
+				process.env.HOME = previousHome;
+			}
+			if (previousUserProfile === undefined) {
+				delete process.env.USERPROFILE;
+			} else {
+				process.env.USERPROFILE = previousUserProfile;
+			}
+		}
+	});
+
 	it("rejects request with neither path nor gitUrl", async () => {
 		const deps = createDefaultDeps(testCwd);
 		const api = createProjectsApi(deps);

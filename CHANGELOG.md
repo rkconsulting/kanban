@@ -2,6 +2,7 @@
 
 ## [0.1.70]
 
+- Fixed task worktrees appearing in the project list as extra projects: a Kanban command run from inside a worktree (including `kanban memory append`) now resolves to the project that owns it, so task memory lands in the real repository, and leftover worktree entries are pruned on startup
 - Fixed a freeze that could occur when clearing completed tasks on large boards by limiting cleanup concurrency
 
 ## [0.1.69]
