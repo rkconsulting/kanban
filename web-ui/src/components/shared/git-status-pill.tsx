@@ -30,7 +30,7 @@ const GIT_STATUS_DISPLAY: Record<"committed" | "pushed", GitStatusDisplay> = {
 
 function renderChecks(count: number): React.ReactElement[] {
 	return Array.from({ length: count }, (_, index) => (
-		<Check key={`check-${index}`} size={10} strokeWidth={3} className="shrink-0" />
+		<Check key={`check-${index}`} size={12} strokeWidth={3} className="shrink-0" />
 	));
 }
 
@@ -40,8 +40,13 @@ export interface GitStatusPillProps {
 }
 
 /**
- * Compact `git ✓` / `git ✓✓` chip. One check means committed, two mean committed and pushed; the
- * label text stays out of the way so the card corner does not get noisy.
+ * Just the checks: `✓` means committed, `✓✓` means committed and pushed. No label and no border,
+ * so the chip reads as a mark rather than a second pill next to the cost readout. It sits on the
+ * corner row's baseline (`items-end`) instead of being nudged into place.
+ *
+ * The colour is a translucent green on purpose: composited over the surface it goes darker in the
+ * dark theme and lighter in the light theme, which is the muted reading we want in both. A solid
+ * token would need a per-theme override instead.
  */
 export function GitStatusPill({ status, className }: GitStatusPillProps): React.ReactElement | null {
 	if (status !== "committed" && status !== "pushed") {
@@ -52,18 +57,11 @@ export function GitStatusPill({ status, className }: GitStatusPillProps): React.
 		<span
 			title={display.title}
 			className={cn(
-				// Borderless, and nudged down 2px: the 11px label makes the chip shorter than the
-				// bordered cost pill it sits beside, so without the offset it reads as misaligned.
-				"relative top-[2px] inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px]",
-				// Opaque body on purpose: a translucent tint reads as a different green on
-				// surface-2 (card) than on surface-3 (hover), so the chip changed shade under
-				// the cursor. The green is muted the same way — this chip is secondary to the
-				// cost pill next to it.
-				"bg-surface-1 text-status-green/80",
+				"inline-flex items-center whitespace-nowrap rounded-md border-0 bg-transparent px-1 py-0.5",
+				"text-status-green/60",
 				className,
 			)}
 		>
-			<span className="font-mono leading-none">git</span>
 			{/* Grouped with no gap: the checks read as one mark, not as two loose glyphs. */}
 			<span className="inline-flex items-center">{renderChecks(display.checks)}</span>
 		</span>

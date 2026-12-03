@@ -117,6 +117,8 @@ export function buildRuntimeConfigResponse(
 		projectConfigPath: runtimeConfig.projectConfigPath,
 		readyForReviewNotificationsEnabled: runtimeConfig.readyForReviewNotificationsEnabled,
 		autoCompactEnabled: runtimeConfig.autoCompactEnabled,
+		autoRebaseDivergedBranch: runtimeConfig.autoRebaseDivergedBranch,
+		agentAssistedBranchReconcile: runtimeConfig.agentAssistedBranchReconcile,
 		compactAggressiveness: runtimeConfig.compactAggressiveness,
 		contextWindowOverride: runtimeConfig.contextWindowOverride,
 		compactionStrategy: runtimeConfig.compactionStrategy,
@@ -128,9 +130,11 @@ export function buildRuntimeConfigResponse(
 		openPrPromptTemplate: runtimeConfig.openPrPromptTemplate,
 		projectMemoryPromptTemplate: runtimeConfig.projectMemoryPromptTemplate,
 		clineRulesPromptTemplate: runtimeConfig.clineRulesPromptTemplate,
+		resolveDivergencePromptTemplate: runtimeConfig.resolveDivergencePromptTemplate,
 		commitPromptTemplateDefault: runtimeConfig.commitPromptTemplateDefault,
 		openPrPromptTemplateDefault: runtimeConfig.openPrPromptTemplateDefault,
 		projectMemoryPromptTemplateDefault: runtimeConfig.projectMemoryPromptTemplateDefault,
 		clineRulesPromptTemplateDefault: runtimeConfig.clineRulesPromptTemplateDefault,
+		resolveDivergencePromptTemplateDefault: runtimeConfig.resolveDivergencePromptTemplateDefault,
 	};
 }

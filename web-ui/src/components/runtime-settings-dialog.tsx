@@ -28,10 +28,15 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+	BRANCH_DIVERGENCE_PROMPT_VARIABLES,
+	type BranchDivergencePromptAction,
+} from "@/agent-actions/branch-divergence-prompt";
+import {
 	TASK_KNOWLEDGE_ACTION_LABELS,
 	TASK_KNOWLEDGE_PROMPT_VARIABLES,
 	type TaskKnowledgeAction,
 } from "@/agent-actions/task-knowledge-prompts";
+import { BranchSyncSettingsSection } from "@/components/branch-sync-settings-section";
 import { AccountOrganizationSection } from "@/components/shared/account-organization-section";
 import { AutoContinueSection } from "@/components/shared/auto-continue-section";
 import { ClineSetupSection } from "@/components/shared/cline-setup-section";
@@ -99,7 +104,7 @@ function normalizeTemplateForComparison(value: string): string {
 	return value.replaceAll("\r\n", "\n").trim();
 }
 
-type ActionPromptVariant = TaskGitAction | TaskKnowledgeAction;
+type ActionPromptVariant = TaskGitAction | TaskKnowledgeAction | BranchDivergencePromptAction;
 
 interface ActionPromptVariantOption {
 	value: ActionPromptVariant;
@@ -132,6 +137,12 @@ const ACTION_PROMPT_VARIANT_OPTIONS: readonly ActionPromptVariantOption[] = [
 		label: TASK_KNOWLEDGE_ACTION_LABELS.cline_rules,
 		placeholder: ".clinerules prompt template",
 		variables: TASK_KNOWLEDGE_PROMPT_VARIABLES.cline_rules,
+	},
+	{
+		value: "resolve_divergence",
+		label: "Resolve Divergence",
+		placeholder: "Branch divergence prompt template",
+		variables: BRANCH_DIVERGENCE_PROMPT_VARIABLES,
 	},
 ];
 
@@ -456,6 +467,8 @@ export function RuntimeSettingsDialog({
 	const [agentAutonomousModeEnabled, setAgentAutonomousModeEnabled] = useState(true);
 	const [readyForReviewNotificationsEnabled, setReadyForReviewNotificationsEnabled] = useState(true);
 	const [autoCompactEnabled, setAutoCompactEnabled] = useState(true);
+	const [autoRebaseDivergedBranch, setAutoRebaseDivergedBranch] = useState(false);
+	const [agentAssistedBranchReconcile, setAgentAssistedBranchReconcile] = useState(false);
 	const [compactAggressiveness, setCompactAggressiveness] = useState<RuntimeCompactAggressiveness>("balanced");
 	const [compactionStrategy, setCompactionStrategy] = useState<RuntimeCompactionStrategy | null>(null);
 	const [contextWindowOverride, setContextWindowOverride] = useState<number | null>(null);
@@ -467,6 +480,7 @@ export function RuntimeSettingsDialog({
 	const [openPrPromptTemplate, setOpenPrPromptTemplate] = useState("");
 	const [projectMemoryPromptTemplate, setProjectMemoryPromptTemplate] = useState("");
 	const [clineRulesPromptTemplate, setClineRulesPromptTemplate] = useState("");
+	const [resolveDivergencePromptTemplate, setResolveDivergencePromptTemplate] = useState("");
 	const [selectedPromptVariant, setSelectedPromptVariant] = useState<ActionPromptVariant>("commit");
 	const [copiedVariableToken, setCopiedVariableToken] = useState<string | null>(null);
 	const [saveError, setSaveError] = useState<string | null>(null);
@@ -483,12 +497,14 @@ export function RuntimeSettingsDialog({
 		pr: openPrPromptTemplate,
 		project_memory: projectMemoryPromptTemplate,
 		cline_rules: clineRulesPromptTemplate,
+		resolve_divergence: resolveDivergencePromptTemplate,
 	};
 	const promptTemplateDefaultByVariant: Record<ActionPromptVariant, string> = {
 		commit: config?.commitPromptTemplateDefault ?? "",
 		pr: config?.openPrPromptTemplateDefault ?? "",
 		project_memory: config?.projectMemoryPromptTemplateDefault ?? "",
 		cline_rules: config?.clineRulesPromptTemplateDefault ?? "",
+		resolve_divergence: config?.resolveDivergencePromptTemplateDefault ?? "",
 	};
 	// Declared with the other variant maps: `hasPromptTemplateChanges` below reads it during
 	// render, so it must be initialised before that point (a later `const` throws a TDZ error).
@@ -497,12 +513,14 @@ export function RuntimeSettingsDialog({
 		pr: config?.openPrPromptTemplate ?? "",
 		project_memory: config?.projectMemoryPromptTemplate ?? "",
 		cline_rules: config?.clineRulesPromptTemplate ?? "",
+		resolve_divergence: config?.resolveDivergencePromptTemplate ?? "",
 	};
 	const setPromptTemplateByVariant: Record<ActionPromptVariant, (value: string) => void> = {
 		commit: setCommitPromptTemplate,
 		pr: setOpenPrPromptTemplate,
 		project_memory: setProjectMemoryPromptTemplate,
 		cline_rules: setClineRulesPromptTemplate,
+		resolve_divergence: setResolveDivergencePromptTemplate,
 	};
 	const selectedPromptOption =
 		ACTION_PROMPT_VARIANT_OPTIONS.find((option) => option.value === selectedPromptVariant) ??
@@ -559,6 +577,8 @@ export function RuntimeSettingsDialog({
 	const initialAgentAutonomousModeEnabled = config?.agentAutonomousModeEnabled ?? true;
 	const initialReadyForReviewNotificationsEnabled = config?.readyForReviewNotificationsEnabled ?? true;
 	const initialAutoCompactEnabled = config?.autoCompactEnabled ?? true;
+	const initialAutoRebaseDivergedBranch = config?.autoRebaseDivergedBranch ?? false;
+	const initialAgentAssistedBranchReconcile = config?.agentAssistedBranchReconcile ?? false;
 	const initialCompactAggressiveness = config?.compactAggressiveness ?? "balanced";
 	const initialCompactionStrategy = config?.compactionStrategy ?? null;
 	const initialContextWindowOverride = config?.contextWindowOverride ?? null;
@@ -590,6 +610,8 @@ export function RuntimeSettingsDialog({
 		}
 		if (
 			autoCompactEnabled !== initialAutoCompactEnabled ||
+			autoRebaseDivergedBranch !== initialAutoRebaseDivergedBranch ||
+			agentAssistedBranchReconcile !== initialAgentAssistedBranchReconcile ||
 			compactAggressiveness !== initialCompactAggressiveness ||
 			compactionStrategy !== initialCompactionStrategy ||
 			contextWindowOverride !== initialContextWindowOverride
@@ -622,6 +644,10 @@ export function RuntimeSettingsDialog({
 		hasPromptTemplateChanges,
 		initialAgentAutonomousModeEnabled,
 		initialAutoCompactEnabled,
+		initialAutoRebaseDivergedBranch,
+		initialAgentAssistedBranchReconcile,
+		autoRebaseDivergedBranch,
+		agentAssistedBranchReconcile,
 		initialCompactAggressiveness,
 		initialCompactionStrategy,
 		initialContextWindowOverride,
@@ -642,6 +668,8 @@ export function RuntimeSettingsDialog({
 		setAgentAutonomousModeEnabled(config?.agentAutonomousModeEnabled ?? true);
 		setReadyForReviewNotificationsEnabled(config?.readyForReviewNotificationsEnabled ?? true);
 		setAutoCompactEnabled(config?.autoCompactEnabled ?? true);
+		setAutoRebaseDivergedBranch(config?.autoRebaseDivergedBranch ?? false);
+		setAgentAssistedBranchReconcile(config?.agentAssistedBranchReconcile ?? false);
 		setCompactAggressiveness(config?.compactAggressiveness ?? "balanced");
 		setCompactionStrategy(config?.compactionStrategy ?? null);
 		setContextWindowOverride(config?.contextWindowOverride ?? null);
@@ -832,6 +860,8 @@ export function RuntimeSettingsDialog({
 			agentAutonomousModeEnabled,
 			readyForReviewNotificationsEnabled,
 			autoCompactEnabled,
+			autoRebaseDivergedBranch,
+			agentAssistedBranchReconcile,
 			compactAggressiveness,
 			compactionStrategy,
 			contextWindowOverride,
@@ -840,6 +870,7 @@ export function RuntimeSettingsDialog({
 			openPrPromptTemplate,
 			projectMemoryPromptTemplate,
 			clineRulesPromptTemplate,
+			resolveDivergencePromptTemplate,
 		});
 		if (!saved) {
 			setSaveError("Could not save runtime settings. Check runtime logs and try again.");
@@ -944,6 +975,14 @@ export function RuntimeSettingsDialog({
 						</p>
 					</div>
 
+					<BranchSyncSettingsSection
+						autoRebaseDivergedBranch={autoRebaseDivergedBranch}
+						agentAssistedBranchReconcile={agentAssistedBranchReconcile}
+						disabled={controlsDisabled}
+						onAutoRebaseChange={setAutoRebaseDivergedBranch}
+						onAgentAssistedChange={setAgentAssistedBranchReconcile}
+					/>
+
 					{/* ---- Cline ---- */}
 					{selectedAgentId === "cline" ? (
 						<>
@@ -995,7 +1034,7 @@ export function RuntimeSettingsDialog({
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<p className="text-text-secondary text-[13px] mt-0 mb-2">
 							Modify the prompts sent to the agent by the task action buttons: Commit, Make PR, Create Project
-							Memory, and Add to .clinerules.
+							Memory, Add to .clinerules, and Resolve Divergence.
 						</p>
 						<div className="flex items-center justify-between gap-2 mb-2">
 							<NativeSelect

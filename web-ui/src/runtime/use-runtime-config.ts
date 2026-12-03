@@ -15,6 +15,8 @@ export interface UseRuntimeConfigResult {
 		agentAutonomousModeEnabled?: boolean;
 		shortcuts?: RuntimeProjectShortcut[];
 		readyForReviewNotificationsEnabled?: boolean;
+		autoRebaseDivergedBranch?: boolean;
+		agentAssistedBranchReconcile?: boolean;
 		autoCompactEnabled?: boolean;
 		compactAggressiveness?: RuntimeConfigResponse["compactAggressiveness"];
 		contextWindowOverride?: number | null;
@@ -23,6 +25,7 @@ export interface UseRuntimeConfigResult {
 		openPrPromptTemplate?: string;
 		projectMemoryPromptTemplate?: string;
 		clineRulesPromptTemplate?: string;
+		resolveDivergencePromptTemplate?: string;
 	}) => Promise<RuntimeConfigResponse | null>;
 }
 
@@ -88,12 +91,17 @@ export function useRuntimeConfig(
 			agentAutonomousModeEnabled?: boolean;
 			shortcuts?: RuntimeProjectShortcut[];
 			readyForReviewNotificationsEnabled?: boolean;
+			autoRebaseDivergedBranch?: boolean;
+			agentAssistedBranchReconcile?: boolean;
 			autoCompactEnabled?: boolean;
 			compactAggressiveness?: RuntimeConfigResponse["compactAggressiveness"];
 			contextWindowOverride?: number | null;
 			compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
 			commitPromptTemplate?: string;
 			openPrPromptTemplate?: string;
+			projectMemoryPromptTemplate?: string;
+			clineRulesPromptTemplate?: string;
+			resolveDivergencePromptTemplate?: string;
 		}): Promise<RuntimeConfigResponse | null> => {
 			setIsSaving(true);
 			try {

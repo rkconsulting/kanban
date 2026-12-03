@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+	type RuntimeBaseBranchReconcileRequest,
 	type RuntimeBaseBranchSyncRequest,
 	type RuntimeClineAccountSwitchRequest,
 	type RuntimeClineAddProviderRequest,
@@ -34,6 +35,7 @@ import {
 	type RuntimeWorkspaceStateSaveRequest,
 	type RuntimeWorktreeDeleteRequest,
 	type RuntimeWorktreeEnsureRequest,
+	runtimeBaseBranchReconcileRequestSchema,
 	runtimeBaseBranchSyncRequestSchema,
 	runtimeClineAccountSwitchRequestSchema,
 	runtimeClineAddProviderRequestSchema,
@@ -154,6 +156,15 @@ export function parseBaseBranchSyncRequest(value: unknown): RuntimeBaseBranchSyn
 	const baseRef = parsed.baseRef?.trim();
 	// Absent baseRef means "whatever branch the workspace is on right now".
 	return baseRef ? { baseRef } : {};
+}
+
+export function parseBaseBranchReconcileRequest(value: unknown): RuntimeBaseBranchReconcileRequest {
+	const parsed = parseWithSchema(runtimeBaseBranchReconcileRequestSchema, value);
+	const baseRef = parsed.baseRef?.trim();
+	return {
+		...(baseRef ? { baseRef } : {}),
+		...(parsed.strategy ? { strategy: parsed.strategy } : {}),
+	};
 }
 
 export function parseWorktreeEnsureRequest(value: unknown): RuntimeWorktreeEnsureRequest {

@@ -918,7 +918,7 @@ export const BoardCard = memo(function BoardCard({
 								sit under them reserve the space (`cornerReserveClass`).
 							*/}
 							{hasTaskCost || cornerGitStatus ? (
-								<div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
+								<div className="absolute right-1.5 bottom-1.5 flex items-end gap-1">
 									<GitStatusPill status={cornerGitStatus} />
 									<TaskCostPill summary={sessionSummary} className="shadow-sm" />
 								</div>

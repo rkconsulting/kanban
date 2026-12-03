@@ -47,6 +47,8 @@ export async function saveRuntimeConfig(
 		shortcuts?: RuntimeProjectShortcut[];
 		readyForReviewNotificationsEnabled?: boolean;
 		autoCompactEnabled?: boolean;
+		autoRebaseDivergedBranch?: boolean;
+		agentAssistedBranchReconcile?: boolean;
 		compactAggressiveness?: RuntimeConfigResponse["compactAggressiveness"];
 		contextWindowOverride?: number | null;
 		compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
@@ -54,6 +56,7 @@ export async function saveRuntimeConfig(
 		openPrPromptTemplate?: string;
 		projectMemoryPromptTemplate?: string;
 		clineRulesPromptTemplate?: string;
+		resolveDivergencePromptTemplate?: string;
 	},
 ): Promise<RuntimeConfigResponse> {
 	const trpcClient = getRuntimeTrpcClient(workspaceId);

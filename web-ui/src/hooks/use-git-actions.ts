@@ -156,6 +156,7 @@ export function useGitActions({
 		currentProjectId,
 		homeGitSummary,
 		refreshGitHistory,
+		autoRebaseDivergedBranch: runtimeProjectConfig?.autoRebaseDivergedBranch ?? false,
 	});
 
 	const setTaskGitActionLoading = useCallback(

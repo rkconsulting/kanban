@@ -10,11 +10,14 @@ export interface UseRuntimeProjectConfigResult {
 	refresh: () => void;
 }
 
-export function useRuntimeProjectConfig(workspaceId: string | null): UseRuntimeProjectConfigResult {
+export function useRuntimeProjectConfig(
+	workspaceId: string | null,
+	options: { enabled?: boolean } = {},
+): UseRuntimeProjectConfigResult {
 	const previousWorkspaceIdRef = useRef<string | null>(null);
 	const queryFn = useCallback(async () => await fetchRuntimeConfig(workspaceId), [workspaceId]);
 	const configQuery = useTrpcQuery<RuntimeConfigResponse>({
-		enabled: true,
+		enabled: options.enabled ?? true,
 		queryFn,
 	});
 	const setConfigData = configQuery.setData;

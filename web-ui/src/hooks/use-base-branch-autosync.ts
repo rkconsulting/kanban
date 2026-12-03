@@ -6,6 +6,11 @@
 // resolves it as a fast-forward only - it never rewrites local commits, and it
 // reports instead of guessing when uncommitted work conflicts.
 //
+// A diverged branch is deliberately NOT a toast: it is a state that lasts until
+// somebody acts, and the top bar shows a one-glyph control for it instead. Only an
+// opt-in setting lets this hook reconcile on its own, and even then it only ever
+// rebases.
+//
 // It fires on project load with no branch known, because the home git summary only
 // exists after a manual fetch. The runtime fills in the current branch itself.
 import { useEffect, useRef } from "react";
@@ -18,15 +23,29 @@ export interface UseBaseBranchAutosyncInput {
 	currentProjectId: string | null;
 	homeGitSummary: RuntimeGitSyncSummary | null;
 	refreshGitHistory: () => void;
+	/** Opt-in: rebase a diverged checkout instead of leaving it to the user. */
+	autoRebaseDivergedBranch?: boolean;
 }
 
-/** Outcomes that are not worth a toast: nothing changed, or nothing to change. */
-const SILENT_OUTCOMES: ReadonlySet<RuntimeBaseBranchSyncOutcome> = new Set(["up-to-date", "not-checked-out"]);
+/**
+ * Outcomes that are not worth a toast: nothing changed, nothing to change, or a
+ * divergence the board reports through its own control.
+ */
+const SILENT_OUTCOMES: ReadonlySet<RuntimeBaseBranchSyncOutcome> = new Set([
+	"up-to-date",
+	"not-checked-out",
+	"diverged",
+	"reconciled-rebase",
+	"reconciled-merge",
+	"reconcile-blocked",
+	"reconcile-conflicted",
+]);
 
 export function useBaseBranchAutosync({
 	currentProjectId,
 	homeGitSummary,
 	refreshGitHistory,
+	autoRebaseDivergedBranch = false,
 }: UseBaseBranchAutosyncInput): void {
 	const attemptedSignaturesRef = useRef<Set<string>>(new Set());
 	const inFlightRef = useRef(false);
@@ -59,6 +78,25 @@ export function useBaseBranchAutosync({
 				if (result.summary) {
 					setHomeGitSummary(result.summary);
 				}
+				if (result.outcome === "diverged" && autoRebaseDivergedBranch) {
+					// Opt-in only: rebase, never merge, and let the reconcile report conflicts.
+					const reconciled = await trpcClient.workspace.reconcileBaseBranch.mutate({
+						...(currentBranch ? { baseRef: currentBranch } : {}),
+						strategy: "rebase",
+					});
+					if (cancelled) {
+						return;
+					}
+					if (reconciled.summary) {
+						setHomeGitSummary(reconciled.summary);
+					}
+					if (reconciled.ok) {
+						refreshGitHistory();
+						return;
+					}
+					showAppToast({ intent: "warning", message: reconciled.message });
+					return;
+				}
 				if (!SILENT_OUTCOMES.has(result.outcome)) {
 					showAppToast({
 						intent: result.ok ? "success" : "danger",
@@ -83,5 +121,5 @@ export function useBaseBranchAutosync({
 			cancelled = true;
 			inFlightRef.current = false;
 		};
-	}, [behindCount, currentBranch, currentProjectId, refreshGitHistory]);
+	}, [autoRebaseDivergedBranch, behindCount, currentBranch, currentProjectId, refreshGitHistory]);
 }

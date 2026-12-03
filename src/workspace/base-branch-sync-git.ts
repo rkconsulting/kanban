@@ -36,8 +36,15 @@ export function buildResponse(
 	message: string,
 	error?: string,
 ): RuntimeBaseBranchSyncResponse {
+	const okOutcomes: ReadonlySet<RuntimeBaseBranchSyncResponse["outcome"]> = new Set([
+		"up-to-date",
+		"fast-forwarded",
+		"fast-forwarded-stashed",
+		"reconciled-rebase",
+		"reconciled-merge",
+	]);
 	return {
-		ok: outcome === "up-to-date" || outcome === "fast-forwarded" || outcome === "fast-forwarded-stashed",
+		ok: okOutcomes.has(outcome),
 		outcome,
 		baseRef: state.baseRef,
 		path: state.path,

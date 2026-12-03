@@ -195,6 +195,10 @@ function createRuntimeConfigState(): RuntimeConfigState {
 		openPrPromptTemplateDefault: "pr",
 		projectMemoryPromptTemplateDefault: "memory",
 		clineRulesPromptTemplateDefault: "rules",
+		autoRebaseDivergedBranch: false,
+		agentAssistedBranchReconcile: false,
+		resolveDivergencePromptTemplate: "resolve divergence",
+		resolveDivergencePromptTemplateDefault: "resolve divergence",
 		globalConfigPath: "/tmp/global-config.json",
 		projectConfigPath: "/tmp/project-config.json",
 	};

@@ -113,6 +113,10 @@ function createRuntimeConfigResponse(
 		openPrPromptTemplateDefault: "",
 		projectMemoryPromptTemplateDefault: "",
 		clineRulesPromptTemplateDefault: "",
+		autoRebaseDivergedBranch: false,
+		agentAssistedBranchReconcile: false,
+		resolveDivergencePromptTemplate: "resolve divergence",
+		resolveDivergencePromptTemplateDefault: "resolve divergence",
 	};
 }
 

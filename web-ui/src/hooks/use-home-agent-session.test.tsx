@@ -122,6 +122,10 @@ function createRuntimeConfig(overrides: Partial<RuntimeConfigResponse> = {}): Ru
 		openPrPromptTemplateDefault: "pr",
 		projectMemoryPromptTemplateDefault: "pr",
 		clineRulesPromptTemplateDefault: "pr",
+		autoRebaseDivergedBranch: false,
+		agentAssistedBranchReconcile: false,
+		resolveDivergencePromptTemplate: "resolve divergence",
+		resolveDivergencePromptTemplateDefault: "resolve divergence",
 		...overrides,
 	};
 }

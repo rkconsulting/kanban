@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { OpenWorkspaceButton } from "@/components/open-workspace-button";
+import { BaseBranchDivergenceControl } from "@/components/shared/base-branch-divergence-control";
 import {
 	getRuntimeShortcutIconComponent,
 	getRuntimeShortcutPickerOption,
@@ -171,6 +172,8 @@ function TopBarGitStatusSection({
 	showHomeGitSummary,
 	selectedTaskId,
 	selectedTaskBaseRef,
+	currentProjectId,
+	onRefreshGitHistory,
 	onToggleGitHistory,
 	isGitHistoryOpen,
 	runningGitAction,
@@ -181,6 +184,8 @@ function TopBarGitStatusSection({
 	showHomeGitSummary: boolean;
 	selectedTaskId: string | null;
 	selectedTaskBaseRef: string | null;
+	currentProjectId?: string | null;
+	onRefreshGitHistory?: () => void;
 	onToggleGitHistory?: () => void;
 	isGitHistoryOpen?: boolean;
 	runningGitAction?: RuntimeGitSyncAction | null;
@@ -215,6 +220,12 @@ function TopBarGitStatusSection({
 					onToggleGitHistory={onToggleGitHistory}
 					isGitHistoryOpen={isGitHistoryOpen}
 				/>
+				{currentProjectId && onRefreshGitHistory ? (
+					<BaseBranchDivergenceControl
+						currentProjectId={currentProjectId}
+						refreshGitHistory={onRefreshGitHistory}
+					/>
+				) : null}
 				<div className="flex gap-0 ml-1">
 					<Tooltip
 						side="bottom"
@@ -288,6 +299,8 @@ export function TopBar({
 	runtimeHint,
 	selectedTaskId,
 	selectedTaskBaseRef,
+	currentProjectId,
+	onRefreshGitHistory,
 	showHomeGitSummary,
 	runningGitAction,
 	onGitFetch,
@@ -324,6 +337,8 @@ export function TopBar({
 	runtimeHint?: string;
 	selectedTaskId?: string | null;
 	selectedTaskBaseRef?: string | null;
+	currentProjectId?: string | null;
+	onRefreshGitHistory?: () => void;
 	showHomeGitSummary?: boolean;
 	runningGitAction?: RuntimeGitSyncAction | null;
 	onGitFetch?: () => void;
@@ -508,6 +523,8 @@ export function TopBar({
 									showHomeGitSummary={showHomeGitSummary === true}
 									selectedTaskId={selectedTaskId ?? null}
 									selectedTaskBaseRef={selectedTaskBaseRef ?? null}
+									currentProjectId={currentProjectId ?? null}
+									onRefreshGitHistory={onRefreshGitHistory}
 									onToggleGitHistory={onToggleGitHistory}
 									isGitHistoryOpen={isGitHistoryOpen}
 									runningGitAction={runningGitAction}

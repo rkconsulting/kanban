@@ -373,6 +373,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
 					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
+					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
+					autoRebaseDivergedBranch: false,
+					agentAssistedBranchReconcile: false,
 				});
 
 				const globalPayload = JSON.parse(
@@ -422,6 +425,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
 					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
+					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
+					autoRebaseDivergedBranch: false,
+					agentAssistedBranchReconcile: false,
 				};
 				const readGlobalPayload = () =>
 					JSON.parse(readFileSync(join(tempHome, ".cline", "kanban", "config.json"), "utf8")) as {
@@ -503,6 +509,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
 					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
+					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
+					autoRebaseDivergedBranch: false,
+					agentAssistedBranchReconcile: false,
 				});
 
 				expect(existsSync(join(tempProject, ".cline", "kanban", "config.json"))).toBe(false);
@@ -536,6 +545,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					projectMemoryPromptTemplate: current.projectMemoryPromptTemplateDefault,
 					clineRulesPromptTemplate: current.clineRulesPromptTemplateDefault,
+					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
+					autoRebaseDivergedBranch: false,
+					agentAssistedBranchReconcile: false,
 				});
 				expect(existsSync(join(tempProject, ".cline", "kanban", "config.json"))).toBe(true);
 

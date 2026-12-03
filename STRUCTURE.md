@@ -398,8 +398,8 @@ quiet for the case that actually needs action.
 ```text
 summary.reportedGitStatus
    uncommitted  -> Commit / Open PR buttons + blue accent, no corner chip
-   committed    -> "git ✓"  corner chip + green accent, prompt buttons retired
-   pushed       -> "git ✓✓" corner chip + green accent, prompt buttons retired
+   committed    -> "✓"  corner mark + green accent, prompt buttons retired
+   pushed       -> "✓✓" corner mark + green accent, prompt buttons retired
    null (never reported: PTY agents, older sessions)
                 -> worktree heuristic (review column + changedFiles > 0) + neutral accent
 ```
@@ -412,12 +412,14 @@ Key invariants:
   the CLI or a hand-typed turn.
 - `GitStatusPill` renders nothing for `uncommitted` / unknown on purpose; if you add a second
   surface for it, keep the chip's "one check = committed, two = pushed" reading.
-- The chip is deliberately opaque (`bg-surface-1` body) with muted green text (`text-status-green/80`)
-  and **no border**: a translucent green read as a different shade on the hover surface, so the pill
-  changed colour under the cursor, and the outlined version competed with the cost pill beside it.
-  Its label is 11px, the two checks share one gap-free group so `git ✓✓` reads as a single mark, and
-  the 11px label makes the chip shorter than the bordered cost pill — hence the `relative top-[2px]`
-  nudge that lines the two up.
+- The chip is **only the checks**: no label, no border, no background, bigger glyphs than the text
+  it sits near. The two checks share one gap-free group, so `✓✓` reads as a single mark.
+- Its colour is a translucent green (`text-status-green/60`), not a solid token: composited over the
+  surface it goes darker in the dark theme and lighter in the light theme, which is the muted
+  reading in both. A solid token would need a per-theme override.
+- The card corner and the chat composer row align their children with `items-end`, so every corner
+  pill shares one bottom baseline. Heights may differ (the bordered cost pill is the tall one); do
+  not reintroduce a `top-[…]` nudge to fake a centre alignment.
 - A chip can only come from a genuine report: see the protocol section — only a trailer line counts
   (quoted or fenced mentions do not), and a plan turn records no claim at all. A card showing
   `git ✓✓` therefore means some turn claimed it pushed, not that git was probed.
@@ -632,6 +634,27 @@ Key invariants:
   keeps the stash and reports its ref instead of losing user work. Its git plumbing and
   response shaping live in `base-branch-sync-git.ts`, and the stash ladder lives in
   `base-branch-sync-stash.ts` (apply-by-SHA, never `pop`).
+- A diverged branch is **the only state that needs local commits moved**, so it is
+  reconciled by `workspace.reconcileBaseBranch` → `base-branch-reconcile.ts`, never by
+  the automatic sync. Rebase is the default and merge is an explicit alternative;
+  a conflict aborts the operation and restores the stash before returning
+  `reconcile-conflicted`, so a failed attempt leaves the checkout untouched. The
+  branch is never pushed, and any rebase/merge/cherry-pick already in progress blocks
+  the call (`reconcile-blocked`).
+- The divergence has no toast. It is derived state (`aheadCount > 0 && behindCount > 0`),
+  so `use-base-branch-autosync` stays silent about it and the top bar renders a one-glyph
+  `⇅` control next to the branch button. The control's popover owns the actions; the
+  automatic path only reconciles when Settings → General → "Rebase diverged branches
+  automatically" is on.
+- Agent-assisted conflict resolution is a two-step hand-off, both steps gated on
+  Settings → General → "Offer agent-assisted conflict resolution":
+  `prepareBranchReconcileWorktree` creates a scratch worktree under
+  `~/.cline/kanban/reconcile-worktrees/`, starts the rebase there and returns the
+  conflicted files; the prompt (Settings → Action Prompts → "Resolve Divergence") names
+  that path and forbids every other checkout. `landBranchReconcileWorktree` verifies the
+  result first — no operation in progress, clean tree, origin an ancestor, same commit
+  count — and only then moves `refs/heads/<base>` and resets the checkout through the
+  stash ladder. The agent never touches the user's working copy.
 - The project-memory prompt needs the **main repo root** (`projectRepoPath`), because
   `<repo>/.kanban/memory.md` is not inside the task worktree; the `.clinerules` prompt
   targets the task worktree instead so the learning can be committed with the task.

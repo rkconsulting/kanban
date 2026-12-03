@@ -10,8 +10,14 @@ import type {
 	RuntimeAutoContinueEvaluateResponse,
 	RuntimeAutoContinueSettings,
 	RuntimeAutoContinueSettingsSaveRequest,
+	RuntimeBaseBranchReconcileRequest,
 	RuntimeBaseBranchSyncRequest,
 	RuntimeBaseBranchSyncResponse,
+	RuntimeBranchReconcileWorktreeAbortRequest,
+	RuntimeBranchReconcileWorktreeAbortResponse,
+	RuntimeBranchReconcileWorktreeLandRequest,
+	RuntimeBranchReconcileWorktreeLandResponse,
+	RuntimeBranchReconcileWorktreePrepareResponse,
 	RuntimeClineAccountBalanceResponse,
 	RuntimeClineAccountOrganizationsResponse,
 	RuntimeClineAccountProfileResponse,
@@ -113,8 +119,14 @@ import {
 	runtimeAutoContinueEvaluateResponseSchema,
 	runtimeAutoContinueSettingsSaveRequestSchema,
 	runtimeAutoContinueSettingsSchema,
+	runtimeBaseBranchReconcileRequestSchema,
 	runtimeBaseBranchSyncRequestSchema,
 	runtimeBaseBranchSyncResponseSchema,
+	runtimeBranchReconcileWorktreeAbortRequestSchema,
+	runtimeBranchReconcileWorktreeAbortResponseSchema,
+	runtimeBranchReconcileWorktreeLandRequestSchema,
+	runtimeBranchReconcileWorktreeLandResponseSchema,
+	runtimeBranchReconcileWorktreePrepareResponseSchema,
 	runtimeClineAccountBalanceResponseSchema,
 	runtimeClineAccountOrganizationsResponseSchema,
 	runtimeClineAccountProfileResponseSchema,
@@ -348,6 +360,22 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeBaseBranchSyncRequest,
 		) => Promise<RuntimeBaseBranchSyncResponse>;
+		reconcileBaseBranch: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeBaseBranchReconcileRequest,
+		) => Promise<RuntimeBaseBranchSyncResponse>;
+		prepareBranchReconcileWorktree: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeBaseBranchReconcileRequest,
+		) => Promise<RuntimeBranchReconcileWorktreePrepareResponse>;
+		landBranchReconcileWorktree: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeBranchReconcileWorktreeLandRequest,
+		) => Promise<RuntimeBranchReconcileWorktreeLandResponse>;
+		abortBranchReconcileWorktree: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeBranchReconcileWorktreeAbortRequest,
+		) => Promise<RuntimeBranchReconcileWorktreeAbortResponse>;
 		discardGitChanges: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskWorkspaceInfoRequest | null,
@@ -698,6 +726,31 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeBaseBranchSyncResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.syncBaseBranch(ctx.workspaceScope, input);
+			}),
+		// Explicit user action only: this is the one path allowed to move local commits.
+		reconcileBaseBranch: workspaceProcedure
+			.input(runtimeBaseBranchReconcileRequestSchema)
+			.output(runtimeBaseBranchSyncResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.reconcileBaseBranch(ctx.workspaceScope, input);
+			}),
+		prepareBranchReconcileWorktree: workspaceProcedure
+			.input(runtimeBaseBranchReconcileRequestSchema)
+			.output(runtimeBranchReconcileWorktreePrepareResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.prepareBranchReconcileWorktree(ctx.workspaceScope, input);
+			}),
+		landBranchReconcileWorktree: workspaceProcedure
+			.input(runtimeBranchReconcileWorktreeLandRequestSchema)
+			.output(runtimeBranchReconcileWorktreeLandResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.landBranchReconcileWorktree(ctx.workspaceScope, input);
+			}),
+		abortBranchReconcileWorktree: workspaceProcedure
+			.input(runtimeBranchReconcileWorktreeAbortRequestSchema)
+			.output(runtimeBranchReconcileWorktreeAbortResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.abortBranchReconcileWorktree(ctx.workspaceScope, input);
 			}),
 		getChanges: workspaceProcedure
 			.input(runtimeWorkspaceChangesRequestSchema)

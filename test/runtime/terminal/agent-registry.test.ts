@@ -36,6 +36,10 @@ function createRuntimeConfigState(overrides: Partial<RuntimeConfigState> = {}): 
 		openPrPromptTemplateDefault: "pr",
 		projectMemoryPromptTemplateDefault: "memory",
 		clineRulesPromptTemplateDefault: "rules",
+		autoRebaseDivergedBranch: false,
+		agentAssistedBranchReconcile: false,
+		resolveDivergencePromptTemplate: "resolve divergence",
+		resolveDivergencePromptTemplateDefault: "resolve divergence",
 		...overrides,
 	};
 }

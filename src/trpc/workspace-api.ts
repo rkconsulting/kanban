@@ -2,6 +2,9 @@ import { TRPCError } from "@trpc/server";
 import type { ClineTaskSessionService } from "../cline-sdk/cline-task-session-service";
 import type {
 	RuntimeBaseBranchSyncResponse,
+	RuntimeBranchReconcileWorktreeAbortResponse,
+	RuntimeBranchReconcileWorktreeLandResponse,
+	RuntimeBranchReconcileWorktreePrepareResponse,
 	RuntimeGitCheckoutResponse,
 	RuntimeGitDiscardResponse,
 	RuntimeGitSummaryResponse,
@@ -13,6 +16,7 @@ import type {
 	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
 import {
+	parseBaseBranchReconcileRequest,
 	parseBaseBranchSyncRequest,
 	parseGitCheckoutRequest,
 	parseWorktreeDeleteRequest,
@@ -25,6 +29,9 @@ import {
 	WorkspaceStateConflictError,
 } from "../state/workspace-state";
 import type { TerminalSessionManager } from "../terminal/session-manager";
+import { reconcileBaseBranchDivergence } from "../workspace/base-branch-reconcile";
+import { landBranchReconcileWorktree } from "../workspace/base-branch-reconcile-land";
+import { prepareBranchReconcileWorktree, removeReconcileWorktree } from "../workspace/base-branch-reconcile-worktree";
 import { syncBaseBranchCheckout } from "../workspace/base-branch-sync";
 import {
 	createEmptyWorkspaceChangesResponse,
@@ -348,6 +355,60 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				...response,
 				summary,
 			};
+		},
+		reconcileBaseBranch: async (workspaceScope, input): Promise<RuntimeBaseBranchSyncResponse> => {
+			const body = parseBaseBranchReconcileRequest(input);
+			const context = await loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null);
+			const response = await reconcileBaseBranchDivergence({
+				repoPath: workspaceScope.workspacePath,
+				baseRef: body.baseRef ?? context?.git.currentBranch ?? "",
+				...(body.strategy ? { strategy: body.strategy } : {}),
+			});
+			const summary = await getGitSyncSummary(workspaceScope.workspacePath).catch(() => null);
+			if (response.ok) {
+				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
+			}
+			return {
+				...response,
+				summary,
+			};
+		},
+		prepareBranchReconcileWorktree: async (
+			workspaceScope,
+			input,
+		): Promise<RuntimeBranchReconcileWorktreePrepareResponse> => {
+			const body = parseBaseBranchReconcileRequest(input);
+			const context = await loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null);
+			return await prepareBranchReconcileWorktree({
+				repoPath: workspaceScope.workspacePath,
+				baseRef: body.baseRef ?? context?.git.currentBranch ?? "",
+			});
+		},
+		landBranchReconcileWorktree: async (
+			workspaceScope,
+			input,
+		): Promise<RuntimeBranchReconcileWorktreeLandResponse> => {
+			const context = await loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null);
+			const response = await landBranchReconcileWorktree({
+				repoPath: workspaceScope.workspacePath,
+				baseRef: input.baseRef?.trim() || context?.git.currentBranch || "",
+				worktreePath: input.worktreePath,
+			});
+			if (response.ok) {
+				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
+			}
+			return response;
+		},
+		abortBranchReconcileWorktree: async (
+			workspaceScope,
+			input,
+		): Promise<RuntimeBranchReconcileWorktreeAbortResponse> => {
+			const context = await loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null);
+			return await removeReconcileWorktree({
+				repoPath: workspaceScope.workspacePath,
+				baseRef: input.baseRef?.trim() || context?.git.currentBranch || "",
+				worktreePath: input.worktreePath,
+			});
 		},
 		deleteWorktree: async (workspaceScope, input) => {
 			const body = parseWorktreeDeleteRequest(input);

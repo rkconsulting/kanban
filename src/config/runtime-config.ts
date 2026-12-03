@@ -13,6 +13,7 @@ import type {
 } from "../core/api-contract";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { detectInstalledCommands } from "../terminal/agent-registry";
+import { DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE } from "./divergence-prompt";
 import { LEGACY_DEFAULT_PROMPT_TEMPLATES } from "./legacy-default-prompt-templates";
 import { areRuntimeProjectShortcutsEqual } from "./shortcut-utils";
 
@@ -22,6 +23,8 @@ interface RuntimeGlobalConfigFileShape {
 	agentAutonomousModeEnabled?: boolean;
 	readyForReviewNotificationsEnabled?: boolean;
 	autoCompactEnabled?: boolean;
+	autoRebaseDivergedBranch?: boolean;
+	agentAssistedBranchReconcile?: boolean;
 	compactAggressiveness?: RuntimeCompactAggressiveness;
 	contextWindowOverride?: number | null;
 	compactionStrategy?: RuntimeCompactionStrategy | null;
@@ -29,6 +32,7 @@ interface RuntimeGlobalConfigFileShape {
 	openPrPromptTemplate?: string;
 	projectMemoryPromptTemplate?: string;
 	clineRulesPromptTemplate?: string;
+	resolveDivergencePromptTemplate?: string;
 }
 
 interface RuntimeProjectConfigFileShape {
@@ -43,6 +47,8 @@ export interface RuntimeConfigState {
 	agentAutonomousModeEnabled: boolean;
 	readyForReviewNotificationsEnabled: boolean;
 	autoCompactEnabled: boolean;
+	autoRebaseDivergedBranch: boolean;
+	agentAssistedBranchReconcile: boolean;
 	compactAggressiveness: RuntimeCompactAggressiveness;
 	contextWindowOverride: number | null;
 	compactionStrategy: RuntimeCompactionStrategy | null;
@@ -51,10 +57,12 @@ export interface RuntimeConfigState {
 	openPrPromptTemplate: string;
 	projectMemoryPromptTemplate: string;
 	clineRulesPromptTemplate: string;
+	resolveDivergencePromptTemplate: string;
 	commitPromptTemplateDefault: string;
 	openPrPromptTemplateDefault: string;
 	projectMemoryPromptTemplateDefault: string;
 	clineRulesPromptTemplateDefault: string;
+	resolveDivergencePromptTemplateDefault: string;
 }
 
 export interface RuntimeConfigUpdateInput {
@@ -63,6 +71,8 @@ export interface RuntimeConfigUpdateInput {
 	agentAutonomousModeEnabled?: boolean;
 	readyForReviewNotificationsEnabled?: boolean;
 	autoCompactEnabled?: boolean;
+	autoRebaseDivergedBranch?: boolean;
+	agentAssistedBranchReconcile?: boolean;
 	compactAggressiveness?: RuntimeCompactAggressiveness;
 	contextWindowOverride?: number | null;
 	compactionStrategy?: RuntimeCompactionStrategy | null;
@@ -71,6 +81,7 @@ export interface RuntimeConfigUpdateInput {
 	openPrPromptTemplate?: string;
 	projectMemoryPromptTemplate?: string;
 	clineRulesPromptTemplate?: string;
+	resolveDivergencePromptTemplate?: string;
 }
 
 const RUNTIME_HOME_PARENT_DIR = ".cline";
@@ -84,6 +95,9 @@ const AUTO_SELECT_AGENT_PRIORITY: readonly RuntimeAgentId[] = ["claude", "codex"
 const DEFAULT_AGENT_AUTONOMOUS_MODE_ENABLED = true;
 const DEFAULT_READY_FOR_REVIEW_NOTIFICATIONS_ENABLED = true;
 const DEFAULT_AUTO_COMPACT_ENABLED = true;
+// Reconciling a diverged branch moves local commits, so both switches ship off.
+const DEFAULT_AUTO_REBASE_DIVERGED_BRANCH = false;
+const DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE = false;
 const DEFAULT_COMPACT_AGGRESSIVENESS: RuntimeCompactAggressiveness = "balanced";
 const DEFAULT_CONTEXT_WINDOW_OVERRIDE: number | null = null;
 const DEFAULT_COMPACTION_STRATEGY: RuntimeCompactionStrategy | null = null;
@@ -394,6 +408,14 @@ function toRuntimeConfigState({
 			DEFAULT_READY_FOR_REVIEW_NOTIFICATIONS_ENABLED,
 		),
 		autoCompactEnabled: normalizeBoolean(globalConfig?.autoCompactEnabled, DEFAULT_AUTO_COMPACT_ENABLED),
+		autoRebaseDivergedBranch: normalizeBoolean(
+			globalConfig?.autoRebaseDivergedBranch,
+			DEFAULT_AUTO_REBASE_DIVERGED_BRANCH,
+		),
+		agentAssistedBranchReconcile: normalizeBoolean(
+			globalConfig?.agentAssistedBranchReconcile,
+			DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE,
+		),
 		compactAggressiveness: normalizeCompactAggressiveness(globalConfig?.compactAggressiveness),
 		contextWindowOverride: normalizeContextWindowOverride(globalConfig?.contextWindowOverride),
 		compactionStrategy: normalizeCompactionStrategy(globalConfig?.compactionStrategy),
@@ -414,10 +436,15 @@ function toRuntimeConfigState({
 			globalConfig?.clineRulesPromptTemplate,
 			DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
 		),
+		resolveDivergencePromptTemplate: normalizePromptTemplate(
+			globalConfig?.resolveDivergencePromptTemplate,
+			DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
+		),
 		commitPromptTemplateDefault: DEFAULT_COMMIT_PROMPT_TEMPLATE,
 		openPrPromptTemplateDefault: DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
 		projectMemoryPromptTemplateDefault: DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
 		clineRulesPromptTemplateDefault: DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
+		resolveDivergencePromptTemplateDefault: DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
 	};
 }
 
@@ -438,6 +465,8 @@ async function writeRuntimeGlobalConfigFile(
 		agentAutonomousModeEnabled?: boolean;
 		readyForReviewNotificationsEnabled?: boolean;
 		autoCompactEnabled?: boolean;
+		autoRebaseDivergedBranch?: boolean;
+		agentAssistedBranchReconcile?: boolean;
 		compactAggressiveness?: RuntimeCompactAggressiveness;
 		contextWindowOverride?: number | null;
 		compactionStrategy?: RuntimeCompactionStrategy | null;
@@ -445,6 +474,7 @@ async function writeRuntimeGlobalConfigFile(
 		openPrPromptTemplate?: string;
 		projectMemoryPromptTemplate?: string;
 		clineRulesPromptTemplate?: string;
+		resolveDivergencePromptTemplate?: string;
 	},
 ): Promise<void> {
 	const existing = await readRuntimeConfigFile<RuntimeGlobalConfigFileShape>(configPath);
@@ -481,6 +511,22 @@ async function writeRuntimeGlobalConfigFile(
 		config.clineRulesPromptTemplate === undefined
 			? DEFAULT_CLINE_RULES_PROMPT_TEMPLATE
 			: normalizePromptTemplate(config.clineRulesPromptTemplate, DEFAULT_CLINE_RULES_PROMPT_TEMPLATE);
+	const resolveDivergencePromptTemplate =
+		config.resolveDivergencePromptTemplate === undefined
+			? DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE
+			: normalizePromptTemplate(config.resolveDivergencePromptTemplate, DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE);
+	const autoRebaseDivergedBranch =
+		config.autoRebaseDivergedBranch === undefined
+			? hasOwnKey(existing, "autoRebaseDivergedBranch")
+				? normalizeBoolean(existing?.autoRebaseDivergedBranch, DEFAULT_AUTO_REBASE_DIVERGED_BRANCH)
+				: DEFAULT_AUTO_REBASE_DIVERGED_BRANCH
+			: normalizeBoolean(config.autoRebaseDivergedBranch, DEFAULT_AUTO_REBASE_DIVERGED_BRANCH);
+	const agentAssistedBranchReconcile =
+		config.agentAssistedBranchReconcile === undefined
+			? hasOwnKey(existing, "agentAssistedBranchReconcile")
+				? normalizeBoolean(existing?.agentAssistedBranchReconcile, DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE)
+				: DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE
+			: normalizeBoolean(config.agentAssistedBranchReconcile, DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE);
 	const autoCompactEnabled =
 		config.autoCompactEnabled === undefined
 			? hasOwnKey(existing, "autoCompactEnabled")
@@ -550,6 +596,24 @@ async function writeRuntimeGlobalConfigFile(
 		clineRulesPromptTemplate !== DEFAULT_CLINE_RULES_PROMPT_TEMPLATE
 	) {
 		payload.clineRulesPromptTemplate = clineRulesPromptTemplate;
+	}
+	if (
+		hasOwnKey(existing, "resolveDivergencePromptTemplate") ||
+		resolveDivergencePromptTemplate !== DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE
+	) {
+		payload.resolveDivergencePromptTemplate = resolveDivergencePromptTemplate;
+	}
+	if (
+		hasOwnKey(existing, "agentAssistedBranchReconcile") ||
+		agentAssistedBranchReconcile !== DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE
+	) {
+		payload.agentAssistedBranchReconcile = agentAssistedBranchReconcile;
+	}
+	if (
+		hasOwnKey(existing, "autoRebaseDivergedBranch") ||
+		autoRebaseDivergedBranch !== DEFAULT_AUTO_REBASE_DIVERGED_BRANCH
+	) {
+		payload.autoRebaseDivergedBranch = autoRebaseDivergedBranch;
 	}
 	if (hasOwnKey(existing, "autoCompactEnabled") || autoCompactEnabled !== DEFAULT_AUTO_COMPACT_ENABLED) {
 		payload.autoCompactEnabled = autoCompactEnabled;
@@ -645,6 +709,8 @@ function createRuntimeConfigStateFromValues(input: {
 	agentAutonomousModeEnabled: boolean;
 	readyForReviewNotificationsEnabled: boolean;
 	autoCompactEnabled: boolean;
+	autoRebaseDivergedBranch: boolean;
+	agentAssistedBranchReconcile: boolean;
 	compactAggressiveness: RuntimeCompactAggressiveness;
 	contextWindowOverride: number | null;
 	compactionStrategy: RuntimeCompactionStrategy | null;
@@ -653,6 +719,7 @@ function createRuntimeConfigStateFromValues(input: {
 	openPrPromptTemplate: string;
 	projectMemoryPromptTemplate: string;
 	clineRulesPromptTemplate: string;
+	resolveDivergencePromptTemplate: string;
 }): RuntimeConfigState {
 	return {
 		globalConfigPath: input.globalConfigPath,
@@ -668,6 +735,11 @@ function createRuntimeConfigStateFromValues(input: {
 			DEFAULT_READY_FOR_REVIEW_NOTIFICATIONS_ENABLED,
 		),
 		autoCompactEnabled: normalizeBoolean(input.autoCompactEnabled, DEFAULT_AUTO_COMPACT_ENABLED),
+		autoRebaseDivergedBranch: normalizeBoolean(input.autoRebaseDivergedBranch, DEFAULT_AUTO_REBASE_DIVERGED_BRANCH),
+		agentAssistedBranchReconcile: normalizeBoolean(
+			input.agentAssistedBranchReconcile,
+			DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE,
+		),
 		compactAggressiveness: normalizeCompactAggressiveness(input.compactAggressiveness),
 		contextWindowOverride: normalizeContextWindowOverride(input.contextWindowOverride),
 		compactionStrategy: normalizeCompactionStrategy(input.compactionStrategy),
@@ -682,10 +754,15 @@ function createRuntimeConfigStateFromValues(input: {
 			input.clineRulesPromptTemplate,
 			DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
 		),
+		resolveDivergencePromptTemplate: normalizePromptTemplate(
+			input.resolveDivergencePromptTemplate,
+			DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
+		),
 		commitPromptTemplateDefault: DEFAULT_COMMIT_PROMPT_TEMPLATE,
 		openPrPromptTemplateDefault: DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
 		projectMemoryPromptTemplateDefault: DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
 		clineRulesPromptTemplateDefault: DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
+		resolveDivergencePromptTemplateDefault: DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
 	};
 }
 
@@ -698,6 +775,8 @@ export function toGlobalRuntimeConfigState(current: RuntimeConfigState): Runtime
 		agentAutonomousModeEnabled: current.agentAutonomousModeEnabled,
 		readyForReviewNotificationsEnabled: current.readyForReviewNotificationsEnabled,
 		autoCompactEnabled: current.autoCompactEnabled,
+		autoRebaseDivergedBranch: current.autoRebaseDivergedBranch,
+		agentAssistedBranchReconcile: current.agentAssistedBranchReconcile,
 		compactAggressiveness: current.compactAggressiveness,
 		contextWindowOverride: current.contextWindowOverride,
 		compactionStrategy: current.compactionStrategy,
@@ -706,6 +785,7 @@ export function toGlobalRuntimeConfigState(current: RuntimeConfigState): Runtime
 		openPrPromptTemplate: current.openPrPromptTemplate,
 		projectMemoryPromptTemplate: current.projectMemoryPromptTemplate,
 		clineRulesPromptTemplate: current.clineRulesPromptTemplate,
+		resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplate,
 	});
 }
 
@@ -739,6 +819,8 @@ export async function saveRuntimeConfig(
 		agentAutonomousModeEnabled: boolean;
 		readyForReviewNotificationsEnabled: boolean;
 		autoCompactEnabled: boolean;
+		autoRebaseDivergedBranch: boolean;
+		agentAssistedBranchReconcile: boolean;
 		compactAggressiveness: RuntimeCompactAggressiveness;
 		contextWindowOverride: number | null;
 		compactionStrategy: RuntimeCompactionStrategy | null;
@@ -747,6 +829,7 @@ export async function saveRuntimeConfig(
 		openPrPromptTemplate: string;
 		projectMemoryPromptTemplate: string;
 		clineRulesPromptTemplate: string;
+		resolveDivergencePromptTemplate: string;
 	},
 ): Promise<RuntimeConfigState> {
 	const { globalConfigPath, projectConfigPath } = resolveRuntimeConfigPaths(cwd);
@@ -757,6 +840,8 @@ export async function saveRuntimeConfig(
 			agentAutonomousModeEnabled: config.agentAutonomousModeEnabled,
 			readyForReviewNotificationsEnabled: config.readyForReviewNotificationsEnabled,
 			autoCompactEnabled: config.autoCompactEnabled,
+			autoRebaseDivergedBranch: config.autoRebaseDivergedBranch,
+			agentAssistedBranchReconcile: config.agentAssistedBranchReconcile,
 			compactAggressiveness: config.compactAggressiveness,
 			contextWindowOverride: config.contextWindowOverride,
 			compactionStrategy: config.compactionStrategy,
@@ -764,6 +849,7 @@ export async function saveRuntimeConfig(
 			openPrPromptTemplate: config.openPrPromptTemplate,
 			projectMemoryPromptTemplate: config.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: config.clineRulesPromptTemplate,
+			resolveDivergencePromptTemplate: config.resolveDivergencePromptTemplate,
 		});
 		await writeRuntimeProjectConfigFile(projectConfigPath, { shortcuts: config.shortcuts });
 		return createRuntimeConfigStateFromValues({
@@ -774,6 +860,8 @@ export async function saveRuntimeConfig(
 			agentAutonomousModeEnabled: config.agentAutonomousModeEnabled,
 			readyForReviewNotificationsEnabled: config.readyForReviewNotificationsEnabled,
 			autoCompactEnabled: config.autoCompactEnabled,
+			autoRebaseDivergedBranch: config.autoRebaseDivergedBranch,
+			agentAssistedBranchReconcile: config.agentAssistedBranchReconcile,
 			compactAggressiveness: config.compactAggressiveness,
 			contextWindowOverride: config.contextWindowOverride,
 			compactionStrategy: config.compactionStrategy,
@@ -782,6 +870,7 @@ export async function saveRuntimeConfig(
 			openPrPromptTemplate: config.openPrPromptTemplate,
 			projectMemoryPromptTemplate: config.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: config.clineRulesPromptTemplate,
+			resolveDivergencePromptTemplate: config.resolveDivergencePromptTemplate,
 		});
 	});
 }
@@ -801,6 +890,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			readyForReviewNotificationsEnabled:
 				updates.readyForReviewNotificationsEnabled ?? current.readyForReviewNotificationsEnabled,
 			autoCompactEnabled: updates.autoCompactEnabled ?? current.autoCompactEnabled,
+			autoRebaseDivergedBranch: updates.autoRebaseDivergedBranch ?? current.autoRebaseDivergedBranch,
+			agentAssistedBranchReconcile: updates.agentAssistedBranchReconcile ?? current.agentAssistedBranchReconcile,
 			compactAggressiveness: updates.compactAggressiveness ?? current.compactAggressiveness,
 			contextWindowOverride:
 				updates.contextWindowOverride === undefined ? current.contextWindowOverride : updates.contextWindowOverride,
@@ -811,6 +902,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
 			projectMemoryPromptTemplate: updates.projectMemoryPromptTemplate ?? current.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: updates.clineRulesPromptTemplate ?? current.clineRulesPromptTemplate,
+			resolveDivergencePromptTemplate:
+				updates.resolveDivergencePromptTemplate ?? current.resolveDivergencePromptTemplate,
 		};
 
 		const hasChanges =
@@ -819,6 +912,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			nextConfig.agentAutonomousModeEnabled !== current.agentAutonomousModeEnabled ||
 			nextConfig.readyForReviewNotificationsEnabled !== current.readyForReviewNotificationsEnabled ||
 			nextConfig.autoCompactEnabled !== current.autoCompactEnabled ||
+			nextConfig.autoRebaseDivergedBranch !== current.autoRebaseDivergedBranch ||
+			nextConfig.agentAssistedBranchReconcile !== current.agentAssistedBranchReconcile ||
 			nextConfig.compactAggressiveness !== current.compactAggressiveness ||
 			nextConfig.contextWindowOverride !== current.contextWindowOverride ||
 			nextConfig.compactionStrategy !== current.compactionStrategy ||
@@ -826,6 +921,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate ||
 			nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
 			nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate ||
+			nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate ||
 			!areRuntimeProjectShortcutsEqual(nextConfig.shortcuts, current.shortcuts);
 
 		if (!hasChanges) {
@@ -838,6 +934,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			agentAutonomousModeEnabled: nextConfig.agentAutonomousModeEnabled,
 			readyForReviewNotificationsEnabled: nextConfig.readyForReviewNotificationsEnabled,
 			autoCompactEnabled: nextConfig.autoCompactEnabled,
+			autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
+			agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
 			compactAggressiveness: nextConfig.compactAggressiveness,
 			contextWindowOverride: nextConfig.contextWindowOverride,
 			compactionStrategy: nextConfig.compactionStrategy,
@@ -845,6 +943,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 			projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
+			resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,
 		});
 		await writeRuntimeProjectConfigFile(projectConfigPath, {
 			shortcuts: nextConfig.shortcuts,
@@ -857,6 +956,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			agentAutonomousModeEnabled: nextConfig.agentAutonomousModeEnabled,
 			readyForReviewNotificationsEnabled: nextConfig.readyForReviewNotificationsEnabled,
 			autoCompactEnabled: nextConfig.autoCompactEnabled,
+			autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
+			agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
 			compactAggressiveness: nextConfig.compactAggressiveness,
 			contextWindowOverride: nextConfig.contextWindowOverride,
 			compactionStrategy: nextConfig.compactionStrategy,
@@ -865,6 +966,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 			projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
+			resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,
 		});
 	});
 }
@@ -892,6 +994,8 @@ export async function updateGlobalRuntimeConfig(
 				readyForReviewNotificationsEnabled:
 					updates.readyForReviewNotificationsEnabled ?? current.readyForReviewNotificationsEnabled,
 				autoCompactEnabled: updates.autoCompactEnabled ?? current.autoCompactEnabled,
+				autoRebaseDivergedBranch: updates.autoRebaseDivergedBranch ?? current.autoRebaseDivergedBranch,
+				agentAssistedBranchReconcile: updates.agentAssistedBranchReconcile ?? current.agentAssistedBranchReconcile,
 				compactAggressiveness: updates.compactAggressiveness ?? current.compactAggressiveness,
 				contextWindowOverride:
 					updates.contextWindowOverride === undefined
@@ -904,6 +1008,8 @@ export async function updateGlobalRuntimeConfig(
 				openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
 				projectMemoryPromptTemplate: updates.projectMemoryPromptTemplate ?? current.projectMemoryPromptTemplate,
 				clineRulesPromptTemplate: updates.clineRulesPromptTemplate ?? current.clineRulesPromptTemplate,
+				resolveDivergencePromptTemplate:
+					updates.resolveDivergencePromptTemplate ?? current.resolveDivergencePromptTemplate,
 			};
 
 			const hasChanges =
@@ -912,6 +1018,8 @@ export async function updateGlobalRuntimeConfig(
 				nextConfig.agentAutonomousModeEnabled !== current.agentAutonomousModeEnabled ||
 				nextConfig.readyForReviewNotificationsEnabled !== current.readyForReviewNotificationsEnabled ||
 				nextConfig.autoCompactEnabled !== current.autoCompactEnabled ||
+				nextConfig.autoRebaseDivergedBranch !== current.autoRebaseDivergedBranch ||
+				nextConfig.agentAssistedBranchReconcile !== current.agentAssistedBranchReconcile ||
 				nextConfig.compactAggressiveness !== current.compactAggressiveness ||
 				nextConfig.contextWindowOverride !== current.contextWindowOverride ||
 				nextConfig.compactionStrategy !== current.compactionStrategy ||
@@ -919,6 +1027,7 @@ export async function updateGlobalRuntimeConfig(
 				nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate ||
 				nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
 				nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate;
+			nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate;
 
 			if (!hasChanges) {
 				return current;
@@ -930,6 +1039,8 @@ export async function updateGlobalRuntimeConfig(
 				agentAutonomousModeEnabled: nextConfig.agentAutonomousModeEnabled,
 				readyForReviewNotificationsEnabled: nextConfig.readyForReviewNotificationsEnabled,
 				autoCompactEnabled: nextConfig.autoCompactEnabled,
+				autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
+				agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
 				compactAggressiveness: nextConfig.compactAggressiveness,
 				contextWindowOverride: nextConfig.contextWindowOverride,
 				compactionStrategy: nextConfig.compactionStrategy,
@@ -937,6 +1048,7 @@ export async function updateGlobalRuntimeConfig(
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 				projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 				clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
+				resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,
 			});
 
 			return createRuntimeConfigStateFromValues({
@@ -947,6 +1059,8 @@ export async function updateGlobalRuntimeConfig(
 				agentAutonomousModeEnabled: nextConfig.agentAutonomousModeEnabled,
 				readyForReviewNotificationsEnabled: nextConfig.readyForReviewNotificationsEnabled,
 				autoCompactEnabled: nextConfig.autoCompactEnabled,
+				autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
+				agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
 				compactAggressiveness: nextConfig.compactAggressiveness,
 				contextWindowOverride: nextConfig.contextWindowOverride,
 				compactionStrategy: nextConfig.compactionStrategy,
@@ -955,6 +1069,7 @@ export async function updateGlobalRuntimeConfig(
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 				projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 				clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
+				resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,
 			});
 		},
 	);

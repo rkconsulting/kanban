@@ -532,7 +532,7 @@ export function ClineChatComposer({
 					contextTokens={contextTokens}
 					contextWindowTokens={contextWindowTokens}
 				/>
-				<div className="ml-auto flex shrink-0 items-center gap-2">
+				<div className="ml-auto flex shrink-0 items-end gap-2">
 					{showModeToggle ? (
 						<Tooltip
 							side="top"

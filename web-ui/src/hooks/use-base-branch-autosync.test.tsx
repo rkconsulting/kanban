@@ -39,14 +39,17 @@ function createSummary(overrides: Partial<RuntimeGitSyncSummary> = {}): RuntimeG
 function Harness({
 	homeGitSummary,
 	refreshGitHistory,
+	autoRebaseDivergedBranch = false,
 }: {
 	homeGitSummary: RuntimeGitSyncSummary | null;
 	refreshGitHistory: () => void;
+	autoRebaseDivergedBranch?: boolean;
 }): null {
 	useBaseBranchAutosync({
 		currentProjectId: PROJECT_ID,
 		homeGitSummary,
 		refreshGitHistory,
+		autoRebaseDivergedBranch,
 	});
 	return null;
 }
@@ -139,7 +142,9 @@ describe("useBaseBranchAutosync", () => {
 		expect(refreshGitHistory).toHaveBeenCalledTimes(1);
 	});
 
-	it("surfaces a diverged branch instead of retrying it", async () => {
+	it("stays silent about a diverged branch and never retries it", async () => {
+		// A divergence lasts until somebody acts, so it is the top-bar control's job to
+		// report it - a toast here would re-appear on every app load.
 		const mutate = createSyncMutation({
 			ok: false,
 			outcome: "diverged",
@@ -156,10 +161,46 @@ describe("useBaseBranchAutosync", () => {
 		});
 
 		expect(mutate).toHaveBeenCalledTimes(1);
-		expect(showAppToastMock).toHaveBeenCalledWith(
-			expect.objectContaining({ intent: "danger", message: expect.stringContaining("local commit") }),
-		);
+		expect(showAppToastMock).not.toHaveBeenCalled();
 		expect(refreshGitHistory).not.toHaveBeenCalled();
+	});
+
+	it("rebases a diverged branch only when that setting is on", async () => {
+		const mutate = createSyncMutation({
+			ok: false,
+			outcome: "diverged",
+			message: "main has 1 local commit(s) that are not on origin.",
+			summary: false,
+		});
+		const reconcileMutate = vi.fn(async () => ({
+			ok: true,
+			outcome: "reconciled-rebase",
+			baseRef: "main",
+			path: "/tmp/repo",
+			branch: "main",
+			aheadCount: 1,
+			behindCount: 0,
+			preservedLocalEdits: false,
+			stashRef: null,
+			summary: createSummary({ behindCount: 0 }),
+			message: "Rebased 1 local commit(s) onto origin/main.",
+		}));
+		getRuntimeTrpcClientMock.mockReturnValue({
+			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
+		});
+		const refreshGitHistory = vi.fn();
+
+		await act(async () => {
+			root.render(
+				<Harness homeGitSummary={createSummary()} refreshGitHistory={refreshGitHistory} autoRebaseDivergedBranch />,
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(reconcileMutate).toHaveBeenCalledWith({ baseRef: "main", strategy: "rebase" });
+		expect(refreshGitHistory).toHaveBeenCalledTimes(1);
 	});
 
 	it("does not retry the same branch and behind count", async () => {

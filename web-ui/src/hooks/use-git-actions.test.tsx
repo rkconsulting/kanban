@@ -127,6 +127,10 @@ function createRuntimeConfig(selectedAgentId: RuntimeConfigResponse["selectedAge
 		openPrPromptTemplateDefault: "pr",
 		projectMemoryPromptTemplateDefault: "pr",
 		clineRulesPromptTemplateDefault: "pr",
+		autoRebaseDivergedBranch: false,
+		agentAssistedBranchReconcile: false,
+		resolveDivergencePromptTemplate: "resolve divergence",
+		resolveDivergencePromptTemplateDefault: "resolve divergence",
 	};
 }
 

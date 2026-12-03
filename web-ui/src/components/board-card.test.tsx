@@ -846,21 +846,22 @@ describe("BoardCard", () => {
 		const findChip = () => container.querySelector<HTMLElement>('[title^="The agent reports the work"]');
 
 		await renderCard("committed");
-		expect(findChip()?.textContent).toContain("git");
+		// Just the checks: no label, no border, and no vertical nudge to fake an alignment.
+		expect(findChip()?.textContent).toBe("");
 		expect(findChip()?.querySelectorAll("svg")).toHaveLength(1);
-		// Opaque body: a translucent tint read as a different green on the hover surface.
-		expect(findChip()?.className).toContain("bg-surface-1");
-		// Borderless, muted, and nudged down so it lines up with the bordered cost pill.
-		expect(findChip()?.className).not.toContain("border");
-		expect(findChip()?.className).toContain("text-status-green/80");
-		expect(findChip()?.className).toContain("top-[2px]");
-		// The checks share one gap-free group, so `git ✓✓` reads as a single mark.
+		expect(findChip()?.className).toContain("bg-transparent");
+		expect(findChip()?.className).toContain("border-0");
+		expect(findChip()?.className).toContain("border-0");
+		expect(findChip()?.className).toContain("text-status-green/60");
+		expect(findChip()?.className).not.toContain("top-[2px]");
+		// The checks share one gap-free group, so `✓✓` reads as a single mark.
 		const checkGroup = findChip()?.querySelector("svg")?.parentElement;
 		expect(checkGroup?.className).toContain("inline-flex");
 		expect(checkGroup?.className).not.toContain("gap");
-		// Pinned in the corner group, left of the cost pill.
+		// Pinned in the corner group, left of the cost pill, sharing one bottom baseline.
 		expect(findChip()?.parentElement?.className).toContain("absolute");
 		expect(findChip()?.parentElement?.className).toContain("bottom-1.5");
+		expect(findChip()?.parentElement?.className).toContain("items-end");
 		expect(container.querySelector('[title^="Task total:"]')).not.toBeNull();
 
 		await renderCard("pushed");

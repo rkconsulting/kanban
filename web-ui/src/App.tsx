@@ -875,6 +875,8 @@ export default function App(): ReactElement {
 						runtimeHint={navbarRuntimeHint}
 						selectedTaskId={selectedCard?.card.id ?? null}
 						selectedTaskBaseRef={selectedCard?.card.baseRef ?? null}
+						currentProjectId={currentProjectId}
+						onRefreshGitHistory={gitHistory.refresh}
 						showHomeGitSummary={!hasNoProjects && !selectedCard}
 						runningGitAction={selectedCard || hasNoProjects ? null : runningGitAction}
 						onGitFetch={
@@ -1258,6 +1260,12 @@ export default function App(): ReactElement {
 					</AlertDialogHeader>
 					<AlertDialogBody>
 						<p>{gitActionError?.message}</p>
+						{gitActionError?.action === "pull" ? (
+							<p className="text-text-tertiary">
+								A pull only ever fast-forwards. If the branch has its own commits, use the ⇅ control next to the
+								branch name to rebase or merge it.
+							</p>
+						) : null}
 						{gitActionError?.output ? (
 							<pre className="max-h-[220px] overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs text-text-secondary whitespace-pre-wrap">
 								{gitActionError.output}

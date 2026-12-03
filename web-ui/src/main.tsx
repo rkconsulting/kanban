@@ -34,6 +34,7 @@ ReactDOM.createRoot(root).render(
 				<TooltipProvider>
 					<App />
 					<Toaster
+						closeButton
 						theme="dark"
 						position="bottom-right"
 						toastOptions={{

@@ -256,7 +256,11 @@ export type RuntimeGitDiscardResponse = z.infer<typeof runtimeGitDiscardResponse
 	`diverged` means the local branch has its own commits on top of origin, and
 	`conflicted` means the user's uncommitted changes could not be re-applied on
 	top of the new tip. Both leave the checkout untouched (or restored) and are
-	for a human or a task agent to resolve - Kanban never rewrites user commits.
+	for a human or a task agent to resolve - an automatic sync never rewrites
+	user commits.
+
+	The `reconciled-*` outcomes come from the explicit, user-triggered
+	reconciliation below, which is the only path allowed to move local commits.
 */
 export const runtimeBaseBranchSyncOutcomeSchema = z.enum([
 	"up-to-date",
@@ -266,6 +270,10 @@ export const runtimeBaseBranchSyncOutcomeSchema = z.enum([
 	"not-checked-out",
 	"conflicted",
 	"failed",
+	"reconciled-rebase",
+	"reconciled-merge",
+	"reconcile-blocked",
+	"reconcile-conflicted",
 ]);
 export type RuntimeBaseBranchSyncOutcome = z.infer<typeof runtimeBaseBranchSyncOutcomeSchema>;
 
@@ -274,6 +282,20 @@ export const runtimeBaseBranchSyncRequestSchema = z.object({
 	baseRef: z.string().optional(),
 });
 export type RuntimeBaseBranchSyncRequest = z.infer<typeof runtimeBaseBranchSyncRequestSchema>;
+
+/**
+ * How to reconcile a diverged base-branch checkout. `rebase` is the default because it
+ * keeps history linear; `merge` exists only as an explicit alternative.
+ */
+export const runtimeBaseBranchReconcileStrategySchema = z.enum(["rebase", "merge"]);
+export type RuntimeBaseBranchReconcileStrategy = z.infer<typeof runtimeBaseBranchReconcileStrategySchema>;
+
+export const runtimeBaseBranchReconcileRequestSchema = z.object({
+	/** Defaults to the workspace's current branch when omitted. */
+	baseRef: z.string().optional(),
+	strategy: runtimeBaseBranchReconcileStrategySchema.optional(),
+});
+export type RuntimeBaseBranchReconcileRequest = z.infer<typeof runtimeBaseBranchReconcileRequestSchema>;
 
 export const runtimeBaseBranchSyncResponseSchema = z.object({
 	ok: z.boolean(),
@@ -293,6 +315,60 @@ export const runtimeBaseBranchSyncResponseSchema = z.object({
 	error: z.string().optional(),
 });
 export type RuntimeBaseBranchSyncResponse = z.infer<typeof runtimeBaseBranchSyncResponseSchema>;
+
+/**
+ * Agent-assisted conflict resolution. Kanban starts the rebase in a throwaway worktree,
+ * an agent resolves the conflicts there, and Kanban lands the verified result on the
+ * branch. The agent never touches the user's checkout.
+ */
+export const runtimeBranchReconcileWorktreePrepareResponseSchema = z.object({
+	/** True only when the rebase completed without conflicts and was already landed. */
+	ok: z.boolean(),
+	baseRef: z.string(),
+	worktreePath: z.string().nullable(),
+	conflictFiles: z.array(z.string()),
+	message: z.string(),
+	error: z.string().optional(),
+});
+export type RuntimeBranchReconcileWorktreePrepareResponse = z.infer<
+	typeof runtimeBranchReconcileWorktreePrepareResponseSchema
+>;
+
+export const runtimeBranchReconcileWorktreeLandRequestSchema = z.object({
+	worktreePath: z.string(),
+	/** Defaults to the workspace's current branch when omitted. */
+	baseRef: z.string().optional(),
+});
+export type RuntimeBranchReconcileWorktreeLandRequest = z.infer<typeof runtimeBranchReconcileWorktreeLandRequestSchema>;
+
+export const runtimeBranchReconcileWorktreeLandResponseSchema = z.object({
+	ok: z.boolean(),
+	baseRef: z.string(),
+	/** Stash entry holding uncommitted work when it could not be re-applied. */
+	stashRef: z.string().nullable(),
+	message: z.string(),
+	error: z.string().optional(),
+});
+export type RuntimeBranchReconcileWorktreeLandResponse = z.infer<
+	typeof runtimeBranchReconcileWorktreeLandResponseSchema
+>;
+
+export const runtimeBranchReconcileWorktreeAbortRequestSchema = z.object({
+	worktreePath: z.string(),
+	/** Defaults to the workspace's current branch when omitted. */
+	baseRef: z.string().optional(),
+});
+export type RuntimeBranchReconcileWorktreeAbortRequest = z.infer<
+	typeof runtimeBranchReconcileWorktreeAbortRequestSchema
+>;
+
+export const runtimeBranchReconcileWorktreeAbortResponseSchema = z.object({
+	ok: z.boolean(),
+	error: z.string().optional(),
+});
+export type RuntimeBranchReconcileWorktreeAbortResponse = z.infer<
+	typeof runtimeBranchReconcileWorktreeAbortResponseSchema
+>;
 
 export const runtimeTaskSessionStateSchema = z.enum(["idle", "running", "awaiting_review", "failed", "interrupted"]);
 export type RuntimeTaskSessionState = z.infer<typeof runtimeTaskSessionStateSchema>;
@@ -1054,6 +1130,10 @@ export const runtimeConfigResponseSchema = z.object({
 	projectConfigPath: z.string().nullable(),
 	readyForReviewNotificationsEnabled: z.boolean(),
 	autoCompactEnabled: z.boolean(),
+	/** Rebase a diverged local checkout onto origin automatically. Off by default. */
+	autoRebaseDivergedBranch: z.boolean(),
+	/** Offer the agent-assisted conflict-resolution hand-off. Off by default. */
+	agentAssistedBranchReconcile: z.boolean(),
 	compactAggressiveness: runtimeCompactAggressivenessSchema,
 	contextWindowOverride: z.number().int().positive().nullable(),
 	compactionStrategy: runtimeCompactionStrategySchema.nullable(),
@@ -1065,10 +1145,12 @@ export const runtimeConfigResponseSchema = z.object({
 	openPrPromptTemplate: z.string(),
 	projectMemoryPromptTemplate: z.string(),
 	clineRulesPromptTemplate: z.string(),
+	resolveDivergencePromptTemplate: z.string(),
 	commitPromptTemplateDefault: z.string(),
 	openPrPromptTemplateDefault: z.string(),
 	projectMemoryPromptTemplateDefault: z.string(),
 	clineRulesPromptTemplateDefault: z.string(),
+	resolveDivergencePromptTemplateDefault: z.string(),
 });
 export type RuntimeConfigResponse = z.infer<typeof runtimeConfigResponseSchema>;
 
@@ -1079,6 +1161,8 @@ export const runtimeConfigSaveRequestSchema = z.object({
 	shortcuts: z.array(runtimeProjectShortcutSchema).optional(),
 	readyForReviewNotificationsEnabled: z.boolean().optional(),
 	autoCompactEnabled: z.boolean().optional(),
+	autoRebaseDivergedBranch: z.boolean().optional(),
+	agentAssistedBranchReconcile: z.boolean().optional(),
 	compactAggressiveness: runtimeCompactAggressivenessSchema.optional(),
 	contextWindowOverride: z.number().int().positive().nullable().optional(),
 	compactionStrategy: runtimeCompactionStrategySchema.nullable().optional(),
@@ -1086,6 +1170,7 @@ export const runtimeConfigSaveRequestSchema = z.object({
 	openPrPromptTemplate: z.string().optional(),
 	projectMemoryPromptTemplate: z.string().optional(),
 	clineRulesPromptTemplate: z.string().optional(),
+	resolveDivergencePromptTemplate: z.string().optional(),
 });
 export type RuntimeConfigSaveRequest = z.infer<typeof runtimeConfigSaveRequestSchema>;
 

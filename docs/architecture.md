@@ -251,8 +251,21 @@ checked out, fetches it, and decides what is safe from two independent signals:
 `use-base-branch-autosync` in the web UI triggers this once per (branch, behind count)
 signature — including on project load, where it sends no branch and lets the runtime
 resolve the workspace's current branch, because the home git summary only exists after
-a manual fetch. Only outcomes worth interrupting for are surfaced as a toast; "up to
-date" and "not checked out" stay silent.
+a manual fetch. "Up to date", "not checked out" and "diverged" stay silent: the first
+two because nothing happened, the last because a divergence is a state that lasts until
+somebody acts, and a toast that re-appears on every load is not how you report a state.
+
+A diverged checkout is the one case where local commits have to move, so it gets its own
+explicit entry point: `src/workspace/base-branch-reconcile.ts`, reachable only through
+`workspace.reconcileBaseBranch`. Rebase is the default (a merge commit is available but
+never automatic), a conflicting rebase or merge is aborted before the stash is re-applied,
+and the branch is never pushed. The top bar shows the state as a single `⇅` control next
+to the branch button; its popover holds the actions. Settings → General adds two opt-ins:
+rebasing automatically when the sync sees a divergence, and offering an agent-assisted
+hand-off. The hand-off starts the rebase in a scratch worktree under
+`~/.cline/kanban/reconcile-worktrees/` and gives the agent a prompt that is confined to
+that path; landing the result is a separate, verified step, so no agent ever writes to the
+user's checkout.
 
 `src/config/runtime-config.ts` owns Kanban preferences such as selected agents, shortcuts, and prompt templates. It should not become a second source of truth for Cline secrets, OAuth tokens, or SDK provider state.
 
