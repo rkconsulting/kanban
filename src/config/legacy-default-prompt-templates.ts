@@ -1,9 +1,13 @@
 /**
  * Previously shipped commit/PR prompt defaults.
  *
- * These told the agent to check out the base ref inside its own task worktree. Doing that
- * rewound the worktree HEAD (and its files) and silently dropped in-progress task work, so
- * any config still holding these verbatim is migrated to the current defaults on load.
+ * The oldest generation told the agent to check out the base ref inside its own task worktree.
+ * Doing that rewound the worktree HEAD (and its files) and silently dropped in-progress task
+ * work. The next one named the task commit `C` and told the agent to "publish" it, which had
+ * agents reporting `C = <hash>` assignments and calling a bare local commit "published".
+ *
+ * Any config still holding one of these verbatim is migrated to the current default on load; a
+ * prompt the user edited is left alone.
  */
 export const LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES: readonly string[] = [
 	`You are in a worktree on a detached HEAD. When you are finished with the task, commit the working changes onto {{base_ref}}.
@@ -59,6 +63,36 @@ Steps:
    - Final commit hash on {{base_ref}} and whether it was pushed directly or cherry-picked
    - Whether the local {{base_ref}} checkout was fast-forwarded, skipped, or absent
    - Any remaining manual follow-up needed`,
+	`You are in a task worktree on a detached HEAD. Commit the task work here, then land that commit on {{base_ref}}.
+
+Hard rules:
+- Never run git checkout, git switch, git reset, git stash, or git clean in this worktree. This directory is the live working copy of a running Kanban task: moving its HEAD silently rewinds files and destroys in-progress work.
+- Do not run destructive commands anywhere: no git reset --hard, no git clean -fdx, no git worktree remove on other worktrees, no rm/mv of repository paths.
+- Never force-push and never rewrite published history.
+- Never leave this worktree on a branch, and never cherry-pick into another worktree's working copy.
+
+Steps:
+1. In this worktree, stage and create a commit for the pending task changes. Record the commit hash C.
+   - If git refuses because index.lock already exists (.git/index.lock, or .git/worktrees/<id>/index.lock in a worktree), Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
+2. Publish C onto {{base_ref}}:
+   - git fetch origin
+   - git push origin C:refs/heads/{{base_ref}}
+   - If the push is rejected as non-fast-forward, land it from a scratch checkout instead of re-pointing this worktree:
+     - git worktree add --detach ../kanban-commit-<unique> origin/{{base_ref}}
+     - git -C ../kanban-commit-<unique> cherry-pick C
+     - git -C ../kanban-commit-<unique> push origin HEAD:refs/heads/{{base_ref}}
+     - git worktree remove --force ../kanban-commit-<unique>
+     - Resolve any conflicts in that scratch checkout, never in this worktree.
+3. If the local {{base_ref}} branch is behind origin, fast-forward it only where it is already checked out and clean:
+   - git worktree list --porcelain to find the checkout path P of {{base_ref}} (never this worktree)
+   - git -C P status --porcelain
+   - If that output is empty: git -C P merge --ff-only origin/{{base_ref}}
+   - If it is not empty, leave P alone and report that it still needs git pull --ff-only.
+4. Report:
+   - Task commit hash C
+   - Final commit hash on {{base_ref}} and whether it was pushed directly or cherry-picked
+   - Whether the local {{base_ref}} checkout was fast-forwarded, skipped, or absent
+   - Any remaining manual follow-up needed`,
 ];
 
 export const LEGACY_DEFAULT_OPEN_PR_PROMPT_TEMPLATES: readonly string[] = [
@@ -73,6 +107,25 @@ Steps:
 2. If currently on detached HEAD, create a branch at the current commit in this worktree.
 3. Push the branch to origin and set upstream.
 4. Create a pull request with base {{base_ref}} and head as the pushed branch (use gh CLI if available).
+5. If a pull request already exists for the same head and base, return that existing PR URL instead of creating a duplicate.
+6. If PR creation is blocked, explain exactly why and provide the exact commands to complete it manually.
+7. Report:
+   - PR title: PR URL
+   - Base branch
+   - Head branch
+   - Any follow-up needed`,
+	`You are in a task worktree on a detached HEAD. Open a pull request for the task work against {{base_ref}}.
+
+Hard rules:
+- Never run git checkout, git switch, git reset, git stash, or git clean in this worktree, and never check out {{base_ref}} here. This directory is the live working copy of a running Kanban task.
+- Do not modify any other worktree or the base branch checkout.
+- Never force-push and never rewrite published history.
+
+Steps:
+1. Ensure all intended changes are committed in this worktree on the current detached HEAD. Record the commit hash C.
+2. Create a branch ref at C without checking it out: git branch <branch-name> C (for example kanban/task-<short-sha>).
+3. Push it: git push -u origin <branch-name>
+4. Create a pull request with base {{base_ref}} and head <branch-name> (use the gh CLI when available).
 5. If a pull request already exists for the same head and base, return that existing PR URL instead of creating a duplicate.
 6. If PR creation is blocked, explain exactly why and provide the exact commands to complete it manually.
 7. Report:

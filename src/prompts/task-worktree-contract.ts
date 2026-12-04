@@ -1,5 +1,5 @@
-// System-prompt block that tells a task agent where it is and how to publish
-// work. It is appended once at session start so the rules survive every turn,
+// System-prompt block that tells a task agent where it is and how to commit and
+// push work. It is appended once at session start so the rules survive every turn,
 // including turns where the user never mentions git.
 //
 // The rule that matters most: the base ref is checked out somewhere else on
@@ -41,7 +41,7 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		`- Never run git checkout, git switch, git reset, git stash or git clean in this worktree: moving this checkout's HEAD rewinds its files and destroys in-progress work.`,
 		`- ${baseRef} is checked out by the user at ${resolveBaseRefCheckoutHint(input.repoPath)}. Running \`git checkout ${baseRef}\` here therefore fails by design. Never work around that by changing directory or by moving the task elsewhere.`,
 		"- Every other directory under ~/.cline/worktrees/ belongs to another task. Never read, write or run git in one of them.",
-		"- To publish work, commit in this worktree and push that commit to the branch it was created from:",
+		"- Commit in this worktree, then push that commit to the branch it was created from:",
 		"  git fetch origin",
 		`  git push origin HEAD:refs/heads/${baseRef}`,
 		"  If the push is rejected as non-fast-forward, land the commit from a temporary scratch checkout rather than re-pointing this worktree; the commit action describes that procedure.",

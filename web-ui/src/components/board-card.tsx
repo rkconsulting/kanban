@@ -454,7 +454,8 @@ export const BoardCard = memo(function BoardCard({
 					deletions: reviewWorkspaceSnapshot.deletions ?? 0,
 				}
 		: null;
-	// What the agent last said about publishing this task's work; `null` when it never reported.
+	// What the agent last said about committing / pushing this task's work; `null` when it never
+	// reported.
 	const reportedGitStatus = sessionSummary?.reportedGitStatus ?? null;
 	// Commit / Open PR follow the agent's own report: an `uncommitted` claim is the call to action
 	// and a `committed` / `pushed` claim retires the buttons. A card whose agent never reported one
@@ -477,8 +478,8 @@ export const BoardCard = memo(function BoardCard({
 	// corner can reserve room for it.
 	const autoContinueCount = sessionSummary?.autoContinueCount ?? 0;
 	const hasTaskCost = resolveTaskCostDisplay(sessionSummary) !== null;
-	// The card corner shows the published state next to the cost total; an uncommitted card shows
-	// the Commit / Open PR buttons instead, so the two never compete for the same pixels.
+	// The card corner shows the committed / pushed state next to the cost total; an uncommitted
+	// card shows the Commit / Open PR buttons instead, so the two never compete for the pixels.
 	const cornerGitStatus =
 		reportedGitStatus === "committed" || reportedGitStatus === "pushed" ? reportedGitStatus : null;
 	// Rows that would sit under the corner reserve room for whichever pills are there.
@@ -597,7 +598,7 @@ export const BoardCard = memo(function BoardCard({
 						<div
 							className={cn(
 								"relative rounded-md border bg-surface-2 p-2.5",
-								// The accent carries the publication state, so hover keeps it instead of
+								// The accent carries the git state, so hover keeps it instead of
 								// resetting the border to the neutral bright one.
 								gitAccentClass,
 								isCardInteractive && "cursor-pointer hover:bg-surface-3",
@@ -915,7 +916,7 @@ export const BoardCard = memo(function BoardCard({
 							) : null}
 							{/*
 								Task total, pinned to the bottom-right corner so it hovers over whatever text
-								ends there, with the publication chip to its left. Rows that would otherwise
+								ends there, with the git status chip to its left. Rows that would otherwise
 								sit under them reserve the space (`cornerReserveClass`).
 							*/}
 							{hasTaskCost || cornerGitStatus ? (

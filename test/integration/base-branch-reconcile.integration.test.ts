@@ -43,7 +43,7 @@ function createFixture(tempRoot: string): Fixture {
 	return { checkoutPath, taskPath };
 }
 
-/** Push work onto origin from the task clone, like an agent publishing a card. */
+/** Push work onto origin from the task clone, like an agent pushing a card. */
 function pushFromTask(fixture: Fixture, mutate: (taskPath: string) => void): void {
 	mutate(fixture.taskPath);
 	git(fixture.taskPath, ["add", "-A"]);

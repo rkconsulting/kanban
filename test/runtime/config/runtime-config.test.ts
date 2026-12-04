@@ -279,6 +279,44 @@ describe.sequential("runtime-config auto agent selection", () => {
 		}
 	});
 
+	it("reports the commit id plainly and says push, not publish", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-commit-report-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-commit-report-",
+		);
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const current = await loadRuntimeConfig(tempProject);
+				const commitPrompt = current.commitPromptTemplateDefault;
+
+				// A bare `C` placeholder made agents answer with an assignment (`C = <hash>`) instead
+				// of a commit id, and "publish" made a bare local commit sound pushed.
+				expect(commitPrompt).not.toContain("commit hash C");
+				expect(commitPrompt).not.toContain("C:refs/heads");
+				expect(commitPrompt).not.toContain("Publish C");
+				expect(commitPrompt).toContain("- Commit: the commit id you created, as the bare hash");
+				expect(commitPrompt).toContain("- Pushed: the final commit id on {{base_ref}}");
+				expect(commitPrompt.toLowerCase()).not.toContain("publish");
+
+				const openPrPrompt = current.openPrPromptTemplateDefault;
+				expect(openPrPrompt).not.toContain("commit hash C");
+				expect(openPrPrompt).not.toContain("git branch <branch-name> C");
+				expect(openPrPrompt.toLowerCase()).not.toContain("publish");
+
+				// The retired `C` generation has to stay registered, or a config still holding it
+				// never migrates to the current default.
+				expect(LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES.some((prompt) => prompt.includes("commit hash C"))).toBe(
+					true,
+				);
+				expect(LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES).not.toContain(commitPrompt);
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
 	it("normalizes unsupported configured agents to the default launch agent", async () => {
 		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-set-");
 		const { path: tempProject, cleanup: cleanupProject } = createTempDir("kanban-project-runtime-config-set-");

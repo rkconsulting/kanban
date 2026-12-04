@@ -824,7 +824,7 @@ describe("BoardCard", () => {
 		expect(findGitAction("Commit")).toBeTruthy();
 		expect(findGitAction("Open PR")).toBeTruthy();
 
-		// A published card retires the prompts even while the worktree still shows changes.
+		// A pushed card retires the prompts even while the worktree still shows changes.
 		await renderCard("committed");
 		expect(findGitAction("Commit")).toBeUndefined();
 		expect(findGitAction("Open PR")).toBeUndefined();
@@ -837,7 +837,7 @@ describe("BoardCard", () => {
 		expect(findGitAction("Commit")).toBeTruthy();
 	});
 
-	it("shows the published state as a git chip in the card corner", async () => {
+	it("shows the committed / pushed state as a git chip in the card corner", async () => {
 		const renderCard = async (reportedGitStatus: RuntimeTaskSessionSummary["reportedGitStatus"]) => {
 			await act(async () => {
 				root.render(
@@ -888,7 +888,7 @@ describe("BoardCard", () => {
 		expect(findChip()).toBeNull();
 	});
 
-	it("accents the card border with the publication state", async () => {
+	it("accents the card border with the git state", async () => {
 		const renderCard = async (reportedGitStatus: RuntimeTaskSessionSummary["reportedGitStatus"]) => {
 			await act(async () => {
 				root.render(

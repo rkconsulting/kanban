@@ -2,6 +2,31 @@
 
 Current track: none.
 
+## Shipped — agent prompts say commit / push, and the commit id is reported plainly
+
+- [x] Root cause: both symptoms were Kanban-shipped prompt text, not model behaviour. The status
+      protocol asked "did you publish the work?" while the words it accepts are
+      `uncommitted` / `committed` / `pushed`, so agents answered "published" for a bare local commit;
+      and `DEFAULT_COMMIT_PROMPT_TEMPLATE` said "Record the commit hash C", which agents echoed as an
+      assignment (`C = <hash>`) instead of a commit id
+- [x] `src/auto-continue/task-status-marker.ts`: the block asks "is the work committed, and is it
+      pushed?", and planning / investigating "does neither". The heading and the closing line stay
+      byte-identical — `stripTaskStatusProtocol` falls back to them to cut longer-lived transcripts
+- [x] `src/prompts/task-worktree-contract.ts`: "Commit in this worktree, then push that commit to the
+      branch it was created from" (the block every task agent gets at session start)
+- [x] `DEFAULT_COMMIT_PROMPT_TEMPLATE` / `DEFAULT_OPEN_PR_PROMPT_TEMPLATE`: the `C` placeholder is
+      gone (`git rev-parse HEAD`, `<commit id>`), the report is labelled `Commit:` / `Pushed:` and
+      asks for a bare hash, and "publish" is replaced by push wording
+- [x] Both retired defaults are registered in `src/config/legacy-default-prompt-templates.ts`, so a
+      config still holding them verbatim migrates on load; a hand-edited prompt is left alone
+- [x] Vocabulary aligned in `AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, and in the
+      `canReportGitStatus` / `GitStatusPill` / board-card comments
+- [x] Tests: wording guards for the protocol block and the worktree contract, the commit/PR default
+      report shape, and the legacy registration
+- [ ] Manual: if `~/.cline/kanban/config.json` holds a *customised* commit prompt, reset it in
+      Settings -> Action Prompts — migration deliberately leaves edited prompts alone
+
+
 ## Shipped — a Kanban worktree can no longer become a project
 
 - [x] Root cause: projects are only ever created by `loadWorkspaceContext(cwd, { autoCreateIfMissing: true })`,

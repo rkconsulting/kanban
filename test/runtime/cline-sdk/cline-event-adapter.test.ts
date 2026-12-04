@@ -577,13 +577,13 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.reportedGitStatus).toBeNull();
 	});
 
-	it("does not read a plan-first turn as a publication report", () => {
+	it("does not read a plan-first turn as a git status report", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";
 		entry.summary.reportedGitStatus = "committed";
 
 		// A plan-first turn is told not to modify files, so a `pushed` line in it is the agent
-		// parroting the protocol, not a report about work it published.
+		// parroting the protocol, not a report about work it pushed.
 		const result = applyEvent({
 			entry,
 			planOnlyTurnTaskIds: new Set(["task-1"]),
@@ -603,7 +603,7 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.reportedGitStatus).toBeNull();
 	});
 
-	it("does not read a plan-mode turn as a publication report", () => {
+	it("does not read a plan-mode turn as a git status report", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";
 		entry.summary.mode = "plan";

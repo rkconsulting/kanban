@@ -44,6 +44,18 @@ describe("buildTaskWorktreeContract", () => {
 		expect(contract).toContain("Never run git checkout, git switch, git reset, git stash or git clean");
 	});
 
+	it("asks for a commit and a push, never a publication", () => {
+		const contract = buildTaskWorktreeContract({
+			worktreePath: WORKTREE,
+			repoPath: REPO,
+			baseRef: "main",
+		});
+
+		expect(contract).toContain("Commit in this worktree, then push that commit");
+		// The agent mirrors this wording in its own reports, so it says commit / push here.
+		expect(contract?.toLowerCase()).not.toContain("publish");
+	});
+
 	it("falls back to resolving the main checkout when the repo path is unknown", () => {
 		const contract = buildTaskWorktreeContract({
 			worktreePath: WORKTREE,

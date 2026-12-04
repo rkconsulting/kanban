@@ -98,7 +98,7 @@ export interface ApplyClineSessionEventInput {
 	pendingTurnCancelTaskIds: Set<string>;
 	/**
 	 * Tasks whose current turn was started with "plan first, do not modify files". A plan turn
-	 * cannot publish anything, so its `GIT_STATUS:` line is not a report.
+	 * cannot commit or push anything, so its `GIT_STATUS:` line is not a report.
 	 */
 	planOnlyTurnTaskIds: Set<string>;
 	isClineProvider: boolean;
@@ -315,11 +315,11 @@ function buildUsageSummaryPatch(
 }
 
 /**
- * A turn that was only allowed to plan cannot have published anything, so whatever its
+ * A turn that was only allowed to plan cannot have committed or pushed anything, so whatever its
  * `GIT_STATUS:` line says is not a report: agents answer the protocol by copying its example
  * instead of stating that nothing was committed. Plan-mode sessions have no write tools at all.
  */
-function canReportPublishedWork(entry: ClineTaskSessionEntry, input: ApplyClineSessionEventInput): boolean {
+function canReportGitStatus(entry: ClineTaskSessionEntry, input: ApplyClineSessionEventInput): boolean {
 	if (input.planOnlyTurnTaskIds.has(entry.summary.taskId)) {
 		return false;
 	}
@@ -624,7 +624,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			...buildTurnFinishedSummaryPatch(entry, finalText, canReportPublishedWork(entry, input)),
+			...buildTurnFinishedSummaryPatch(entry, finalText, canReportGitStatus(entry, input)),
 			...(status === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: { state: "awaiting_review", reviewReason: status === "failed" ? "error" : "hook" }),
@@ -655,7 +655,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			...buildTurnFinishedSummaryPatch(entry, finalText, canReportPublishedWork(entry, input)),
+			...buildTurnFinishedSummaryPatch(entry, finalText, canReportGitStatus(entry, input)),
 			...(doneReason === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: { state: "awaiting_review", reviewReason: doneReason === "error" ? "error" : "hook" }),

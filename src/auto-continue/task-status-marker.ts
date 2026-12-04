@@ -2,10 +2,14 @@
 //
 // A finished agent turn and an out-of-turn agent look identical from the outside: the session
 // just stops producing output. Rather than guessing, Kanban asks every task agent to close its
-// turn with two lines — `GIT_STATUS:` (is the work published?) and `KANBAN_STATUS:` (is anything
-// left to do?). The markers are advisory: a missing `KANBAN_STATUS` always fails closed (see
-// decide-auto-continue) so a chatty agent can never trap itself in a nudge loop, and a missing
-// `GIT_STATUS` only hides the publication badge.
+// turn with two lines — `GIT_STATUS:` (is the work committed, and is it pushed?) and
+// `KANBAN_STATUS:` (is anything left to do?). The markers are advisory: a missing `KANBAN_STATUS`
+// always fails closed (see decide-auto-continue) so a chatty agent can never trap itself in a nudge
+// loop, and a missing `GIT_STATUS` only hides the git badge.
+//
+// The wording deliberately says commit / push, never "publish": the agent mirrors the words it is
+// asked with, and "did you publish the work?" had it answering "published" for work that was only
+// committed — which is exactly what the `committed` word already means.
 //
 // The instruction block is prepended to the task prompt (`task-status-prompt.ts` owns that seam),
 // so the user's own request stays the last thing the agent reads. It is Kanban talking, not the
@@ -37,18 +41,18 @@ function isKanbanTaskStatus(value: string): value is KanbanTaskStatus {
  * Instruction block prepended to a task prompt, independent of the agent runtime.
  *
  * The two marker lines carry placeholders rather than sample values on purpose: an agent that
- * repeats the example instead of answering it must not look like it reported published work.
+ * repeats the example instead of answering it must not look like it reported pushed work.
  */
 export function renderTaskStatusProtocol(): string {
 	return [
 		TASK_STATUS_PROTOCOL_HEADING,
 		"",
-		"Kanban needs to know whether this task is finished and whether its work is published. As the very last lines of your final message each turn, write one word per marker:",
+		"Kanban needs to know whether this task is finished and where its work stands in git. As the very last lines of your final message each turn, write one word per marker:",
 		"",
 		`${GIT_STATUS_MARKER}: <uncommitted|committed|pushed>`,
 		`${KANBAN_STATUS_MARKER}: <complete|partial|blocked>`,
 		"",
-		`Use exactly one ${GIT_STATUS_MARKER} word — did you publish the work?`,
+		`Use exactly one ${GIT_STATUS_MARKER} word — is the work committed, and is it pushed?`,
 		"- `uncommitted` — the task worktree still holds changes you have not committed.",
 		"- `committed` — your work is committed on the task branch, but not pushed yet.",
 		"- `pushed` — your work is committed and pushed to `origin`.",
@@ -59,7 +63,7 @@ export function renderTaskStatusProtocol(): string {
 		"- `blocked` — you need information, access, or a decision only the user can provide.",
 		"",
 		"Replace the placeholders above with your own answer; never repeat a placeholder line as your report.",
-		`Report ${GIT_STATUS_MARKER} as \`uncommitted\` unless this very turn published work — planning or investigating is not publishing.`,
+		`Report ${GIT_STATUS_MARKER} as \`uncommitted\` unless this very turn committed or pushed work — planning or investigating does neither.`,
 		TASK_STATUS_PROTOCOL_LAST_LINE,
 	].join("\n");
 }
@@ -171,7 +175,7 @@ const GIT_STATUS_ALIASES: Record<string, RuntimeTaskGitStatus> = {
 };
 
 /**
- * Extracts the publication marker from an agent message: did the work get committed, and was it
+ * Extracts the git status marker from an agent message: did the work get committed, and was it
  * pushed? Tolerates case, markdown emphasis, spacing and the loose phrasings agents reach for
  * instead of the protocol word. The last report wins; an answer we cannot read reports null, which
  * hides the badge rather than guessing at the worktree state.

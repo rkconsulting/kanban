@@ -225,7 +225,7 @@ fails inside a task worktree. That failure is expected, and every task agent is 
 so at session start by the worktree contract block appended to its system prompt
 (`src/prompts/task-worktree-contract.ts`).
 
-Publishing is therefore a push, not a cherry-pick: the agent commits in its own
+Landing the work is therefore a push, not a cherry-pick: the agent commits in its own
 worktree and pushes that commit to `refs/heads/<base ref>`. If the push is rejected
 as non-fast-forward it lands the commit from a temporary scratch checkout instead of
 re-pointing the live worktree, because moving a task worktree's HEAD rewinds its files

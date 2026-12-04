@@ -107,23 +107,23 @@ const COMPACT_AGGRESSIVENESS_VALUES: readonly RuntimeCompactAggressiveness[] = [
 	"aggressive",
 ];
 const COMPACTION_STRATEGY_VALUES: readonly RuntimeCompactionStrategy[] = ["basic", "agentic"];
-const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Commit the task work here, then land that commit on {{base_ref}}.
+const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Commit the task work here, then push that commit to {{base_ref}}.
 
 Hard rules:
 - Never run git checkout, git switch, git reset, git stash, or git clean in this worktree. This directory is the live working copy of a running Kanban task: moving its HEAD silently rewinds files and destroys in-progress work.
 - Do not run destructive commands anywhere: no git reset --hard, no git clean -fdx, no git worktree remove on other worktrees, no rm/mv of repository paths.
-- Never force-push and never rewrite published history.
+- Never force-push and never rewrite history that is already pushed.
 - Never leave this worktree on a branch, and never cherry-pick into another worktree's working copy.
 
 Steps:
-1. In this worktree, stage and create a commit for the pending task changes. Record the commit hash C.
+1. In this worktree, stage and create a commit for the pending task changes, then read the commit id with \`git rev-parse HEAD\`. Use that hash directly; never rename it into a variable of your own.
    - If git refuses because index.lock already exists (.git/index.lock, or .git/worktrees/<id>/index.lock in a worktree), Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
-2. Publish C onto {{base_ref}}:
+2. Push the commit to {{base_ref}}:
    - git fetch origin
-   - git push origin C:refs/heads/{{base_ref}}
+   - git push origin <commit id>:refs/heads/{{base_ref}}
    - If the push is rejected as non-fast-forward, land it from a scratch checkout instead of re-pointing this worktree:
      - git worktree add --detach ../kanban-commit-<unique> origin/{{base_ref}}
-     - git -C ../kanban-commit-<unique> cherry-pick C
+     - git -C ../kanban-commit-<unique> cherry-pick <commit id>
      - git -C ../kanban-commit-<unique> push origin HEAD:refs/heads/{{base_ref}}
      - git worktree remove --force ../kanban-commit-<unique>
      - Resolve any conflicts in that scratch checkout, never in this worktree.
@@ -132,21 +132,21 @@ Steps:
    - git -C P status --porcelain
    - If that output is empty: git -C P merge --ff-only origin/{{base_ref}}
    - If it is not empty, leave P alone and report that it still needs git pull --ff-only.
-4. Report:
-   - Task commit hash C
-   - Final commit hash on {{base_ref}} and whether it was pushed directly or cherry-picked
-   - Whether the local {{base_ref}} checkout was fast-forwarded, skipped, or absent
-   - Any remaining manual follow-up needed`;
+4. Report, one short line each:
+   - Commit: the commit id you created, as the bare hash
+   - Pushed: the final commit id on {{base_ref}}, and whether it went in directly or via cherry-pick
+   - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
+   - Follow-up: anything a human still has to do, or "none"`;
 const DEFAULT_OPEN_PR_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Open a pull request for the task work against {{base_ref}}.
 
 Hard rules:
 - Never run git checkout, git switch, git reset, git stash, or git clean in this worktree, and never check out {{base_ref}} here. This directory is the live working copy of a running Kanban task.
 - Do not modify any other worktree or the base branch checkout.
-- Never force-push and never rewrite published history.
+- Never force-push and never rewrite history that is already pushed.
 
 Steps:
-1. Ensure all intended changes are committed in this worktree on the current detached HEAD. Record the commit hash C.
-2. Create a branch ref at C without checking it out: git branch <branch-name> C (for example kanban/task-<short-sha>).
+1. Ensure all intended changes are committed in this worktree on the current detached HEAD, then read the commit id with \`git rev-parse HEAD\`.
+2. Create a branch ref at that commit without checking it out: git branch <branch-name> <commit id> (for example kanban/task-<short-sha>).
 3. Push it: git push -u origin <branch-name>
 4. Create a pull request with base {{base_ref}} and head <branch-name> (use the gh CLI when available).
 5. If a pull request already exists for the same head and base, return that existing PR URL instead of creating a duplicate.

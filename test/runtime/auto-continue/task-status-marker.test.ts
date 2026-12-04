@@ -19,12 +19,21 @@ describe("renderTaskStatusProtocol", () => {
 		expect(protocol).toContain("`blocked`");
 	});
 
-	it("documents the publication marker and every git status word", () => {
+	it("documents the git status marker and every git status word", () => {
 		const protocol = renderTaskStatusProtocol();
 		expect(protocol).toContain("GIT_STATUS: <uncommitted|committed|pushed>");
 		expect(protocol).toContain("`uncommitted`");
 		expect(protocol).toContain("`committed`");
 		expect(protocol).toContain("`pushed`");
+	});
+
+	it("asks with commit / push words, never the word publish", () => {
+		const protocol = renderTaskStatusProtocol();
+		// Agents mirror the vocabulary they are asked with. "Did you publish the work?" had them
+		// answering "published" for a work that was only committed, which is what `committed` — and
+		// the Commit / Open PR buttons on the card — already say.
+		expect(protocol.toLowerCase()).not.toContain("publish");
+		expect(protocol).toContain("is the work committed, and is it pushed?");
 	});
 
 	it("ships placeholders instead of sample values an agent could copy as its report", () => {

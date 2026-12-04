@@ -415,7 +415,7 @@ export const runtimeTaskSessionUsageSchema = z.object({
 export type RuntimeTaskSessionUsage = z.infer<typeof runtimeTaskSessionUsageSchema>;
 
 /**
- * What the agent reported about publishing the task's work, from the `GIT_STATUS:` line of the
+ * What the agent reported about the task's work in git, from the `GIT_STATUS:` line of the
  * task status protocol (`task-status-marker.ts`). This is a self-report, not a git probe:
  * `pushed` means the agent says it pushed, so a card badge built from it can be stale or wrong
  * without a check against the worktree.

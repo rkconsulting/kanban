@@ -1,11 +1,9 @@
-// Agent-reported publication state for a task: has this card's work been committed, and was it
-// pushed?
+// Agent-reported git state for a task: has this card's work been committed, and was it pushed?
 //
 // The value is the `GIT_STATUS:` marker from the task status protocol, i.e. a self-report — Kanban
-// never probes git for it. The chip deliberately only renders once the work is *published*
-// (`committed` / `pushed`): an `uncommitted` card is already shouting for attention through its
-// Commit / Open PR buttons and accent colour, and an unknown status renders nothing at all rather
-// than a guess.
+// never probes git for it. The chip deliberately only renders once the work is *committed or
+// pushed*: an `uncommitted` card is already shouting for attention through its Commit / Open PR
+// buttons and accent colour, and an unknown status renders nothing at all rather than a guess.
 import { Check } from "lucide-react";
 
 import { cn } from "@/components/ui/cn";

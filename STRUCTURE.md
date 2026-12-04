@@ -135,8 +135,8 @@ Key invariants:
   filters them out, `pruneKanbanWorktreeWorkspaceEntries` deletes leftover entries at
   registry startup, and `projects.add` refuses one with the owner named.
 - The commit/PR prompt templates never check out the base ref inside the task worktree;
-  they publish via `git push origin HEAD:refs/heads/<base>` or a scratch worktree. Prompts
-  saved verbatim from older defaults are migrated on load
+  they land work with a push to `git push origin HEAD:refs/heads/<base>` or from a scratch
+  worktree. Prompts saved verbatim from older defaults are migrated on load
   (`config/legacy-default-prompt-templates.ts`).
 
 ### Context compaction
@@ -340,7 +340,7 @@ Key invariants:
   (`auto-continue-judge.ts`) and may only ever narrow a `continue` into a `stop`.
 - Missing marker **fails closed**. An agent that ignores the protocol is never nudged, which is
   what stops a chatty agent from looping forever.
-- `GIT_STATUS` is the publication half of the protocol and is **advisory only**: it never feeds a
+- `GIT_STATUS` is the git half of the protocol and is **advisory only**: it never feeds a
   decision. `cline-event-adapter` parses it once when a turn ends and stores it on
   `RuntimeTaskSessionSummary.reportedGitStatus`, so the card reads one field instead of re-parsing
   every transcript on render; the last turn's report replaces the previous one, and a turn that
@@ -353,12 +353,12 @@ Key invariants:
   a `GIT_STATUS: pushed` quoted mid-sentence or inside a code fence is a description of the
   protocol, not a claim. The block ships placeholders (`<uncommitted|committed|pushed>`) rather than
   sample values for the same reason: an agent that repeats the example cannot look like it
-  published anything.
-- A plan turn **never claims** a publication state. `cline-task-session-service` marks the launch
+  pushed anything.
+- A plan turn **never claims** a git state. `cline-task-session-service` marks the launch
   turn of a "plan first" card (`planOnlyTurnTaskIds`, cleared as soon as a later turn of its own is
   dispatched — a steered reply stays part of the running turn), and `cline-event-adapter` records no
   `reportedGitStatus` for that turn or for a `mode: "plan"` session: those turns are told not to
-  modify files, so there is nothing to publish.
+  modify files, so there is nothing to commit or push.
 - Neither the protocol block nor the plan-mode preamble is **shown in a chat message**:
   `cline-chat-message-item` renders a user message as
   `stripTaskStatusProtocol(stripPlanModePrompt(content))` and an assistant message through
@@ -415,12 +415,12 @@ Key invariants:
 | `stores/` | module-level external stores consumed with `useSyncExternalStore` |
 | `terminal/`, `resize/`, `telemetry/`, `utils/` | cross-cutting helpers |
 
-### Card publication state
+### Card git state
 
 One `GIT_STATUS` report drives three signals on the board card, so an idle-looking card still says
-whether its work has been published. The `committed` / `pushed` chip sits next to the cost pill;
-the `uncommitted` state is carried by the buttons and the accent instead, which keeps the corner
-quiet for the case that actually needs action.
+whether its work has been committed or pushed. The `committed` / `pushed` chip sits next to the
+cost pill; the `uncommitted` state is carried by the buttons and the accent instead, which keeps the
+corner quiet for the case that actually needs action.
 
 ```text
 summary.reportedGitStatus
@@ -434,7 +434,7 @@ summary.reportedGitStatus
 Key invariants:
 
 - The card's Commit / Open PR visibility comes from `reportedGitStatus`, **not** from
-  `changedFiles`: a published card keeps its dirty worktree (later edits) without re-offering the
+  `changedFiles`: a pushed card keeps its dirty worktree (later edits) without re-offering the
   prompts. The detail action row (`task-action-row.tsx`) stays un-gated — a commit can come from
   the CLI or a hand-typed turn.
 - `GitStatusPill` renders nothing for `uncommitted` / unknown on purpose; if you add a second

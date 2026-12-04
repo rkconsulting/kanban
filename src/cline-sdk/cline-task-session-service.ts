@@ -198,7 +198,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private readonly pendingTurnCancelTaskIds = new Set<string>();
 	/**
 	 * Tasks whose current turn was launched with "plan first, do not modify files". A plan turn
-	 * cannot publish anything, so the adapter must not read its `GIT_STATUS:` line as a report.
+	 * cannot commit or push anything, so the adapter must not read its `GIT_STATUS:` line as a
+	 * report.
 	 * Cleared as soon as a later turn of its own is dispatched.
 	 */
 	private readonly planOnlyTurnTaskIds = new Set<string>();
@@ -521,7 +522,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.clearPendingTurnCancel(request.taskId);
 		// The launch turn is plan-only when the card asks for a plan first: it is told not to modify
-		// files, so it cannot publish anything and must not claim it did (see the adapter).
+		// files, so it cannot commit or push anything and must not claim it did (see the adapter).
 		if (request.startInPlanMode) {
 			this.planOnlyTurnTaskIds.add(request.taskId);
 		} else {
@@ -743,7 +744,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// a reply that needs a turn of its own waits for any canceled turn to report back first.
 		const delivery = await this.prepareInputDelivery({ taskId, entry, hasImages });
 		if (delivery !== "steer") {
-			// A turn of its own is a normal act turn: it may publish, so it may report on it. A
+			// A turn of its own is a normal act turn: it may commit and push, so it may report. A
 			// steered reply stays part of the running turn, plan-only or not.
 			this.planOnlyTurnTaskIds.delete(taskId);
 		}
