@@ -8,10 +8,15 @@
 - Top level: `src/` (runtime: CLI, tRPC, git, terminals, Cline SDK boundary), `web-ui/` (React +
   Vite), `packages/desktop/`, `test/` (vitest), `docs/`, `.plan/` (active plans + change context),
   `scripts/` (build/dev/dogfood).
+- `src/` layout (entry point is `src/cli.ts`; there is **no** `src/cli/` directory): `commands/`
+  (`task.ts`, `memory.ts`, `hooks.ts`, `hook-events/`), `prompts/`, `workspace/`, `cline-sdk/`,
+  `core/`, `state/`, `trpc/`, `server/`, `memory/`, `projects/`, `terminal/`, `auto-continue/`,
+  `config/`, `fs/`, `security/`, `telemetry/`, `update/`.
 - Key docs to read before nontrivial work: `STRUCTURE.md` (architecture, Cline SDK boundary,
-  shutdown invariants), `AGENTS.md`, `DEVELOPMENT.md`, `CONTRIBUTING.md`, `TODO.md`. The first,
-  third and fifth exist **only in this fork** — upstream tracks `AGENTS.md`, `DEVELOPMENT.md`,
-  `CONTRIBUTING.md` and its own `.plan/`.
+  shutdown invariants), `AGENTS.md`, `DEVELOPMENT.md`, `CONTRIBUTING.md`, `TODO.md`,
+  `IMPLEMENT.md` (records the sandbox-escape incident that motivated the task-worktree contract).
+  `STRUCTURE.md`, `TODO.md`, `IMPLEMENT.md` and `.plan/` exist **only in this fork** — upstream
+  tracks `AGENTS.md`, `DEVELOPMENT.md`, `CONTRIBUTING.md` and its own `.plan/`.
 - `src/cline-sdk/` is the only area allowed to import `@clinebot/*`, and only via
   `sdk-provider-boundary.ts` / `sdk-runtime-boundary.ts`.
 
@@ -44,6 +49,50 @@
 - `web-ui/src/components/ui/cn.ts` is a plain `join`, **not** `tailwind-merge`: conflicting
   utilities resolve by stylesheet order, not class order. Never override a `Button` `size` preset
   with same-property classes (e.g. `px-*`); omit the conflicting class or pass no preset instead.
+
+## Task worktree sandbox & cross-repo requests
+
+- The rules a task agent follows live in `src/prompts/task-worktree-contract.ts`
+  (`buildTaskWorktreeContract({ worktreePath, repoPath, baseRef })`). It is appended to the system
+  prompt **once at session start** by `cline-task-session-service.ts::startTaskSession` so it
+  survives every turn. It states: work only inside `request.cwd` (the task worktree); the only
+  exception is a path Kanban names explicitly (e.g. the project memory file); never run
+  `checkout`/`switch`/`reset`/`stash`/`clean` there; every other dir under `~/.cline/worktrees/`
+  belongs to another task; publish with `git fetch origin` +
+  `git push origin HEAD:refs/heads/<baseRef>`, and if that is rejected land the commit from a
+  scratch checkout rather than re-pointing the worktree.
+- Prompt assembly order at session start: SDK/rules prompt → `resolveHomeAgentAppendSystemPrompt`
+  (`src/prompts/append-system-prompt.ts`) → `resolveProjectMemoryInjection({ repoPath })` →
+  worktree contract. New system-level rules belong at one of these seams, not ad hoc.
+- Enforcement helpers: `src/workspace/path-sandbox.ts` (`isPathWithinRoot`, platform-aware) and
+  `src/workspace/kanban-worktree-roots.ts` (`getTaskWorktreesRootPath`,
+  `getReconcileWorktreesRootPath`, `isTaskWorktreePath`, `isKanbanWorktreePath`,
+  `resolveOwningRepositoryPath`). The two Kanban-owned roots — `~/.cline/worktrees/<taskId>/<repo>`
+  and `~/.cline/kanban/reconcile-worktrees/<id>` — are **never** projects; CLI commands run from
+  them must resolve to the owning repo or they mint phantom project entries.
+- Multi-repo reality: the user routinely asks for work spanning several interrelated repos, which
+  the contract as written forbids. The current ad-hoc workaround is `git clone <target> tmp/<name>`
+  inside the task worktree. **Gotcha: `tmp/` is NOT in this repo's `.gitignore`** (verified with
+  `git check-ignore -v tmp`), so such a clone appears as untracked, skews workspace-change /
+  changed-file heuristics, and can be swept into a checkpoint commit. Add `tmp/` to `.gitignore`
+  before relying on this.
+- Better integrated path: Kanban's own extra-tools channel. `cline-mcp-runtime-service.ts`
+  (`createToolBundle()`) turns configured MCP servers into `SdkMcpTool[]`, and
+  `cline-session-runtime.ts` passes them as `localRuntime.extraTools` (setting
+  `disableMcpSettingsTools: true` when non-empty). A Kanban-owned tool that *materialises/refreshes*
+  a named external repo inside the worktree — reusing `src/workspace/git-clone.ts` — would make
+  cross-repo work harness-legal and keep the sandbox rule literally true. Prefer extending the
+  contract with another *named exception* (the memory file is the existing precedent) plus such a
+  tool, rather than weakening "stay inside the worktree".
+
+## Task status protocol
+
+- Every turn's final message must end with exactly one `GIT_STATUS: <uncommitted|committed|pushed>`
+  and one `KANBAN_STATUS: <complete|partial|blocked>` line, written once, honestly, only after the
+  turn's work is done. `uncommitted` unless *this* turn published; planning/investigating is not
+  publishing. Never reply asking whether to continue — report `partial` and keep working.
+- A plan-only launch turn (`request.startInPlanMode` → `planOnlyTurnTaskIds`) must not claim it
+  published anything; the event adapter tracks this.
 
 ## Remotes, forks & PR publication
 
@@ -126,34 +175,4 @@
 
 ## Git identity & authorship
 
-- Local git identity is `rkconsulting <rkirscht242@gmail.com>` (GitHub account `rkconsulting`,
-  id 37207800). Do not use the retired `rkirscht <admin@rkc-tech.de>` identity — it maps to no
-  GitHub account.
-- Published branches are authored *and* committed as
-  `Robert Kirscht <37207800+rkconsulting@users.noreply.github.com>` (see `.pr-build/author.env`),
-  which links the commit to the account without publishing the gmail address.
-
-## Git & tooling gotchas
-
-- `git rebase --continue` / cherry-pick continuation hangs waiting on an editor for the commit
-  message. Always run `GIT_EDITOR=true git rebase --continue`. Plain `git commit -m` is unaffected.
-- The husky pre-commit hook runs `npm run test:fast` and can fail with a spurious
-  `.git/worktrees/<name>/index.lock` created by its own subprocesses. Verify no git process is
-  live, then simply retry — the lock is transient, not stale.
-- `git push --force-with-lease` against a **URL** remote fails with `stale info` because there is
-  no remote-tracking ref to compare against. Pass the expected value explicitly:
-  `--force-with-lease=<branch>:<old-sha>`.
-- `git merge-tree --write-tree` is the way to merge or cherry-pick inside a task worktree without
-  moving HEAD; `--merge-base=<commit>` turns it into a cherry-pick. `git apply --cached --3way`
-  needs `git diff --full-index` or it silently falls back to a plain apply and fails.
-- On conflict, `git merge-tree --write-tree` still prints a tree oid — but that tree contains
-  **inline conflict markers** in the affected files (not stage entries), and the following lines
-  are `"<mode> <oid> <stage>\t<path>"` conflict info. Resolving without a worktree: `read-tree`
-  that tree into a temp `GIT_INDEX_FILE`, then for each conflicted path
-  `git update-index --cacheinfo <mode>,<blob>,<path>` with the chosen stage blob, then
-  `git write-tree`. A commit sha cannot be used as if it were a branch in the `series.sh` chain:
-  in `DRY=1` mode no refs are written, so every later branch fails with
-  `could not parse as tree '<prev-branch>'` — dry-run only the first link, or write refs
-  incrementally.
-- Piping a `while read` loop into a pipeline runs it in a subshell, so `exit 1` inside does not
-  abort the caller; check results explicitly.
+- Local git identity is `rkconsulting <rkirscht
