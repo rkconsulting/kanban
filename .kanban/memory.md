@@ -14,8 +14,9 @@
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
 
 ## Current session state — READ THIS FIRST
-- **Nothing is in flight.** This batch is again only copies of the already-shipped restart plan (5 more identical assistant messages, no user message, no tool activity, no files modified — now ~80 deliveries of it). Do not treat it as a pending request, do not re-derive it, do not reply to its confirm questions.
+- **Nothing is in flight.** This batch is again only copies of the already-shipped restart plan (5 more identical assistant messages, no user message, no tool activity, no files modified — now ~85 deliveries of it). Do not treat it as a pending request, do not re-derive it, do not reply to its confirm questions.
 - Pattern to recognise: the restart plan recurs verbatim across batches. It is replay noise, not a new task. Wait for an actual user message before doing anything.
+- The plan text is **pre-ship**: it describes the old bug (shutdown trashing open cards). The fix landed; if you see `moveTaskToTrash` / `cleanupInterruptedTaskWorktrees` still called from the shutdown path in the plan commentary, that is history, not the current tree — check the code before believing it.
 - **Restart persistence is SHIPPED** (`298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done.
 - **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed ancestor of the then-current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
 
@@ -23,18 +24,29 @@
 - **A runtime restart settles the live-session dimension only — it never rewrites the board.** Cards keep their column and their worktree; nothing is moved to Done and no worktree is deleted at exit.
 - `interrupted` is reserved for *deliberate* stops (Pause/Stop, project removal via `workspace-registry.ts`, `projects-api.ts`); a restart is not a session death.
 - `running` settles to `idle` with a `warningMessage` note (rendered as the composer's amber note, cleared on next dispatch); everything else in the summary (agentId, cwd, usage/cost, checkpoints, hook activity) is preserved. `awaiting_review` stays `awaiting_review`; `idle`/`failed` untouched.
-- Restart-and-crash share one pure settlement helper so shutdown and startup recovery cannot drift; a SIGKILL that leaves `running` in `sessions.json` is settled on hydrate.
+- Settling also clears `pid` and `reviewReason`, uses a `shuttingDown` guard so the async PTY exit handler can't rewrite the summary, and emits the settled summary so the browser sees it.
+- Restart and crash share one pure settlement helper so shutdown and startup recovery cannot drift; a SIGKILL that leaves `running` in `sessions.json` is settled on hydrate (single write via `mutateWorkspaceState`, only when something was stale).
 - `awaiting_review` / `running` are the "live session" states used to disable resume affordances.
 
+## Resume plumbing (durable)
+- Start request carries `resume?: boolean` (contract + tRPC runtime API). Cline resumes via `resumeFromPersistence` with an empty prompt ⇒ history hydrated, `initialState: "idle"`, no turn dispatched; PTY agents use the existing `--continue`/`--resume` launch path.
+- "Skip kickoff prompt" and `broadcastTaskChatCleared` stay keyed on the trash-resume flag, so an in-place resume never wipes the transcript. Turn checkpoints are skipped when resuming.
+- `renderStatusMarker` in the board card shows a spinner only for `running`; a resting in-progress card gets a muted "not running" glyph. A **Resume Session** button lives in `task-action-row.tsx` (documented home for new action buttons) and is disabled while the session is live.
+
 ## Key file locations
-- Shutdown path: `src/core/graceful-shutdown.ts` → `src/server/shutdown-coordinator.ts` (`shutdownRuntimeServer`); session stop/settle in `src/terminal/session-manager.ts` (`markInterruptedAndStopAll` is the *deliberate-stop* path, keep it).
+- Shutdown path: `src/core/graceful-shutdown.ts` → `src/server/shutdown-coordinator.ts` (`shutdownRuntimeServer`, `persistSettledSessions`); session stop/settle in `src/terminal/session-manager.ts` (`settleSessionsForShutdown`; `markInterruptedAndStopAll` is the *deliberate-stop* path, keep it).
+- Pure settlement helper: `src/terminal/session-summary-settlement.ts` (`settleRestartedSessionSummary` + restart note text).
 - Startup hydration: `src/server/workspace-registry.ts` (`hydrateFromRecord`, `collectProjectWorktreeTaskIdsForRemoval`); state writes via `mutateWorkspaceState` in `workspace-state.ts` (takes the lock, needs no `expectedRevision`, so it can't raise `WorkspaceStateConflictError`).
 - Session start plumbing: `src/core/api-contract.ts`, `src/trpc/runtime-api.ts`, `src/terminal/agent-session-adapters.ts`; Cline resume via `resumeFromPersistence` (`cline-task-session-service.ts`).
-- UI: `web-ui/src/components/board-card.tsx` (`renderStatusMarker` — spinner only for `running`), `web-ui/src/components/detail-panels/task-action-row.tsx` (documented home for new action buttons), `web-ui/src/hooks/use-task-sessions.ts`, `use-board-interactions.ts`, `use-auto-continue.ts`, `use-review-auto-actions.ts`.
-- Tests: `test/integration/shutdown-coordinator.integration.test.ts`, `test/integration/runtime-state-stream.integration.test.ts` (has a `--skip-shutdown-cleanup` case asserting cards/worktrees survive), `test/runtime/terminal/*`.
+- UI: `web-ui/src/components/board-card.tsx` (`renderStatusMarker`), `web-ui/src/components/detail-panels/task-action-row.tsx`, `web-ui/src/hooks/use-task-sessions.ts`, `use-board-interactions.ts`, `use-auto-continue.ts`, `use-review-auto-actions.ts`.
+- Tests: `test/integration/shutdown-coordinator.integration.test.ts`, `test/integration/runtime-state-stream.integration.test.ts` (`--skip-shutdown-cleanup` case asserts cards/worktrees survive), `test/runtime/terminal/session-summary-settlement.test.ts`, `test/runtime/terminal/*`.
 - Docs to keep in sync when this area changes: `STRUCTURE.md` (Shutdown, Task worktrees, `interrupted` invariants), `AGENTS.md`, `DEVELOPMENT.md`, `TODO.md`.
 
 ## Gotchas
-- `--skip-shutdown-cleanup` exists so a second instance (dogfood / dev-full scripts) doesn't settle another instance's shared sessions.
+- `--skip-shutdown-cleanup` now only means "do not settle this instance's sessions" — a second instance (dogfood / dev-full scripts) must not settle another instance's shared sessions.
 - UI can act on restored card state on mount: auto-review may resume commit/PR immediately, and auto-continue can nudge once per app start because the in-memory turn-key ref resets on reload.
-- Worktree cleanup belongs to the move-to-Done path (`cleanupTaskWorkspace`), not to process exit.
+- Worktree cleanup belongs to the move-to-Done path (`cleanupTaskWorkspace`), never to process exit.
+
+## Open follow-ups (unanswered, do not act without a user message)
+- Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges an already-finished turn. Proposed, never confirmed.
+- `idle` + warning note was chosen over a dedicated `suspended` state (avoids zod contract, state-machine, decision-gate and ~10 test-file churn). Revisit only if the user asks.
