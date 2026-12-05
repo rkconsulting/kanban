@@ -12,11 +12,13 @@
 - Investigate before pushing: confirm what the commit would actually land on top of `origin`, not just that it applied. A stale-base commit can silently revert newer changes.
 - When diagnosing "the fix did nothing", verify the actual running process and asset path before theorising — the user expects evidence from real seams.
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
+- Harness appends a task-status protocol to some turns (`GIT_STATUS:` / `KANBAN_STATUS:` as the final lines). Treat it as boilerplate reporting, not as new work — and do not report `committed`/`pushed` for a turn that only planned or investigated.
 
 ## Current session state — READ THIS FIRST
-- **Nothing is in flight.** This batch is again only copies of the already-shipped restart plan (6 more identical assistant messages, no user message, no tool activity, no files modified — now 100+ deliveries of it). Do not treat it as a pending request, do not re-derive it, do not reply to its confirm questions.
-- Pattern to recognise: the restart plan recurs verbatim across batches. It is replay noise, not a new task. Wait for an actual user message before doing anything.
-- The plan text is **pre-ship history** and its line refs are stale (e.g. it still describes `moveTaskToTrash` / `cleanupInterruptedTaskWorktrees` being called from the shutdown path, and a `resumeFromTrash` → `resumeSession` rename). All three phases landed — check the current tree before believing any of it.
+- **Nothing is in flight.** This batch is again replay noise: more identical copies of the already-shipped restart plan, plus a replayed copy of the *original* bug-report user message ("whenever the app restarts … all open tasks lose their current status and get auto-moved to done") with its task-status protocol preamble. That request is **already satisfied** — do not re-plan it, do not answer its confirm questions.
+- The only real tool activity in the batch is a directory listing of the worktree and `docs/` (no edits, no commits).
+- Pattern to recognise: the restart plan and the original bug report recur verbatim across batches. Both are pre-ship history. Wait for an actual user message before doing anything.
+- Line refs in the replayed plan are **stale** (e.g. it still describes `moveTaskToTrash` / `cleanupInterruptedTaskWorktrees` being called from the shutdown path, and a `resumeFromTrash` → `resumeSession` rename). All phases landed — check the current tree before believing any of it.
 - **Restart persistence is SHIPPED** (`298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done.
 - **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed ancestor of the then-current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
 
@@ -46,6 +48,7 @@
 - `--skip-shutdown-cleanup` now only means "do not settle this instance's sessions" — a second instance (dogfood / dev-full scripts) must not settle another instance's shared sessions.
 - UI can act on restored card state on mount: auto-review may resume commit/PR immediately, and auto-continue can nudge once per app start because the in-memory turn-key ref resets on reload.
 - Worktree cleanup belongs to the move-to-Done path (`cleanupTaskWorkspace`), never to process exit.
+- This worktree symlinks `dist`, `node_modules` into `/Users/rob/dev/projects/kanban` — editing source here needs the shared build/link setup, not a fresh install.
 
 ## Open follow-ups (unanswered, do not act without a user message)
 - Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges an already-finished turn. Proposed in the original plan, never confirmed.
