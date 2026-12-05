@@ -52,6 +52,19 @@ const PROMPT_EDITORS: readonly PromptEditorConfig[] = [
 			{ token: "{{max_bytes}}", description: "configured injected-size limit" },
 		],
 	},
+	{
+		field: "archiveDigestPrompt",
+		label: "Archive digest prompt",
+		description:
+			"Used when an old archive range is compacted into one digest entry. The result is what a later search will find, so keep it specific.",
+		variables: [
+			{ token: "{{history}}", description: "the archived entries being replaced" },
+			{ token: "{{entries}}", description: "how many entries the range holds" },
+			{ token: "{{from}}", description: "ISO timestamp the range starts at" },
+			{ token: "{{to}}", description: "ISO timestamp the range ends at" },
+			{ token: "{{max_bytes}}", description: "digest size limit" },
+		],
+	},
 ];
 
 export interface MemoryPromptsSectionProps {

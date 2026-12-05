@@ -220,13 +220,15 @@ function TopBarGitStatusSection({
 					onToggleGitHistory={onToggleGitHistory}
 					isGitHistoryOpen={isGitHistoryOpen}
 				/>
-				{currentProjectId && onRefreshGitHistory ? (
-					<BaseBranchDivergenceControl
-						currentProjectId={currentProjectId}
-						refreshGitHistory={onRefreshGitHistory}
-					/>
-				) : null}
-				<div className="flex gap-0 ml-1">
+				{/* The divergence glyph belongs to the git actions, not to the change
+				    summary: it sits inside that group, so the gap lands to its left. */}
+				<div className="flex gap-0 ml-2">
+					{currentProjectId && onRefreshGitHistory ? (
+						<BaseBranchDivergenceControl
+							currentProjectId={currentProjectId}
+							refreshGitHistory={onRefreshGitHistory}
+						/>
+					) : null}
 					<Tooltip
 						side="bottom"
 						content="Fetch latest refs from upstream without changing your local branch or files."

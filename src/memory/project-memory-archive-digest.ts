@@ -19,6 +19,7 @@ import {
 	saveArchiveConsumption,
 } from "./project-memory-archive-state";
 import { getWorkspaceArchiveDir } from "./project-memory-paths";
+import { loadGlobalMemoryPrompts } from "./project-memory-store";
 
 export interface ArchiveDigestDeps {
 	resolveLaunchConfig: () => Promise<Pick<ResolvedClineLaunchConfig, "providerId" | "modelId" | "apiKey" | "baseUrl">>;
@@ -144,6 +145,9 @@ export async function executeArchiveDigest(
 			throw new Error("No default model is configured for archive compaction.");
 		}
 		const runCompletion = deps.runCompletion ?? runSdkOneShotCompletion;
+		// Editable in Settings -> Memory like every other memory prompt, so the
+		// wording that shapes a digest is not buried in code.
+		const template = (await loadGlobalMemoryPrompts()).archiveDigestPrompt ?? DEFAULT_ARCHIVE_DIGEST_PROMPT;
 		for (const task of plan.tasks) {
 			const entries: ProjectMemoryArchiveEntry[] = [];
 			for (const fileName of task.files) {
@@ -156,7 +160,7 @@ export async function executeArchiveDigest(
 				baseUrl: launchConfig.baseUrl,
 				systemPrompt:
 					"You condense archived agent activity into one searchable digest. Answer with markdown bullets only.",
-				userPrompt: applyTemplate(DEFAULT_ARCHIVE_DIGEST_PROMPT, {
+				userPrompt: applyTemplate(template, {
 					history: renderArchiveHistory(entries, MAX_DIGEST_INPUT_BYTES) || "(no readable entries)",
 					entries: String(entries.length),
 					from: new Date(task.oldestTs).toISOString(),

@@ -67,9 +67,11 @@ export function BaseBranchDivergenceControl({
 							size="sm"
 							aria-label={`Branch diverged from origin: ${summaryLabel}`}
 							data-testid="base-branch-divergence-button"
-							className="font-mono text-[13px] text-status-orange"
+							className="font-mono text-status-orange"
 						>
-							⇅
+							{/* Its own element: the `sm` preset sets the button's text size, and
+							    `cn` does not merge conflicting utilities. */}
+							<span className="text-[18px] leading-none">⇅</span>
 						</Button>
 					</RadixPopover.Trigger>
 				</Tooltip>

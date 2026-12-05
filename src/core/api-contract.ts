@@ -1711,6 +1711,8 @@ export const runtimeProjectMemoryPromptsSchema = z.object({
 	globalCompactionPrompt: z.string(),
 	globalCreationPromptDefault: z.string(),
 	globalCompactionPromptDefault: z.string(),
+	archiveDigestPrompt: z.string(),
+	archiveDigestPromptDefault: z.string(),
 });
 export type RuntimeProjectMemoryPrompts = z.infer<typeof runtimeProjectMemoryPromptsSchema>;
 
@@ -1719,6 +1721,7 @@ export const runtimeProjectMemoryPromptsSaveRequestSchema = z.object({
 	compactionPrompt: z.string().optional(),
 	globalCreationPrompt: z.string().optional(),
 	globalCompactionPrompt: z.string().optional(),
+	archiveDigestPrompt: z.string().optional(),
 });
 export type RuntimeProjectMemoryPromptsSaveRequest = z.infer<typeof runtimeProjectMemoryPromptsSaveRequestSchema>;
 

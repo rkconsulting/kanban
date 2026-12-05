@@ -2,9 +2,10 @@
 // is still too old.
 //
 // Compaction runs first on purpose — a range that is about to be deleted becomes
-// a searchable digest instead of vanishing. The scheduler does not call this yet
-// (see TODO): until Settings shows the report, every run is a CLI action, and a
-// dry run unless `--apply` is passed.
+// a searchable digest instead of vanishing. The caller owns the posture: the
+// scheduler applies the policy at most once per `runIntervalHours` and only when
+// it is enabled, while `kanban memory archive housekeeping` and the Settings pane
+// plan first and need an explicit confirmation to apply.
 import { listArchiveTaskIds } from "./project-memory-archive";
 import { type ArchiveDigestDeps, executeArchiveDigest, planArchiveDigest } from "./project-memory-archive-digest";
 import { executeArchivePrune, planArchivePrune } from "./project-memory-archive-manage";

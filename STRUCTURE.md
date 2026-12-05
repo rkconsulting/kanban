@@ -479,7 +479,7 @@ Settings -> Memory
    GlobalMemorySection    content, toggles, budget + rendered-size readout, shorthands,
                           consolidate/compact, distill proposal -> append
    ArchiveSection         stats, policy, preview -> apply for prune and compact
-   MemoryPromptsSection   four prompts: project + global creation/compaction
+   MemoryPromptsSection   five prompts: project + global creation/compaction, archive digest
 ```
 
 Key invariants:
