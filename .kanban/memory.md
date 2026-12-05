@@ -14,7 +14,7 @@
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
 
 ## Current session state — READ THIS FIRST
-- **Nothing is in flight.** The latest batch again contains only repeated copies of the already-shipped restart plan (5 more identical copies, ~65+ total), with **no user message, no tool activity, no files modified**. No user directive is pending and no implementation task is open — don't manufacture work from them.
+- **Nothing is in flight.** The latest batch is again only the already-shipped restart plan (~5 more identical copies, ~70 total), with **no user message, no tool activity, no files modified**. No directive is pending and no implementation task is open — don't manufacture work from them.
 - **Restart persistence is SHIPPED** (in `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done. Do not re-derive or re-send that plan.
 - **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed ancestor of the then-current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
 - **Dependency drift resolved upstream — nothing to do.** `origin/rkc-custom` declares `zod ^4.6.6`, `undici ^6.29.1`, `esbuild ^0.28.1`; its lock pins `zod 4.6.7`. The user's checkout (`c30a0070`) is clean and aligned: declared = lockfile = installed (`zod 4.6.7`, `undici 6.29.1`, `esbuild 0.28.2`, `ws 8.21.2`). No `npm ci`, no lockfile work.
