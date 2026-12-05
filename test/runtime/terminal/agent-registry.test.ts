@@ -28,6 +28,7 @@ function createRuntimeConfigState(overrides: Partial<RuntimeConfigState> = {}): 
 		contextWindowOverride: null,
 		compactionStrategy: null,
 		shortcuts: [],
+		worktreeSetupCommand: null,
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
 		projectMemoryPromptTemplate: "memory",

@@ -44,6 +44,7 @@ import { ClineSetupSection } from "@/components/shared/cline-setup-section";
 import { ContextManagementSection } from "@/components/shared/context-management-section";
 import { GlobalMemorySection } from "@/components/shared/global-memory-section";
 import { MemoryPromptsSection } from "@/components/shared/memory-prompts-section";
+import { ProjectWorktreeSetupSection } from "@/components/shared/project-worktree-setup-section";
 import {
 	getRuntimeShortcutIconComponent,
 	getRuntimeShortcutPickerOption,
@@ -479,6 +480,7 @@ export function RuntimeSettingsDialog({
 	const [draftThemeId, setDraftThemeId] = useState<ThemeId>(readStoredThemeId);
 	const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationPermission>("unsupported");
 	const [shortcuts, setShortcuts] = useState<RuntimeProjectShortcut[]>([]);
+	const [worktreeSetupCommand, setWorktreeSetupCommand] = useState("");
 	const [commitPromptTemplate, setCommitPromptTemplate] = useState("");
 	const [openPrPromptTemplate, setOpenPrPromptTemplate] = useState("");
 	const [projectMemoryPromptTemplate, setProjectMemoryPromptTemplate] = useState("");
@@ -586,6 +588,7 @@ export function RuntimeSettingsDialog({
 	const initialCompactionStrategy = config?.compactionStrategy ?? null;
 	const initialContextWindowOverride = config?.contextWindowOverride ?? null;
 	const initialShortcuts = config?.shortcuts ?? [];
+	const initialWorktreeSetupCommand = config?.worktreeSetupCommand?.command ?? "";
 	const clineSettings = useRuntimeSettingsClineController({
 		open,
 		workspaceId,
@@ -633,6 +636,9 @@ export function RuntimeSettingsDialog({
 		if (!areRuntimeProjectShortcutsEqual(shortcuts, initialShortcuts)) {
 			return true;
 		}
+		if (worktreeSetupCommand.trim() !== initialWorktreeSetupCommand.trim()) {
+			return true;
+		}
 		return hasPromptTemplateChanges;
 	}, [
 		agentAutonomousModeEnabled,
@@ -658,9 +664,11 @@ export function RuntimeSettingsDialog({
 		initialSelectedAgentId,
 		initialShortcuts,
 		initialThemeId,
+		initialWorktreeSetupCommand,
 		readyForReviewNotificationsEnabled,
 		selectedAgentId,
 		shortcuts,
+		worktreeSetupCommand,
 	]);
 
 	useEffect(() => {
@@ -677,6 +685,7 @@ export function RuntimeSettingsDialog({
 		setCompactionStrategy(config?.compactionStrategy ?? null);
 		setContextWindowOverride(config?.contextWindowOverride ?? null);
 		setShortcuts(config?.shortcuts ?? []);
+		setWorktreeSetupCommand(config?.worktreeSetupCommand?.command ?? "");
 		setCommitPromptTemplate(config?.commitPromptTemplate ?? "");
 		setOpenPrPromptTemplate(config?.openPrPromptTemplate ?? "");
 		setProjectMemoryPromptTemplate(config?.projectMemoryPromptTemplate ?? "");
@@ -695,6 +704,7 @@ export function RuntimeSettingsDialog({
 		config?.readyForReviewNotificationsEnabled,
 		config?.selectedAgentId,
 		config?.shortcuts,
+		config?.worktreeSetupCommand,
 		fallbackAgentId,
 		open,
 	]);
@@ -869,6 +879,7 @@ export function RuntimeSettingsDialog({
 			compactionStrategy,
 			contextWindowOverride,
 			shortcuts,
+			worktreeSetupCommand: worktreeSetupCommand.trim() ? { command: worktreeSetupCommand.trim() } : null,
 			commitPromptTemplate,
 			openPrPromptTemplate,
 			projectMemoryPromptTemplate,
@@ -1345,6 +1356,11 @@ export function RuntimeSettingsDialog({
 							<p className="text-text-secondary text-[13px]">No shortcuts configured.</p>
 						) : null}
 					</div>
+					<ProjectWorktreeSetupSection
+						command={worktreeSetupCommand}
+						onChange={setWorktreeSetupCommand}
+						disabled={controlsDisabled}
+					/>
 
 					{saveError ? (
 						<div className="flex gap-2 rounded-md border border-status-red/30 bg-status-red/5 p-3 text-[13px]">

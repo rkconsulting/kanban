@@ -10,11 +10,14 @@ import type {
 	RuntimeCompactAggressiveness,
 	RuntimeCompactionStrategy,
 	RuntimeProjectShortcut,
+	RuntimeWorktreeSetupCommand,
 } from "../core/api-contract";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { detectInstalledCommands } from "../terminal/agent-registry";
 import { DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE } from "./divergence-prompt";
 import { LEGACY_DEFAULT_PROMPT_TEMPLATES } from "./legacy-default-prompt-templates";
+import { getRuntimeProjectConfigPath } from "./project-config-paths";
+import { normalizeWorktreeSetupCommand } from "./project-worktree-config";
 import { areRuntimeProjectShortcutsEqual } from "./shortcut-utils";
 
 interface RuntimeGlobalConfigFileShape {
@@ -37,6 +40,7 @@ interface RuntimeGlobalConfigFileShape {
 
 interface RuntimeProjectConfigFileShape {
 	shortcuts?: RuntimeProjectShortcut[];
+	worktreeSetupCommand?: RuntimeWorktreeSetupCommand;
 }
 
 export interface RuntimeConfigState {
@@ -53,6 +57,7 @@ export interface RuntimeConfigState {
 	contextWindowOverride: number | null;
 	compactionStrategy: RuntimeCompactionStrategy | null;
 	shortcuts: RuntimeProjectShortcut[];
+	worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
 	projectMemoryPromptTemplate: string;
@@ -77,6 +82,7 @@ export interface RuntimeConfigUpdateInput {
 	contextWindowOverride?: number | null;
 	compactionStrategy?: RuntimeCompactionStrategy | null;
 	shortcuts?: RuntimeProjectShortcut[];
+	worktreeSetupCommand?: RuntimeWorktreeSetupCommand | null;
 	commitPromptTemplate?: string;
 	openPrPromptTemplate?: string;
 	projectMemoryPromptTemplate?: string;
@@ -87,9 +93,6 @@ export interface RuntimeConfigUpdateInput {
 const RUNTIME_HOME_PARENT_DIR = ".cline";
 const RUNTIME_HOME_DIR = "kanban";
 const CONFIG_FILENAME = "config.json";
-const PROJECT_CONFIG_PARENT_DIR = ".cline";
-const PROJECT_CONFIG_DIR = "kanban";
-const PROJECT_CONFIG_FILENAME = "config.json";
 const DEFAULT_AGENT_ID: RuntimeAgentId = "cline";
 const AUTO_SELECT_AGENT_PRIORITY: readonly RuntimeAgentId[] = ["claude", "codex", "droid", "kiro"];
 const DEFAULT_AGENT_AUTONOMOUS_MODE_ENABLED = true;
@@ -328,10 +331,6 @@ export function getRuntimeGlobalConfigPath(): string {
 	return join(getRuntimeHomePath(), CONFIG_FILENAME);
 }
 
-export function getRuntimeProjectConfigPath(cwd: string): string {
-	return join(resolve(cwd), PROJECT_CONFIG_PARENT_DIR, PROJECT_CONFIG_DIR, PROJECT_CONFIG_FILENAME);
-}
-
 interface RuntimeConfigPaths {
 	globalConfigPath: string;
 	projectConfigPath: string | null;
@@ -420,6 +419,7 @@ function toRuntimeConfigState({
 		contextWindowOverride: normalizeContextWindowOverride(globalConfig?.contextWindowOverride),
 		compactionStrategy: normalizeCompactionStrategy(globalConfig?.compactionStrategy),
 		shortcuts: normalizeShortcuts(projectConfig?.shortcuts),
+		worktreeSetupCommand: normalizeWorktreeSetupCommand(projectConfig?.worktreeSetupCommand),
 		commitPromptTemplate: normalizePromptTemplateValue(
 			globalConfig?.commitPromptTemplate,
 			DEFAULT_COMMIT_PROMPT_TEMPLATE,
@@ -637,16 +637,17 @@ async function writeRuntimeGlobalConfigFile(
 
 async function writeRuntimeProjectConfigFile(
 	configPath: string | null,
-	config: { shortcuts: RuntimeProjectShortcut[] },
+	config: { shortcuts: RuntimeProjectShortcut[]; worktreeSetupCommand: RuntimeWorktreeSetupCommand | null },
 ): Promise<void> {
 	const normalizedShortcuts = normalizeShortcuts(config.shortcuts);
+	const worktreeSetupCommand = normalizeWorktreeSetupCommand(config.worktreeSetupCommand);
 	if (!configPath) {
-		if (normalizedShortcuts.length > 0) {
-			throw new Error("Cannot save project shortcuts without a selected project.");
+		if (normalizedShortcuts.length > 0 || worktreeSetupCommand) {
+			throw new Error("Cannot save project settings without a selected project.");
 		}
 		return;
 	}
-	if (normalizedShortcuts.length === 0) {
+	if (normalizedShortcuts.length === 0 && !worktreeSetupCommand) {
 		await rm(configPath, { force: true });
 		try {
 			await rm(dirname(configPath));
@@ -655,15 +656,16 @@ async function writeRuntimeProjectConfigFile(
 		}
 		return;
 	}
-	await lockedFileSystem.writeJsonFileAtomic(
-		configPath,
-		{
-			shortcuts: normalizedShortcuts,
-		} satisfies RuntimeProjectConfigFileShape,
-		{
-			lock: null,
-		},
-	);
+	const projectConfig: RuntimeProjectConfigFileShape = {};
+	if (normalizedShortcuts.length > 0) {
+		projectConfig.shortcuts = normalizedShortcuts;
+	}
+	if (worktreeSetupCommand) {
+		projectConfig.worktreeSetupCommand = worktreeSetupCommand;
+	}
+	await lockedFileSystem.writeJsonFileAtomic(configPath, projectConfig, {
+		lock: null,
+	});
 }
 
 interface RuntimeConfigFiles {
@@ -715,6 +717,7 @@ function createRuntimeConfigStateFromValues(input: {
 	contextWindowOverride: number | null;
 	compactionStrategy: RuntimeCompactionStrategy | null;
 	shortcuts: RuntimeProjectShortcut[];
+	worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
 	projectMemoryPromptTemplate: string;
@@ -744,6 +747,7 @@ function createRuntimeConfigStateFromValues(input: {
 		contextWindowOverride: normalizeContextWindowOverride(input.contextWindowOverride),
 		compactionStrategy: normalizeCompactionStrategy(input.compactionStrategy),
 		shortcuts: normalizeShortcuts(input.shortcuts),
+		worktreeSetupCommand: normalizeWorktreeSetupCommand(input.worktreeSetupCommand),
 		commitPromptTemplate: normalizePromptTemplate(input.commitPromptTemplate, DEFAULT_COMMIT_PROMPT_TEMPLATE),
 		openPrPromptTemplate: normalizePromptTemplate(input.openPrPromptTemplate, DEFAULT_OPEN_PR_PROMPT_TEMPLATE),
 		projectMemoryPromptTemplate: normalizePromptTemplate(
@@ -781,6 +785,7 @@ export function toGlobalRuntimeConfigState(current: RuntimeConfigState): Runtime
 		contextWindowOverride: current.contextWindowOverride,
 		compactionStrategy: current.compactionStrategy,
 		shortcuts: [],
+		worktreeSetupCommand: null,
 		commitPromptTemplate: current.commitPromptTemplate,
 		openPrPromptTemplate: current.openPrPromptTemplate,
 		projectMemoryPromptTemplate: current.projectMemoryPromptTemplate,
@@ -825,6 +830,7 @@ export async function saveRuntimeConfig(
 		contextWindowOverride: number | null;
 		compactionStrategy: RuntimeCompactionStrategy | null;
 		shortcuts: RuntimeProjectShortcut[];
+		worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
 		commitPromptTemplate: string;
 		openPrPromptTemplate: string;
 		projectMemoryPromptTemplate: string;
@@ -851,7 +857,10 @@ export async function saveRuntimeConfig(
 			clineRulesPromptTemplate: config.clineRulesPromptTemplate,
 			resolveDivergencePromptTemplate: config.resolveDivergencePromptTemplate,
 		});
-		await writeRuntimeProjectConfigFile(projectConfigPath, { shortcuts: config.shortcuts });
+		await writeRuntimeProjectConfigFile(projectConfigPath, {
+			shortcuts: config.shortcuts,
+			worktreeSetupCommand: config.worktreeSetupCommand,
+		});
 		return createRuntimeConfigStateFromValues({
 			globalConfigPath,
 			projectConfigPath,
@@ -866,6 +875,7 @@ export async function saveRuntimeConfig(
 			contextWindowOverride: config.contextWindowOverride,
 			compactionStrategy: config.compactionStrategy,
 			shortcuts: config.shortcuts,
+			worktreeSetupCommand: config.worktreeSetupCommand,
 			commitPromptTemplate: config.commitPromptTemplate,
 			openPrPromptTemplate: config.openPrPromptTemplate,
 			projectMemoryPromptTemplate: config.projectMemoryPromptTemplate,
@@ -881,6 +891,9 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 		const current = await loadRuntimeConfigLocked(cwd);
 		if (projectConfigPath === null && normalizeShortcuts(updates.shortcuts).length > 0) {
 			throw new Error("Cannot save project shortcuts without a selected project.");
+		}
+		if (projectConfigPath === null && normalizeWorktreeSetupCommand(updates.worktreeSetupCommand)) {
+			throw new Error("Cannot save a worktree setup command without a selected project.");
 		}
 		const nextConfig = {
 			selectedAgentId: updates.selectedAgentId ?? current.selectedAgentId,
@@ -898,6 +911,11 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			compactionStrategy:
 				updates.compactionStrategy === undefined ? current.compactionStrategy : updates.compactionStrategy,
 			shortcuts: projectConfigPath ? (updates.shortcuts ?? current.shortcuts) : current.shortcuts,
+			worktreeSetupCommand: projectConfigPath
+				? updates.worktreeSetupCommand === undefined
+					? current.worktreeSetupCommand
+					: normalizeWorktreeSetupCommand(updates.worktreeSetupCommand)
+				: current.worktreeSetupCommand,
 			commitPromptTemplate: updates.commitPromptTemplate ?? current.commitPromptTemplate,
 			openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
 			projectMemoryPromptTemplate: updates.projectMemoryPromptTemplate ?? current.projectMemoryPromptTemplate,
@@ -922,6 +940,8 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
 			nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate ||
 			nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate ||
+			nextConfig.worktreeSetupCommand?.command !== current.worktreeSetupCommand?.command ||
+			nextConfig.worktreeSetupCommand?.timeoutMs !== current.worktreeSetupCommand?.timeoutMs ||
 			!areRuntimeProjectShortcutsEqual(nextConfig.shortcuts, current.shortcuts);
 
 		if (!hasChanges) {
@@ -947,6 +967,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 		});
 		await writeRuntimeProjectConfigFile(projectConfigPath, {
 			shortcuts: nextConfig.shortcuts,
+			worktreeSetupCommand: nextConfig.worktreeSetupCommand,
 		});
 		return createRuntimeConfigStateFromValues({
 			globalConfigPath,
@@ -962,6 +983,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			contextWindowOverride: nextConfig.contextWindowOverride,
 			compactionStrategy: nextConfig.compactionStrategy,
 			shortcuts: nextConfig.shortcuts,
+			worktreeSetupCommand: nextConfig.worktreeSetupCommand,
 			commitPromptTemplate: nextConfig.commitPromptTemplate,
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 			projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
@@ -1065,6 +1087,7 @@ export async function updateGlobalRuntimeConfig(
 				contextWindowOverride: nextConfig.contextWindowOverride,
 				compactionStrategy: nextConfig.compactionStrategy,
 				shortcuts: nextConfig.shortcuts,
+				worktreeSetupCommand: current.worktreeSetupCommand,
 				commitPromptTemplate: nextConfig.commitPromptTemplate,
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 				projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,

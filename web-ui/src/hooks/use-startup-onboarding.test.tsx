@@ -63,6 +63,7 @@ function createRuntimeConfigResponse(selectedAgentId: RuntimeConfigResponse["sel
 		agentAssistedBranchReconcile: false,
 		resolveDivergencePromptTemplate: "resolve divergence",
 		resolveDivergencePromptTemplateDefault: "resolve divergence",
+		worktreeSetupCommand: null,
 	};
 }
 

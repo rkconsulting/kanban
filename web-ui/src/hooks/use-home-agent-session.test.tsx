@@ -126,6 +126,7 @@ function createRuntimeConfig(overrides: Partial<RuntimeConfigResponse> = {}): Ru
 		agentAssistedBranchReconcile: false,
 		resolveDivergencePromptTemplate: "resolve divergence",
 		resolveDivergencePromptTemplateDefault: "resolve divergence",
+		worktreeSetupCommand: null,
 		...overrides,
 	};
 }

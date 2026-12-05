@@ -197,6 +197,7 @@ function createRuntimeConfigState(): RuntimeConfigState {
 		contextWindowOverride: null,
 		compactionStrategy: null,
 		shortcuts: [],
+		worktreeSetupCommand: null,
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
 		projectMemoryPromptTemplate: "memory",

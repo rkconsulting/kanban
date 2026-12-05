@@ -809,3 +809,39 @@ Future improvements:
 - [ ] Rebuild `lastStartRequestByTaskId` from the persisted session record so a restarted
       runtime can continue a rebound session instead of erroring
 
+
+## Shipped — task worktree dependency provisioning
+
+- [x] `src/workspace/ignored-paths.ts` discovers ignored roots with **both**
+      `--exclude-per-directory=.gitignore` and `--exclude-standard`, so a repo that ignores
+      `node_modules` in a global gitignore still mirrors it; it also classifies each root
+      (dependency / build-output / file) and dedupes nested roots
+- [x] `src/workspace/worktree-materializer.ts` provisions one root at a time:
+      symlink → reflink → hardlink → bounded copy, reporting every skip instead of dropping it
+- [x] `src/workspace/worktree-dependency-mirror.ts` + `managed-excludes.ts` mirror the base
+      checkout into a task worktree, leave build outputs per-worktree, and keep the managed
+      `.git/info/exclude` block listing the paths that are *currently* symlinked
+- [x] `src/workspace/worktree-build-detection.ts` (renamed from `task-worktree-turbopack.ts`)
+      clones Turbopack / Next dependency directories instead of symlinking them
+- [x] `src/workspace/worktree-setup-command.ts` + `src/config/project-worktree-config.ts` add the
+      opt-in per-project `worktreeSetupCommand`, with a suggestion derived from the base
+      checkout's lockfiles when there is nothing to share
+- [x] `src/core/runtime-logger.ts` — `reportRuntimeWarning` replaces `console.*` outside
+      `src/cli.ts`, and the CLI installs the sink
+- [x] `src/server/process-termination.ts` moved to `src/core/process-termination.ts`
+- [x] `ensureTaskWorktreeIfDoesntExist` keeps the staging swap and now reports `mirroring` and
+      `setup` on the response, so a provisioning failure reaches the composer warning
+
+## Follow-ups — task worktree provisioning
+
+- [ ] `worktree.reprovision` mutation + a "Re-provision dependencies" action on the task that
+      re-runs mirroring and the configured setup command
+- [ ] Structured dependency status per task (`linked` / `cloned` / `installing` / `missing`)
+      instead of only the ensure-time warning
+- [ ] Stream setup command output into the task terminal so a long install is observable
+      instead of just timing out
+- [ ] Offer a one-click "use suggested setup command" action when the warning reports that the
+      base checkout has no dependencies (`detectWorktreeSetupCommand` already returns it)
+- [ ] Optionally run the agent while provisioning is still in progress, gated by a setting
+      (today the ensure waits for the setup command)
+

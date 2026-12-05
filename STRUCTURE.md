@@ -29,7 +29,7 @@ kanban/
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`) |
 | `terminal/` | PTY sessions, terminal state mirror, websocket bridge |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
-| `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), granted linked checkouts, git operations, diffs, checkpoints, file search |
+| `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the runtime evaluate handler that records every decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
@@ -142,6 +142,36 @@ Key invariants:
   they land work with a push to `git push origin HEAD:refs/heads/<base>` or from a scratch
   worktree. Prompts saved verbatim from older defaults are migrated on load
   (`config/legacy-default-prompt-templates.ts`).
+
+#### Dependency provisioning
+
+```text
+git ls-files --ignored                                     (ignored-paths.ts)
+   --exclude-per-directory=.gitignore   repository .gitignore files
+   --exclude-standard                   plus core.excludesFile and .git/info/exclude
+   -> classify (dependency | build-output | file) and dedupe nested roots
+   -> worktree-dependency-mirror.ts
+        dependency     symlink -> reflink -> hardlink -> bounded copy (worktree-materializer.ts)
+        build-output   skipped: sharing dist / target / .next corrupts parallel builds
+        file           mirrored as-is (untracked .env and friends)
+   -> managed-excludes.ts keeps the .git/info/exclude block listing the symlinked roots
+   -> every skip is reported: reportRuntimeWarning plus the ensure-level `mirroring` report
+```
+
+- Dependency directories are shared so a task can build immediately, build outputs never are,
+  and Turbopack/Next dependency directories are **cloned** (`worktree-build-detection.ts`)
+  because a symlinked `node_modules` breaks Turbopack's resolver.
+- A project can opt into `worktreeSetupCommand` (`config/project-worktree-config.ts`, stored in
+  `<repo>/.cline/kanban/config.json` beside the shortcuts). When it is set, the base checkout's
+  dependency directories are not mirrored — an install inside the worktree would mutate the
+  checkout every task shares — and `worktree-setup-command.ts` runs the command in the worktree
+  instead. With nothing to share and no configured command, the ensure returns a note carrying
+  the suggestion `detectWorktreeSetupCommand` derives from the base checkout's lockfiles.
+- Provisioning problems never fail an ensure: they arrive as the ensure `warning` (and as
+  `mirroring` / `setup` on the response). Anything outside `src/cli.ts` reports them with
+  `reportRuntimeWarning` (`core/runtime-logger.ts`) — `grit/no-console.grit` fails the lint
+  otherwise.
+
 
 ### Linked checkouts (granted extra repositories)
 

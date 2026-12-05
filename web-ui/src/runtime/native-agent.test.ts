@@ -69,6 +69,7 @@ function createRuntimeConfigResponse(
 		agentAssistedBranchReconcile: false,
 		resolveDivergencePromptTemplate: "resolve divergence",
 		resolveDivergencePromptTemplateDefault: "resolve divergence",
+		worktreeSetupCommand: null,
 	};
 	return {
 		...nextConfig,

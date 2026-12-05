@@ -18,6 +18,7 @@ import {
 	installGracefulShutdownHandlers,
 	shouldSuppressImmediateDuplicateShutdownSignals,
 } from "./core/graceful-shutdown";
+import { terminateProcessForTimeout } from "./core/process-termination";
 import {
 	buildKanbanRuntimeUrl,
 	clearKanbanRuntimeTls,
@@ -32,9 +33,9 @@ import {
 	setKanbanRuntimePort,
 	setKanbanRuntimeTls,
 } from "./core/runtime-endpoint";
+import { setRuntimeWarningSink } from "./core/runtime-logger";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, parseShutdownTimeoutMs, resolveShutdownTimeoutMs } from "./core/shutdown-timeout";
 import { disablePasscode, generateInternalToken, generatePasscode } from "./security/passcode-manager";
-import { terminateProcessForTimeout } from "./server/process-termination";
 import type { RuntimeStateHub } from "./server/runtime-state-hub";
 import { captureNodeException, flushNodeTelemetry } from "./telemetry/sentry-node.js";
 import type { TerminalSessionManager } from "./terminal/session-manager";
@@ -446,6 +447,12 @@ async function startServer(): Promise<{
 		runtimeHub.disposeWorkspace(workspaceId);
 		return disposed;
 	};
+
+	// Route runtime warnings (worktree provisioning, ignored path mirroring, ...)
+	// through the same log channel as the server's own warnings.
+	setRuntimeWarningSink((message) => {
+		console.warn(`[kanban] ${message}`);
+	});
 
 	const runtimeServer = await createRuntimeServer({
 		workspaceRegistry,

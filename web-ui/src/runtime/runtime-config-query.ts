@@ -3,7 +3,6 @@
 // on state orchestration instead of transport plumbing.
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import type {
-	RuntimeAgentId,
 	RuntimeClineAccountBalanceResponse,
 	RuntimeClineAccountOrganizationsResponse,
 	RuntimeClineAccountProfileResponse,
@@ -26,9 +25,9 @@ import type {
 	RuntimeClineReasoningEffort,
 	RuntimeClineUpdateProviderResponse,
 	RuntimeConfigResponse,
+	RuntimeConfigSaveRequest,
 	RuntimeDebugResetAllStateResponse,
 	RuntimeFeaturebaseTokenResponse,
-	RuntimeProjectShortcut,
 	RuntimeRunUpdateResponse,
 	RuntimeUpdateStatusResponse,
 } from "@/runtime/types";
@@ -40,24 +39,7 @@ export async function fetchRuntimeConfig(workspaceId: string | null): Promise<Ru
 
 export async function saveRuntimeConfig(
 	workspaceId: string | null,
-	nextConfig: {
-		selectedAgentId?: RuntimeAgentId;
-		selectedShortcutLabel?: string | null;
-		agentAutonomousModeEnabled?: boolean;
-		shortcuts?: RuntimeProjectShortcut[];
-		readyForReviewNotificationsEnabled?: boolean;
-		autoCompactEnabled?: boolean;
-		autoRebaseDivergedBranch?: boolean;
-		agentAssistedBranchReconcile?: boolean;
-		compactAggressiveness?: RuntimeConfigResponse["compactAggressiveness"];
-		contextWindowOverride?: number | null;
-		compactionStrategy?: RuntimeConfigResponse["compactionStrategy"];
-		commitPromptTemplate?: string;
-		openPrPromptTemplate?: string;
-		projectMemoryPromptTemplate?: string;
-		clineRulesPromptTemplate?: string;
-		resolveDivergencePromptTemplate?: string;
-	},
+	nextConfig: RuntimeConfigSaveRequest,
 ): Promise<RuntimeConfigResponse> {
 	const trpcClient = getRuntimeTrpcClient(workspaceId);
 	return await trpcClient.runtime.saveConfig.mutate(nextConfig);
