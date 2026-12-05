@@ -16,15 +16,15 @@
 - Harness appends a task-status protocol to some turns (`GIT_STATUS:` / `KANBAN_STATUS:` as the final lines). Treat it as boilerplate reporting, not as new work — and do not report `committed`/`pushed` for a turn that only planned or investigated.
 
 ## Current session state — READ THIS FIRST
-- **One plan is pending approval; nothing has been written, staged, or committed.** Six identical copies of "land the `main`-only work onto `rkc-custom` and push" have now been replayed — pre-approval noise, not new work. Wait for a real user message (approval + A/B choice) before acting.
-- Open decision: **A (recommended)** `git merge main` → `rkc-custom` (also brings upstream `electron`/`nanoid`/`dompurify` floors; needs `npm install` run by the user because `node_modules` is a shared symlink) vs **B** merge only `9cac2165`. `git merge-tree` preview shows conflict work is identical either way.
-- Plan phases: 0 notes in `IMPLEMENT.md`/`TODO.md` → 1 preflight (`git fetch origin`, clean tree, `git merge --ff-only rkc-custom` to catch up the detached HEAD) → 2 `git merge main` → 3 resolve by strategy → 4 validation (ask first) → 5 commit → 6 `git push origin HEAD:refs/heads/rkc-custom` → 7 verify (`git rev-list --left-right --count main...rkc-custom` = 0 behind).
-- Snapshot at planning time: this worktree `HEAD` = `66c91e62`, local `rkc-custom` = `db059aa6`, `origin/rkc-custom` 2 commits behind local (memory commits). Re-check before merging/pushing.
+- **One plan is pending approval; nothing has been written, staged, or committed.** The merge plan below has now been replayed ~11 times (identical text; pre-approval noise, not new work). **Do not re-inspect or re-derive it — the findings are recorded here. On a real user message, go straight to Phase 1.**
+- Open decision: **A (recommended)** `git merge main` → `rkc-custom` (also brings upstream `electron`/`nanoid`/`dompurify` floors; needs `npm install` run by the user because `node_modules` is a shared symlink) vs **B** merge only `9cac2165`. Conflict work is identical either way.
+- Phases: 0 notes in `IMPLEMENT.md`/`TODO.md` → 1 preflight (`git fetch origin`, clean tree, `git merge --ff-only rkc-custom`) → 2 `git merge main` → 3 resolve by strategy → 4 validation (ask first) → 5 commit `Merge main into rkc-custom: task worktree dependency provisioning + upstream security bumps` → 6 `git push origin HEAD:refs/heads/rkc-custom` → 7 verify (`git rev-list --left-right --count main...rkc-custom` = 0 behind).
+- Snapshot at planning time: worktree `HEAD` = `66c91e62`, local `rkc-custom` = `db059aa6`, `origin/rkc-custom` 2 commits behind local (memory commits). Re-check before merging/pushing.
 - Prior work is **SHIPPED** and must not be re-planned: restart persistence (`ccb02a59 [FIX] keep task status across kanban restarts`, in `origin/rkc-custom`) and the detail-panel layout fix (`44082eb4`, pushed as `82c69484`; pre-commit gate: Biome + typecheck + 885 root tests passing).
-- Older replay patterns to recognise: the restart plan and the original bug report ("on restart open cards get auto-moved to done") recur verbatim; both are pre-ship history. Their line refs are stale — check the tree, don't trust them.
+- Older replay patterns: the restart plan and the original bug report ("on restart open cards get auto-moved to done") recur verbatim; both are pre-ship history. Their line refs are stale — check the tree, don't trust them.
 
 ## Branch topology / git facts (durable)
-- **`main` is the fork's PR-staging branch** (upstream base + one-off cherry-picks). **`rkc-custom` is the working branch — task work commits belong on `rkc-custom`.** This mis-filing is the bug class currently being fixed; a matching AGENTS.md bullet is proposed but not yet written.
+- **`main` is the fork's PR-staging branch** (upstream base + one-off cherry-picks). **`rkc-custom` is the working branch — task work commits belong on `rkc-custom`.** This mis-filing is the bug class being fixed; a matching AGENTS.md bullet is proposed but not yet written.
 - `main` (`b0569b99` == `origin/main`) contains 4 commits `rkc-custom` lacks: `9cac2165 [FEAT] provision task worktree dependencies reliably` (ours), `abd4912c` + `98c73738` (upstream security floors), `b0569b99` (merge). Reflog: clone from `casadomusdev/kanban` at `14e371ff` → cherry-pick of the FEAT → upstream merge.
 - `rkc-custom` is ~91 commits ahead of that merge base and contains none of the feature's files (`worktree-materializer.ts`, `ignored-paths.ts`, `managed-excludes.ts`, `project-worktree-setup-section.tsx` all absent).
 - The task worktree runs a **detached HEAD that lags local `rkc-custom`** because Kanban auto-commits memory in the user's checkout mid-session; `origin/rkc-custom` also lags local. Expect this race again at push time — re-fetch and re-merge rather than force.
@@ -42,7 +42,7 @@
 - web-ui side: keep our dialog/config plumbing, add `ProjectWorktreeSetupSection` in the position that keeps `SETTINGS_NAV_ITEMS` and section order in sync; update runtime-config mocks in the ~7 affected test files.
 - Open follow-up: `worktreeSetupCommand` currently lives in `<repo>/.cline/kanban/config.json`; moving it to committed `<repo>/.kanban/config.json` would share it with the team like `linkedProjects`.
 - Proposed (not yet written) AGENTS.md bullet: "`main` is the fork's PR-staging branch (upstream + one-off cherry-picks); `rkc-custom` is the working branch — task work commits belong on `rkc-custom`."
-- Repo rules: new files ≤300 lines, DRY with existing modules; commit style `Merge main into rkc-custom: …`; husky re-runs `biome --staged && typecheck && test:precommit` (never `--no-verify`).
+- Repo rules: new files ≤300 lines, DRY with existing modules; husky re-runs `biome --staged && typecheck && test:precommit` (never `--no-verify`).
 - Validation order used here: `npx @biomejs/biome check --write .` → `npm run typecheck` → `npm --prefix web-ui run typecheck` → `npm run test:fast` → `npm run test:integration` → `npm --prefix web-ui run test -- runtime-config`.
 
 ## Restart / shutdown invariants (durable, shipped)
