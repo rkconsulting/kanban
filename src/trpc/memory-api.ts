@@ -38,7 +38,11 @@ import {
 	upsertGlobalShorthand,
 } from "../memory/global-memory-store";
 import { listArchiveTaskIds } from "../memory/project-memory-archive";
-import { executeArchiveDigest, planArchiveDigest } from "../memory/project-memory-archive-digest";
+import {
+	DEFAULT_ARCHIVE_DIGEST_PROMPT,
+	executeArchiveDigest,
+	planArchiveDigest,
+} from "../memory/project-memory-archive-digest";
 import {
 	describeArchiveWorkspace,
 	executeArchivePrune,
@@ -140,6 +144,7 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 				...(input.globalCompactionPrompt !== undefined
 					? { globalCompactionPrompt: input.globalCompactionPrompt }
 					: {}),
+				...(input.archiveDigestPrompt !== undefined ? { archiveDigestPrompt: input.archiveDigestPrompt } : {}),
 			});
 			return await buildPromptsResponse();
 		},
@@ -301,6 +306,8 @@ async function buildPromptsResponse(): Promise<RuntimeProjectMemoryPrompts> {
 		globalCompactionPrompt: prompts.globalCompactionPrompt ?? DEFAULT_GLOBAL_MEMORY_COMPACTION_PROMPT,
 		globalCreationPromptDefault: DEFAULT_GLOBAL_MEMORY_CREATION_PROMPT,
 		globalCompactionPromptDefault: DEFAULT_GLOBAL_MEMORY_COMPACTION_PROMPT,
+		archiveDigestPrompt: prompts.archiveDigestPrompt ?? DEFAULT_ARCHIVE_DIGEST_PROMPT,
+		archiveDigestPromptDefault: DEFAULT_ARCHIVE_DIGEST_PROMPT,
 	};
 }
 

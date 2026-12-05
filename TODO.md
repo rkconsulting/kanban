@@ -99,6 +99,17 @@ Current track: **global memory** — phases 0 and 1 are done; the rest of the pl
 - [x] Tests: consolidation incl. unchanged-inputs and shorthand guard, distill proposal + both
       `.clinerules` shapes
 
+## Shipped — the archive digest prompt is editable
+
+- [x] `archiveDigestPrompt` joins the prompts in `~/.cline/kanban/memory-defaults.json`, so Settings ->
+      Memory edits five prompts: project creation/compaction, global creation/compaction, and the
+      archive digest
+- [x] `executeArchiveDigest` reads the saved prompt (built-in text stays the fallback), so the
+      wording that shapes what a later search finds in place of a pruned range is not buried in code
+- [x] Contract + `memory.getPrompts` / `memory.savePrompts` carry the new prompt and its default
+- [x] Tests: the digest uses the built-in prompt when unconfigured and the saved one when set;
+      prompt drafts/defaults cover the new field
+
 ## Later phases (planned)
 
 - **Search** (next track): streaming scan over the archives, memory files, and a derived, rebuildable
@@ -106,7 +117,6 @@ Current track: **global memory** — phases 0 and 1 are done; the rest of the pl
   5.2 GB raw, but ~2 % prose and ~14 % reasoning — index only text plus truncated tool heads, no
   SQLite, no new dependency. Session `cwd` is `~/.cline/worktrees/<taskId>/<repo>`, so the 5-char task
   id in the path attributes a session to its card.
-- Expose the archive digest prompt as an editable default (it is a constant today)
 - Migrate `project-memory-section.tsx` to the shared `SettingToggleRow`
 
 ## Shipped — global memory design decisions worth keeping

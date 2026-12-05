@@ -11,13 +11,15 @@ export type ProjectMemoryPromptField =
 	| "creationPrompt"
 	| "compactionPrompt"
 	| "globalCreationPrompt"
-	| "globalCompactionPrompt";
+	| "globalCompactionPrompt"
+	| "archiveDigestPrompt";
 
 const PROMPT_FIELDS: readonly ProjectMemoryPromptField[] = [
 	"creationPrompt",
 	"compactionPrompt",
 	"globalCreationPrompt",
 	"globalCompactionPrompt",
+	"archiveDigestPrompt",
 ];
 
 export type PromptDrafts = Record<ProjectMemoryPromptField, string>;
@@ -28,6 +30,7 @@ function toDrafts(prompts: RuntimeProjectMemoryPrompts): PromptDrafts {
 		compactionPrompt: prompts.compactionPrompt,
 		globalCreationPrompt: prompts.globalCreationPrompt,
 		globalCompactionPrompt: prompts.globalCompactionPrompt,
+		archiveDigestPrompt: prompts.archiveDigestPrompt,
 	};
 }
 
@@ -37,6 +40,7 @@ export function promptDefaults(prompts: RuntimeProjectMemoryPrompts): PromptDraf
 		compactionPrompt: prompts.compactionPromptDefault,
 		globalCreationPrompt: prompts.globalCreationPromptDefault,
 		globalCompactionPrompt: prompts.globalCompactionPromptDefault,
+		archiveDigestPrompt: prompts.archiveDigestPromptDefault,
 	};
 }
 
@@ -58,6 +62,7 @@ const EMPTY_DRAFTS: PromptDrafts = {
 	compactionPrompt: "",
 	globalCreationPrompt: "",
 	globalCompactionPrompt: "",
+	archiveDigestPrompt: "",
 };
 
 export function useProjectMemoryPrompts(workspaceId: string | null, enabled: boolean): UseProjectMemoryPromptsResult {
@@ -96,6 +101,7 @@ export function useProjectMemoryPrompts(workspaceId: string | null, enabled: boo
 					compactionPrompt: drafts.compactionPrompt,
 					globalCreationPrompt: drafts.globalCreationPrompt,
 					globalCompactionPrompt: drafts.globalCompactionPrompt,
+					archiveDigestPrompt: drafts.archiveDigestPrompt,
 				}),
 			);
 			return true;

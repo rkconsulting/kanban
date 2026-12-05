@@ -20,6 +20,8 @@ const STORED_PROMPTS: RuntimeProjectMemoryPrompts = {
 	globalCompactionPrompt: "global compaction",
 	globalCreationPromptDefault: "global creation default",
 	globalCompactionPromptDefault: "global compaction default",
+	archiveDigestPrompt: "stored digest",
+	archiveDigestPromptDefault: "default digest",
 	creationPromptDefault: "default creation",
 	compactionPromptDefault: "default compaction",
 };
@@ -100,6 +102,7 @@ describe("useProjectMemoryPrompts", () => {
 		expect(snapshot?.drafts.creationPrompt).toBe("stored creation");
 		expect(snapshot?.drafts.compactionPrompt).toBe("stored compaction");
 		expect(snapshot?.defaults).toEqual({
+			archiveDigestPrompt: "default digest",
 			creationPrompt: "default creation",
 			globalCreationPrompt: "global creation default",
 			globalCompactionPrompt: "global compaction default",
@@ -143,6 +146,7 @@ describe("useProjectMemoryPrompts", () => {
 			compactionPrompt: "stored compaction",
 			globalCreationPrompt: "global creation",
 			globalCompactionPrompt: "global compaction",
+			archiveDigestPrompt: "stored digest",
 		});
 		expect(latest()?.prompts?.creationPrompt).toBe("edited creation");
 		expect(latest()?.hasUnsavedChanges).toBe(false);

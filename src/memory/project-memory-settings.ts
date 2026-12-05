@@ -30,6 +30,8 @@ export interface ProjectMemoryPromptOverrides {
 	compactionPrompt?: string;
 	globalCreationPrompt?: string;
 	globalCompactionPrompt?: string;
+	/** Prompt for collapsing an old archive range into one digest entry. */
+	archiveDigestPrompt?: string;
 }
 
 export const DEFAULT_PROJECT_MEMORY_MAX_BYTES = 16 * 1024;
@@ -134,6 +136,10 @@ export function normalizeProjectMemoryPromptOverrides(raw: unknown): ProjectMemo
 	const globalCompactionPrompt = normalizePrompt(record.globalCompactionPrompt);
 	if (globalCompactionPrompt) {
 		overrides.globalCompactionPrompt = globalCompactionPrompt;
+	}
+	const archiveDigestPrompt = normalizePrompt(record.archiveDigestPrompt);
+	if (archiveDigestPrompt) {
+		overrides.archiveDigestPrompt = archiveDigestPrompt;
 	}
 	return overrides;
 }
