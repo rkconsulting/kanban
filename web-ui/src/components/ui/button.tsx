@@ -2,7 +2,7 @@ import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 
 import { cn } from "@/components/ui/cn";
 
-export type ButtonVariant = "default" | "primary" | "danger" | "ghost";
+export type ButtonVariant = "default" | "primary" | "danger" | "ghost" | "subtle";
 export type ButtonSize = "xs" | "sm" | "md";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -20,6 +20,11 @@ const variantStyles: Record<ButtonVariant, string> = {
 	danger:
 		"bg-status-red/10 text-status-red border border-status-red/30 hover:bg-status-red/20 active:bg-status-red/30",
 	ghost: "bg-transparent text-text-secondary border border-transparent hover:text-text-primary hover:bg-surface-3 active:bg-surface-4",
+	// A raised, low-contrast chip: one surface step above whatever it sits on, with a grey outline so
+	// its box stays visible without hover. For inline controls next to other chips (the composer's
+	// model picker) where `ghost` would disappear into the surrounding surface.
+	subtle:
+		"bg-surface-3 border border-border-bright text-text-secondary hover:bg-surface-4 hover:text-text-primary active:bg-surface-4",
 };
 
 const sizeStyles: Record<ButtonSize, string> = {

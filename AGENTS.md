@@ -64,13 +64,13 @@ Design tokens (defined in globals.css @theme)
 - Border radius: `rounded-sm` (4px), `rounded-md` (6px), `rounded-lg` (8px), `rounded-xl` (12px)
 
 UI primitives (src/components/ui/)
-- `Button` from `@/components/ui/button`: `variant="default"|"primary"|"danger"|"ghost"`, `size="sm"|"md"`, `icon={<LucideIcon />}`, `fill`, children for text content.
+- `Button` from `@/components/ui/button`: `variant="default"|"primary"|"danger"|"ghost"|"subtle"`, `size="xs"|"sm"|"md"`, `icon={<LucideIcon />}`, `fill`, children for text content. `subtle` is the raised chip — one surface step up plus a `border-border-bright` outline — used by the composer's model picker so its box is visible at rest; `ghost` is chrome-less until hover.
 - `Dialog`, `DialogHeader`, `DialogBody`, `DialogFooter` from `@/components/ui/dialog`: For modals. `DialogHeader` takes a `title` string.
 - `AlertDialog`, `AlertDialogTitle`, `AlertDialogDescription`, `AlertDialogAction`, `AlertDialogCancel` from `@/components/ui/dialog`: For destructive confirmations.
 - `Tooltip` from `@/components/ui/tooltip`: `<Tooltip content="text"><trigger/></Tooltip>`.
 - `Spinner` from `@/components/ui/spinner`: `size` (number), `className`.
 - `Kbd` from `@/components/ui/kbd`: Keyboard shortcut display.
-- `cn` from `@/components/ui/cn`: Utility for conditional className joining.
+- `cn` from `@/components/ui/cn`: Utility for conditional className joining. It is a plain `join`, **not** `tailwind-merge`, so a `className` that repeats a preset's `bg-*` / `text-*` / `border-*` is resolved by stylesheet order rather than class order — the same utility can silently win or lose. Never override a `Button` variant that way: add a real variant (that is why `subtle` exists), or leave the preset alone.
 
 Icons
 - Use `lucide-react` for all icons. Import individual icons: `import { Settings, Plus, Play } from "lucide-react"`.

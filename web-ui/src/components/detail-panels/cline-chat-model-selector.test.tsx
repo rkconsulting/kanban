@@ -349,12 +349,14 @@ describe("ClineChatModelSelector", () => {
 			return trigger;
 		};
 
-		// The composer trigger is a caption-sized ghost chip, not the raised button.
+		// The composer trigger is a caption-sized chip that keeps its outline and fill at rest, so it
+		// reads as a control next to the context meter instead of only on hover.
 		const subtleTrigger = await renderSelectorWithTriggerVariant("subtle");
 		expect(hasClass(subtleTrigger, "h-6")).toBe(true);
 		expect(hasClass(subtleTrigger, "text-[11px]")).toBe(true);
-		expect(hasClass(subtleTrigger, "bg-transparent")).toBe(true);
-		expect(hasClass(subtleTrigger, "bg-surface-3")).toBe(false);
+		expect(hasClass(subtleTrigger, "bg-surface-3")).toBe(true);
+		expect(hasClass(subtleTrigger, "border-border-bright")).toBe(true);
+		expect(hasClass(subtleTrigger, "bg-transparent")).toBe(false);
 
 		// The task dialog keeps the regular button so the picker still reads as a control there.
 		const dialogTrigger = await renderSelectorWithTriggerVariant("default");

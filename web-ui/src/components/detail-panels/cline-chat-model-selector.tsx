@@ -56,10 +56,11 @@ export function ClineChatModelSelector({
 }): ReactElement {
 	const [isOpen, setIsOpen] = useState(false);
 	const [query, setQuery] = useState("");
-	// The composer renders this picker as a compact, low-chrome chip next to the context meter,
-	// while the task dialog keeps the regular button. Both looks come from real `Button` presets:
-	// `cn` only joins classes, so overriding a preset's `text-*`/`bg-*` would be resolved by
-	// stylesheet order instead of class order.
+	// The composer renders this picker as a compact chip next to the context meter, while the task
+	// dialog keeps the regular button. Both looks come from real `Button` presets: `cn` only joins
+	// classes, so overriding a preset's `text-*`/`bg-*` would be resolved by stylesheet order instead
+	// of class order. The compact one is the `subtle` preset — a raised fill plus a grey outline — so
+	// the chip reads as a control at rest instead of only on hover.
 	const isCompactTrigger = triggerVariant === "subtle";
 	const [activeOptionIndex, setActiveOptionIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
@@ -316,7 +317,7 @@ export function ClineChatModelSelector({
 				<Button
 					id="cline-chat-model-picker"
 					size={isCompactTrigger ? "xs" : "sm"}
-					variant={isCompactTrigger ? "ghost" : "default"}
+					variant={isCompactTrigger ? "subtle" : "default"}
 					disabled={disabled}
 					iconRight={<ChevronDown size={isCompactTrigger ? 12 : 14} />}
 					className={cn(
