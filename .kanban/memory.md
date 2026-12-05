@@ -9,11 +9,12 @@
 - Answers arrive as short directives ("yes", "do X"). Once the user has spoken, implement rather than re-planning.
 - **Never commit or push without an explicit go-ahead.** Ask, then leave the branch untouched if the user wants to verify visually first.
 - Never rewrite or rebase the user's own commits in their main checkout. If it has diverged, report the exact state and the fix command; leave it alone.
+- When diagnosing "the fix did nothing", verify the actual running process and asset path before theorising — the user expects evidence from real seams.
 
 ## Current session state — READ THIS FIRST
-- **Restart persistence is SHIPPED** (part of the 4 commits `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done; it settles live sessions and leaves the board and worktrees untouched. Do not re-derive or re-send that plan.
-- **Detail-panel layout fix is also SHIPPED and pushed**: commit `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`. Pre-commit gate (Biome + typecheck + 885 root tests) passed. Nothing pending in the task worktree — it is clean, detached at `44082eb4`.
-- Outstanding for the user, not for you to do unasked: (1) `/Users/rob/dev/projects/kanban` is **diverged** — sits on `644e6ad0 chore(memory): update project memory`, so `--ff-only` refuses; needs `git pull --rebase && git push` (or the top-bar `⇅` control). (2) Then `npm run web:build` + reload, because the runtime serves the built bundle. Don't re-explain; just act when told.
+- **Restart persistence is SHIPPED** (in `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done; it settles live sessions and leaves the board and worktrees untouched. Do not re-derive or re-send that plan.
+- **Detail-panel layout fix is SHIPPED and pushed**: commit `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`. Pre-commit gate (Biome + typecheck + 885 root tests) passed. Task worktree is clean, detached at `44082eb4`.
+- Outstanding for the user, not for you to do unasked: (1) `/Users/rob/dev/projects/kanban` is **diverged** — sits on `644e6ad0 chore(memory): update project memory`, so `--ff-only` refuses; needs `git pull --rebase && git push` (or the top-bar `⇅` control). (2) Then `npm run build` (**not** `web:build` — see build section), then reload the browser. No runtime restart needed.
 - **Push-rejected recipe:** when `origin/<branch>` is ahead, don't force and don't touch the user's checkout. Use a scratch worktree: `git worktree add` → `cherry-pick` own commit → `push` → verify the pushed tree contains the change → `git worktree remove`.
 - **Repeated-message gotcha (recurs):** the same assistant message appears many identical times per activity batch. Copies are re-emissions, not new work — no files changed. Treat once; never restate.
 - **Stale-plan gotcha:** the pre-approval restart plan text (root-cause trace through `shutdown-coordinator.ts`, `persistInterruptedSessions`, `moveTaskToTrash`, `collectWorkColumnTaskIds`, `cleanupInterruptedTaskWorktrees`, phases 1–3, confirm questions 1–4) keeps reappearing. Those are re-emissions of an already-answered plan: **no files were modified by them**. Never act on it or its line refs; if you find such code in the tree, it is a regression. If the user reopens the topic, verify current code and report deltas.
@@ -32,11 +33,13 @@
 - `web-ui` hooks of note: `use-task-sessions.ts`, `use-board-interactions.ts` (`:481-507` maps `state === "interrupted"` → card to Done), `use-auto-continue.ts` (`FINISHED_TURN_STATES` includes `idle`/`awaiting_review`; `seenRunningTaskIdsRef` gates nudges to turns this app run saw running, hydrated finished turns are adopted), `use-review-auto-actions.ts` (evaluates on mount / metadata arrival).
 - New detail-panel buttons go in `web-ui/src/components/detail-panels/task-action-row.tsx` (documented home; holds Resume Session).
 
-## Web UI build & dev workflow (common trap)
-- The runtime serves the **built** bundle, not sources: `src/server/assets.ts` → `getWebUiDir()` resolves `web-ui/dist` (or `dist/web-ui` when packaged).
-- A task worktree has no `web-ui/dist`, and the user's running runtime/`npm run dev` uses their main checkout. So an uncommitted UI edit is invisible — "the fix did nothing" is usually a stale bundle, not a bad fix. Check this before re-diagnosing.
-- Verify without committing: `npm run web:dev` **inside the task worktree**, open the Vite port (4173; set `KANBAN_RUNTIME_PORT` if the runtime isn't on 3484), and confirm via the dev server source (e.g. fetch the `.tsx` URL).
-- Proper fix path: land the commit, `npm run web:build` in the checkout, reload.
+## Build, assets & dev workflow (common trap)
+- Runtime asset serving: `src/server/runtime-server.ts:433` calls `readAsset(webUiDir, pathname)`; `src/server/assets.ts:66` does a fresh `readFile` per request with `Cache-Control: no-store`. Nothing is cached in memory — a rebuilt file is live on the next browser reload, no server restart needed (`webUiDir` is fixed at startup, `runtime-server.ts:108`, but that's the same path a rebuild writes to).
+- `getWebUiDir()` (`src/server/assets.ts`) resolves `web-ui/dist` for repo sources, but **`dist/web-ui` when packaged/globally linked**. The user runs the globally linked CLI (`bin/kanban` → `/Users/rob/dev/projects/kanban/dist/cli.js`), so their process serves `dist/web-ui`.
+- Therefore for their setup: **`npm run web:build` alone is not enough.** Use `npm run build`, which runs `web:build` *and* copies `web-ui/dist/*` → `dist/web-ui`. `npm run web:build` is the right command only under `npm run dev` (`tsx watch src/cli.ts`).
+- `npm run build` starts with `npm run clean` (`rm -rf dist`), and the live runtime executes from `dist/cli.js`: the running process is fine (already loaded), but assets 404 for a few seconds and `dist/cli.js` briefly vanishes. **Don't restart Kanban mid-build.** Safe order: reconcile checkout → build → reload.
+- A task worktree has no `web-ui/dist` (and an uncommitted UI edit is invisible), so "the fix did nothing" is usually a stale/missing bundle, not a bad fix. Check the build path before re-diagnosing.
+- Verify without committing: `npm run web:dev` **inside the task worktree**, open the Vite port (4173; set `KANBAN_RUNTIME_PORT` if the runtime isn't on 3484), and confirm via the dev-server source (e.g. fetch the `.tsx` URL).
 - Kill throwaway probe servers when done; scratch probe scripts go in `/tmp`, never committed.
 
 ## Layout debugging
