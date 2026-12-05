@@ -661,6 +661,35 @@ TaskInlineCreateCard (mode="edit")
   "Edit in dialog" -> onExpandToModal -> TaskCreateDialog variant="edit"
 ```
 
+### New task dialog (draft guard)
+
+`components/task-create-dialog.tsx` backs both the "New task" dialog and the backlog task's
+"Edit task" dialog. Every user-initiated dismissal funnels through one guard
+(`hooks/use-unsaved-draft-guard.ts`) so an accidental overlay click, Escape or header close
+cannot throw away typed work.
+
+```text
+overlay click / Escape / header X / Cancel
+   -> TaskCreateDialog.handleDialogOpenChange(false)
+   -> useUnsavedDraftGuard.requestClose()
+        draft unchanged -> onOpenChange(false) -> useTaskEditor.handleCancelCreateTask
+        draft modified  -> DiscardTaskDraftDialog
+                             "Keep editing"  -> stay open, draft untouched
+                             "Discard draft" -> onOpenChange(false)
+```
+
+Key invariants:
+
+- The signature is prompt + attached image ids + the multi-row `taskPrompts`; row edits stay
+  local to `taskPrompts` until "Back to single prompt", so they have to be covered.
+- A new task passes the **empty** signature as its pristine state, so anything present when the
+  dialog closes counts as unsaved work. The edit variant omits it and captures the draft at open
+  time, so a pre-filled task only prompts once its prompt actually changed.
+- Programmatic closes (Create / Save / the "Create more" reset) never reach the guard, so a
+  successful create is never followed by a discard confirmation.
+- `mod+enter` / `alt+shift+enter` are disabled while the confirmation is showing, so a hotkey
+  cannot create a task behind the alert.
+
 ### Task action row
 
 The row under the agent composer in the task detail view is one shared component,
