@@ -15,31 +15,36 @@
 - Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate reporting, not new work. Never report `committed`/`pushed` for a turn that only planned or investigated.
 
 ## Session state — READ THIS FIRST
-- **Nothing is in flight.** Worktree-dependency merge is **shipped and pushed**: `origin/rkc-custom` = `8a1d7004`, merge commit `63313990`, plus `4403da96` absorbing four `chore(memory)` commits Kanban wrote into the user's checkout mid-merge.
-- **Replayed noise — do not re-derive or re-litigate.** Two assistant reports replayed verbatim ~8× each: (a) the post-merge "what landed / 17 conflicts / validation" report, (b) the upstream branch survey. Older replays (restart plan, "restart moves cards to Done" bug, Option A vs B, pre-approval merge plan) are pre-ship history; their line refs are stale.
+- **Nothing is in flight.** Both dependency merges are **shipped and pushed**: `origin/rkc-custom` = **`b2d2019b`** = merge commit `40c8399e` of `upstream/20261106a-vmp-floor-lifts` on top of `8a1d7004` (the earlier worktree-deps merge). Two `chore(memory)` commits that landed mid-flight were folded in, so the push was a clean fast-forward.
+- **Replayed noise — do not re-derive or re-litigate.** Replayed verbatim many times: (a) the "Done — merged and pushed / 7 floors / 0 conflicts / js-yaml question / your step: npm install" report, (b) the post-worktree-merge "what landed / 17 conflicts / validation" report, (c) the upstream branch survey. Older replays (restart plan, "restart moves cards to Done" bug, Option A vs B, pre-approval merge plan) are pre-ship history; their line refs are stale.
 - **Outstanding, all awaiting a user message:**
-  1. `npm install` in `/Users/rob/dev/projects/kanban` — lockfiles carry the security floors but `node_modules` is symlinked from that checkout (outside this task). Tests/typecheck pass on the current install.
-  2. One-line `AGENTS.md` addition: `main` is the fork's PR-staging branch; task work commits belong on `rkc-custom`. Proposed, not written.
-  3. Merge `upstream/20261106a-vmp-floor-lifts` (see upstream survey) — recommended, not approved.
+  1. `npm install` in `/Users/rob/dev/projects/kanban` — lockfiles changed twice now, and `node_modules` is symlinked from that checkout (outside this task). Use `npm install`, **not `npm ci`**: the merged lockfile came from the upstream branch's tree. Typecheck/fast tests pass on the current install.
+  2. Offered, unconfirmed: bump `js-yaml` override floor from `>=4.3.1 <5` to `>=4.3.2 <5` in `package.json` + `packages/desktop/package.json` (clears CVE-2026-84375; no `js-yaml` resolved in our lockfile today, so it only bites on next install).
+  3. One-line `AGENTS.md` addition: `main` is the fork's PR-staging branch; task work commits belong on `rkc-custom`. Proposed, not written.
   4. Optional: read `feat-scheduling` and write up how it fits our task/auto-continue seams (offered, unconfirmed).
 
 ## Branch topology / git facts (durable)
 - **`main` is the fork's PR-staging branch** (upstream base + one-off cherry-picks). **`rkc-custom` is the working branch — task work commits belong there.**
-- `main` is now an **ancestor** of `rkc-custom` (`git rev-list --left-right --count main...rkc-custom` → `0 101`), so future `git merge main` is a no-op and the drift cannot return. `main` itself untouched (no force-push).
-- History on the branch: `9cac2165 [FEAT] provision task worktree dependencies reliably` (ours), `abd4912c` + `98c73738` (upstream security floors: electron `^41.10.7`, nanoid, js-yaml, postcss, dompurify), merge `63313990`, `4403da96`.
-- The feature existed in 3 byte-identical variants (`9cac2165` on `main`, `cf74e50f` `pr/18-worktree-deps`, `e474a83d` `fix/worktree-deps`); `9cac2165` was used — no need to compare again.
-- The 17 merge conflicts all took **our** skeleton (staging swap, lossless rebuild, linked checkouts, session-worktree resolution) with the incoming extraction adopted underneath.
-- The task worktree can run a **detached HEAD lagging local `rkc-custom`** because Kanban auto-commits memory in the user's checkout mid-session; `origin/rkc-custom` lagged too. Expect the race again: fold new commits in (`git merge --ff-only`, taking the branch side for `.kanban/memory.md`) rather than re-pointing or force-pushing.
+- `main` is an **ancestor** of `rkc-custom` (`git rev-list --left-right --count main...rkc-custom` → `0 101`), so future `git merge main` is a no-op and the drift cannot return. `main` itself untouched (no force-push).
+- History on the branch: `9cac2165 [FEAT] provision task worktree dependencies reliably` (ours), `abd4912c` + `98c73738` (upstream security floors: electron `^41.10.7`, nanoid, js-yaml, postcss, dompurify), merge `63313990` + `4403da96` (worktree deps), merge `40c8399e` + `b2d2019b` (VMP floors).
+- The worktree-deps feature existed in 3 byte-identical variants (`9cac2165` on `main`, `cf74e50f` `pr/18-worktree-deps`, `e474a83d` `fix/worktree-deps`); `9cac2165` was used — no need to compare again.
+- The 17 worktree-merge conflicts all took **our** skeleton (staging swap, lossless rebuild, linked checkouts, session-worktree resolution) with the incoming extraction adopted underneath.
+- The task worktree can run a **detached HEAD lagging local `rkc-custom`** because Kanban auto-commits memory in the user's checkout mid-session; `origin/rkc-custom` can lag too. Expect the race again: fold new commits in (`git merge --ff-only`, taking the branch side for `.kanban/memory.md`) rather than re-pointing or force-pushing.
 - Push rejected: `git fetch origin && git merge rkc-custom`; if it still can't fast-forward, land from a scratch checkout — never re-point this worktree.
+- `git merge` does **not** trigger husky — run `typecheck` + `test:fast` explicitly after a merge.
+
+## Dependency override inventory (ours — must survive every merge)
+`nanoid` (both ranges), `js-yaml >=4.3.1 <5`, `postcss`, `dompurify`, `protobufjs`, `simple-git`, `esbuild`, `ws`, plus desktop's `electron ^41.10.7` / `esbuild ^0.28.1`. VMP merge also brought: `undici ^6.29.1`, `zod ^4.6.6`, `fast-uri >=3.1.9 <4`, `ip-address >=10.7.4 <11`, `hono >=4.13.11 <5`, `@hono/node-server >=1.19.18 <2`, `fast-xml-parser >=5.12.0 <6`. Those four files (3 package.jsons + root lockfile, 6-line desktop lock touch) are the only ones a floor merge should change.
 
 ## Upstream survey (done — do not re-derive)
-- `upstream/main` = `98c73738` and is an **ancestor of our HEAD**: nothing new to take from `main`. Newest upstream commit anywhere is dated 2026-11-13 and is not on `main`.
-- **`20261106a-vmp-floor-lifts`** (newest, 2 commits, **0 conflicts** via `merge-tree`): undici `^6.29.1`, zod `^4.6.6`, fast-uri `>=3.1.9`, ip-address `>=10.7.4`, hono `>=4.13.11/4.13.17`, `@hono/node-server >=1.19.18`, fast-xml-parser `>=5.12.0`. Recommended: same lineage as the floors just merged; closes advisories we don't cover. Needs an `npm install`.
+- `upstream/main` = `98c73738` and is an **ancestor of our HEAD**: nothing new to take from `main`.
+- **`20261106a-vmp-floor-lifts` is merged** (was the newest upstream commit anywhere, 2026-11-13; 0 conflicts). Nothing further to take from the VMP family except the `js-yaml` floor below.
+- **`20260921a-kanban-js-yaml-override-floor`**: raises `js-yaml` to `>=4.3.2 <5`, past CVE-2026-84375. We're at `>=4.3.1 <5`. Only known remaining gap vs upstream — offered as a tiny local commit, awaiting the user.
 - `pr/desktop-runtime-store` (#440): ~3.7k lines, runtime-store/auto-update + IPC + `KANBAN_CLI_OVERRIDE`, 1.1k lines of tests; 2 mechanical conflicts (based on the older `packages/desktop/package.json` — keep our electron/esbuild + overrides, add `pacote`/`semver`). Only worth it if we ship the desktop app; `KANBAN_CLI_OVERRIDE` alone is the useful piece.
 - `feat-scheduling`: 1.8k lines / 21 files, scheduled + recurring task starts, scheduling UI. Stale base, small surface — **mine the idea, don't merge.**
 - `max/remote-file-browser-2`: 2.4k / 16 files, remote file browser, git-clone wizard, path autocomplete. Relevant to SSH/tunnel usage; stale.
 - `eve_job-queue-and-agents` (15k/69), `feat/cloud-execution-contract` (21.7k/84, John Choi), `hackathon-03-31-2026` (8.3k/70): huge and stale — read for ideas only; hackathon is multi-user/admin, not our direction.
-- Remaining `refs/remotes/upstream/*` (`cline/*`, `arafatkatze/*`, older `pr/desktop-*`) is already in main squashed or abandoned.
+- Remaining `refs/remotes/upstream/*` (`cline/*`, `arafatkatze/*`, older `pr/desktop-*`, older VMP branches) is already in main squashed, merged, or superseded.
 
 ## Worktree dependency provisioning (shipped) — architecture
 - New modules under `src/workspace/`: `worktree-materializer.ts`, `worktree-setup-command.ts`, `worktree-dependency-mirror.ts`, `managed-excludes.ts`, `ignored-paths.ts`. Our `task-worktree.ts` skeleton kept; ~150 lines of inline mirroring deleted, file 994 → 822 lines.
@@ -83,12 +88,12 @@
 - Repo rules: new files ≤300 lines, DRY with existing modules; husky runs `biome --staged && typecheck && test:precommit` (never `--no-verify`).
 
 ## Validation recipe used here
-`npx @biomejs/biome check --write .` → `npm run typecheck` → `npm --prefix web-ui run typecheck` → `npm run test:fast` → `npm run test:integration` → `npm --prefix web-ui run test`. Post-merge baseline: biome + both tsc clean, **986/986** fast, **51/51** integration, **652/652** web-ui (husky re-ran biome + typecheck + fast tests on the merge commit). The old ~885/~899 root counts are pre-feature.
+`npx @biomejs/biome check --write .` → `npm run typecheck` → `npm --prefix web-ui run typecheck` → `npm run test:fast` → `npm run test:integration` → `npm --prefix web-ui run test`. Post-merge baseline: biome + both tsc clean, **986/986** fast, **51/51** integration, **652/652** web-ui (husky re-ran biome + typecheck + fast tests on the worktree-deps merge commit; the VMP merge commit got an explicit `tsc` + `test:fast` instead). The old ~885/~899 root counts are pre-feature.
 
 ## Open follow-ups (do not act without a user message)
+- User to run `npm install` in `/Users/rob/dev/projects/kanban` so `node_modules` matches the current lockfile/floors.
+- Bump `js-yaml` override to `>=4.3.2 <5` in root + desktop `package.json` (CVE-2026-84375) — proposed, awaiting yes/no.
 - Add the `AGENTS.md` line: "`main` is the fork's PR-staging branch (upstream + one-off cherry-picks); `rkc-custom` is the working branch — task work commits belong on `rkc-custom`."
-- User to run `npm install` in `/Users/rob/dev/projects/kanban` so `node_modules` matches the security floors.
-- Merge `upstream/20261106a-vmp-floor-lifts` when asked (zero conflicts) and flag the follow-up `npm install`.
 - Optional `feat-scheduling` fit write-up (mine the idea, don't merge).
 - `worktreeSetupCommand` lives in `<repo>/.cline/kanban/config.json`; moving it to committed `<repo>/.kanban/config.json` would share it with the team like `linkedProjects` — offered, unconfirmed.
 - Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges a finished turn. Proposed once, never confirmed.
