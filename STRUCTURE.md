@@ -249,6 +249,9 @@ Key invariants:
 - **An agent may not clone its way in.** Cloning another repository into the worktree (a `tmp/`
   copy) is explicitly forbidden: it is invisible to Kanban, dies with the worktree, cannot be
   published, and its files pollute the task's own `git status`.
+- **The UI band is chrome, not a scroll area.** `LinkedCheckoutsSection` renders only when the
+  project declared checkouts, sits above `ColumnContextPanel` in the detail sidebar's column, and
+  is `shrink-0` so the card list below keeps the scrolling.
 - **A granted checkout is never a project.** `loadWorkspaceContext` remaps a cwd inside
   `<worktree>/.kanban/checkouts/…` to the linked repository that owns it (via
   `git worktree list`), so a `kanban …` call made there acts on that project instead of minting
@@ -888,6 +891,10 @@ Key invariants:
   resolve per-card decisions inside the card and pass shared `useCallback` handlers.
 - `ColumnContextPanel` must only mount the sections that are open — mounting the Done
   column's hundreds of cards behind `display:none` is what made opening a task slow.
+- `ColumnContextPanel` is the detail view's sidebar and it lives in a **column** under
+  `LinkedCheckoutsSection`, so its root carries `flex: 1 1 auto`. Its only child is the
+  scroller at `flex: 1 1 0`, and a basis-0 child inside an auto-height column resolves to
+  zero height — every column then disappears behind the panel's `overflow: hidden`.
 - Text measurement in `task-prompt.ts` is capped to a window sized by the visible line
   budget; never measure a whole prompt per card.
 

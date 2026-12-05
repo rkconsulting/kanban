@@ -154,6 +154,28 @@ Current track: **global memory** — phases 0 and 1 are done; the rest of the pl
 - [x] Shorthands live in global memory as a parsed table, not in a second store
 - [x] Archives stay permanent; consumers use watermarks (a pass must never delete its input)
 
+## Shipped — the task detail sidebar fills its column again
+
+- [x] Root cause found in the layout, not the data: `6b102885` turned the detail view's left
+      panel into a flex **column** (`flex min-h-0 min-w-0 flex-col`) so it could stack
+      `LinkedCheckoutsSection` above `ColumnContextPanel`, but the panel root carries no `flex`
+      value — it only stretched implicitly as a flex *item* in the old row. Its only child is the
+      scroller at `flex: 1 1 0; min-height: 0`, i.e. a basis-0 child in an auto-height column,
+      which resolves to zero height. `overflow: hidden` then hid every column, so the sidebar
+      looked empty with a sliver of border at the top
+- [x] `column-context-panel.tsx`: the panel root gets `flex: 1 1 auto` (basis `auto`, not `0`, so
+      it still behaves under an indefinite-height parent), with a comment saying why it is
+      load-bearing
+- [x] `linked-checkouts-section.tsx`: the band is `shrink-0` — it is chrome above the list, and
+      the panel owns the shrinking/scrolling
+- [x] Regression test in `column-context-panel.test.tsx`: renders the panel inside a column with a
+      sibling band and asserts the panel grows and the scroller still fills + scrolls (jsdom has no
+      layout engine, so the contract is asserted on the inline flex longhands)
+- [x] Docs: `AGENTS.md` (symptom → cause → rule for new siblings), `STRUCTURE.md` (both the
+      large-board invariants and the linked-checkouts invariants)
+- [x] `npm --prefix web-ui run typecheck`, the panel suite and `biome check` on the touched files
+      green
+
 ## Shipped — "Provider returned error" stops being the whole story
 
 - [x] Root cause found in the installed SDK, not by guessing: `@ai-sdk/openai-compatible@2.0.46`
