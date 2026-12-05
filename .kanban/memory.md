@@ -8,48 +8,66 @@
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then Phase 1.
 - Answers arrive as short directives ("yes", "do X"). Once the user has spoken, implement rather than re-planning.
 - **Never commit or push without an explicit go-ahead.** Ask, then leave the branch untouched if the user wants to verify visually first.
-- Never rewrite or rebase the user's own commits in their main checkout. If it has diverged, report the exact state and the fix command; leave it alone. Don't `git reset` in a worktree to drop history either.
+- Never rewrite or rebase the user's own commits in their main checkout. If it has diverged, report the exact state and the fix command; leave it alone. Don't `git reset` in a worktree to drop history either. In this task worktree: forward-only (`git merge --ff-only`), never checkout/switch/reset/stash/clean.
 - Investigate before pushing: confirm what the commit would actually land on top of `origin`, not just that it applied. A stale-base commit can silently revert newer changes.
 - When diagnosing "the fix did nothing", verify the actual running process and asset path before theorising — the user expects evidence from real seams.
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
 - Harness appends a task-status protocol to some turns (`GIT_STATUS:` / `KANBAN_STATUS:` as the final lines). Treat it as boilerplate reporting, not as new work — and do not report `committed`/`pushed` for a turn that only planned or investigated.
 
 ## Current session state — READ THIS FIRST
-- **Nothing is in flight.** This batch is again replay noise: more identical copies of the already-shipped restart plan, plus a replayed copy of the *original* bug-report user message ("whenever the app restarts … all open tasks lose their current status and get auto-moved to done") with its task-status protocol preamble. That request is **already satisfied** — do not re-plan it, do not answer its confirm questions.
-- The only real tool activity in the batch is a directory listing of the worktree and `docs/` (no edits, no commits).
-- Pattern to recognise: the restart plan and the original bug report recur verbatim across batches. Both are pre-ship history. Wait for an actual user message before doing anything.
-- Line refs in the replayed plan are **stale** (e.g. it still describes `moveTaskToTrash` / `cleanupInterruptedTaskWorktrees` being called from the shutdown path, and a `resumeFromTrash` → `resumeSession` rename). All phases landed — check the current tree before believing any of it.
-- **Restart persistence is SHIPPED** (`298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done.
-- **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed ancestor of the then-current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
+- **One plan is pending approval; nothing has been written, staged, or committed.** The batch is five identical copies of a plan titled "land the `main`-only work onto `rkc-custom` and push" — pre-approval replay noise, not new work. Wait for a real user message (or approval + A/B choice) before acting.
+- The plan's one open decision: **A (recommended)** `git merge main` → `rkc-custom` (also brings upstream `electron`/`nanoid`/`dompurify` floors, needs `npm install` run by the user because `node_modules` is a shared symlink) vs **B** merge only `9cac2165`. Conflict work is identical either way.
+- Plan phases: 0 notes in `IMPLEMENT.md`/`TODO.md` → 1 preflight (`git fetch`, clean tree, `merge --ff-only rkc-custom` to catch up the detached HEAD) → 2 `git merge main` → 3 resolve by strategy → 4 validation (ask before running) → 5 commit → 6 `git push origin HEAD:refs/heads/rkc-custom` → 7 verify (`git rev-list --left-right --count main...rkc-custom` = 0 behind).
+- Prior work is **SHIPPED** and must not be re-planned: restart persistence (`ccb02a59 [FIX] keep task status across kanban restarts`, in `origin/rkc-custom`) and the detail-panel layout fix (`44082eb4`, pushed as `82c69484`; pre-commit gate: Biome + typecheck + 885 root tests passing).
+- Older replay patterns to recognise: the restart plan and the original bug report ("on restart open cards get auto-moved to done") recur verbatim; both are pre-ship history. Their line refs are stale — check the tree, don't trust them.
 
-## Restart / shutdown invariants (durable)
-- **A runtime restart settles the live-session dimension only — it never rewrites the board.** Cards keep their column and their worktree; nothing is moved to Done and no worktree is deleted at exit.
+## Branch topology / git facts (durable)
+- **`main` is the fork's PR-staging branch** (upstream base + one-off cherry-picks). **`rkc-custom` is the working branch — task work commits belong on `rkc-custom`.** This mis-filing is the bug class currently being fixed; a matching AGENTS.md bullet is proposed but not yet written.
+- `main` (`b0569b99` == `origin/main`) contains 4 commits `rkc-custom` lacks: `9cac2165 [FEAT] provision task worktree dependencies reliably` (ours), `abd4912c` + `98c73738` (upstream security floors), `b0569b99` (merge). `rkc-custom` is ~91 commits ahead of the merge base and has none of that feature's files.
+- The task worktree runs a **detached HEAD that lags local `rkc-custom`** because Kanban auto-commits memory in the user's checkout mid-session; `origin/rkc-custom` also lags local. Expect this race again at push time — re-fetch and re-merge rather than force.
+- Push recovery if rejected: `git fetch origin && git merge rkc-custom` (take the branch side for `.kanban/memory.md`); if it still can't fast-forward, land the commit from a scratch checkout, never by re-pointing this worktree. The user's local checkout is fast-forwarded by Kanban, not by the agent.
+- Leave `main` as-is; removing our cherry-pick means force-pushing a shared branch (offered separately, not recommended).
+
+## The pending merge: known traps (durable if approved)
+- ~17 conflicting files, all on our side of the fork; dependency bumps conflict with nothing.
+- Docs (`AGENTS.md`, `STRUCTURE.md`, `TODO.md`) arrive as **stale early-fork versions** (add/add) → keep ours, port only new facts; also review auto-merged `README.md`/`DEVELOPMENT.md` hunks.
+- `src/workspace/task-worktree.ts`: incoming is a rewrite (381 lines splitting into materializer / setup-command / mirror / excludes); ours has since gained out-of-band rebuild + `task-worktree-swap.ts` staging + linked checkouts. Needs architecture reconciliation, not marker-clicking. Rebuild-lossless is a hard contract — stop and report rather than drop it.
+- **Duplicate patch modules**: incoming `src/workspace/task-worktree-patch.ts` vs our `src/workspace/worktree-patch.ts` → converge on one.
+- **Project-config ownership hazard**: incoming `src/config/project-worktree-config.ts` (`writeRuntimeProjectConfigFile`) deletes the config file when nothing is set; our `<repo>/.kanban/config.json` is one multi-owner file (`memory`, `linkedProjects`) via `updateProjectConfig`. A naive merge could delete sibling keys on a settings save.
+- Non-conflicting renames to apply: `src/server/process-termination.ts` → `src/core/process-termination.ts`; `task-worktree-turbopack.ts` → `worktree-build-detection.ts`; new `src/core/runtime-logger.ts` (`reportRuntimeWarning` / `setRuntimeWarningSink`, consistent with `grit/no-console.grit`).
+- `test/runtime/task-worktree-mirroring.test.ts` is deleted upstream but its invariants ("ignored paths stay ignored", "mirroring is non-blocking") must move into the new materializer tests.
+- Open follow-up: `worktreeSetupCommand` currently lives in `<repo>/.cline/kanban/config.json`; moving it to committed `<repo>/.kanban/config.json` would share it with the team like `linkedProjects`.
+- Repo rules: new files ≤300 lines, DRY with existing modules; commit style `Merge main into rkc-custom: …`; husky re-runs `biome --staged && typecheck && test:precommit` (never `--no-verify`).
+
+## Restart / shutdown invariants (durable, shipped)
+- **A runtime restart settles the live-session dimension only — it never rewrites the board.** Cards keep their column and worktree; nothing moves to Done and no worktree is deleted at exit.
 - `interrupted` is reserved for *deliberate* stops (Pause/Stop, project removal via `workspace-registry.ts`, `projects-api.ts`); a restart is not a session death.
-- `running` settles to `idle` with a `warningMessage` note (rendered as the composer's amber note, cleared on next dispatch); everything else in the summary (agentId, cwd, usage/cost, checkpoints, hook activity) is preserved. `awaiting_review` stays `awaiting_review`; `idle`/`failed` untouched.
-- Settling also clears `pid` and `reviewReason`, uses a `shuttingDown` guard so the async PTY exit handler can't rewrite the summary, and emits the settled summary so the browser sees it.
-- Restart and crash share one pure settlement helper so shutdown and startup recovery cannot drift; a SIGKILL that leaves `running` in `sessions.json` is settled on hydrate (single write via `mutateWorkspaceState`, only when something was stale).
-- `awaiting_review` / `running` are the "live session" states used to disable resume affordances.
+- `running` settles to `idle` with a `warningMessage` note (amber composer note, cleared on next dispatch); agentId, cwd, usage/cost, checkpoints and hook activity are preserved. `awaiting_review` stays put; `idle`/`failed` untouched.
+- Settling clears `pid` and `reviewReason`, uses a `shuttingDown` guard so the async PTY exit handler can't rewrite the summary, and emits the settled summary.
+- Restart and crash share one pure settlement helper; a SIGKILL leaving `running` in `sessions.json` is settled on hydrate (single `mutateWorkspaceState` write, only when stale).
+- `awaiting_review` / `running` are the "live session" states that disable resume affordances.
 
 ## Resume plumbing (durable)
-- Start request carries `resume?: boolean` (contract + tRPC runtime API). Cline resumes via `resumeFromPersistence` with an empty prompt ⇒ history hydrated, `initialState: "idle"`, no turn dispatched; PTY agents use the existing `--continue`/`--resume` launch path.
-- "Skip kickoff prompt" and `broadcastTaskChatCleared` stay keyed on the trash-resume flag, so an in-place resume never wipes the transcript. Turn checkpoints are skipped when resuming.
-- `renderStatusMarker` in the board card shows a spinner only for `running`; a resting in-progress card gets a muted "not running" glyph. A **Resume Session** button lives in `task-action-row.tsx` (documented home for new action buttons) and is disabled while the session is live.
+- Start request carries `resume?: boolean` (contract + tRPC runtime API). Cline resumes via `resumeFromPersistence` with an empty prompt ⇒ history hydrated, `initialState: "idle"`, no turn dispatched; PTY agents use `--continue`/`--resume`.
+- "Skip kickoff prompt" and `broadcastTaskChatCleared` stay keyed on the trash-resume flag, so in-place resume never wipes the transcript. Turn checkpoints skipped when resuming.
+- `renderStatusMarker` shows a spinner only for `running`; resting in-progress cards get a muted "not running" glyph. **Resume Session** button lives in `task-action-row.tsx` (documented home for new action buttons), disabled while live.
 
 ## Key file locations
-- Shutdown path: `src/core/graceful-shutdown.ts` → `src/server/shutdown-coordinator.ts` (`shutdownRuntimeServer`, `persistSettledSessions`); session stop/settle in `src/terminal/session-manager.ts` (`settleSessionsForShutdown`; `markInterruptedAndStopAll` is the *deliberate-stop* path, keep it).
+- Shutdown: `src/core/graceful-shutdown.ts` → `src/server/shutdown-coordinator.ts` (`shutdownRuntimeServer`, `persistSettledSessions`); `src/terminal/session-manager.ts` (`settleSessionsForShutdown`; `markInterruptedAndStopAll` is the deliberate-stop path, keep it).
 - Pure settlement helper: `src/terminal/session-summary-settlement.ts` (`settleRestartedSessionSummary` + restart note text).
-- Startup hydration: `src/server/workspace-registry.ts` (`hydrateFromRecord`, `collectProjectWorktreeTaskIdsForRemoval`); state writes via `mutateWorkspaceState` in `workspace-state.ts` (takes the lock, needs no `expectedRevision`, so it can't raise `WorkspaceStateConflictError`).
-- Session start plumbing: `src/core/api-contract.ts`, `src/trpc/runtime-api.ts`, `src/terminal/agent-session-adapters.ts`; Cline resume via `resumeFromPersistence` (`cline-task-session-service.ts`).
-- UI: `web-ui/src/components/board-card.tsx` (`renderStatusMarker`), `web-ui/src/components/detail-panels/task-action-row.tsx`, `web-ui/src/hooks/use-task-sessions.ts`, `use-board-interactions.ts`, `use-auto-continue.ts`, `use-review-auto-actions.ts`.
-- Tests: `test/integration/shutdown-coordinator.integration.test.ts`, `test/integration/runtime-state-stream.integration.test.ts` (`--skip-shutdown-cleanup` case asserts cards/worktrees survive), `test/runtime/terminal/session-summary-settlement.test.ts`, `test/runtime/terminal/*`.
-- Docs to keep in sync when this area changes: `STRUCTURE.md` (Shutdown, Task worktrees, `interrupted` invariants), `AGENTS.md`, `DEVELOPMENT.md`, `TODO.md`.
+- Startup hydration: `src/server/workspace-registry.ts` (`hydrateFromRecord`, `collectProjectWorktreeTaskIdsForRemoval`); state writes via `mutateWorkspaceState` in `workspace-state.ts` (takes the lock, no `expectedRevision`, can't raise `WorkspaceStateConflictError`).
+- Session start: `src/core/api-contract.ts`, `src/trpc/runtime-api.ts`, `src/terminal/agent-session-adapters.ts`; Cline resume in `cline-task-session-service.ts`.
+- UI: `web-ui/src/components/board-card.tsx` (`renderStatusMarker`), `detail-panels/task-action-row.tsx`, hooks `use-task-sessions.ts`, `use-board-interactions.ts`, `use-auto-continue.ts`, `use-review-auto-actions.ts`; settings: `runtime-settings-dialog.tsx`, `use-runtime-config.ts`, `runtime-config-query.ts`, `SETTINGS_NAV_ITEMS` ordering.
+- Tests: `test/integration/shutdown-coordinator.integration.test.ts`, `test/integration/runtime-state-stream.integration.test.ts` (`--skip-shutdown-cleanup` asserts cards/worktrees survive), `test/runtime/terminal/session-summary-settlement.test.ts`.
+- Docs to keep in sync: `STRUCTURE.md` (Shutdown, Task worktrees, `interrupted` invariants), `AGENTS.md`, `DEVELOPMENT.md`, `TODO.md`.
 
 ## Gotchas
-- `--skip-shutdown-cleanup` now only means "do not settle this instance's sessions" — a second instance (dogfood / dev-full scripts) must not settle another instance's shared sessions.
-- UI can act on restored card state on mount: auto-review may resume commit/PR immediately, and auto-continue can nudge once per app start because the in-memory turn-key ref resets on reload.
+- `--skip-shutdown-cleanup` means "do not settle this instance's sessions" — a second instance (dogfood / dev-full scripts) must not settle another instance's shared sessions.
+- UI can act on restored card state on mount: auto-review may resume commit/PR immediately; auto-continue can nudge once per app start because the in-memory turn-key ref resets on reload.
 - Worktree cleanup belongs to the move-to-Done path (`cleanupTaskWorkspace`), never to process exit.
-- This worktree symlinks `dist`, `node_modules` into `/Users/rob/dev/projects/kanban` — editing source here needs the shared build/link setup, not a fresh install.
+- This worktree symlinks `dist` and `node_modules` into `/Users/rob/dev/projects/kanban` — editing source needs the shared build/link setup, not a fresh install; dependency changes require the user to run `npm install`.
 
-## Open follow-ups (unanswered, do not act without a user message)
-- Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges an already-finished turn. Proposed in the original plan, never confirmed.
-- `idle` + warning note was chosen over a dedicated `suspended` state (avoids zod contract, state-machine, decision-gate and ~10 test-file churn). Revisit only if the user asks.
+## Open follow-ups (do not act without a user message)
+- Approve the merge plan and pick **A** or **B** (above).
+- Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges an already-finished turn. Proposed once, never confirmed.
+- `idle` + warning note was chosen over a dedicated `suspended` state (avoids zod contract, state-machine, decision-gate and ~10 test-file churn). Revisit only if asked.
