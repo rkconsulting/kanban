@@ -14,9 +14,9 @@
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
 
 ## Current session state — READ THIS FIRST
-- **Nothing is in flight.** This batch is again only copies of the already-shipped restart plan (5 more identical assistant messages, no user message, no tool activity, no files modified — now ~85 deliveries of it). Do not treat it as a pending request, do not re-derive it, do not reply to its confirm questions.
+- **Nothing is in flight.** This batch is again only copies of the already-shipped restart plan (5 more identical assistant messages, no user message, no tool activity, no files modified — now ~90 deliveries of it). Do not treat it as a pending request, do not re-derive it, do not reply to its confirm questions.
 - Pattern to recognise: the restart plan recurs verbatim across batches. It is replay noise, not a new task. Wait for an actual user message before doing anything.
-- The plan text is **pre-ship**: it describes the old bug (shutdown trashing open cards). The fix landed; if you see `moveTaskToTrash` / `cleanupInterruptedTaskWorktrees` still called from the shutdown path in the plan commentary, that is history, not the current tree — check the code before believing it.
+- The plan text is **pre-ship history** and its line refs are stale (e.g. it still describes `moveTaskToTrash` / `cleanupInterruptedTaskWorktrees` being called from the shutdown path). All three phases landed — check the current tree before believing any of it.
 - **Restart persistence is SHIPPED** (`298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done.
 - **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed ancestor of the then-current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
 
@@ -48,5 +48,5 @@
 - Worktree cleanup belongs to the move-to-Done path (`cleanupTaskWorkspace`), never to process exit.
 
 ## Open follow-ups (unanswered, do not act without a user message)
-- Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges an already-finished turn. Proposed, never confirmed.
+- Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges an already-finished turn. Proposed in the original plan, never confirmed.
 - `idle` + warning note was chosen over a dedicated `suspended` state (avoids zod contract, state-machine, decision-gate and ~10 test-file churn). Revisit only if the user asks.
