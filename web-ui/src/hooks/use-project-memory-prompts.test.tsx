@@ -16,6 +16,10 @@ vi.mock("@/runtime/project-memory-query", () => ({
 const STORED_PROMPTS: RuntimeProjectMemoryPrompts = {
 	creationPrompt: "stored creation",
 	compactionPrompt: "stored compaction",
+	globalCreationPrompt: "global creation",
+	globalCompactionPrompt: "global compaction",
+	globalCreationPromptDefault: "global creation default",
+	globalCompactionPromptDefault: "global compaction default",
 	creationPromptDefault: "default creation",
 	compactionPromptDefault: "default compaction",
 };
@@ -93,10 +97,12 @@ describe("useProjectMemoryPrompts", () => {
 		const snapshot = latest();
 
 		expect(fetchProjectMemoryPromptsMock).toHaveBeenCalledWith("project-a");
-		expect(snapshot?.draftCreationPrompt).toBe("stored creation");
-		expect(snapshot?.draftCompactionPrompt).toBe("stored compaction");
+		expect(snapshot?.drafts.creationPrompt).toBe("stored creation");
+		expect(snapshot?.drafts.compactionPrompt).toBe("stored compaction");
 		expect(snapshot?.defaults).toEqual({
 			creationPrompt: "default creation",
+			globalCreationPrompt: "global creation default",
+			globalCompactionPrompt: "global compaction default",
 			compactionPrompt: "default compaction",
 		});
 		expect(snapshot?.hasUnsavedChanges).toBe(false);
@@ -108,14 +114,14 @@ describe("useProjectMemoryPrompts", () => {
 		await act(async () => {
 			latest()?.setDraftPrompt("creationPrompt", "edited creation");
 		});
-		expect(latest()?.draftCreationPrompt).toBe("edited creation");
-		expect(latest()?.draftCompactionPrompt).toBe("stored compaction");
+		expect(latest()?.drafts.creationPrompt).toBe("edited creation");
+		expect(latest()?.drafts.compactionPrompt).toBe("stored compaction");
 		expect(latest()?.hasUnsavedChanges).toBe(true);
 
 		await act(async () => {
 			latest()?.resetPromptToDefault("creationPrompt");
 		});
-		expect(latest()?.draftCreationPrompt).toBe("default creation");
+		expect(latest()?.drafts.creationPrompt).toBe("default creation");
 	});
 
 	it("persists both prompts and clears the dirty flag", async () => {
@@ -135,6 +141,8 @@ describe("useProjectMemoryPrompts", () => {
 		expect(saveProjectMemoryPromptsMock).toHaveBeenCalledWith("project-a", {
 			creationPrompt: "edited creation",
 			compactionPrompt: "stored compaction",
+			globalCreationPrompt: "global creation",
+			globalCompactionPrompt: "global compaction",
 		});
 		expect(latest()?.prompts?.creationPrompt).toBe("edited creation");
 		expect(latest()?.hasUnsavedChanges).toBe(false);
@@ -155,6 +163,6 @@ describe("useProjectMemoryPrompts", () => {
 
 		expect(saved).toBe(false);
 		expect(latest()?.error).toBe("runtime offline");
-		expect(latest()?.draftCompactionPrompt).toBe("edited compaction");
+		expect(latest()?.drafts.compactionPrompt).toBe("edited compaction");
 	});
 });

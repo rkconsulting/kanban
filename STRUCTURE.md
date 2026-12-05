@@ -31,7 +31,7 @@ kanban/
 | `cline-sdk/` | native Cline integration behind local boundary modules |
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
-| `memory/` | repo-local `.kanban/` memories, local raw-history archive, consolidation/compaction, automatic memory commits |
+| `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the runtime evaluate handler that records every decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
 
 ### Native Cline boundary (`src/cline-sdk/`)
@@ -288,7 +288,7 @@ memories are committed; raw history never is.
 
 ```text
 session starts (task + home)
-   -> resolveProjectMemoryInjection(repoPath)   (reads <repo>/.kanban/memory.md)
+   -> resolveSessionMemoryInjection(repoPath)   global block, then <repo>/.kanban/memory.md
    -> appended to the agent's system prompt (or prompt-prefix fallback)
 
 every finished agent turn                     (the high-signal feed)
@@ -299,12 +299,15 @@ Cline chat trims past 400 retained messages   (the bulk feed)
    -> InMemoryClineMessageRepository.onDiscard
    -> archiveDiscardedMessages
    -> project-memory-archive (LOCAL: ~/.cline/kanban/workspaces/<id>/archive/*.jsonl)
+        append-only; the active file seals at 4 MB into <taskId>~<n>.jsonl
+        and is never rewritten, truncated or deleted by a consumer
 
 consolidation scheduler / manual job
    -> project-memory-consolidation
-        reads archive + existing memory
+        reads entries past the workspace watermark (archive-state.json)
         -> runSdkOneShotCompletion (default model, via sdk-provider-boundary)
-        -> writes <repo>/.kanban/memory.md (size-capped), clears consumed archive
+        -> writes <repo>/.kanban/memory.md (size-capped)
+        -> advances the watermark; the raw history stays
    -> compaction when memory exceeds maxBytes   (automatic) / on demand (manual)
    -> project-memory-commit   one path-limited commit of memory.md for the whole pass
 
@@ -354,6 +357,147 @@ Key invariants:
   `utils/project-memory-job.ts` turns it into the dialog's message. `useProjectMemory` also toasts a
   successful pass (with the processed count) and names the job that is running, and the section
   renders `response.job` (background pass running / last error) so an automatic pass is visible too.
+
+- The raw archive is **permanent**. A pass never deletes what it read: it advances a watermark
+  (`archive-state.json`, `{ file, entries }` per task) instead, so the same files can feed a second
+  consumer and stay an audit and search trail. Rotation (seal at 4 MB into `<taskId>~<n>.jsonl`) is
+  what makes a watermark sound — truncating a file would shift every entry index.
+- A watermark pointing into a file that no longer exists (an explicit prune) resets to the oldest
+  surviving file. The consolidation prompt merges duplicates, so the worst case is one redundant
+  model call, never a lost fact — `memory.md` already holds the distillation.
+
+### Global memory
+
+Machine-wide memory lives at `~/.cline/kanban/global-memory.md` and is **never committed**: it
+describes this machine and this Kanban install, so it has no repository to belong to. It carries
+three things — project shorthands, cross-project relations, and this-machine/Kanban facts.
+
+```text
+session start (task + home)
+   -> resolveSessionMemoryInjection(repoPath)      one block, never half of it
+        resolveGlobalMemoryInjection   live index -> project table, then the notes
+        resolveProjectMemoryInjection  <repo>/.kanban/memory.md
+
+global-memory.md
+   ## Project shorthands    | CBM | casabot-manager |    parsed, never rendered verbatim
+   everything else          the block's notes, bounded by the configured budget
+```
+
+Key invariants:
+
+- **Identity is derived, knowledge is curated.** A project's id, folder name and path are read from
+  `~/.cline/kanban/workspaces/index.json` on every render, so a stored path can never go stale; only
+  the shorthand table and the prose live in the file. A shorthand cannot be derived from a folder
+  name, so it is learned from the user and never guessed.
+- A shorthand is used only when the **live index confirms it**: a row naming an unregistered project
+  is dropped, and a shorthand claimed by two projects is dropped from both. Ambiguity fails closed —
+  guessing would point the agent at the wrong repository.
+- The block is bounded by `maxBytes` (default 8 KB, `global-memory.json`, 1 KB–512 KB). The project
+  table is measured first and may take at most `PROJECT_TABLE_BUDGET_RATIO` (60 %); the notes get
+  what is left and are truncated, so a large machine cannot squeeze them out of the block.
+- A registered project whose directory is missing is marked `[missing]` rather than dropped: an
+  unmounted volume must not read as "no such project", and the agent is told to verify the path.
+- The block lands in the **system prompt** at session start, so no transcript stripper has to know
+  about it and it never becomes a chat message, a card title or a git artifact.
+- `global-memory.md` is written by several task agents at once, so every write is atomic and locked
+  (`lockedFileSystem`); the block itself is read fresh per session start.
+
+Write surface — the block teaches these, so an agent records what it learns without a UI action:
+
+```text
+kanban memory alias <project> <shorthand>   resolve a name/id/path, then edit ONE table row
+kanban memory alias --remove <shorthand>
+kanban memory global append "<fact>"        append a bullet to the file
+kanban memory global show|set|clear         the document itself
+kanban memory projects                      shorthand/name/path table (+ rendered block size)
+memory.global.{get,save,append,saveSettings,setShorthand,removeShorthand}   (tRPC, unscoped)
+```
+
+Key invariants:
+
+- The API and the CLI edit **one table row**, never rewrite the file: `global-memory-shorthands.ts`
+  is a pure markdown transform, and the store runs it as a locked read-modify-write.
+- A shorthand that already names a *different* project is a **conflict**, not an update. Re-pointing
+  `CBM` silently would make the block wrong for the project that used to own it, so both surfaces
+  refuse unless `force` / `--force` is passed explicitly.
+- `memory.global.*` are plain `t.procedure`s like the memory prompts: machine-wide state has no
+  workspace to scope it to. The response carries `injectedBytes` (the rendered block size), because
+  that is the number that answers "how much of my context is this costing".
+- The CLI is file-plus-index only, so it works in any directory and needs no running runtime — which
+  is what lets an agent inside a task worktree record a fact immediately.
+
+### Archive management
+
+Permanence needs a way out, so the archive has an inspection and housekeeping surface. It is
+destructive, so every operation plans first and only acts on an explicit confirmation.
+
+```text
+kanban memory archive stats|list|export      what is stored, per workspace/task/file
+kanban memory archive prune --older-than N   delete SEALED files whose newest entry is old
+                                [--yes]      (without --yes: print the plan)
+
+kanban memory archive compact --older-than N  replace a contiguous old range with ONE digest entry
+                                [--yes]
+
+~/.cline/kanban/archive-policy.json          { enabled, runIntervalHours, compactOlderThanDays,
+                                               pruneOlderThanDays }  -- ships disabled
+kanban memory archive housekeeping [--yes]    apply the policy (compaction, then pruning)
+```
+
+Key invariants:
+
+- A prune deletes **whole sealed files**; it never rewrites one. A rewritten file invalidates the
+  `{ file, entries }` watermark a consumer holds, so a file that straddles the cutoff is kept whole
+  and reported as `straddling` instead of being cut in half. The active file is never a candidate.
+- A digest **takes the lowest seal index of the range it replaces**, so read order (index ascending,
+  active last) still holds. Only a *contiguous* run from the oldest sealed file may be digested;
+  stopping at the first file that does not qualify is what keeps the digest from sorting between
+  entries it does not cover.
+- A digest inherits the range's **newest** timestamp. Compaction therefore keeps a summarised window
+  and an age-based prune retires it on the same schedule as the entries it replaced — the layering is
+  deliberate, not an oversight.
+- Deleting or replacing files drops the affected task's watermark (`removeArchiveWatermarks`), so the
+  next consolidation re-reads from the oldest surviving file and the merge prompt dedupes.
+- The policy ships **disabled**, and a disabled policy reports `policy_disabled` rather than silently
+  doing nothing. When it is enabled, the memory scheduler runs it at most once per
+  `runIntervalHours` (see *Global memory pass* below); Settings -> Memory also renders the stats and
+  a preview-then-apply pair for both actions.
+
+### Global memory pass & team rules
+
+```text
+5-minute scheduler tick   (memory/project-memory-scheduler.ts, unref'd)
+   -> project passes per managed workspace   (archive -> <repo>/.kanban/memory.md)
+   -> consolidateGlobalMemory
+        reads every project memory whose mtime/size changed   (global-memory-state.json)
+        -> runSdkOneShotCompletion (default model, sdk-provider-boundary)
+        -> writes ~/.cline/kanban/global-memory.md (budget-bounded)
+        -> then compaction when it exceeds maxBytes (best effort)
+   -> archive housekeeping, only when archive-policy.json is enabled
+
+Settings -> Memory
+   GlobalMemorySection    content, toggles, budget + rendered-size readout, shorthands,
+                          consolidate/compact, distill proposal -> append
+   ArchiveSection         stats, policy, preview -> apply for prune and compact
+   MemoryPromptsSection   four prompts: project + global creation/compaction
+```
+
+Key invariants:
+
+- The pass reads **project memories, never the archives**: they are already distilled, they are the
+  portable artefact, and the project pass owns and consumes the archive. This is also what makes the
+  pass cheap — a tick with nothing new is one `stat` per project and no model call (`unchanged_inputs`).
+- The per-project watermark is `{ mtime, bytes }` of `.kanban/memory.md` in
+  `~/.cline/kanban/global-memory-state.json`. Anything else (archive offsets, entry counts) would
+  drift as soon as the project pass rewrote a memory file.
+- An LLM may rewrite `global-memory.md` but may **not** delete a shorthand row: the pass and the
+  compaction both refuse such a rewrite (`shorthand_table_lost`) and keep the old file.
+- `memory.global.distill` only ever returns a **proposal** (`files` etc. are excluded by the prompt: no
+  machine paths, no shorthands, no credential locations). Writing it into a committed `.clinerules` is
+  a separate explicit call (`memory.global.appendRules`), because a rule changes how every agent
+  behaves in a published repository. That asymmetry is deliberate: memory is automatic, rules are not.
+- Both prompts live in `memory-defaults.json` next to the project ones, so Settings -> Memory edits one
+  place and no project can pin a prompt.
 
 ### Task status protocol & auto-continue
 
@@ -834,8 +978,11 @@ Key invariants:
   Both features share that one file through `config/project-config.ts`, which merges a writer's
   own keys instead of replacing the document.
 - Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
+- Global memory: `~/.cline/kanban/global-memory.md` (machine-wide, never committed) +
+  `~/.cline/kanban/global-memory.json` (inject toggle, block size budget).
 - Global memory prompts: `~/.cline/kanban/memory-defaults.json` (Settings -> Memory).
-- Raw memory history archive: `~/.cline/kanban/workspaces/<id>/archive/*.jsonl` (local only, never git).
+- Raw memory history archive: `~/.cline/kanban/workspaces/<id>/archive/*.jsonl` (local only, never
+  git; append-only) + `archive-state.json` (consumption watermarks).
 
 ## Testing
 

@@ -12,7 +12,7 @@ import type {
 	RuntimeTaskTurnCheckpoint,
 } from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
-import { resolveProjectMemoryInjection } from "../memory/project-memory-injection";
+import { resolveSessionMemoryInjection } from "../memory/session-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
@@ -581,9 +581,11 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				if (appendedSystemPrompt) {
 					systemPrompt = `${systemPrompt}\n\n${appendedSystemPrompt}`;
 				}
-				const projectMemoryPrompt = await resolveProjectMemoryInjection({ repoPath: request.workspacePath });
-				if (projectMemoryPrompt) {
-					systemPrompt = `${systemPrompt}\n\n${projectMemoryPrompt}`;
+				// One seam for both memory layers (machine-wide, then repo-local), so a
+				// session can never pick up one without the other.
+				const memoryPrompt = await resolveSessionMemoryInjection({ repoPath: request.workspacePath });
+				if (memoryPrompt) {
+					systemPrompt = `${systemPrompt}\n\n${memoryPrompt}`;
 				}
 				// Granted checkouts are part of the perimeter, so they must be known before the
 				// contract is written. Home sidebar sessions have no task worktree to widen.

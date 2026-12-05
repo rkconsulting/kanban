@@ -413,6 +413,7 @@ Kanban keeps a durable memory per project so knowledge survives across tasks and
 
 - Session start reads the **main repo root** memory and appends a `# Project Memory` block to the agent's system prompt (or prompt-prefix fallback for agents without an append channel). Worktrees therefore always see current memory.
 - The local archive has two feeds. `InMemoryClineMessageRepository.onTurnFinished` appends one short entry per finished agent turn (the adapter's `agent_end` stamp, deduped across the SDK's double `run-finished` / `done` report) with the task-status trailer stripped; `onDiscard` forwards messages trimmed from the in-memory window. The turn feed is what a normal task actually produces, and without it the archive stays empty. Full messages never enter git.
+- The archive is **append-only and permanent**. The active file seals at 4 MB into `<taskId>~<n>.jsonl` and is never rewritten, and a consolidation pass records how far it read (`archive-state.json`, `{ file, entries }` per task) instead of deleting what it consumed. Rotation is what makes such a watermark sound: truncating a file would shift every entry index. A watermark pointing into a file that no longer exists (an explicit prune) resets to the oldest surviving file, and the merge prompt dedupes.
 - `project-memory-consolidation` turns archived history into memory through a single-shot LLM call via `sdk-provider-boundary.ts` (default model), then condenses it when it exceeds `maxBytes`.
 - Compaction is size-gated only for **automatic** passes. The dialog's "Compact now" runs it with `{ force: true }`, because a click asks for a condensation; a forced pass still refuses an empty memory or one below `MANUAL_COMPACTION_MIN_BYTES`.
 - A pass that did no work returns `skipped` (`consolidation_disabled`, `compaction_disabled`, `no_archived_history`, `memory_empty`, `within_size_limit`, `memory_too_small`, `empty_result`) so the dialog can say why nothing happened instead of looking inert.
@@ -420,6 +421,21 @@ Kanban keeps a durable memory per project so knowledge survives across tasks and
 - `project-memory-commit` commits the rewritten `memory.md` once per automatic pass. The commit is path-limited to that one file, so unrelated staged or unstaged work in the user's checkout is untouched, and it uses `--no-verify` because a background pass must never trigger project hooks (test suites, linters). It skips while git is mid operation, when `.kanban/` is gitignored, and when nothing changed; a failure is reported on the job response rather than failing the pass. Hand-edited memory stays a normal working-tree change.
 
 Key rule: `src/memory/*` never imports `@clinebot/*`. The LLM pass goes through the SDK boundary so provider settings and auth stay SDK-owned.
+
+### Global memory
+
+Project memory answers "what is true in this repository". **Global memory** answers "what is true on this machine" — where the projects are, what your shorthand for each one is, how they relate, and how this Kanban install works. It lives at `~/.cline/kanban/global-memory.md` and is never committed, because no repository owns the whole machine.
+
+Two halves, deliberately split:
+
+- **Identity is derived.** A project's id, folder name and path come from `~/.cline/kanban/workspaces/index.json` on every render, so a path stored nowhere cannot go stale. Only shorthands (`CBM`, `CBP`) are curated, in a `## Project shorthands` table — a shorthand cannot be derived from a folder name, so it is learned from the user.
+- **Knowledge is curated prose.** Everything outside that table is the block's notes: cross-project relations, this-machine facts, and the Kanban conventions that apply everywhere.
+
+`resolveSessionMemoryInjection` composes the two layers into one block (global first, then the repo's own memory) and is the only function either session path calls. The block is injected into the system prompt once per session start, so it costs nothing per turn and never becomes part of the transcript. It is bounded by `maxBytes` (default 8 KB, `global-memory.json`): the project table is measured first and may take at most 60 % of the budget, and the notes get — and lose — the rest.
+
+The background pass reads **project memories, not the archives**: they are already distilled, the project pass owns the archive, and a `{ mtime, bytes }` watermark per project keeps the pass incremental — a tick with nothing new is one `stat` per project and no model call. Neither the pass nor its compaction may delete a shorthand row; such a rewrite is refused. Promoting machine-local notes into a committed `.clinerules` is deliberately not part of that automation: the runtime only produces a proposal, and writing it is an explicit user action, because a committed rule changes how every agent behaves in a published repository.
+
+A shorthand is honoured only when the live index confirms it. A row naming an unregistered project is dropped and a shorthand claimed by two projects is dropped from both, because an ambiguous shorthand would silently point an agent at the wrong repository. A registered project whose directory is missing is marked `[missing]` rather than dropped, so an unmounted volume does not read as "no such project".
 
 ## Configuration and Persistence
 
@@ -432,6 +448,7 @@ Different state lives in different places on purpose.
 | per-project memory | `<repo>/.kanban/memory.md` + `.kanban/config.json` | memories are versioned with the project; config carries project overrides |
 | related repositories a project declares | `<repo>/.kanban/config.json` → `linkedProjects` | which repos belong together is a property of the project |
 | which of them a task may use | `~/.cline/kanban/task-linked-checkouts/<task>.json` | granting is per task, and only the user grants |
+| global memory | `~/.cline/kanban/global-memory.md` + `global-memory.json` | it describes this machine, so there is no repository to version it with |
 | raw memory history archive | local runtime home (`~/.cline/kanban/workspaces/<id>/archive`) | full messages must never enter git; only distilled memories do |
 | Cline provider settings, API keys, OAuth tokens | SDK-backed provider store | the SDK already owns auth and provider persistence |
 | Cline session history | SDK persisted session artifacts | this allows recovery without rebuilding another persistence layer |

@@ -6,6 +6,11 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type {
+	RuntimeArchiveCompactResponse,
+	RuntimeArchivePolicy,
+	RuntimeArchivePolicySaveRequest,
+	RuntimeArchivePruneResponse,
+	RuntimeArchiveWorkspaceStats,
 	RuntimeAutoContinueEvaluateRequest,
 	RuntimeAutoContinueEvaluateResponse,
 	RuntimeAutoContinueSettings,
@@ -42,6 +47,7 @@ import type {
 	RuntimeClineProviderModelsResponse,
 	RuntimeClineProviderSettingsSaveRequest,
 	RuntimeClineProviderSettingsSaveResponse,
+	RuntimeClineRulesAppendResponse,
 	RuntimeClineUpdateProviderRequest,
 	RuntimeClineUpdateProviderResponse,
 	RuntimeCommandRunRequest,
@@ -63,6 +69,12 @@ import type {
 	RuntimeGitSummaryResponse,
 	RuntimeGitSyncAction,
 	RuntimeGitSyncResponse,
+	RuntimeGlobalDistillResponse,
+	RuntimeGlobalMemoryJobResponse,
+	RuntimeGlobalMemoryResponse,
+	RuntimeGlobalMemorySaveRequest,
+	RuntimeGlobalMemorySettingsSaveRequest,
+	RuntimeGlobalShorthandSaveRequest,
 	RuntimeHookIngestRequest,
 	RuntimeHookIngestResponse,
 	RuntimeLinkedCheckoutPublishRequest,
@@ -120,6 +132,12 @@ import type {
 	RuntimeWorktreeEnsureResponse,
 } from "../core/api-contract";
 import {
+	runtimeArchiveCompactResponseSchema,
+	runtimeArchivePolicySaveRequestSchema,
+	runtimeArchivePolicySchema,
+	runtimeArchivePruneRequestSchema,
+	runtimeArchivePruneResponseSchema,
+	runtimeArchiveWorkspaceStatsSchema,
 	runtimeAutoContinueEvaluateRequestSchema,
 	runtimeAutoContinueEvaluateResponseSchema,
 	runtimeAutoContinueSettingsSaveRequestSchema,
@@ -156,6 +174,8 @@ import {
 	runtimeClineProviderModelsResponseSchema,
 	runtimeClineProviderSettingsSaveRequestSchema,
 	runtimeClineProviderSettingsSaveResponseSchema,
+	runtimeClineRulesAppendRequestSchema,
+	runtimeClineRulesAppendResponseSchema,
 	runtimeClineUpdateProviderRequestSchema,
 	runtimeClineUpdateProviderResponseSchema,
 	runtimeCommandRunRequestSchema,
@@ -177,6 +197,14 @@ import {
 	runtimeGitSummaryResponseSchema,
 	runtimeGitSyncActionSchema,
 	runtimeGitSyncResponseSchema,
+	runtimeGlobalDistillResponseSchema,
+	runtimeGlobalMemoryAppendRequestSchema,
+	runtimeGlobalMemoryJobResponseSchema,
+	runtimeGlobalMemoryResponseSchema,
+	runtimeGlobalMemorySaveRequestSchema,
+	runtimeGlobalMemorySettingsSaveRequestSchema,
+	runtimeGlobalShorthandRemoveRequestSchema,
+	runtimeGlobalShorthandSaveRequestSchema,
 	runtimeHookIngestRequestSchema,
 	runtimeHookIngestResponseSchema,
 	runtimeLinkedCheckoutPublishRequestSchema,
@@ -473,6 +501,30 @@ export interface RuntimeTrpcContext {
 		saveProjectMemoryPrompts: (input: RuntimeProjectMemoryPromptsSaveRequest) => Promise<RuntimeProjectMemoryPrompts>;
 		consolidateProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryJobResponse>;
 		compactProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryJobResponse>;
+		getGlobalMemory: () => Promise<RuntimeGlobalMemoryResponse>;
+		saveGlobalMemory: (input: RuntimeGlobalMemorySaveRequest) => Promise<RuntimeGlobalMemoryResponse>;
+		appendGlobalMemory: (text: string) => Promise<RuntimeGlobalMemoryResponse>;
+		saveGlobalMemorySettings: (input: RuntimeGlobalMemorySettingsSaveRequest) => Promise<RuntimeGlobalMemoryResponse>;
+		setGlobalShorthand: (input: RuntimeGlobalShorthandSaveRequest) => Promise<RuntimeGlobalMemoryResponse>;
+		removeGlobalShorthand: (shorthand: string) => Promise<RuntimeGlobalMemoryResponse>;
+		consolidateGlobalMemory: () => Promise<RuntimeGlobalMemoryJobResponse>;
+		compactGlobalMemory: () => Promise<RuntimeGlobalMemoryJobResponse>;
+		distillGlobalMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeGlobalDistillResponse>;
+		appendRulesToClineRules: (
+			scope: RuntimeTrpcWorkspaceScope,
+			rules: string,
+		) => Promise<RuntimeClineRulesAppendResponse>;
+		getArchiveStats: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeArchiveWorkspaceStats>;
+		getArchivePolicy: () => Promise<RuntimeArchivePolicy>;
+		saveArchivePolicy: (input: RuntimeArchivePolicySaveRequest) => Promise<RuntimeArchivePolicy>;
+		pruneArchive: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: { olderThanDays: number; apply: boolean },
+		) => Promise<RuntimeArchivePruneResponse>;
+		compactArchive: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: { olderThanDays: number; apply: boolean },
+		) => Promise<RuntimeArchiveCompactResponse>;
 	};
 }
 
@@ -930,6 +982,85 @@ export const runtimeAppRouter = t.router({
 		}),
 		compact: workspaceProcedure.output(runtimeProjectMemoryJobResponseSchema).mutation(async ({ ctx }) => {
 			return await ctx.memoryApi.compactProjectMemory(ctx.workspaceScope);
+		}),
+		// Global memory describes this machine, so like the memory prompts it is
+		// deliberately not workspace-scoped: every project edits the same file.
+		global: t.router({
+			get: t.procedure.output(runtimeGlobalMemoryResponseSchema).query(async ({ ctx }) => {
+				return await ctx.memoryApi.getGlobalMemory();
+			}),
+			save: t.procedure
+				.input(runtimeGlobalMemorySaveRequestSchema)
+				.output(runtimeGlobalMemoryResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.saveGlobalMemory(input);
+				}),
+			append: t.procedure
+				.input(runtimeGlobalMemoryAppendRequestSchema)
+				.output(runtimeGlobalMemoryResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.appendGlobalMemory(input.text);
+				}),
+			saveSettings: t.procedure
+				.input(runtimeGlobalMemorySettingsSaveRequestSchema)
+				.output(runtimeGlobalMemoryResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.saveGlobalMemorySettings(input);
+				}),
+			setShorthand: t.procedure
+				.input(runtimeGlobalShorthandSaveRequestSchema)
+				.output(runtimeGlobalMemoryResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.setGlobalShorthand(input);
+				}),
+			removeShorthand: t.procedure
+				.input(runtimeGlobalShorthandRemoveRequestSchema)
+				.output(runtimeGlobalMemoryResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.removeGlobalShorthand(input.shorthand);
+				}),
+			consolidate: t.procedure.output(runtimeGlobalMemoryJobResponseSchema).mutation(async ({ ctx }) => {
+				return await ctx.memoryApi.consolidateGlobalMemory();
+			}),
+			compact: t.procedure.output(runtimeGlobalMemoryJobResponseSchema).mutation(async ({ ctx }) => {
+				return await ctx.memoryApi.compactGlobalMemory();
+			}),
+			// A proposal only. Writing it into a committed file is a separate click.
+			distill: workspaceProcedure.output(runtimeGlobalDistillResponseSchema).mutation(async ({ ctx }) => {
+				return await ctx.memoryApi.distillGlobalMemory(ctx.workspaceScope);
+			}),
+			appendRules: workspaceProcedure
+				.input(runtimeClineRulesAppendRequestSchema)
+				.output(runtimeClineRulesAppendResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.appendRulesToClineRules(ctx.workspaceScope, input.rules);
+				}),
+		}),
+		archive: t.router({
+			stats: workspaceProcedure.output(runtimeArchiveWorkspaceStatsSchema).query(async ({ ctx }) => {
+				return await ctx.memoryApi.getArchiveStats(ctx.workspaceScope);
+			}),
+			getPolicy: t.procedure.output(runtimeArchivePolicySchema).query(async ({ ctx }) => {
+				return await ctx.memoryApi.getArchivePolicy();
+			}),
+			savePolicy: t.procedure
+				.input(runtimeArchivePolicySaveRequestSchema)
+				.output(runtimeArchivePolicySchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.saveArchivePolicy(input);
+				}),
+			prune: workspaceProcedure
+				.input(runtimeArchivePruneRequestSchema)
+				.output(runtimeArchivePruneResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.pruneArchive(ctx.workspaceScope, input);
+				}),
+			compact: workspaceProcedure
+				.input(runtimeArchivePruneRequestSchema)
+				.output(runtimeArchiveCompactResponseSchema)
+				.mutation(async ({ ctx, input }) => {
+					return await ctx.memoryApi.compactArchive(ctx.workspaceScope, input);
+				}),
 		}),
 	}),
 });

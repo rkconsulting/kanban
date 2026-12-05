@@ -12,7 +12,7 @@ import type {
 import { buildKanbanCommandParts } from "../core/kanban-command";
 import { quoteShellArg } from "../core/shell";
 import { lockedFileSystem } from "../fs/locked-file-system";
-import { resolveProjectMemoryInjection } from "../memory/project-memory-injection";
+import { resolveSessionMemoryInjection } from "../memory/session-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { getRuntimeHomePath } from "../state/workspace-state";
@@ -44,8 +44,12 @@ export interface AgentAdapterLaunchInput {
 	workspacePath?: string;
 	/** Home sidebar append-prompt; only set for synthetic home sessions. */
 	appendedSystemPrompt?: string;
-	/** Repo-local project memory block injected into every session. */
-	projectMemoryPrompt?: string;
+	/**
+	 * Memory block injected into every session: machine-wide global memory, then
+	 * the repo's own memory. Built by `resolveSessionMemoryInjection` so no
+	 * adapter can receive only one half of it.
+	 */
+	memoryPrompt?: string;
 }
 
 export type AgentOutputTransitionDetector = (
@@ -633,7 +637,7 @@ const claudeAdapter: AgentSessionAdapter = {
 		const env: Record<string, string | undefined> = {
 			FORCE_HYPERLINK: "1",
 		};
-		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.projectMemoryPrompt);
+		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.memoryPrompt);
 		if (input.autonomousModeEnabled) {
 			// Auto mode is gated behind this env var on Bedrock/Vertex/Foundry; the Anthropic API ignores it.
 			env.CLAUDE_CODE_ENABLE_AUTO_MODE = "1";
@@ -763,7 +767,7 @@ const codexAdapter: AgentSessionAdapter = {
 		const env: Record<string, string | undefined> = {};
 		const binary = input.binary;
 		let deferredStartupInput: string | undefined;
-		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.projectMemoryPrompt);
+		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.memoryPrompt);
 
 		if (!hasCodexConfigOverride(codexArgs, "check_for_update_on_startup")) {
 			codexArgs.push("-c", "check_for_update_on_startup=false");
@@ -890,7 +894,7 @@ const geminiAdapter: AgentSessionAdapter = {
 			env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = configPath;
 		}
 
-		const trimmed = withMemoryPrefix(input.projectMemoryPrompt, input.prompt).trim();
+		const trimmed = withMemoryPrefix(input.memoryPrompt, input.prompt).trim();
 		if (trimmed) {
 			args.push("-i", trimmed);
 			return {
@@ -1184,7 +1188,7 @@ const opencodeAdapter: AgentSessionAdapter = {
 			}
 		}
 
-		const trimmed = withMemoryPrefix(input.projectMemoryPrompt, input.prompt).trim();
+		const trimmed = withMemoryPrefix(input.memoryPrompt, input.prompt).trim();
 		if (trimmed) {
 			args.push("--prompt", trimmed);
 			return {
@@ -1262,7 +1266,7 @@ const droidAdapter: AgentSessionAdapter = {
 			}
 		}
 
-		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.projectMemoryPrompt);
+		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.memoryPrompt);
 		if (
 			appendedSystemPrompt &&
 			!hasCliOption(args, "--append-system-prompt") &&
@@ -1296,7 +1300,7 @@ const kiroAdapter: AgentSessionAdapter = {
 		}
 
 		const hooks = resolveHookContext(input);
-		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.projectMemoryPrompt);
+		const appendedSystemPrompt = combineSystemPrompts(input.appendedSystemPrompt, input.memoryPrompt);
 		if (hooks || appendedSystemPrompt) {
 			const configPath = getKiroAgentConfigPath();
 			const config: Record<string, unknown> = {
@@ -1432,7 +1436,7 @@ const clineAdapter: AgentSessionAdapter = {
 			);
 		}
 
-		const withPromptLaunch = withPrompt(args, withMemoryPrefix(input.projectMemoryPrompt, input.prompt), "append");
+		const withPromptLaunch = withPrompt(args, withMemoryPrefix(input.memoryPrompt, input.prompt), "append");
 		return {
 			...withPromptLaunch,
 			env: {
@@ -1459,11 +1463,11 @@ export async function prepareAgentLaunch(input: AgentAdapterLaunchInput): Promis
 		images: input.images,
 	});
 	const appendedSystemPrompt = resolveHomeAgentAppendSystemPrompt(input.taskId) ?? undefined;
-	const projectMemoryPrompt = (await resolveProjectMemoryInjection({ repoPath: input.workspacePath })) ?? undefined;
+	const memoryPrompt = (await resolveSessionMemoryInjection({ repoPath: input.workspacePath })) ?? undefined;
 	return await ADAPTERS[input.agentId].prepare({
 		...input,
 		prompt: preparedPrompt,
 		appendedSystemPrompt,
-		projectMemoryPrompt,
+		memoryPrompt,
 	});
 }

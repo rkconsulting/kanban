@@ -20,10 +20,16 @@ export interface ProjectMemoryOverrides {
 	maxBytes?: number;
 }
 
-/** Global prompt defaults stored in `~/.cline/kanban/memory-defaults.json`. */
+/**
+ * Global prompt defaults stored in `~/.cline/kanban/memory-defaults.json`. Both
+ * memory layers keep their prompts here: they are app-wide defaults, not
+ * per-project state, so a project can never pin a prompt.
+ */
 export interface ProjectMemoryPromptOverrides {
 	creationPrompt?: string;
 	compactionPrompt?: string;
+	globalCreationPrompt?: string;
+	globalCompactionPrompt?: string;
 }
 
 export const DEFAULT_PROJECT_MEMORY_MAX_BYTES = 16 * 1024;
@@ -120,6 +126,14 @@ export function normalizeProjectMemoryPromptOverrides(raw: unknown): ProjectMemo
 	const compactionPrompt = normalizePrompt(record.compactionPrompt);
 	if (compactionPrompt) {
 		overrides.compactionPrompt = compactionPrompt;
+	}
+	const globalCreationPrompt = normalizePrompt(record.globalCreationPrompt);
+	if (globalCreationPrompt) {
+		overrides.globalCreationPrompt = globalCreationPrompt;
+	}
+	const globalCompactionPrompt = normalizePrompt(record.globalCompactionPrompt);
+	if (globalCompactionPrompt) {
+		overrides.globalCompactionPrompt = globalCompactionPrompt;
 	}
 	return overrides;
 }

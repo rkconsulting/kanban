@@ -1,8 +1,20 @@
 // Local-only raw history archive. Discarded/trimmed chat messages and task
 // completions are appended here (JSONL) as input to memory consolidation.
 // This never lives inside the repository, so full messages never enter git.
-import { appendFile, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+//
+// The archive is append-only and permanent: a consumer records how far it read
+// (`project-memory-archive-state.ts`) instead of deleting what it consumed.
+// File layout and rotation live in `project-memory-archive-files.ts`.
+import { appendFile, mkdir, readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { stripTaskStatusMarkers } from "../auto-continue/task-status-marker";
+import { lockedFileSystem } from "../fs/locked-file-system";
+import {
+	getArchiveLockRequest,
+	listArchiveFileNames,
+	parseArchiveFileName,
+	sealActiveFileIfFull,
+} from "./project-memory-archive-files";
 import { getWorkspaceArchiveDir, getWorkspaceArchivePath } from "./project-memory-paths";
 
 export interface ProjectMemoryArchiveEntry {
@@ -13,48 +25,135 @@ export interface ProjectMemoryArchiveEntry {
 	meta?: Record<string, unknown>;
 }
 
-const MAX_ARCHIVE_BYTES_PER_TASK = 256 * 1024;
+/**
+ * When the active file reaches this size it is sealed into `<taskId>~<n>.jsonl`
+ * and never modified again. Rotation replaces truncation because a watermark of
+ * `{ file, entries }` is only sound while files are immutable once full.
+ */
+export const MAX_ACTIVE_ARCHIVE_BYTES = 4 * 1024 * 1024;
+
+/** How much of a task's archive a consumer has already read. */
+export interface ArchiveWatermark {
+	/** Archive file the watermark points into (sealed name or the active file). */
+	file: string;
+	/** Entries already consumed within that file. */
+	entries: number;
+}
+
+export interface ArchiveReadResult {
+	entries: ProjectMemoryArchiveEntry[];
+	/** Resume point after the last entry returned. */
+	next: ArchiveWatermark | null;
+	/** True when the byte budget stopped the read before the archive ended. */
+	hasMore: boolean;
+}
+
+export interface AppendArchiveOptions {
+	/** Rotation threshold; overridable so a test can seal without 4 MB. */
+	maxActiveBytes?: number;
+}
 
 export async function appendArchiveEntries(
 	workspaceId: string,
 	taskId: string,
 	entries: ProjectMemoryArchiveEntry[],
+	options: AppendArchiveOptions = {},
 ): Promise<void> {
 	if (entries.length === 0) {
 		return;
 	}
-	const dir = getWorkspaceArchiveDir(workspaceId);
-	await mkdir(dir, { recursive: true });
 	const path = getWorkspaceArchivePath(workspaceId, taskId);
 	const payload = `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
-	await appendFile(path, payload, "utf8");
-	await trimArchiveIfLarge(workspaceId, taskId);
+	// Task agents and the CLI can append to the same workspace archive, and the
+	// rotation decision has to see a settled directory.
+	await lockedFileSystem.withLock(getArchiveLockRequest(workspaceId), async () => {
+		await mkdir(getWorkspaceArchiveDir(workspaceId), { recursive: true });
+		await appendFile(path, payload, "utf8");
+		await sealActiveFileIfFull(workspaceId, taskId, options.maxActiveBytes ?? MAX_ACTIVE_ARCHIVE_BYTES);
+	});
 }
 
+/** Every entry of a task's archive, oldest file first. */
 export async function readArchiveEntries(workspaceId: string, taskId: string): Promise<ProjectMemoryArchiveEntry[]> {
+	const entries: ProjectMemoryArchiveEntry[] = [];
+	for (const fileName of await listArchiveFileNames(workspaceId, taskId)) {
+		entries.push(...(await readArchiveFileEntries(workspaceId, fileName)));
+	}
+	return entries;
+}
+
+/** One archive file's entries, for readers that work file-by-file (stats, prune, export). */
+export async function readArchiveFileEntries(
+	workspaceId: string,
+	fileName: string,
+): Promise<ProjectMemoryArchiveEntry[]> {
 	try {
-		const raw = await readFile(getWorkspaceArchivePath(workspaceId, taskId), "utf8");
-		return parseArchiveLines(raw);
+		return parseArchiveLines(await readFile(join(getWorkspaceArchiveDir(workspaceId), fileName), "utf8"));
 	} catch {
 		return [];
 	}
+}
+
+/**
+ * Read what a consumer has not read yet, bounded by a byte budget.
+ *
+ * The returned watermark is the resume point after the last entry handed back,
+ * so a pass that could not fit everything makes progress instead of repeating
+ * itself. A watermark that points into a file which no longer exists (an
+ * explicit prune) resets to the oldest surviving file; the consolidation prompt
+ * merges duplicates, so the worst case is one redundant model call.
+ */
+export async function readArchiveEntriesSince(
+	workspaceId: string,
+	taskId: string,
+	watermark: ArchiveWatermark | null,
+	maxBytes: number,
+): Promise<ArchiveReadResult> {
+	const files = await listArchiveFileNames(workspaceId, taskId);
+	if (files.length === 0) {
+		return { entries: [], next: null, hasMore: false };
+	}
+	const watermarkIndex = watermark ? files.indexOf(watermark.file) : -1;
+	const startIndex = watermarkIndex >= 0 ? watermarkIndex : 0;
+	const entries: ProjectMemoryArchiveEntry[] = [];
+	let used = 0;
+	let next: ArchiveWatermark | null = null;
+	for (let index = startIndex; index < files.length; index += 1) {
+		const file = files[index] as string;
+		const fileEntries = await readArchiveFileEntries(workspaceId, file);
+		// A watermark pointing past the end of a file is clamped, not fatal.
+		const requested = index === startIndex && watermarkIndex >= 0 ? Math.max(0, watermark?.entries ?? 0) : 0;
+		let consumed = Math.min(requested, fileEntries.length);
+		for (let entryIndex = consumed; entryIndex < fileEntries.length; entryIndex += 1) {
+			const entry = fileEntries[entryIndex] as ProjectMemoryArchiveEntry;
+			const byteLength = Buffer.byteLength(entry.content, "utf8") + 1;
+			if (used + byteLength > maxBytes) {
+				return { entries, next: { file, entries: consumed }, hasMore: true };
+			}
+			entries.push(entry);
+			used += byteLength;
+			consumed = entryIndex + 1;
+		}
+		next = { file, entries: consumed };
+	}
+	return { entries, next, hasMore: false };
 }
 
 export async function listArchiveTaskIds(workspaceId: string): Promise<string[]> {
+	let names: string[];
 	try {
-		const entries = await readdir(getWorkspaceArchiveDir(workspaceId));
-		return entries.filter((name) => name.endsWith(".jsonl")).map((name) => name.slice(0, -".jsonl".length));
+		names = await readdir(getWorkspaceArchiveDir(workspaceId));
 	} catch {
 		return [];
 	}
-}
-
-export async function clearArchive(workspaceId: string, taskId?: string): Promise<void> {
-	if (taskId) {
-		await rm(getWorkspaceArchivePath(workspaceId, taskId), { force: true });
-		return;
+	const taskIds = new Set<string>();
+	for (const name of names) {
+		const parsed = parseArchiveFileName(name);
+		if (parsed) {
+			taskIds.add(parsed.taskId);
+		}
 	}
-	await rm(getWorkspaceArchiveDir(workspaceId), { recursive: true, force: true });
+	return Array.from(taskIds).sort((left, right) => left.localeCompare(right));
 }
 
 export function renderArchiveHistory(entries: ProjectMemoryArchiveEntry[], maxBytes: number): string {
@@ -92,23 +191,6 @@ function parseArchiveLines(raw: string): ProjectMemoryArchiveEntry[] {
 		}
 	}
 	return entries;
-}
-
-async function trimArchiveIfLarge(workspaceId: string, taskId: string): Promise<void> {
-	const path = getWorkspaceArchivePath(workspaceId, taskId);
-	try {
-		const info = await stat(path);
-		if (info.size <= MAX_ARCHIVE_BYTES_PER_TASK) {
-			return;
-		}
-		const raw = await readFile(path, "utf8");
-		// Keep the most recent entries within the cap.
-		const entries = parseArchiveLines(raw).slice(-200);
-		await rm(path, { force: true });
-		await appendFile(path, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8");
-	} catch {
-		// Best effort.
-	}
 }
 
 /** Archive chat messages that are being discarded from the in-memory view. */

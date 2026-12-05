@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { SdkOneShotCompletionInput } from "../../../src/cline-sdk/sdk-provider-boundary";
 import { runtimeProjectMemoryJobResponseSchema } from "../../../src/core/api-contract";
-import { appendArchiveEntries } from "../../../src/memory/project-memory-archive";
+import { appendArchiveEntries, readArchiveEntries } from "../../../src/memory/project-memory-archive";
 import type { ProjectMemoryCommitResult } from "../../../src/memory/project-memory-commit";
 import {
 	compactProjectMemory,
@@ -97,6 +97,27 @@ describe("automatic memory passes commit the memory file", () => {
 		expect(runtimeProjectMemoryJobResponseSchema.parse(result)).toEqual(result);
 		expect(harness.committedPaths).toEqual([repoDir.path]);
 		expect(await loadProjectMemoryContent(repoDir.path)).toContain("tests run with vitest");
+	});
+
+	// The archive is the audit trail and a second consumer's input, so a pass
+	// records how far it read instead of deleting what it consumed.
+	it("keeps the archive it consumed and resumes from a watermark", async () => {
+		const workspaceId = nextWorkspaceId();
+		await appendArchiveEntries(workspaceId, "task-1", [
+			{ ts: 1, taskId: "task-1", role: "user", content: "Run the tests with vitest." },
+		]);
+		const harness = createHarness("# Memory\n\n- tests run with vitest\n");
+
+		const first = await consolidateProjectMemory(harness.deps, { workspaceId, repoRoot: repoDir.path });
+
+		expect(first.processed).toBe(1);
+		expect(await readArchiveEntries(workspaceId, "task-1")).toHaveLength(1);
+
+		const second = await consolidateProjectMemory(harness.deps, { workspaceId, repoRoot: repoDir.path });
+
+		expect(second).toEqual({ ok: true, processed: 0, skipped: "no_archived_history" });
+		// Nothing new to distil means no second model call.
+		expect(harness.completionPrompts).toHaveLength(1);
 	});
 
 	// A pass that did no work is still `ok`, so the reason travels with it —

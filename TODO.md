@@ -1,6 +1,120 @@
 # TODO
 
-Current track: none.
+Current track: **global memory** — phases 0 and 1 are done; the rest of the plan is below.
+
+## Shipped — the archive is permanent (phase 0)
+
+- [x] `project-memory-paths.ts` exports `getRuntimeHomePath` and `getWorkspaceArchiveStatePath`;
+      task ids are normalised to `[A-Za-z0-9._-]`, which is why `~` is free as the seal separator
+- [x] `project-memory-archive.ts`: the active file seals at 4 MB into `<taskId>~<n>.jsonl` instead
+      of truncating; files are listed in rotation order (sealed oldest-first, active last);
+      `readArchiveEntriesSince(watermark, budget)` returns a resume point; appends take a
+      workspace archive lock; `clearArchive` and the truncation path are gone
+- [x] `project-memory-archive-state.ts`: per-workspace consumption watermarks (`{ file, entries }`
+      per task), immutable update, tolerant of a hand-edited or missing file
+- [x] `project-memory-consolidation.ts`: consumes past the watermark and persists the new one after
+      a successful pass — a pass never deletes its input
+- [x] Tests: rotation and sealed ordering, watermark tail-reading inside a file and across files,
+      "the archive survives consolidation", reset when a pruned file is gone, state normalisation
+
+## Shipped — project identity + injection (phase 1)
+
+- [x] `memory-text.ts`: shared `applyTemplate` / `boundText` / `shortenHomePath` / `byteLength`
+      (`project-memory-prompt.ts` now imports them instead of keeping private copies)
+- [x] `global-memory-paths.ts`, `global-memory-settings.ts` (8 KB default, 1–512 KB clamp, 60 %
+      table reservation), `global-memory-store.ts` (atomic, locked writes)
+- [x] `global-memory-directory.ts`: parses the `## Project shorthands` table, resolves rows against
+      the live index, drops dangling rows and shorthands claimed twice, renders a `~`-shortened
+      table grouped under its shared parent with a counted overflow
+- [x] `global-memory-injection.ts`: the `# Global Memory` block — table measured first, notes given
+      the remainder, `[missing]` markers for a registered project whose directory is gone, and a
+      "this session is in …" line
+- [x] `session-memory-injection.ts` composes global → project; both seams (`cline-task-session-service`
+      and `prepareAgentLaunch`) use it, and the adapter field is `memoryPrompt`
+- [x] Tests: shorthand parse/validation, dangling + ambiguous shorthands, reference resolution,
+      table grouping/truncation, block budget, global-then-project composition
+
+## Shipped — agent-writable surface (phase 2)
+
+- [x] `global-memory-shorthands.ts`: pure markdown table edits (`upsertShorthandInMarkdown`,
+      `removeShorthandFromMarkdown`) — one row changes, every other byte survives
+- [x] `global-memory-store.ts`: `mutateGlobalMemoryContent` (locked read-modify-write),
+      `appendGlobalMemoryFact`, `upsertGlobalShorthand` (returns a conflict instead of silently
+      re-pointing a shorthand another project owns), `removeGlobalShorthand`
+- [x] `api-contract.ts`: global memory response/size/settings/save/append/shorthand schemas, with
+      `injectedBytes` on the response (the rendered block size is the number that matters)
+- [x] `memory-api.ts` + `app-router.ts`: `memory.global.{get,save,append,saveSettings,setShorthand,
+      removeShorthand}` as plain `t.procedure`s — machine-wide state has no workspace scope
+- [x] CLI split into `commands/memory-{shared,project,global}.ts`; new `kanban memory alias`,
+      `memory alias --remove`, `memory global show|set|append|clear`, `memory projects`
+- [x] File-plus-index only, so the global commands work anywhere without a running runtime
+- [x] The injected block now teaches the write commands, so "capture that now" needs no button
+- [x] Tests: markdown table edits (incl. empty file), conflict + `--force`, unknown project listing,
+      settings clamp, append, contract round-trip; CLI smoke-tested against a temp HOME
+- [x] Docs: `STRUCTURE.md` (write surface + invariants), `AGENTS.md`
+
+## Shipped — archive management (phase 3)
+
+- [x] `project-memory-archive-manage.ts`: `describeArchive{File,Task,Workspace}` stats,
+      `planArchivePrune` / `executeArchivePrune` (whole sealed files only, straddling files kept and
+      reported), `exportArchiveTask`
+- [x] `project-memory-archive-digest.ts`: LLM compaction — a contiguous old sealed range becomes ONE
+      digest entry at the range's **lowest** seal index, so read order stays correct
+- [x] `project-memory-archive-state.ts`: `removeArchiveWatermarks`, so a prune or digest resets the
+      consumers that pointed into the replaced files
+- [x] `project-memory-archive-policy.ts` + `-housekeeping.ts`: `archive-policy.json` (ships disabled),
+      and a runner that compacts first, then prunes
+- [x] CLI `kanban memory archive stats|list|export|prune|compact|housekeeping` — every destructive
+      action prints its plan first and needs `--yes`
+- [x] Tests: stats aggregation, prune candidates vs straddling vs active, watermark reset, export,
+      digest placement + `tooSmall`, policy clamping, dry run vs apply, digest-then-prune layering;
+      CLI smoked end-to-end against a temp HOME (stats → prune dry run → prune → export)
+- [x] Docs: `STRUCTURE.md` (Archive management + invariants), `AGENTS.md`
+
+## Shipped — memory settings UI (phase 4)
+
+- [x] `runtime/global-memory-query.ts` + `hooks/use-global-memory.ts`: document, toggles, budget,
+      shorthand teach/remove, consolidate/compact with skip-reason toasts, distill + append
+- [x] `runtime/global-memory-query.ts` + `hooks/use-archive.ts`: stats, policy, and preview-then-apply
+      for both destructive archive actions
+- [x] `components/shared/global-memory-section.tsx`, `-shorthand-editor.tsx`, `-distill-panel.tsx`,
+      `archive-section.tsx`, and a shared `setting-toggle-row.tsx` (replacing per-section copies)
+- [x] Settings -> Memory renders global memory, the archive block and the four prompts (project +
+      global creation/compaction), all in one section, no new nav id
+- [x] Size readout shows the **rendered** block next to the file size, because the rendered block is
+      what a session pays for
+- [x] Tests: `global-memory-section` (rendered-size readout, shorthand removal,
+      proposal-only append), prompt drafts/defaults for both layers; 627 web tests green
+
+## Shipped — global memory pass + team rules (phases 5–6)
+
+- [x] `global-memory-consolidation.ts`: reads project memories past an `{ mtime, bytes }` watermark,
+      one model call per pass, `shorthand_table_lost` guard, job state + every skip reason
+- [x] `global-memory-prompt.ts`: both prompts (editable in `memory-defaults.json`)
+- [x] `project-memory-scheduler.ts`: global pass each tick, archive housekeeping at most once per
+      `runIntervalHours` and only when the policy is enabled
+- [x] `memory.global.{consolidate,compact,distill,appendRules}` + `memory.archive.*` tRPC
+- [x] `global-memory-distill.ts`: proposal-only distillation, `.clinerules` file **and** directory
+      targets, appending is a separate explicit call
+- [x] Tests: consolidation incl. unchanged-inputs and shorthand guard, distill proposal + both
+      `.clinerules` shapes
+
+## Later phases (planned)
+
+- **Search** (next track): streaming scan over the archives, memory files, and a derived, rebuildable
+  SDK transcript index (`~/.cline/kanban/search-index/`). Measured basis: 5 325 SDK sessions /
+  5.2 GB raw, but ~2 % prose and ~14 % reasoning — index only text plus truncated tool heads, no
+  SQLite, no new dependency. Session `cwd` is `~/.cline/worktrees/<taskId>/<repo>`, so the 5-char task
+  id in the path attributes a session to its card.
+- Expose the archive digest prompt as an editable default (it is a constant today)
+- Migrate `project-memory-section.tsx` to the shared `SettingToggleRow`
+
+## Shipped — global memory design decisions worth keeping
+
+- [x] Layer A is derived only (id / folder name / path) — abbreviations are learned from the user,
+      never guessed from folder names
+- [x] Shorthands live in global memory as a parsed table, not in a second store
+- [x] Archives stay permanent; consumers use watermarks (a pass must never delete its input)
 
 ## Shipped — "Provider returned error" stops being the whole story
 

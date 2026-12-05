@@ -1,18 +1,49 @@
-// Domain state for the global memory prompts shown in Settings -> Memory.
-// The prompts are shared by every project, so this hook is not workspace-scoped
-// beyond picking which runtime answers the call.
+// Domain state for the memory prompts shown in Settings -> Memory.
+//
+// Both memory layers keep their prompts here: they are app-wide defaults, so this
+// hook is not workspace-scoped beyond picking which runtime answers the call.
 import { useCallback, useEffect, useState } from "react";
 import { fetchProjectMemoryPrompts, saveProjectMemoryPrompts } from "@/runtime/project-memory-query";
 import type { RuntimeProjectMemoryPrompts } from "@/runtime/types";
 import { useTrpcQuery } from "@/runtime/use-trpc-query";
 
-export type ProjectMemoryPromptField = "creationPrompt" | "compactionPrompt";
+export type ProjectMemoryPromptField =
+	| "creationPrompt"
+	| "compactionPrompt"
+	| "globalCreationPrompt"
+	| "globalCompactionPrompt";
+
+const PROMPT_FIELDS: readonly ProjectMemoryPromptField[] = [
+	"creationPrompt",
+	"compactionPrompt",
+	"globalCreationPrompt",
+	"globalCompactionPrompt",
+];
+
+export type PromptDrafts = Record<ProjectMemoryPromptField, string>;
+
+function toDrafts(prompts: RuntimeProjectMemoryPrompts): PromptDrafts {
+	return {
+		creationPrompt: prompts.creationPrompt,
+		compactionPrompt: prompts.compactionPrompt,
+		globalCreationPrompt: prompts.globalCreationPrompt,
+		globalCompactionPrompt: prompts.globalCompactionPrompt,
+	};
+}
+
+export function promptDefaults(prompts: RuntimeProjectMemoryPrompts): PromptDrafts {
+	return {
+		creationPrompt: prompts.creationPromptDefault,
+		compactionPrompt: prompts.compactionPromptDefault,
+		globalCreationPrompt: prompts.globalCreationPromptDefault,
+		globalCompactionPrompt: prompts.globalCompactionPromptDefault,
+	};
+}
 
 export interface UseProjectMemoryPromptsResult {
 	prompts: RuntimeProjectMemoryPrompts | null;
-	draftCreationPrompt: string;
-	draftCompactionPrompt: string;
-	defaults: { creationPrompt: string; compactionPrompt: string };
+	drafts: PromptDrafts;
+	defaults: PromptDrafts;
 	hasUnsavedChanges: boolean;
 	isLoading: boolean;
 	isSaving: boolean;
@@ -22,40 +53,36 @@ export interface UseProjectMemoryPromptsResult {
 	save: () => Promise<boolean>;
 }
 
+const EMPTY_DRAFTS: PromptDrafts = {
+	creationPrompt: "",
+	compactionPrompt: "",
+	globalCreationPrompt: "",
+	globalCompactionPrompt: "",
+};
+
 export function useProjectMemoryPrompts(workspaceId: string | null, enabled: boolean): UseProjectMemoryPromptsResult {
 	const queryFn = useCallback(async () => await fetchProjectMemoryPrompts(workspaceId), [workspaceId]);
 	const query = useTrpcQuery<RuntimeProjectMemoryPrompts>({ enabled, queryFn });
-	const [draftCreationPrompt, setDraftCreationPrompt] = useState("");
-	const [draftCompactionPrompt, setDraftCompactionPrompt] = useState("");
+	const [drafts, setDrafts] = useState<PromptDrafts>(EMPTY_DRAFTS);
 	const [isSaving, setIsSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-
-	const creationPrompt = query.data?.creationPrompt ?? null;
-	const compactionPrompt = query.data?.compactionPrompt ?? null;
+	const data = query.data;
 
 	useEffect(() => {
-		if (creationPrompt === null || compactionPrompt === null) {
-			return;
+		if (data) {
+			setDrafts(toDrafts(data));
 		}
-		setDraftCreationPrompt(creationPrompt);
-		setDraftCompactionPrompt(compactionPrompt);
-	}, [creationPrompt, compactionPrompt]);
+	}, [data]);
 
-	const creationPromptDefault = query.data?.creationPromptDefault ?? "";
-	const compactionPromptDefault = query.data?.compactionPromptDefault ?? "";
-	const defaults = { creationPrompt: creationPromptDefault, compactionPrompt: compactionPromptDefault };
+	const defaults = data ? promptDefaults(data) : EMPTY_DRAFTS;
 	const setDraftPrompt = useCallback((field: ProjectMemoryPromptField, value: string) => {
-		if (field === "creationPrompt") {
-			setDraftCreationPrompt(value);
-			return;
-		}
-		setDraftCompactionPrompt(value);
+		setDrafts((current) => ({ ...current, [field]: value }));
 	}, []);
 	const resetPromptToDefault = useCallback(
 		(field: ProjectMemoryPromptField) => {
-			setDraftPrompt(field, field === "creationPrompt" ? creationPromptDefault : compactionPromptDefault);
+			setDrafts((current) => ({ ...current, [field]: defaults[field] }));
 		},
-		[compactionPromptDefault, creationPromptDefault, setDraftPrompt],
+		[defaults],
 	);
 
 	const setData = query.setData;
@@ -63,39 +90,35 @@ export function useProjectMemoryPrompts(workspaceId: string | null, enabled: boo
 		setIsSaving(true);
 		setError(null);
 		try {
-			const next = await saveProjectMemoryPrompts(workspaceId, {
-				creationPrompt: draftCreationPrompt,
-				compactionPrompt: draftCompactionPrompt,
-			});
-			setData(next);
+			setData(
+				await saveProjectMemoryPrompts(workspaceId, {
+					creationPrompt: drafts.creationPrompt,
+					compactionPrompt: drafts.compactionPrompt,
+					globalCreationPrompt: drafts.globalCreationPrompt,
+					globalCompactionPrompt: drafts.globalCompactionPrompt,
+				}),
+			);
 			return true;
 		} catch (saveError) {
-			setError(toMessage(saveError));
+			setError(saveError instanceof Error ? saveError.message : String(saveError));
 			return false;
 		} finally {
 			setIsSaving(false);
 		}
-	}, [draftCompactionPrompt, draftCreationPrompt, setData, workspaceId]);
+	}, [drafts, setData, workspaceId]);
 
-	const hasUnsavedChanges =
-		query.data !== null &&
-		(draftCreationPrompt !== (creationPrompt ?? "") || draftCompactionPrompt !== (compactionPrompt ?? ""));
+	const hasUnsavedChanges = data !== null && PROMPT_FIELDS.some((field) => drafts[field] !== data[field]);
 
 	return {
-		prompts: query.data,
-		draftCreationPrompt,
-		draftCompactionPrompt,
+		prompts: data,
+		drafts,
 		defaults,
 		hasUnsavedChanges,
-		isLoading: query.isLoading && query.data === null,
+		isLoading: query.isLoading && data === null,
 		isSaving,
 		error,
 		setDraftPrompt,
 		resetPromptToDefault,
 		save,
 	};
-}
-
-function toMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }

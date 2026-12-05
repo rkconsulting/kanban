@@ -38,9 +38,11 @@ import {
 } from "@/agent-actions/task-knowledge-prompts";
 import { BranchSyncSettingsSection } from "@/components/branch-sync-settings-section";
 import { AccountOrganizationSection } from "@/components/shared/account-organization-section";
+import { ArchiveSection } from "@/components/shared/archive-section";
 import { AutoContinueSection } from "@/components/shared/auto-continue-section";
 import { ClineSetupSection } from "@/components/shared/cline-setup-section";
 import { ContextManagementSection } from "@/components/shared/context-management-section";
+import { GlobalMemorySection } from "@/components/shared/global-memory-section";
 import { MemoryPromptsSection } from "@/components/shared/memory-prompts-section";
 import {
 	getRuntimeShortcutIconComponent,
@@ -1225,6 +1227,12 @@ export function RuntimeSettingsDialog({
 
 					{/* ---- Memory ---- */}
 					<SettingsSectionHeader id="memory" title="Memory" icon={<Brain size={16} />} />
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<GlobalMemorySection workspaceId={workspaceId} enabled={open} />
+					</div>
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<ArchiveSection workspaceId={workspaceId} enabled={open} />
+					</div>
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<MemoryPromptsSection workspaceId={workspaceId} enabled={open} />
 					</div>
