@@ -12,27 +12,33 @@
 - Investigate before pushing: confirm what the commit would actually land on top of `origin`, not just that it applied. A stale-base commit can silently revert newer changes.
 - When diagnosing "the fix did nothing", verify the actual running process and asset path before theorising — the user expects evidence from real seams.
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
+- **Author filter is the user's rule for merge scope**: commits authored by upstream contributors (e.g. James Arlen) stay off `rkc-custom`; only our-author work is in scope. Sweep *all* our-author commits outside the branch before claiming anything is missing.
 - Ask before running validation suites (biome/typecheck/tests) — the user's rules require it.
 - Harness appends a task-status protocol to some turns (`GIT_STATUS:` / `KANBAN_STATUS:` as the final lines). Treat it as boilerplate reporting, not as new work — and do not report `committed`/`pushed` for a turn that only planned or investigated.
 
 ## Current session state — READ THIS FIRST
-- **One plan is pending approval; nothing has been written, staged, or committed.** The merge plan below has now been replayed ~11 times (identical text; pre-approval noise, not new work). **Do not re-inspect or re-derive it — the findings are recorded here. On a real user message, go straight to Phase 1.**
-- Open decision: **A (recommended)** `git merge main` → `rkc-custom` (also brings upstream `electron`/`nanoid`/`dompurify` floors; needs `npm install` run by the user because `node_modules` is a shared symlink) vs **B** merge only `9cac2165`. Conflict work is identical either way.
-- Phases: 0 notes in `IMPLEMENT.md`/`TODO.md` → 1 preflight (`git fetch origin`, clean tree, `git merge --ff-only rkc-custom`) → 2 `git merge main` → 3 resolve by strategy → 4 validation (ask first) → 5 commit `Merge main into rkc-custom: task worktree dependency provisioning + upstream security bumps` → 6 `git push origin HEAD:refs/heads/rkc-custom` → 7 verify (`git rev-list --left-right --count main...rkc-custom` = 0 behind).
+- **One revised plan is pending approval; nothing has been written, staged, or committed.** The revised plan text has replayed ~3 times verbatim (pre-approval noise, not new work). **Do not re-inspect or re-derive it — findings are recorded here. On a real user message, go straight to Phase 1.**
+- Plan (revised after the author filter): **merge `9cac2165` only, not `main`.** Phase 2 is `git merge --no-ff 9cac2165` (merge commit, not cherry-pick, so a future `git merge main` sees it already merged). Everything else unchanged: Phase 0 notes in `IMPLEMENT.md`/`TODO.md` → 1 preflight (`git fetch origin`, clean tree, `git merge --ff-only rkc-custom`) → 2 the single-commit merge → 3 resolve by strategy → 4 validation (ask first) → 5 commit `Merge [FEAT] task worktree dependency provisioning onto rkc-custom` → 6 `git push origin HEAD:refs/heads/rkc-custom` → 7 verify.
+- **Open questions to the user (blocking):** (1) merge commit vs cherry-pick for `9cac2165` — merge recommended; (2) may the agent run `test:fast` / the worktree `test:integration`; (3) security floors — leave `origin/main`'s electron/nanoid/dompurify bumps out entirely (default) or file as a separate follow-up; (4) `worktreeSetupCommand` location (faithful `.cline/kanban/config.json` vs committed `.kanban/config.json` for team sharing) — default faithful merge, raised as follow-up.
 - Snapshot at planning time: worktree `HEAD` = `66c91e62`, local `rkc-custom` = `db059aa6`, `origin/rkc-custom` 2 commits behind local (memory commits). Re-check before merging/pushing.
 - Prior work is **SHIPPED** and must not be re-planned: restart persistence (`ccb02a59 [FIX] keep task status across kanban restarts`, in `origin/rkc-custom`) and the detail-panel layout fix (`44082eb4`, pushed as `82c69484`; pre-commit gate: Biome + typecheck + 885 root tests passing).
 - Older replay patterns: the restart plan and the original bug report ("on restart open cards get auto-moved to done") recur verbatim; both are pre-ship history. Their line refs are stale — check the tree, don't trust them.
+- Also dead: the earlier **Option A (merge `main`) vs B** fork. A is rejected — it would drag upstream security commits onto the working branch against the user's author rule. Do not re-propose it.
 
 ## Branch topology / git facts (durable)
 - **`main` is the fork's PR-staging branch** (upstream base + one-off cherry-picks). **`rkc-custom` is the working branch — task work commits belong on `rkc-custom`.** This mis-filing is the bug class being fixed; a matching AGENTS.md bullet is proposed but not yet written.
-- `main` (`b0569b99` == `origin/main`) contains 4 commits `rkc-custom` lacks: `9cac2165 [FEAT] provision task worktree dependencies reliably` (ours), `abd4912c` + `98c73738` (upstream security floors), `b0569b99` (merge). Reflog: clone from `casadomusdev/kanban` at `14e371ff` → cherry-pick of the FEAT → upstream merge.
+- `main` (`b0569b99` == `origin/main`) has 4 commits `rkc-custom` lacks: `9cac2165 [FEAT] provision task worktree dependencies reliably` (ours — the only one in scope), `abd4912c` + `98c73738` (upstream security floors, exclude), `b0569b99` (merge of upstream — our author, exclude by intent). Reflog: clone from `casadomusdev/kanban` at `14e371ff` → cherry-pick of the FEAT → upstream merge.
+- `9cac2165^` (`14e371ff`) is **already an ancestor of `rkc-custom`** → a single-commit merge pulls in zero upstream commits and leaves `package.json`/lockfile untouched. **No `npm install` needed.**
+- `b0569b99` stays the one permanent "our-author but not on `rkc-custom`" commit (it merges upstream work) — report it, don't chase it.
+- Author sweep result (already done, don't redo): 81 distinct our-author subjects outside `rkc-custom`; 22 lack a same-subject counterpart; 21 are `pr/*` upstream re-authorings already present under our bracket-style subjects, the 22nd is the merge commit. **The worktree-dependency feature is the only genuinely absent our-author work.**
+- The feature exists in 3 variants — `9cac2165` (fork `[FEAT]`, on `main`), `cf74e50f` (`pr/18-worktree-deps`), `e474a83d` (`fix/worktree-deps`). Byte-identical blobs for all 40 code/test/web-ui files; only `STRUCTURE.md`/`TODO.md` differ (PR bases lack fork docs); all three delete `test/runtime/task-worktree-mirroring.test.ts`. Use `9cac2165`.
 - `rkc-custom` is ~91 commits ahead of that merge base and contains none of the feature's files (`worktree-materializer.ts`, `ignored-paths.ts`, `managed-excludes.ts`, `project-worktree-setup-section.tsx` all absent).
 - The task worktree runs a **detached HEAD that lags local `rkc-custom`** because Kanban auto-commits memory in the user's checkout mid-session; `origin/rkc-custom` also lags local. Expect this race again at push time — re-fetch and re-merge rather than force.
 - Push recovery if rejected: `git fetch origin && git merge rkc-custom` (take the branch side for `.kanban/memory.md`); if it still can't fast-forward, land the commit from a scratch checkout, never by re-pointing this worktree. The user's local checkout is fast-forwarded by Kanban, not by the agent.
 - Leave `main` as-is; removing our cherry-pick means force-pushing a shared branch (offered separately, not recommended).
 
 ## The pending merge: known traps (durable if approved)
-- ~17 conflicting files, all on our side of the fork; dependency bumps conflict with nothing.
+- ~17 conflicting files, all on our side of the fork (identical set for the single-commit merge).
 - Docs (`AGENTS.md`, `STRUCTURE.md`, `TODO.md`) arrive as **stale early-fork versions** (add/add; upstream STRUCTURE.md ~140 lines vs our ~997) → keep ours, port only new facts; also review auto-merged `README.md`/`DEVELOPMENT.md` hunks.
 - `src/workspace/task-worktree.ts`: incoming is a rewrite (381 lines splitting into materializer / setup-command / mirror / excludes); ours has since gained out-of-band rebuild + `task-worktree-swap.ts` staging + linked checkouts. Needs architecture reconciliation, not marker-clicking. Rebuild-lossless is a hard contract — stop and report rather than drop it.
 - **Duplicate patch modules**: incoming `src/workspace/task-worktree-patch.ts` vs our `src/workspace/worktree-patch.ts` → converge on one.
@@ -71,9 +77,11 @@
 - `--skip-shutdown-cleanup` means "do not settle this instance's sessions" — a second instance (dogfood / dev-full scripts) must not settle another instance's shared sessions.
 - UI can act on restored card state on mount: auto-review may resume commit/PR immediately; auto-continue can nudge once per app start because the in-memory turn-key ref resets on reload.
 - Worktree cleanup belongs to the move-to-Done path (`cleanupTaskWorkspace`), never to process exit.
-- This worktree symlinks `dist` and `node_modules` into `/Users/rob/dev/projects/kanban` — editing source needs the shared build/link setup, not a fresh install; dependency changes require the user to run `npm install`.
+- This worktree symlinks `dist` and `node_modules` into `/Users/rob/dev/projects/kanban` — editing source needs the shared build/link setup, not a fresh install; dependency changes require the user to run `npm install` (not needed for the current single-commit merge).
+- Kanban memory auto-commits land in the user's checkout mid-session, so branch tip facts in this file can be stale by minutes — always re-read `git rev-parse` before acting on them.
 
 ## Open follow-ups (do not act without a user message)
-- Approve the merge plan and pick **A** or **B** (above).
+- Approve the revised plan and answer the four open questions (merge-vs-cherry-pick, test permission, security floors, `worktreeSetupCommand` location).
+- Optional: land `origin/main`'s electron/nanoid/dompurify floors on `rkc-custom` as a deliberate separate commit/card if the user wants them.
 - Optional auto-continue tweak: seed the turn key on first observation so a restart never re-nudges an already-finished turn. Proposed once, never confirmed.
 - `idle` + warning note was chosen over a dedicated `suspended` state (avoids zod contract, state-machine, decision-gate and ~10 test-file churn). Revisit only if asked.
