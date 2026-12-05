@@ -1,5 +1,6 @@
 // Renders the memory block injected into agent sessions and builds the prompts
 // used by the consolidation and compaction LLM passes.
+import { applyTemplate, boundText } from "./memory-text";
 import type { ProjectMemorySettings } from "./project-memory-settings";
 
 const DEFAULT_KANBAN_COMMAND = "kanban";
@@ -54,25 +55,4 @@ export function resolveProjectMemoryPromptSettings(settings: ProjectMemorySettin
 		creationPrompt: settings.creationPrompt,
 		compactionPrompt: settings.compactionPrompt,
 	};
-}
-
-function applyTemplate(template: string, values: Record<string, string>): string {
-	let result = template;
-	for (const [token, value] of Object.entries(values)) {
-		result = result.replaceAll(`{{${token}}}`, value);
-	}
-	return result;
-}
-
-function boundText(text: string, maxBytes: number | undefined): string {
-	if (typeof maxBytes !== "number" || !Number.isFinite(maxBytes) || maxBytes <= 0) {
-		return text;
-	}
-	const buffer = Buffer.from(text, "utf8");
-	if (buffer.byteLength <= maxBytes) {
-		return text;
-	}
-	const suffix = "\n\n[memory truncated]";
-	const limit = Math.max(0, maxBytes - Buffer.byteLength(suffix, "utf8"));
-	return `${buffer.subarray(0, limit).toString("utf8")}${suffix}`;
 }

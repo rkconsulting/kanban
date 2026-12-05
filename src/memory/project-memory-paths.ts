@@ -20,7 +20,8 @@ export function getProjectMemoryConfigPath(repoRoot: string): string {
 	return join(getProjectMemoryDir(repoRoot), PROJECT_MEMORY_CONFIG_FILENAME);
 }
 
-function getRuntimeHomePath(): string {
+/** Runtime home (`~/.cline/kanban`) shared by every memory store. */
+export function getRuntimeHomePath(): string {
 	return join(homedir(), ".cline", "kanban");
 }
 
@@ -38,6 +39,27 @@ export function getWorkspaceArchiveDir(workspaceId: string): string {
 }
 
 export function getWorkspaceArchivePath(workspaceId: string, taskId: string): string {
-	const safeTaskId = taskId.replace(/[^A-Za-z0-9._-]+/g, "_");
+	const safeTaskId = normalizeArchiveTaskId(taskId);
 	return join(getWorkspaceArchiveDir(workspaceId), `${safeTaskId}.jsonl`);
+}
+
+/**
+ * Consumption watermarks live beside the archive directory, not inside it: the
+ * archive dir stays a plain list of JSONL files so listing tasks is a readdir.
+ */
+export function getWorkspaceArchiveStatePath(workspaceId: string): string {
+	return join(getRuntimeHomePath(), "workspaces", workspaceId, "archive-state.json");
+}
+
+/** Task ids are file-name safe, and `~` is reserved for the rotation suffix. */
+export function normalizeArchiveTaskId(taskId: string): string {
+	return taskId.replace(/[^A-Za-z0-9._-]+/g, "_");
+}
+
+/**
+ * Housekeeping policy for the raw archive. Machine-local like global memory: it
+ * describes how much history *this* install keeps.
+ */
+export function getArchivePolicyPath(): string {
+	return join(getRuntimeHomePath(), "archive-policy.json");
 }

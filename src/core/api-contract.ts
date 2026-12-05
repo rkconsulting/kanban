@@ -1701,18 +1701,24 @@ export const runtimeProjectMemorySettingsSaveRequestSchema = z.object({
 });
 export type RuntimeProjectMemorySettingsSaveRequest = z.infer<typeof runtimeProjectMemorySettingsSaveRequestSchema>;
 
-/** Global memory prompts (Settings -> Memory) plus their built-in defaults. */
+/** Memory prompts (Settings -> Memory) plus their built-in defaults, both layers. */
 export const runtimeProjectMemoryPromptsSchema = z.object({
 	creationPrompt: z.string(),
 	compactionPrompt: z.string(),
 	creationPromptDefault: z.string(),
 	compactionPromptDefault: z.string(),
+	globalCreationPrompt: z.string(),
+	globalCompactionPrompt: z.string(),
+	globalCreationPromptDefault: z.string(),
+	globalCompactionPromptDefault: z.string(),
 });
 export type RuntimeProjectMemoryPrompts = z.infer<typeof runtimeProjectMemoryPromptsSchema>;
 
 export const runtimeProjectMemoryPromptsSaveRequestSchema = z.object({
 	creationPrompt: z.string().optional(),
 	compactionPrompt: z.string().optional(),
+	globalCreationPrompt: z.string().optional(),
+	globalCompactionPrompt: z.string().optional(),
 });
 export type RuntimeProjectMemoryPromptsSaveRequest = z.infer<typeof runtimeProjectMemoryPromptsSaveRequestSchema>;
 
@@ -1754,6 +1760,239 @@ export const runtimeProjectMemoryJobResponseSchema = z.object({
 	commit: runtimeProjectMemoryCommitSchema.optional(),
 });
 export type RuntimeProjectMemoryJobResponse = z.infer<typeof runtimeProjectMemoryJobResponseSchema>;
+
+/**
+ * Machine-wide global memory: project identity (derived from the live index) plus
+ * curated shorthands and notes. Deliberately not workspace-scoped — it describes
+ * this machine, so every project sees the same file.
+ */
+export const runtimeGlobalProjectEntrySchema = z.object({
+	workspaceId: z.string(),
+	name: z.string(),
+	path: z.string(),
+	displayPath: z.string(),
+	shorthands: z.array(z.string()),
+	/** Registered but not on disk right now (an unmounted volume, a moved repo). */
+	missing: z.boolean(),
+});
+export type RuntimeGlobalProjectEntry = z.infer<typeof runtimeGlobalProjectEntrySchema>;
+
+export const runtimeGlobalMemorySettingsSchema = z.object({
+	enabled: z.boolean(),
+	maxBytes: z.number().int().positive(),
+	consolidationEnabled: z.boolean(),
+	compactionEnabled: z.boolean(),
+});
+
+/** Why a global memory pass did no work, so the dialog can explain the click. */
+export const runtimeGlobalMemoryJobSkipReasonSchema = z.enum([
+	"consolidation_disabled",
+	"compaction_disabled",
+	"no_project_memory",
+	"unchanged_inputs",
+	"memory_empty",
+	"within_size_limit",
+	"memory_too_small",
+	"empty_result",
+	"shorthand_table_lost",
+]);
+export type RuntimeGlobalMemoryJobSkipReason = z.infer<typeof runtimeGlobalMemoryJobSkipReasonSchema>;
+
+export const runtimeGlobalMemoryJobStateSchema = z.object({
+	running: z.boolean(),
+	lastError: z.string().nullable(),
+	lastRunAt: z.number().nullable(),
+	lastSkipReason: z.string().nullable(),
+});
+export type RuntimeGlobalMemoryJobState = z.infer<typeof runtimeGlobalMemoryJobStateSchema>;
+
+export const runtimeGlobalMemoryJobResponseSchema = z.object({
+	ok: z.boolean(),
+	processed: z.number().int().nonnegative(),
+	skipped: runtimeGlobalMemoryJobSkipReasonSchema.optional(),
+	error: z.string().optional(),
+});
+export type RuntimeGlobalMemoryJobResponse = z.infer<typeof runtimeGlobalMemoryJobResponseSchema>;
+
+/** A proposal only: writing a rule into a committed file stays a user action. */
+export const runtimeGlobalDistillResponseSchema = z.object({
+	ok: z.boolean(),
+	proposal: z.string(),
+	skipped: z.enum(["memory_empty", "empty_result"]).optional(),
+	error: z.string().optional(),
+});
+export type RuntimeGlobalDistillResponse = z.infer<typeof runtimeGlobalDistillResponseSchema>;
+
+export const runtimeClineRulesAppendRequestSchema = z.object({
+	rules: z.string().min(1),
+});
+export type RuntimeClineRulesAppendRequest = z.infer<typeof runtimeClineRulesAppendRequestSchema>;
+
+export const runtimeClineRulesAppendResponseSchema = z.object({
+	ok: z.boolean(),
+	path: z.string(),
+	bytes: z.number().int().nonnegative(),
+});
+export type RuntimeClineRulesAppendResponse = z.infer<typeof runtimeClineRulesAppendResponseSchema>;
+
+export const runtimeArchiveTaskStatsSchema = z.object({
+	taskId: z.string(),
+	files: z.number().int().nonnegative(),
+	entries: z.number().int().nonnegative(),
+	bytes: z.number().int().nonnegative(),
+	oldestTs: z.number().nullable(),
+	newestTs: z.number().nullable(),
+});
+export type RuntimeArchiveTaskStats = z.infer<typeof runtimeArchiveTaskStatsSchema>;
+
+export const runtimeArchiveWorkspaceStatsSchema = z.object({
+	workspaceId: z.string(),
+	files: z.number().int().nonnegative(),
+	entries: z.number().int().nonnegative(),
+	bytes: z.number().int().nonnegative(),
+	oldestTs: z.number().nullable(),
+	newestTs: z.number().nullable(),
+	tasks: z.array(runtimeArchiveTaskStatsSchema),
+});
+export type RuntimeArchiveWorkspaceStats = z.infer<typeof runtimeArchiveWorkspaceStatsSchema>;
+
+export const runtimeArchivePolicySchema = z.object({
+	enabled: z.boolean(),
+	runIntervalHours: z.number().int().positive(),
+	compactOlderThanDays: z.number().int().nonnegative(),
+	pruneOlderThanDays: z.number().int().nonnegative(),
+});
+export type RuntimeArchivePolicy = z.infer<typeof runtimeArchivePolicySchema>;
+
+export const runtimeArchivePolicySaveRequestSchema = runtimeArchivePolicySchema.partial();
+export type RuntimeArchivePolicySaveRequest = z.infer<typeof runtimeArchivePolicySaveRequestSchema>;
+
+/** `apply: false` is the dry run every destructive archive action defaults to. */
+export const runtimeArchivePruneRequestSchema = z.object({
+	olderThanDays: z.number().int().positive(),
+	apply: z.boolean(),
+});
+export type RuntimeArchivePruneRequest = z.infer<typeof runtimeArchivePruneRequestSchema>;
+
+export const runtimeArchivePruneCandidateSchema = z.object({
+	fileName: z.string(),
+	taskId: z.string(),
+	entries: z.number().int().nonnegative(),
+	bytes: z.number().int().nonnegative(),
+	newestTs: z.number(),
+});
+export type RuntimeArchivePruneCandidate = z.infer<typeof runtimeArchivePruneCandidateSchema>;
+
+export const runtimeArchivePrunePlanSchema = z.object({
+	cutoffTs: z.number(),
+	candidates: z.array(runtimeArchivePruneCandidateSchema),
+	straddling: z.array(z.object({ fileName: z.string(), taskId: z.string(), newestTs: z.number() })),
+	deletedEntries: z.number().int().nonnegative(),
+	deletedBytes: z.number().int().nonnegative(),
+});
+export type RuntimeArchivePrunePlan = z.infer<typeof runtimeArchivePrunePlanSchema>;
+
+export const runtimeArchivePruneResponseSchema = z.object({
+	ok: z.boolean(),
+	dryRun: z.boolean(),
+	plan: runtimeArchivePrunePlanSchema,
+	result: z
+		.object({
+			deletedFiles: z.number().int().nonnegative(),
+			deletedEntries: z.number().int().nonnegative(),
+			deletedBytes: z.number().int().nonnegative(),
+			resetWatermarks: z.array(z.string()),
+		})
+		.optional(),
+});
+export type RuntimeArchivePruneResponse = z.infer<typeof runtimeArchivePruneResponseSchema>;
+
+export const runtimeArchiveCompactResponseSchema = z.object({
+	ok: z.boolean(),
+	dryRun: z.boolean(),
+	plan: z.object({
+		cutoffTs: z.number(),
+		tooSmall: z.array(z.string()),
+		tasks: z.array(
+			z.object({
+				taskId: z.string(),
+				files: z.number().int().nonnegative(),
+				entries: z.number().int().nonnegative(),
+				bytes: z.number().int().nonnegative(),
+				oldestTs: z.number(),
+				newestTs: z.number(),
+			}),
+		),
+	}),
+	result: z
+		.object({
+			ok: z.boolean(),
+			tasks: z.array(
+				z.object({
+					taskId: z.string(),
+					files: z.number().int().nonnegative(),
+					entries: z.number().int().nonnegative(),
+					digestBytes: z.number().int().nonnegative(),
+				}),
+			),
+			error: z.string().optional(),
+		})
+		.optional(),
+});
+export type RuntimeArchiveCompactResponse = z.infer<typeof runtimeArchiveCompactResponseSchema>;
+export type RuntimeGlobalMemorySettings = z.infer<typeof runtimeGlobalMemorySettingsSchema>;
+
+export const runtimeGlobalMemorySizeSchema = z.object({
+	bytes: z.number().int().nonnegative(),
+	approxTokens: z.number().int().nonnegative(),
+	updatedAt: z.number().nullable(),
+});
+export type RuntimeGlobalMemorySize = z.infer<typeof runtimeGlobalMemorySizeSchema>;
+
+export const runtimeGlobalMemoryResponseSchema = z.object({
+	path: z.string(),
+	exists: z.boolean(),
+	content: z.string(),
+	size: runtimeGlobalMemorySizeSchema,
+	settings: runtimeGlobalMemorySettingsSchema,
+	projects: z.array(runtimeGlobalProjectEntrySchema),
+	/** Bytes the injected block adds to a session's system prompt (0 when off). */
+	injectedBytes: z.number().int().nonnegative(),
+	job: runtimeGlobalMemoryJobStateSchema,
+});
+export type RuntimeGlobalMemoryResponse = z.infer<typeof runtimeGlobalMemoryResponseSchema>;
+
+export const runtimeGlobalMemorySaveRequestSchema = z.object({
+	content: z.string(),
+});
+export type RuntimeGlobalMemorySaveRequest = z.infer<typeof runtimeGlobalMemorySaveRequestSchema>;
+
+export const runtimeGlobalMemoryAppendRequestSchema = z.object({
+	text: z.string().min(1),
+});
+export type RuntimeGlobalMemoryAppendRequest = z.infer<typeof runtimeGlobalMemoryAppendRequestSchema>;
+
+export const runtimeGlobalMemorySettingsSaveRequestSchema = z.object({
+	enabled: z.boolean().optional(),
+	maxBytes: z.number().int().positive().optional(),
+	consolidationEnabled: z.boolean().optional(),
+	compactionEnabled: z.boolean().optional(),
+});
+export type RuntimeGlobalMemorySettingsSaveRequest = z.infer<typeof runtimeGlobalMemorySettingsSaveRequestSchema>;
+
+/** Teaches a shorthand; `project` accepts a name, id, path or existing shorthand. */
+export const runtimeGlobalShorthandSaveRequestSchema = z.object({
+	project: z.string().min(1),
+	shorthand: z.string().min(1),
+	/** Re-point a shorthand that already names another project. */
+	force: z.boolean().optional(),
+});
+export type RuntimeGlobalShorthandSaveRequest = z.infer<typeof runtimeGlobalShorthandSaveRequestSchema>;
+
+export const runtimeGlobalShorthandRemoveRequestSchema = z.object({
+	shorthand: z.string().min(1),
+});
+export type RuntimeGlobalShorthandRemoveRequest = z.infer<typeof runtimeGlobalShorthandRemoveRequestSchema>;
 
 export const runtimeHookEventSchema = z.enum(["to_review", "to_in_progress", "activity"]);
 export type RuntimeHookEvent = z.infer<typeof runtimeHookEventSchema>;

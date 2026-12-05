@@ -32,6 +32,26 @@ const PROMPT_EDITORS: readonly PromptEditorConfig[] = [
 			{ token: "{{max_bytes}}", description: "configured memory size limit" },
 		],
 	},
+	{
+		field: "globalCreationPrompt",
+		label: "Global memory creation prompt",
+		description:
+			"Used when project memories are folded into the machine-wide global memory. The model must answer with markdown only.",
+		variables: [
+			{ token: "{{existing_memory}}", description: "current global memory" },
+			{ token: "{{projects}}", description: "every registered project's memory" },
+			{ token: "{{max_bytes}}", description: "configured injected-size limit" },
+		],
+	},
+	{
+		field: "globalCompactionPrompt",
+		label: "Global memory compaction prompt",
+		description: "Used when global memory grows past its injected-size limit and has to be condensed.",
+		variables: [
+			{ token: "{{memory}}", description: "current global memory to condense" },
+			{ token: "{{max_bytes}}", description: "configured injected-size limit" },
+		],
+	},
 ];
 
 export interface MemoryPromptsSectionProps {
@@ -51,8 +71,7 @@ export function MemoryPromptsSection({ workspaceId, enabled }: MemoryPromptsSect
 			</p>
 
 			{PROMPT_EDITORS.map((editor) => {
-				const value =
-					editor.field === "creationPrompt" ? prompts.draftCreationPrompt : prompts.draftCompactionPrompt;
+				const value = prompts.drafts[editor.field];
 				const isAtDefault = value === prompts.defaults[editor.field];
 				return (
 					<div key={editor.field} className="grid gap-2">
@@ -71,7 +90,7 @@ export function MemoryPromptsSection({ workspaceId, enabled }: MemoryPromptsSect
 						</div>
 						<p className="text-text-secondary text-[13px] m-0">{editor.description}</p>
 						<textarea
-							rows={editor.field === "creationPrompt" ? 10 : 6}
+							rows={editor.field === "creationPrompt" || editor.field === "globalCreationPrompt" ? 10 : 6}
 							value={value}
 							disabled={disabled}
 							aria-label={editor.label}

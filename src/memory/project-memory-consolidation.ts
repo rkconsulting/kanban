@@ -4,7 +4,18 @@
 import type { ResolvedClineLaunchConfig } from "../cline-sdk/cline-provider-service";
 import { runSdkOneShotCompletion } from "../cline-sdk/sdk-provider-boundary";
 import type { RuntimeProjectMemoryJobSkipReason } from "../core/api-contract";
-import { clearArchive, listArchiveTaskIds, readArchiveEntries, renderArchiveHistory } from "./project-memory-archive";
+import {
+	type ArchiveWatermark,
+	listArchiveTaskIds,
+	readArchiveEntriesSince,
+	renderArchiveHistory,
+} from "./project-memory-archive";
+import {
+	applyArchiveWatermarks,
+	getArchiveWatermark,
+	loadArchiveConsumption,
+	saveArchiveConsumption,
+} from "./project-memory-archive-state";
 import { commitProjectMemory, type ProjectMemoryCommitResult } from "./project-memory-commit";
 import { renderMemoryCompactionPrompt, renderMemoryCreationPrompt } from "./project-memory-prompt";
 import type { ProjectMemorySettings } from "./project-memory-settings";
@@ -105,25 +116,38 @@ export async function consolidateProjectMemory(
 				return { ok: true, processed: 0, skipped: "no_archived_history" };
 			}
 
+			const consumption = await loadArchiveConsumption(input.workspaceId);
 			const historyParts: string[] = [];
-			const consumedTaskIds: string[] = [];
+			const pendingWatermarks: Array<{ taskId: string; watermark: ArchiveWatermark }> = [];
 			let usedBytes = 0;
+			let consumedTasks = 0;
 			for (const taskId of archiveTaskIds) {
-				const entries = await readArchiveEntries(input.workspaceId, taskId);
-				if (entries.length === 0) {
-					consumedTaskIds.push(taskId);
-					continue;
-				}
 				const remaining = MAX_HISTORY_BYTES - usedBytes;
 				if (remaining <= 0) {
 					break;
 				}
-				const rendered = renderArchiveHistory(entries, remaining);
-				if (rendered.trim().length > 0) {
-					historyParts.push(rendered);
-					usedBytes += Buffer.byteLength(rendered, "utf8");
+				// Resume where the last pass stopped instead of re-reading the
+				// archive: the raw history is permanent, so progress is a
+				// watermark, not a deletion.
+				const result = await readArchiveEntriesSince(
+					input.workspaceId,
+					taskId,
+					getArchiveWatermark(consumption, taskId),
+					remaining,
+				);
+				if (result.next) {
+					pendingWatermarks.push({ taskId, watermark: result.next });
 				}
-				consumedTaskIds.push(taskId);
+				if (result.entries.length === 0) {
+					continue;
+				}
+				const rendered = renderArchiveHistory(result.entries, remaining);
+				if (rendered.trim().length === 0) {
+					continue;
+				}
+				historyParts.push(rendered);
+				usedBytes += Buffer.byteLength(rendered, "utf8");
+				consumedTasks += 1;
 			}
 			if (historyParts.length === 0) {
 				return { ok: true, processed: 0, skipped: "no_archived_history" };
@@ -154,9 +178,11 @@ export async function consolidateProjectMemory(
 				throw new Error("Memory consolidation returned an empty result.");
 			}
 			await saveProjectMemoryContent(input.repoRoot, boundMemory(completion, settings.maxBytes));
-			for (const taskId of consumedTaskIds) {
-				await clearArchive(input.workspaceId, taskId).catch(() => undefined);
-			}
+			// The archive is permanent: record how far this pass got so the next
+			// one continues instead of re-reading (and never delete raw history).
+			await saveArchiveConsumption(input.workspaceId, applyArchiveWatermarks(consumption, pendingWatermarks)).catch(
+				() => undefined,
+			);
 			if (settings.compactionEnabled) {
 				// A best-effort trim: the pass already rewrote memory, so a
 				// compaction failure must never fail consolidation.
@@ -165,7 +191,7 @@ export async function consolidateProjectMemory(
 			// One commit per pass: consolidation may be followed by a compaction
 			// rewrite a moment later, and both land in the same memory file.
 			const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
-			return { ok: true, processed: consumedTaskIds.length, commit };
+			return { ok: true, processed: consumedTasks, commit };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			lastErrorByWorkspaceId.set(input.workspaceId, message);

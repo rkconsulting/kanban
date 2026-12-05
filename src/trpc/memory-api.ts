@@ -3,6 +3,10 @@
 // stays a coordinator rather than growing a memory subsystem inside it.
 import { createClineProviderService } from "../cline-sdk/cline-provider-service";
 import type {
+	RuntimeGlobalMemoryResponse,
+	RuntimeGlobalMemorySaveRequest,
+	RuntimeGlobalMemorySettingsSaveRequest,
+	RuntimeGlobalShorthandSaveRequest,
 	RuntimeProjectMemoryJobResponse,
 	RuntimeProjectMemoryPrompts,
 	RuntimeProjectMemoryPromptsSaveRequest,
@@ -10,6 +14,37 @@ import type {
 	RuntimeProjectMemorySaveRequest,
 	RuntimeProjectMemorySettingsSaveRequest,
 } from "../core/api-contract";
+import {
+	compactGlobalMemory,
+	consolidateGlobalMemory,
+	getGlobalMemoryJobState,
+} from "../memory/global-memory-consolidation";
+import { resolveProjectReference } from "../memory/global-memory-directory";
+import { appendRulesToClineRules, distillGlobalMemoryToRules } from "../memory/global-memory-distill";
+import { resolveGlobalMemoryInjectionWithOverview } from "../memory/global-memory-injection";
+import { getGlobalMemoryPath } from "../memory/global-memory-paths";
+import {
+	DEFAULT_GLOBAL_MEMORY_COMPACTION_PROMPT,
+	DEFAULT_GLOBAL_MEMORY_CREATION_PROMPT,
+} from "../memory/global-memory-prompt";
+import {
+	appendGlobalMemoryFact,
+	getGlobalMemorySize,
+	loadGlobalMemoryContent,
+	loadGlobalMemorySettings,
+	removeGlobalShorthand,
+	saveGlobalMemoryContent,
+	saveGlobalMemorySettings,
+	upsertGlobalShorthand,
+} from "../memory/global-memory-store";
+import { listArchiveTaskIds } from "../memory/project-memory-archive";
+import { executeArchiveDigest, planArchiveDigest } from "../memory/project-memory-archive-digest";
+import {
+	describeArchiveWorkspace,
+	executeArchivePrune,
+	planArchivePrune,
+} from "../memory/project-memory-archive-manage";
+import { loadArchivePolicy, saveArchivePolicy } from "../memory/project-memory-archive-policy";
 import {
 	compactProjectMemory,
 	consolidateProjectMemory,
@@ -37,6 +72,8 @@ export interface CreateMemoryApiDependencies {
 }
 
 let cachedLaunchConfigResolver: ProjectMemoryJobDeps["resolveLaunchConfig"] | null = null;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function defaultResolveLaunchConfig(): ReturnType<NonNullable<ProjectMemoryJobDeps["resolveLaunchConfig"]>> {
 	if (!cachedLaunchConfigResolver) {
@@ -90,14 +127,19 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 			});
 			return await buildResponse(scope);
 		},
+		// Both layers' prompts live in `memory-defaults.json`: they are app-wide
+		// defaults, so a project can never pin one.
 		getProjectMemoryPrompts: async () => await buildPromptsResponse(),
 		saveProjectMemoryPrompts: async (input: RuntimeProjectMemoryPromptsSaveRequest) => {
 			const existing = await loadGlobalMemoryPrompts();
 			await saveGlobalMemoryPrompts({
-				...(existing.creationPrompt !== undefined ? { creationPrompt: existing.creationPrompt } : {}),
-				...(existing.compactionPrompt !== undefined ? { compactionPrompt: existing.compactionPrompt } : {}),
+				...existing,
 				...(input.creationPrompt !== undefined ? { creationPrompt: input.creationPrompt } : {}),
 				...(input.compactionPrompt !== undefined ? { compactionPrompt: input.compactionPrompt } : {}),
+				...(input.globalCreationPrompt !== undefined ? { globalCreationPrompt: input.globalCreationPrompt } : {}),
+				...(input.globalCompactionPrompt !== undefined
+					? { globalCompactionPrompt: input.globalCompactionPrompt }
+					: {}),
 			});
 			return await buildPromptsResponse();
 		},
@@ -111,6 +153,140 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 				scope,
 				buildResponse,
 			),
+		// Machine-wide, so nothing here takes a workspace scope.
+		getGlobalMemory: async () => await buildGlobalResponse(),
+		saveGlobalMemory: async (input: RuntimeGlobalMemorySaveRequest) => {
+			await saveGlobalMemoryContent(input.content);
+			return await buildGlobalResponse();
+		},
+		appendGlobalMemory: async (text: string) => {
+			await appendGlobalMemoryFact(text);
+			return await buildGlobalResponse();
+		},
+		saveGlobalMemorySettings: async (input: RuntimeGlobalMemorySettingsSaveRequest) => {
+			await saveGlobalMemorySettings({
+				...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+				...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
+				...(input.consolidationEnabled !== undefined ? { consolidationEnabled: input.consolidationEnabled } : {}),
+				...(input.compactionEnabled !== undefined ? { compactionEnabled: input.compactionEnabled } : {}),
+			});
+			return await buildGlobalResponse();
+		},
+		setGlobalShorthand: async (input: RuntimeGlobalShorthandSaveRequest) => {
+			const overview = await resolveGlobalMemoryInjectionWithOverview({ repoPath: null });
+			const row = resolveProjectReference(input.project, overview.overview.rows);
+			if (!row) {
+				const known = overview.overview.rows.map((entry) => entry.name).join(", ");
+				throw new Error(`Unknown project "${input.project}". Known projects: ${known || "(none registered yet)"}.`);
+			}
+			const result = await upsertGlobalShorthand({
+				short: input.shorthand,
+				project: row.name,
+				force: input.force === true,
+			});
+			if (result.conflict) {
+				throw new Error(
+					`"${input.shorthand}" already names ${result.previousProject}. Re-point it explicitly if that is intended.`,
+				);
+			}
+			return await buildGlobalResponse();
+		},
+		removeGlobalShorthand: async (shorthand: string) => {
+			await removeGlobalShorthand(shorthand);
+			return await buildGlobalResponse();
+		},
+		consolidateGlobalMemory: async () => await consolidateGlobalMemory(jobDeps),
+		// A click is a request to condense now, so the budget must not veto it.
+		compactGlobalMemory: async () => await compactGlobalMemory(jobDeps, { force: true }),
+		distillGlobalMemory: async (scope) =>
+			await distillGlobalMemoryToRules(jobDeps, { repoRoot: scope.workspacePath }),
+		appendRulesToClineRules: async (scope, rules) => ({
+			ok: true,
+			...(await appendRulesToClineRules(scope.workspacePath, rules)),
+		}),
+		getArchiveStats: async (scope) =>
+			await describeArchiveWorkspace(scope.workspaceId, await listArchiveTaskIds(scope.workspaceId)),
+		getArchivePolicy: async () => await loadArchivePolicy(),
+		saveArchivePolicy: async (input) => await saveArchivePolicy(input),
+		pruneArchive: async (scope, input) => {
+			const taskIds = await listArchiveTaskIds(scope.workspaceId);
+			const plan = await planArchivePrune(scope.workspaceId, taskIds, {
+				olderThanMs: input.olderThanDays * DAY_MS,
+			});
+			if (!input.apply) {
+				return { ok: true, dryRun: true, plan };
+			}
+			return {
+				ok: true,
+				dryRun: false,
+				plan,
+				result: await executeArchivePrune(scope.workspaceId, plan),
+			};
+		},
+		compactArchive: async (scope, input) => {
+			const taskIds = await listArchiveTaskIds(scope.workspaceId);
+			const plan = await planArchiveDigest(scope.workspaceId, taskIds, {
+				olderThanMs: input.olderThanDays * DAY_MS,
+			});
+			const response = {
+				cutoffTs: plan.cutoffTs,
+				tooSmall: plan.tooSmall,
+				tasks: plan.tasks.map((task) => ({
+					taskId: task.taskId,
+					files: task.files.length,
+					entries: task.entries,
+					bytes: task.bytes,
+					oldestTs: task.oldestTs,
+					newestTs: task.newestTs,
+				})),
+			};
+			if (!input.apply) {
+				return { ok: true, dryRun: true, plan: response };
+			}
+			const result = await executeArchiveDigest(jobDeps, scope.workspaceId, plan);
+			return {
+				ok: true,
+				dryRun: false,
+				plan: response,
+				result: {
+					ok: result.ok,
+					tasks: result.tasks,
+					...(result.error ? { error: result.error } : {}),
+				},
+			};
+		},
+	};
+}
+
+/**
+ * The machine-wide view: the file itself plus the project directory as it would
+ * be injected, including the rendered block size (the number that decides
+ * whether the budget is comfortable or full).
+ */
+async function buildGlobalResponse(): Promise<RuntimeGlobalMemoryResponse> {
+	const [content, size, settings, injection, job] = await Promise.all([
+		loadGlobalMemoryContent(),
+		getGlobalMemorySize(),
+		loadGlobalMemorySettings(),
+		resolveGlobalMemoryInjectionWithOverview({ repoPath: null }),
+		getGlobalMemoryJobState(),
+	]);
+	return {
+		path: getGlobalMemoryPath(),
+		exists: content.trim().length > 0,
+		content,
+		size,
+		settings,
+		projects: injection.overview.rows.map((row) => ({
+			workspaceId: row.workspaceId,
+			name: row.name,
+			path: row.path,
+			displayPath: row.displayPath,
+			shorthands: row.shorthands,
+			missing: row.missing,
+		})),
+		injectedBytes: injection.overview.injectedBytes,
+		job,
 	};
 }
 
@@ -121,6 +297,10 @@ async function buildPromptsResponse(): Promise<RuntimeProjectMemoryPrompts> {
 		compactionPrompt: prompts.compactionPrompt ?? DEFAULT_MEMORY_COMPACTION_PROMPT,
 		creationPromptDefault: DEFAULT_MEMORY_CREATION_PROMPT,
 		compactionPromptDefault: DEFAULT_MEMORY_COMPACTION_PROMPT,
+		globalCreationPrompt: prompts.globalCreationPrompt ?? DEFAULT_GLOBAL_MEMORY_CREATION_PROMPT,
+		globalCompactionPrompt: prompts.globalCompactionPrompt ?? DEFAULT_GLOBAL_MEMORY_COMPACTION_PROMPT,
+		globalCreationPromptDefault: DEFAULT_GLOBAL_MEMORY_CREATION_PROMPT,
+		globalCompactionPromptDefault: DEFAULT_GLOBAL_MEMORY_COMPACTION_PROMPT,
 	};
 }
 
