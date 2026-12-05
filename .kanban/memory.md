@@ -58,6 +58,7 @@
 - Rendered shape: `## Project shorthands` table (Short / Project / Path, paths relative to `~/dev/projects/` unless absolute), a `This session is in: <project> (<path>)` line, then guidance pointing agents at `kanban memory show --project-path <path>` and warning them never to `cd` out of their worktree.
 - Order in the injected block: global (broader) first, then project (more specific). It lands in the system prompt at session start, so transcript strippers never see it and it never becomes a chat message, card title, or git artifact.
 - Written by several concurrent task agents, so every write is atomic + locked (`lockedFileSystem`); the block is read fresh at each session start.
+- `src/memory/global-memory-injection.ts` exposes two entry points: `resolveGlobalMemoryInjection` (returns `string | null`, used by prompt composition) and `resolveGlobalMemoryInjectionWithOverview` (returns `{ block, overview }` where `overview = { rows, shorthands, injectedBytes }`) for the memory API/UI. Rows and shorthands are computed **before** the `enabled` check so a disabled install can still list its projects; `injectedBytes` is `0` whenever nothing is injected. Content/settings/size for the editor come from the store, not the overview (avoids double reads). Errors return `block: null` + empty overview — memory is best-effort and never blocks session launch.
 - `kanban memory alias` (interactive shorthand seeding) is still a planned phase; today shorthands are hand-edited into the file. Task agents must **not** write `global-memory.md` from inside a worktree (Kanban's worktree rule only excepts the named project-memory path) — give the user a snippet to paste instead.
 
 ## Conventions & gotchas
@@ -67,3 +68,4 @@
 - Work within the task worktree; the only writes outside it that Kanban sanctions are the two memory paths it names (project `.kanban/memory.md`, global memory via the UI/CLI). Global machine files are otherwise off-limits.
 - Repo rule: every new file must be recorded in `STRUCTURE.md`. Completion protocol: update `STRUCTURE.md`/`TODO.md` (tick shipped phases, record root cause + tests/docs), then clear `IMPLEMENT.md`.
 - Formatter/lint failures on new files are expected after a large edit batch — run `biome check --write .` then re-run typecheck + targeted tests, not the whole suite first.
+- Large `editor` replacements fail silently on whitespace/formatting drift ("text not found"); re-read the file region and replace a smaller, exact chunk rather than resending the whole block.
