@@ -10,13 +10,14 @@
 - **Never commit or push without an explicit go-ahead.** Ask, then leave the branch untouched if the user wants to verify visually first.
 - Never rewrite or rebase the user's own commits in their main checkout. If it has diverged, report the exact state and the fix command; leave it alone.
 - When diagnosing "the fix did nothing", verify the actual running process and asset path before theorising — the user expects evidence from real seams.
+- Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
 
 ## Current session state — READ THIS FIRST
 - **Restart persistence is SHIPPED** (in `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done; it settles live sessions and leaves the board and worktrees untouched. Do not re-derive or re-send that plan.
-- **Detail-panel layout fix is SHIPPED and pushed**: commit `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`. Pre-commit gate (Biome + typecheck + 885 root tests) passed. Task worktree is clean, detached at `44082eb4`.
-- Outstanding for the user, not for you to do unasked: (1) `/Users/rob/dev/projects/kanban` is **diverged** — sits on `644e6ad0 chore(memory): update project memory`, so `--ff-only` refuses; needs `git pull --rebase && git push` (or the top-bar `⇅` control). (2) Then `npm run build` (**not** `web:build` — see build section), then reload the browser. No runtime restart needed.
+- **Detail-panel layout fix is SHIPPED and pushed**: commit `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`. Pre-commit gate (Biome + typecheck + 885 root tests) passed.
+- Outstanding for the user, not for you to do unasked: (1) `/Users/rob/dev/projects/kanban` is **diverged** — sits on `644e6ad0 chore(memory): update project memory`, so `--ff-only` refuses; needs `git pull --rebase && git push` (or the top-bar `⇅` control). (2) Then `npm run build` (**not** `web:build` — see build section), then reload the browser. No runtime restart needed. Safe order: reconcile → build → reload.
 - **Push-rejected recipe:** when `origin/<branch>` is ahead, don't force and don't touch the user's checkout. Use a scratch worktree: `git worktree add` → `cherry-pick` own commit → `push` → verify the pushed tree contains the change → `git worktree remove`.
-- **Repeated-message gotcha (recurs):** the same assistant message appears many identical times per activity batch. Copies are re-emissions, not new work — no files changed. Treat once; never restate.
+- **Repeated-message gotcha (recurs):** the same assistant message appears many identical times per activity batch. Copies are re-emissions, not new work — no files changed. Treat once; never restate. This has hit: the restart plan, the "no restart needed / use `npm run build`" asset advice, and the zod `INVALID_ANNOTATION` warning explanation.
 - **Stale-plan gotcha:** the pre-approval restart plan text (root-cause trace through `shutdown-coordinator.ts`, `persistInterruptedSessions`, `moveTaskToTrash`, `collectWorkColumnTaskIds`, `cleanupInterruptedTaskWorktrees`, phases 1–3, confirm questions 1–4) keeps reappearing. Those are re-emissions of an already-answered plan: **no files were modified by them**. Never act on it or its line refs; if you find such code in the tree, it is a regression. If the user reopens the topic, verify current code and report deltas.
 
 ## Repo & architecture
@@ -34,13 +35,19 @@
 - New detail-panel buttons go in `web-ui/src/components/detail-panels/task-action-row.tsx` (documented home; holds Resume Session).
 
 ## Build, assets & dev workflow (common trap)
-- Runtime asset serving: `src/server/runtime-server.ts:433` calls `readAsset(webUiDir, pathname)`; `src/server/assets.ts:66` does a fresh `readFile` per request with `Cache-Control: no-store`. Nothing is cached in memory — a rebuilt file is live on the next browser reload, no server restart needed (`webUiDir` is fixed at startup, `runtime-server.ts:108`, but that's the same path a rebuild writes to).
+- Runtime asset serving: `src/server/runtime-server.ts:433` calls `readAsset(webUiDir, pathname)`; `src/server/assets.ts:66` does a fresh `readFile` per request with `Cache-Control: no-store`. Nothing is cached in memory — a rebuilt file is live on the next browser reload; no server restart needed. `webUiDir` is fixed at startup (`runtime-server.ts:108`) but a rebuild writes to the same path, so that doesn't matter.
 - `getWebUiDir()` (`src/server/assets.ts`) resolves `web-ui/dist` for repo sources, but **`dist/web-ui` when packaged/globally linked**. The user runs the globally linked CLI (`bin/kanban` → `/Users/rob/dev/projects/kanban/dist/cli.js`), so their process serves `dist/web-ui`.
-- Therefore for their setup: **`npm run web:build` alone is not enough.** Use `npm run build`, which runs `web:build` *and* copies `web-ui/dist/*` → `dist/web-ui`. `npm run web:build` is the right command only under `npm run dev` (`tsx watch src/cli.ts`).
-- `npm run build` starts with `npm run clean` (`rm -rf dist`), and the live runtime executes from `dist/cli.js`: the running process is fine (already loaded), but assets 404 for a few seconds and `dist/cli.js` briefly vanishes. **Don't restart Kanban mid-build.** Safe order: reconcile checkout → build → reload.
+- Therefore for their setup: **`npm run web:build` alone is not enough.** Use `npm run build`, which runs `web:build` *and* copies `web-ui/dist/*` → `dist/web-ui`. `npm run web:build` is right only under `npm run dev` (`tsx watch src/cli.ts`).
+- `npm run build` starts with `npm run clean` (`rm -rf dist`), and the live runtime executes from `dist/cli.js`: the running process is fine (already loaded), but assets 404 for a few seconds and `dist/cli.js` briefly vanishes. **Don't restart Kanban mid-build.**
 - A task worktree has no `web-ui/dist` (and an uncommitted UI edit is invisible), so "the fix did nothing" is usually a stale/missing bundle, not a bad fix. Check the build path before re-diagnosing.
 - Verify without committing: `npm run web:dev` **inside the task worktree**, open the Vite port (4173; set `KANBAN_RUNTIME_PORT` if the runtime isn't on 3484), and confirm via the dev-server source (e.g. fetch the `.tsx` URL).
 - Kill throwaway probe servers when done; scratch probe scripts go in `/tmp`, never committed.
+
+## Known-benign build output
+- Rollup `INVALID_ANNOTATION` warnings on build are **not errors**. They come from `node_modules/zod` prose comments that literally contain `@__PURE__` (e.g. `zod/v4/core/util.js`, `zod/v4/core/regexes.js`); Rollup strips those comments. Real annotations elsewhere still tree-shake; bundle output unchanged.
+- Cause is dependency drift: installed zod 4.6.7 vs `package-lock.json` pin `^4.3.6`; `node_modules` is shared with `~/dev/projects/kanban`. Harmless.
+- Options if raised again: leave them (recommended), filter in `web-ui/vite.config.ts` via `build.rollupOptions.onwarn` for `INVALID_ANNOTATION` + `node_modules/zod/`, or fix drift with `npm ci` / refresh lockfile. User has not chosen; don't act unasked.
+- `Skipping Sentry sourcemap upload because SENTRY_AUTH_TOKEN is not set.` is normal.
 
 ## Layout debugging
 - Collapsed detail panel bug pattern: in a column flex parent the panel root needs `flex: 1 1 auto` and the inner scroller `flex: 1 1 0`; otherwise the scroller collapses to its padding (~16px) — the "weird half line of text at the top" clipped by `overflow: hidden`. `linked-checkouts-section.tsx` must be `shrink-0`. Fix location: `column-context-panel.tsx:333`.
@@ -71,5 +78,5 @@
 - `--skip-shutdown-cleanup` (dogfood/dev) now only skips that settle, so a second instance cannot rewrite a live one's sessions; the flag no longer guards destructive behaviour because there is none. Stays in `scripts/dogfood.mjs` / `scripts/dev-full.mjs`.
 - Board card: the in-progress spinner means "running" only; resting cards show a muted `CirclePause`.
 - `Resume Session` (shared action row) reopens a session in place: `startTaskSession(task, { resume: true })` -> Cline `resumeFromPersistence` / PTY `--continue`, no kickoff prompt, card stays put; `prepareAgentLaunch` skips prompt+memory injection on a resume, and the turn checkpoint is skipped. `resumeFromTrash` is named `resumeSession` in the launch path.
-- Worktrees are now reclaimed when a card is moved to Done (`cleanupTaskWorkspace`), not at exit.
+- Worktrees are reclaimed when a card is moved to Done (`cleanupTaskWorkspace`), not at exit.
 - Behaviour consequence: review cards survive restarts, so an `autoReviewEnabled` card can resume its automatic commit/PR (and auto-move to Done) on load — intended.
