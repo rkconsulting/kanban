@@ -7,13 +7,16 @@
 - End plans by listing behaviour changes needing an explicit yes/no, and numbered confirm questions when there are real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then Phase 1.
 - Answers arrive as short directives ("yes", "do X"). Once the user has spoken, implement rather than re-planning.
+- **Never commit or push without an explicit go-ahead.** Ask, then leave the branch untouched if the user wants to verify visually first.
 
 ## Current session state — READ THIS FIRST
 - **Restart persistence is SHIPPED on this branch.** A Ctrl-C restart no longer moves open cards to Done; it settles live sessions and leaves the board and worktrees untouched. See *Restart behaviour* below.
 - All four design points were approved and implemented, tested (runtime 978 + web 658 + integration) and documented: `idle` + restart note, Resume Session button, startup crash settle, auto-continue seed-on-load. Do not re-derive or re-send that plan.
 - `idle` + `warningMessage` was chosen over a new `suspended` state (no contract/UI blast radius). `interrupted` stays reserved for deliberate stops.
 - If a later session touches shutdown, read this section plus `STRUCTURE.md` *Shutdown & restart settlement* first.
-- **Stale-plan gotcha (recurs):** the pre-approval plan text (root-cause trace through `shutdown-coordinator.ts`, `persistInterruptedSessions`, `moveTaskToTrash`, `collectWorkColumnTaskIds`, `cleanupInterruptedTaskWorktrees`, phases 1–3, confirm questions 1–4) keeps reappearing in logs — sometimes several identical copies in one batch. Those copies are re-emissions of an already-answered plan, not new activity: **no files were modified by them**. Never act on that plan or its line refs; if you find such code in the tree, it is a regression. Don't restate the plan; if the user reopens the topic, verify current code and report deltas.
+- **Pending, uncommitted (worktree `1f563`, branch `rkc-custom`):** collapsed `column-context-panel` layout fix + regression test + doc updates (`AGENTS.md`), green on web-ui typecheck, ~650 web tests and biome. Awaiting the user's commit/push decision — do not re-diagnose or re-emit the long write-up; just act when told.
+- **Repeated-message gotcha (recurs):** the same assistant message can appear many identical times in one activity batch. Those copies are re-emissions, not new work — no files changed. Treat them once; never restate them.
+- **Stale-plan gotcha:** the pre-approval restart plan text (root-cause trace through `shutdown-coordinator.ts`, `persistInterruptedSessions`, `moveTaskToTrash`, `collectWorkColumnTaskIds`, `cleanupInterruptedTaskWorktrees`, phases 1–3, confirm questions 1–4) keeps reappearing in logs. Those copies are re-emissions of an already-answered plan: **no files were modified by them**. Never act on that plan or its line refs; if you find such code in the tree, it is a regression. Don't restate it; if the user reopens the topic, verify current code and report deltas.
 
 ## Repo & architecture
 - Kanban (research preview, Apache-2.0, `cline/kanban`): long-lived local Node runtime + browser control client for running many CLI coding agents in parallel. Each card gets its own git worktree + agent session; state streams to the web UI over websocket (no polling).
@@ -28,6 +31,17 @@
 - Session summaries persist per workspace in `sessions.json` under the project state; `mutateWorkspaceState` (`src/state/workspace-state.ts:905`) takes the state lock and needs no `expectedRevision` (avoids `WorkspaceStateConflictError` vs. concurrent browser saves).
 - `web-ui` hooks of note: `use-task-sessions.ts`, `use-board-interactions.ts` (`:481-507` maps `state === "interrupted"` → card to Done), `use-auto-continue.ts` (`FINISHED_TURN_STATES` includes `idle`/`awaiting_review`; `seenRunningTaskIdsRef` gates nudges to turns this app run saw running, hydrated finished turns are adopted), `use-review-auto-actions.ts` (evaluates on mount / metadata arrival).
 - New detail-panel buttons go in `web-ui/src/components/detail-panels/task-action-row.tsx` (documented home; holds Resume Session).
+
+## Web UI build & dev workflow (common trap)
+- The runtime serves the **built** bundle, not sources: `src/server/assets.ts` → `getWebUiDir()` resolves `web-ui/dist` (or `dist/web-ui` when packaged).
+- A task worktree has no `web-ui/dist`, and the user's running runtime/`npm run dev` uses their main checkout. So an uncommitted UI edit is invisible — "the fix did nothing" is usually a stale bundle, not a bad fix.
+- Verify without committing: `npm run web:dev` **inside the task worktree**, open the Vite port (4173; set `KANBAN_RUNTIME_PORT` if the runtime isn't on 3484), and confirm via the dev server source (e.g. fetch the `.tsx` URL). Proper fix path: push the branch, `npm run web:build` in the checkout, reload.
+- Kill throwaway probe servers when done; scratch probe scripts go in `/tmp`, never committed.
+
+## Layout debugging
+- Collapsed detail panel bug pattern: in a column flex parent the panel root needs `flex: 1 1 auto` and the inner scroller `flex: 1 1 0`; otherwise the scroller collapses to its padding (~16px) — the "weird half line of text at the top" clipped by `overflow: hidden`. `linked-checkouts-section.tsx` must be `shrink-0`.
+- jsdom can only assert inline styles; to measure real layout use Playwright with `channel: "chrome"` and assert element heights. This trick is recorded in `AGENTS.md`.
+- Analysing the collapsed/cramped panel? Suspect missing flex on the panel root before suspecting content.
 
 ## Memory layers
 - **Global memory** (`~/.cline/kanban/global-memory.md`): thinnest, machine-wide layer; project shorthand table + cross-project relations + machine conventions. Not a wiki; never committed.
