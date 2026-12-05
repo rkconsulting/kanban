@@ -7,12 +7,10 @@ import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { TRPCError } from "@trpc/server";
-import { createAutoContinueJudge } from "../auto-continue/auto-continue-judge-factory";
-import { evaluateAutoContinue } from "../auto-continue/auto-continue-service";
+import { handleEvaluateAutoContinue } from "../auto-continue/auto-continue-evaluate-handler";
 import {
 	type AutoContinueSettings,
 	loadAutoContinueSettings,
-	resolveAutoContinueApiKey,
 	resolveAutoContinueOpenRouterKey,
 	resolveAutoContinueTypeSafeKey,
 	saveAutoContinueSettings,
@@ -199,77 +197,16 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					error: "Auto-continue evaluation requires a workspace scope.",
 				};
 			}
-			try {
-				const settings = loadAutoContinueSettings();
-				const terminalManager = await deps.getScopedTerminalManager(workspaceScope);
-				const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
-				const summary =
-					terminalManager.getSummary(input.taskId) ?? clineTaskSessionService.getSummary(input.taskId) ?? null;
-
-				// Reuse the main provider's key when it is OpenRouter, so a single connection can
-				// power both the agent and the auto-continue judge.
-				const apiKey = resolveAutoContinueApiKey(settings, {
-					sharedOpenRouterApiKey: clineProviderService.getSharedOpenRouterApiKey(),
-				});
-				const judge = createAutoContinueJudge({
-					provider: settings.provider,
-					apiKey,
-					model: settings.model,
-					finishedThreshold: settings.finishedThreshold,
-				});
-
-				const decision = await evaluateAutoContinue({
-					request: input,
-					summary,
-					enabled: settings.enabled,
-					nudgeBudget: settings.nudgeBudget,
-					judge,
-				});
-
-				// Record the nudge on the summary so every surface (card, detail, composer) reads one
-				// field, and so the judged cost rolls into the task's total spend. Recorded here rather
-				// than on the client because the judge call is what Kanban paid for.
-				if (decision.action === "continue") {
-					const recorded =
-						clineTaskSessionService.recordAutoContinue(input.taskId, decision.costUsd ?? 0) ??
-						terminalManager.recordAutoContinue(input.taskId, decision.costUsd ?? 0);
-					if (!recorded) {
-						return {
-							ok: false,
-							action: null,
-							reason: null,
-							source: null,
-							prompt: null,
-							attempt: null,
-							costUsd: null,
-							error: "Task session is not available to record the nudge.",
-						};
-					}
-				}
-
-				return {
-					ok: true,
-					action: decision.action,
-					reason: decision.reason,
-					source: decision.source,
-					prompt: decision.prompt ?? null,
-					attempt: decision.attempt ?? null,
-					costUsd: decision.costUsd ?? null,
-					error: null,
-				};
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				return {
-					ok: false,
-					action: null,
-					reason: null,
-					source: null,
-					prompt: null,
-					attempt: null,
-					costUsd: null,
-					error: message,
-				};
-			}
+			// Reuse the main provider's key when it is OpenRouter, so a single connection can power
+			// both the agent and the auto-continue judge. The key never leaves the runtime.
+			return await handleEvaluateAutoContinue({
+				request: input,
+				owners: [
+					await deps.getScopedClineTaskSessionService(workspaceScope),
+					await deps.getScopedTerminalManager(workspaceScope),
+				],
+				sharedOpenRouterApiKey: clineProviderService.getSharedOpenRouterApiKey(),
+			});
 		},
 		saveClineProviderSettings: async (_workspaceScope, input) => {
 			const body = parseClineProviderSettingsSaveRequest(input);

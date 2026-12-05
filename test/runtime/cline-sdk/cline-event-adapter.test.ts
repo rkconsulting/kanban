@@ -558,6 +558,91 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.reportedGitStatus).toBe("pushed");
 	});
 
+	it("records the KANBAN_STATUS the agent reported in the same patch", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "completed",
+						text: "Phases 0-1 are done.\n\nGIT_STATUS: uncommitted\nKANBAN_STATUS: partial",
+					},
+				},
+			},
+		});
+
+		// The transcript strips this trailer for display, so the summary is the only place the
+		// agent's own claim survives — which is what lets the card explain a non-nudge.
+		expect(result.entry.summary.reportedKanbanStatus).toBe("partial");
+		expect(result.entry.summary.planOnlyTurn).toBe(false);
+	});
+
+	it("marks the plan-only launch turn so auto-continue can suppress just that turn", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const planTurn = applyEvent({
+			entry,
+			planOnlyTurnTaskIds: new Set(["task-1"]),
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: { type: "done", reason: "completed", text: "Here is the plan." },
+				},
+			},
+		});
+		expect(planTurn.entry.summary.planOnlyTurn).toBe(true);
+
+		// The next turn of the same card is an ordinary act turn again.
+		planTurn.entry.summary.state = "running";
+		const actTurn = applyEvent({
+			entry: planTurn.entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "completed",
+						text: "Phase one done.\n\nKANBAN_STATUS: partial",
+					},
+				},
+			},
+		});
+		expect(actTurn.entry.summary.planOnlyTurn).toBe(false);
+		expect(actTurn.entry.summary.reportedKanbanStatus).toBe("partial");
+	});
+
+	it("does not read a plan-first turn as a status report", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			planOnlyTurnTaskIds: new Set(["task-1"]),
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "done",
+						reason: "completed",
+						text: "Here is the plan.\n\nGIT_STATUS: pushed\nKANBAN_STATUS: complete",
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.reportedKanbanStatus).toBeNull();
+	});
+
 	it("clears a stale GIT_STATUS when the turn reports none", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";

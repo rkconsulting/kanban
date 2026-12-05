@@ -11,6 +11,7 @@ import {
 	formatClineSelectedModelButtonText,
 	resolveClineModelDisplayName,
 } from "@/components/detail-panels/cline-model-picker-options";
+import { AutoContinuePill } from "@/components/shared/auto-continue-pill";
 import { GitStatusPill } from "@/components/shared/git-status-pill";
 import { TaskCostPill } from "@/components/shared/task-cost-pill";
 import { Button } from "@/components/ui/button";
@@ -478,8 +479,10 @@ export const BoardCard = memo(function BoardCard({
 	// auxiliary spend (auto-continue judgements). The pill itself is shared with the chat composer
 	// so both quote the same figure; here we only need to know whether anything is shown, so the
 	// corner can reserve room for it.
-	const autoContinueCount = sessionSummary?.autoContinueCount ?? 0;
 	const hasTaskCost = resolveTaskCostDisplay(sessionSummary) !== null;
+	// Nudges, and the case that used to be invisible: the agent said work remained and Kanban
+	// did not nudge. Resolved here so the card can render nothing when neither applies.
+	const autoContinuePill = <AutoContinuePill summary={sessionSummary} />;
 	// The card corner shows the committed / pushed state next to the cost total; an uncommitted
 	// card shows the Commit + Push / Open PR buttons instead, so the two never compete for the
 	// pixels.
@@ -787,16 +790,8 @@ export const BoardCard = memo(function BoardCard({
 									</span>
 								</div>
 							) : null}
-							{autoContinueCount ? (
-								<div className="mt-1 flex flex-wrap items-center gap-1">
-									<span
-										title="Kanban nudged this task automatically after the agent stopped mid-task."
-										className="inline-flex items-center gap-1 rounded-md border border-status-orange/30 bg-status-orange/10 px-1.5 py-0.5 text-xs text-status-orange"
-									>
-										<RotateCcw size={12} className="shrink-0" />
-										<span>Auto-continue ×{autoContinueCount}</span>
-									</span>
-								</div>
+							{autoContinuePill ? (
+								<div className="mt-1 flex flex-wrap items-center gap-1">{autoContinuePill}</div>
 							) : null}
 							{sessionActivity ? (
 								<div

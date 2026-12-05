@@ -1,7 +1,7 @@
 // Translates raw SDK session events into Kanban summary and message mutations.
 // Keep protocol-specific parsing here so the runtime and repository can stay
 // focused on lifecycle, storage, and task-facing orchestration.
-import { parseGitStatusMarker } from "../auto-continue/task-status-marker";
+import { parseGitStatusMarker, parseTaskStatusMarker } from "../auto-continue/task-status-marker";
 import type { RuntimeTaskSessionSummary, RuntimeTaskSessionUsage } from "../core/api-contract";
 import {
 	type ContextOverflowMessageVariant,
@@ -319,29 +319,44 @@ function buildUsageSummaryPatch(
  * `GIT_STATUS:` line says is not a report: agents answer the protocol by copying its example
  * instead of stating that nothing was committed. Plan-mode sessions have no write tools at all.
  */
-function canReportGitStatus(entry: ClineTaskSessionEntry, input: ApplyClineSessionEventInput): boolean {
-	if (input.planOnlyTurnTaskIds.has(entry.summary.taskId)) {
-		return false;
-	}
-	return entry.summary.mode !== "plan";
+interface TurnReportability {
+	/**
+	 * The plan-only launch turn, expected to produce a plan and stop. `buildTurnFinishedSummaryPatch`
+	 * publishes it so auto-continue can suppress exactly that turn — the card's `startInPlanMode`
+	 * flag is a launch preference and would suppress every later turn of the same card too.
+	 */
+	planOnlyTurn: boolean;
+	/** Whether a `GIT_STATUS:` / `KANBAN_STATUS:` report from this turn means anything. */
+	canReport: boolean;
+}
+
+function resolveTurnReportability(entry: ClineTaskSessionEntry, input: ApplyClineSessionEventInput): TurnReportability {
+	const planOnlyTurn = input.planOnlyTurnTaskIds.has(entry.summary.taskId);
+	// A plan-mode session or a plan-only launch turn has no write tools, so it can neither commit
+	// nor claim to have done so. Reporting `uncommitted` there would be true and useless.
+	return { planOnlyTurn, canReport: !planOnlyTurn && entry.summary.mode !== "plan" };
 }
 
 /**
  * Patch that closes a turn. Both turn-end events (`run-finished`, `done`) build the same summary,
- * including the `GIT_STATUS:` marker the agent reported, so the card can say whether the work is
- * committed / pushed without re-parsing the transcript on every render. A turn that reports no
- * marker clears the previous claim instead of leaving a stale one behind.
+ * including the `GIT_STATUS:` / `KANBAN_STATUS:` markers the agent reported, so every surface can
+ * say whether the work is committed / pushed and whether anything is left without re-parsing the
+ * transcript on every render. A turn that reports no marker clears the previous claim instead of
+ * leaving a stale one behind.
  */
 function buildTurnFinishedSummaryPatch(
 	entry: ClineTaskSessionEntry,
 	finalText: string,
-	canReportGitStatus: boolean,
+	reportability: TurnReportability,
 ): Partial<RuntimeTaskSessionSummary> {
 	const previousHookActivity = entry.summary.latestHookActivity;
+	const reported = Boolean(finalText) && reportability.canReport;
 	return {
 		lastOutputAt: now(),
 		lastHookAt: now(),
-		reportedGitStatus: finalText && canReportGitStatus ? parseGitStatusMarker(finalText) : null,
+		planOnlyTurn: reportability.planOnlyTurn,
+		reportedGitStatus: reported ? parseGitStatusMarker(finalText) : null,
+		reportedKanbanStatus: reported ? parseTaskStatusMarker(finalText) : null,
 		latestHookActivity: {
 			activityText: finalText ? `Final: ${finalText}` : (previousHookActivity?.activityText ?? null),
 			toolName: previousHookActivity?.toolName ?? null,
@@ -624,7 +639,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			...buildTurnFinishedSummaryPatch(entry, finalText, canReportGitStatus(entry, input)),
+			...buildTurnFinishedSummaryPatch(entry, finalText, resolveTurnReportability(entry, input)),
 			...(status === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: { state: "awaiting_review", reviewReason: status === "failed" ? "error" : "hook" }),
@@ -655,7 +670,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			...buildTurnFinishedSummaryPatch(entry, finalText, canReportGitStatus(entry, input)),
+			...buildTurnFinishedSummaryPatch(entry, finalText, resolveTurnReportability(entry, input)),
 			...(doneReason === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: { state: "awaiting_review", reviewReason: doneReason === "error" ? "error" : "hook" }),

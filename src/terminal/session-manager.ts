@@ -1,6 +1,7 @@
 // PTY-backed runtime for non-Cline task sessions and the workspace shell terminal.
 // It owns process lifecycle, terminal protocol filtering, and summary updates
 // for command-driven agents such as Claude Code, Codex, Gemini, and shell sessions.
+import { type AutoContinueRecord, buildAutoContinueSummaryPatch } from "../auto-continue/auto-continue-record";
 import type {
 	RuntimeTaskHookActivity,
 	RuntimeTaskImage,
@@ -895,15 +896,12 @@ export class TerminalSessionManager implements TerminalSessionService {
 		return cloneSummary(summary);
 	}
 
-	recordAutoContinue(taskId: string, costUsd: number): RuntimeTaskSessionSummary | null {
+	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null {
 		const entry = this.entries.get(taskId);
 		if (!entry) {
 			return null;
 		}
-		const summary = updateSummary(entry, {
-			autoContinueCount: (entry.summary.autoContinueCount ?? 0) + 1,
-			autoContinueCostUsd: (entry.summary.autoContinueCostUsd ?? 0) + Math.max(0, costUsd),
-		});
+		const summary = updateSummary(entry, buildAutoContinueSummaryPatch(entry.summary, record));
 		for (const listener of entry.listeners.values()) {
 			listener.onState?.(cloneSummary(summary));
 		}

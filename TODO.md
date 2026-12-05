@@ -2,6 +2,48 @@
 
 Current track: none.
 
+## Shipped — auto-continue actually nudges, and a non-nudge says why
+
+- [x] Root cause found in the live workspace state, not by reading code: task `ea39c` reported
+      `KANBAN_STATUS: partial` with `autoContinueCount: 0`. Two client-side gates each suppressed
+      every nudge — `useAutoContinue` required the card to be in `in_progress`, while a native Cline
+      turn ends in `awaiting_review` and the board moves that card to `review` in the same commit;
+      and it passed the card's `startInPlanMode` as `planMode`, which is a launch preference that
+      outlives the plan turn, so every plan-first card was suppressed forever
+- [x] `useAutoContinue` nudges `in_progress` **and** `review`, and reads plan mode from the session
+      (`mode === "plan"`, or the `planOnlyTurn` the adapter publishes for the one launch turn)
+- [x] `RuntimeTaskSessionSummary` gains `reportedKanbanStatus` (the agent's claim, sibling of
+      `reportedGitStatus`), `planOnlyTurn`, and `lastAutoContinueDecision`
+- [x] `cline-event-adapter`: `resolveTurnReportability()` replaces `canReportGitStatus()` and
+      `buildTurnFinishedSummaryPatch()` stamps both markers plus `planOnlyTurn` in one patch
+- [x] `recordAutoContinue` → `recordAutoContinueDecision` (`src/auto-continue/auto-continue-record.ts`
+      builds the patch): count/cost still move only on a real nudge, every outcome stamps the reason
+      including a failed evaluation
+- [x] `auto-continue-evaluate-handler.ts` owns the runtime half, so `runtime-api.ts` is a call site:
+      reads the summary itself instead of trusting the browser, records `continue`/`stop`/failure
+- [x] `components/shared/auto-continue-pill.tsx` + `utils/auto-continue.ts`: amber `Auto-continue ×N`,
+      and a muted `No nudge` **only** when the agent claimed `partial` and Kanban did not act
+- [x] Tests: handler decision recording (4), adapter reportability (3), the hook's two gates (4), the
+      pill (5)
+- [x] Docs: AGENTS.md (both gates, "a non-nudge must say why", `reportedKanbanStatus`),
+      STRUCTURE.md (flow + invariants + the readout)
+- [x] `npm run typecheck`, `npm run web:typecheck`, `npm run test:fast` (844), `npm run
+      test:integration` (50), `web:test` (633), `biome check .`
+
+## Auto-continue: next round (deliberately deferred)
+- [ ] `missing_status` re-ask: one short "report the two marker lines" turn when tier 0 stops with no
+      marker, counted against the nudge budget and capped at once per turn. Needs a setting
+      (`nudgeOnMissingStatus`, default **off**) so fail-closed stays the out-of-the-box behaviour
+- [ ] Judge-failure policy: today a transport/Jev error is indistinguishable from a "finished" verdict.
+      A `judgeFailurePolicy: "stop" | "continue"` setting (default `stop`) would let a broken alpha
+      endpoint stop blocking the loop
+- [ ] Cancellation signal: `useAutoContinue` passes `cancelled: session.state === "interrupted"`, which
+      the `FINISHED_TURN_STATES` gate two lines above already makes unreachable. The runtime owns
+      turn-cancel knowledge — it should supply it instead
+- [ ] Auto-continue settings are global (`~/.cline/kanban/auto-continue.json`) but the hook reloads them
+      per project; a settings change does not reach an already-mounted board until the next project switch
+
+
 ## Shipped — agent prompts say commit / push, and the commit id is reported plainly
 
 - [x] Root cause: both symptoms were Kanban-shipped prompt text, not model behaviour. The status

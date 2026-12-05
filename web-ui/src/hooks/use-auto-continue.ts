@@ -11,17 +11,32 @@
 import { useCallback, useEffect, useRef } from "react";
 
 import { findCardSelection } from "@/state/board-state";
-import type { BoardData } from "@/types";
+import type { BoardColumnId, BoardData } from "@/types";
 
 /** Session states that mean "the agent finished a turn" rather than "is still working". */
 const FINISHED_TURN_STATES: readonly string[] = ["idle", "awaiting_review"];
+
+/**
+ * Columns a finished turn may be nudged from. `review` is included deliberately: a native Cline
+ * turn ends in `awaiting_review`, and `useBoardInteractions` moves a card in `in_progress` to
+ * `review` on exactly that state — so requiring `in_progress` meant a task could only ever be
+ * nudged on its very first finished turn, and every later "partial" turn was silently dropped.
+ * A nudge restarts the turn, which moves the card back to `in_progress` by the same effect.
+ */
+const AUTO_CONTINUE_COLUMNS: readonly BoardColumnId[] = ["in_progress", "review"];
 
 export interface AutoContinueSessionLike {
 	state: string;
 	updatedAt: number;
 	latestHookActivity?: { finalMessage?: string | null } | null;
+	/** Live session mode. `plan` means the agent only produces plans, so nudging would loop. */
+	mode?: string | null;
+	/** The turn that just finished was the plan-only launch turn (see the runtime summary). */
+	planOnlyTurn?: boolean;
 	/** Nudges the runtime has already recorded for this task. */
 	autoContinueCount?: number;
+	/** Last decision the runtime recorded, so a non-nudge can say why. */
+	lastAutoContinueDecision?: { action: string; reason: string } | null;
 }
 
 export interface AutoContinueDecision {
@@ -102,9 +117,9 @@ export function useAutoContinue({
 		if (!session || !FINISHED_TURN_STATES.includes(session.state)) {
 			return;
 		}
-		// Auto-continue only applies while the card is being worked on.
+		// Auto-continue only applies where the board still considers the task live.
 		const selection = findCardSelection(boardRef.current, taskId);
-		if (!selection || selection.column.id !== "in_progress") {
+		if (!selection || !AUTO_CONTINUE_COLUMNS.includes(selection.column.id)) {
 			return;
 		}
 		const key = turnKey(session);
@@ -121,7 +136,12 @@ export function useAutoContinue({
 				taskPrompt: selection.card.prompt,
 				finalMessage: session.latestHookActivity?.finalMessage ?? null,
 				nudgesUsed: session.autoContinueCount ?? 0,
-				planMode: selection.card.startInPlanMode === true,
+				// The live session decides plan mode, not the card: `startInPlanMode` is a launch
+				// preference ("plan first, then act") and a card keeps it forever, so reading it
+				// here suppressed every turn of every plan-first task even once it was in act mode.
+				planMode: session.mode === "plan" || session.planOnlyTurn === true,
+				// Unreachable in practice (the state gate above already excludes a cancelled
+				// session); the runtime keeps its own cancel gate for the same reason.
 				cancelled: session.state === "interrupted",
 			});
 			if (!decision || decision.action !== "continue" || !decision.prompt) {

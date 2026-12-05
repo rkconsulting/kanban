@@ -6,6 +6,7 @@
 
 import type { RuntimeTaskSessionSummary } from "../core/api-contract";
 import type { AutoContinueJudge } from "./auto-continue-judge";
+import type { AutoContinueRecord } from "./auto-continue-record";
 import { type AutoContinueDecision, decideAutoContinue } from "./decide-auto-continue";
 
 export interface EvaluateAutoContinueRequest {
@@ -33,6 +34,20 @@ export interface EvaluateAutoContinueResult {
 	attempt?: number;
 	/** USD spent on the decision call, when the judge ran and the provider reported a price. */
 	costUsd?: number | null;
+}
+
+/**
+ * The summary record for a decision that was actually made. A failed *evaluation* has no result
+ * to convert, so its caller builds the record with an `error` instead.
+ */
+export function toAutoContinueRecord(result: EvaluateAutoContinueResult): AutoContinueRecord {
+	return {
+		action: result.action,
+		reason: result.reason,
+		source: result.source,
+		costUsd: result.costUsd ?? null,
+		error: null,
+	};
 }
 
 export interface EvaluateAutoContinueInput {

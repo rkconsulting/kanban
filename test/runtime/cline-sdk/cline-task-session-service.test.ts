@@ -1,5 +1,6 @@
 import type { ToolApprovalRequest, ToolApprovalResult } from "@clinebot/core";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import type { AutoContinueRecord } from "../../../src/auto-continue/auto-continue-record";
 import type { ClineRuntimeSetup } from "../../../src/cline-sdk/cline-runtime-setup";
 import type {
 	ClinePersistedTaskSessionSnapshot,
@@ -28,6 +29,11 @@ vi.mock("../../../src/workspace/turn-checkpoints.js", () => ({
 	captureTaskTurnCheckpoint: turnCheckpointMocks.captureTaskTurnCheckpoint,
 	deleteTaskTurnCheckpointRef: turnCheckpointMocks.deleteTaskTurnCheckpointRef,
 }));
+
+/** The `continue` record the runtime writes when it actually nudges a task. */
+function createNudgeRecord(costUsd: number): AutoContinueRecord {
+	return { action: "continue", reason: "status_partial", source: "heuristic", costUsd, error: null };
+}
 
 function createDeferred<T>() {
 	let resolve: (value: T) => void = () => {};
@@ -751,8 +757,8 @@ describe("InMemoryClineTaskSessionService", () => {
 		await vi.waitFor(() => {
 			expect(service.getSummary("task-1")?.usage?.totalCostUsd).toBe(1.25);
 		});
-		service.recordAutoContinue("task-1", 0.004);
-		service.recordAutoContinue("task-1", 0.004);
+		service.recordAutoContinueDecision("task-1", createNudgeRecord(0.004));
+		service.recordAutoContinueDecision("task-1", createNudgeRecord(0.004));
 		runtime.readPersistedTaskSessionMock.mockResolvedValue(null);
 
 		const restored = await service.startTaskSession({
@@ -1416,13 +1422,43 @@ describe("InMemoryClineTaskSessionService", () => {
 		});
 
 		expect(service.getSummary("task-1")?.autoContinueCount).toBe(0);
-		service.recordAutoContinue("task-1", 0.0021);
-		service.recordAutoContinue("task-1", 0.0009);
+		service.recordAutoContinueDecision("task-1", createNudgeRecord(0.0021));
+		service.recordAutoContinueDecision("task-1", createNudgeRecord(0.0009));
 
 		const summary = service.getSummary("task-1");
 		expect(summary?.autoContinueCount).toBe(2);
 		expect(summary?.autoContinueCostUsd).toBeCloseTo(0.003, 6);
-		expect(service.recordAutoContinue("missing-task", 0.5)).toBeNull();
+		expect(summary?.lastAutoContinueDecision?.action).toBe("continue");
+		expect(service.recordAutoContinueDecision("missing-task", createNudgeRecord(0.5))).toBeNull();
+	});
+
+	it("records a stop decision without counting it as a nudge", async () => {
+		const { service } = createTrackedService();
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Initial prompt",
+		});
+
+		service.recordAutoContinueDecision("task-1", {
+			action: "stop",
+			reason: "plan_mode",
+			source: "heuristic",
+			costUsd: 0.0021,
+			error: null,
+		});
+
+		const summary = service.getSummary("task-1");
+		// The judge still cost money, but a stop is not a nudge: the counter and the task's
+		// auto-continue spend must not move, or the card's total would inflate for doing nothing.
+		expect(summary?.autoContinueCount).toBe(0);
+		expect(summary?.autoContinueCostUsd).toBeNull();
+		expect(summary?.lastAutoContinueDecision).toMatchObject({
+			action: "stop",
+			reason: "plan_mode",
+			source: "heuristic",
+			error: null,
+		});
 	});
 
 	it("rebinds a persisted session after restart and resumes chat on the next message", async () => {

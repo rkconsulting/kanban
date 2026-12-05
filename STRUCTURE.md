@@ -32,7 +32,7 @@ kanban/
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, local raw-history archive, consolidation/compaction, automatic memory commits |
-| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
+| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the runtime evaluate handler that records every decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
 
 ### Native Cline boundary (`src/cline-sdk/`)
 
@@ -374,7 +374,15 @@ any agent message
    -> task-status-marker              one trailer-line scanner feeds both readers
         parseTaskStatusMarker         complete | partial | blocked | null
         parseGitStatusMarker          uncommitted | committed | pushed | null
-                                      (turn end) -> summary.reportedGitStatus -> card badge
+                                      (turn end) -> summary.reportedGitStatus
+                                                    summary.reportedKanbanStatus
+                                                    summary.planOnlyTurn
+                                                    -> card git badge / auto-continue pill
+
+runtime.evaluateAutoContinue
+   -> auto-continue-evaluate-handler   the session summary is read runtime-side, not trusted
+                                       from the browser; records the decision either way
+                                       -> recordAutoContinueDecision -> summary.lastAutoContinueDecision
 
 decideAutoContinue(input)   (pure; the runtime reaches it through evaluateAutoContinue)
    enabled -> cancelled -> provenance -> plan mode -> session state
@@ -398,6 +406,25 @@ Key invariants:
   (`auto-continue-judge.ts`) and may only ever narrow a `continue` into a `stop`.
 - Missing marker **fails closed**. An agent that ignores the protocol is never nudged, which is
   what stops a chatty agent from looping forever.
+- `KANBAN_STATUS` is the other half of the protocol and is also **advisory**: it is the agent's
+  claim, parsed in the same turn-end patch and stored as
+  `RuntimeTaskSessionSummary.reportedKanbanStatus`. It exists because the transcript hides the
+  trailer, so without it nothing in the UI can say what the agent reported — while the auto-continue
+  decision is what actually acts on it.
+- A **stop is recorded just as deliberately as a nudge**. `auto-continue-evaluate-handler.ts` owns the
+  runtime half (build the judge, read the summary itself rather than trusting the browser's copy,
+  record the outcome) and writes `lastAutoContinueDecision` through
+  `recordAutoContinueDecision` (`auto-continue-record.ts`), which keeps the count/cost accumulation
+  but stamps the reason for every outcome — `continue` or `stop`, and a failed evaluation too. A
+  decision nobody can see is indistinguishable from a loop that never ran.
+- The card-side **column gate** accepts `in_progress` **and** `review`. A native Cline turn ends in
+  `awaiting_review`, and `use-board-interactions` moves such a card from `in_progress` to `review` on
+  that state — so gating on `in_progress` alone meant a task could only ever be nudged on its very
+  first finished turn. A nudge restarts the turn, which moves the card back by the same effect.
+- `planMode` for a nudge comes from the **session** (`mode === "plan"`, or `planOnlyTurn` for the
+  plan-only launch turn the adapter publishes), never from the card's `startInPlanMode`. That flag is
+  a launch preference that outlives the plan turn, so reading it suppressed every later turn of every
+  plan-first card.
 - `GIT_STATUS` is the git half of the protocol and is **advisory only**: it never feeds a
   decision. `cline-event-adapter` parses it once when a turn ends and stores it on
   `RuntimeTaskSessionSummary.reportedGitStatus`, so the card reads one field instead of re-parsing
@@ -456,11 +483,17 @@ Key invariants:
   `openRouterApiKeyConfigured`, `openRouterApiKeyShared` and `typeSafeApiKeyConfigured`, and the
   evaluate response hands back the nudge `prompt` for the caller to send.
 - Web wiring: `useAutoContinue` (mounted in `use-board-interactions`) watches session summaries for
-  a finished turn on an `in_progress` card, asks the runtime for a decision, and on `continue`
-  writes the prompt back with `origin: "auto_continue"` — which the Cline service records as a
-  `"system"` note, so a nudge never appears as a user message. Settings live in
+  a finished turn on an `in_progress` **or** `review` card, asks the runtime for a decision, and on
+  `continue` writes the prompt back with `origin: "auto_continue"` — which the Cline service records
+  as a `"system"` note, so a nudge never appears as a user message. Settings live in
   Settings → Auto-continue (`components/shared/auto-continue-section.tsx`, with the provider
   selector and key fields in `auto-continue-provider-fields.tsx`); API keys are write-only.
+- The readout is `components/shared/auto-continue-pill.tsx`, driven by
+  `utils/auto-continue.ts::resolveAutoContinueDisplay`: an amber `Auto-continue ×N` once Kanban
+  nudged, and a muted `No nudge` **only** when the agent reported `partial` and Kanban still did not
+  nudge. That second state is the one that used to be invisible — the nudge it replaces did nothing
+  and said nothing — so it is deliberately narrow: showing "no nudge" on every completed card would
+  bury it.
 
 ## Web UI (`web-ui/src/`)
 

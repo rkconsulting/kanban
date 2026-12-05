@@ -423,6 +423,30 @@ export type RuntimeTaskSessionUsage = z.infer<typeof runtimeTaskSessionUsageSche
 export const runtimeTaskGitStatusSchema = z.enum(["uncommitted", "committed", "pushed"]);
 export type RuntimeTaskGitStatus = z.infer<typeof runtimeTaskGitStatusSchema>;
 
+/**
+ * What the agent reported about its own progress, from the `KANBAN_STATUS:` line of the task
+ * status protocol. Also a self-report: `complete` is the agent saying it is done, and
+ * auto-continue is the consumer that has to trust it.
+ */
+export const runtimeTaskKanbanStatusSchema = z.enum(["complete", "partial", "blocked"]);
+export type RuntimeTaskKanbanStatus = z.infer<typeof runtimeTaskKanbanStatusSchema>;
+
+/**
+ * The last auto-continue decision Kanban made for this task, recorded runtime-side by
+ * `evaluateAutoContinue`. A `stop` is recorded just as deliberately as a `continue`: "the agent
+ * stopped mid-task and Kanban did not nudge" is only answerable if the reason survives.
+ */
+export const runtimeAutoContinueDecisionSummarySchema = z.object({
+	action: z.enum(["continue", "stop"]),
+	/** Stop reason (`status_complete`, `plan_mode`, `judge_failed: …`, …) or the judge's verdict. */
+	reason: z.string(),
+	source: z.enum(["heuristic", "judge"]),
+	at: z.number(),
+	/** Set when the evaluation itself failed, so a broken judge is visible rather than silent. */
+	error: z.string().nullable(),
+});
+export type RuntimeAutoContinueDecisionSummary = z.infer<typeof runtimeAutoContinueDecisionSummarySchema>;
+
 export const runtimeTaskSessionSummarySchema = z.object({
 	taskId: z.string(),
 	state: runtimeTaskSessionStateSchema,
@@ -470,6 +494,24 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	 * when the turn reported nothing (the old claim would be stale).
 	 */
 	reportedGitStatus: runtimeTaskGitStatusSchema.nullable().optional(),
+	/**
+	 * The agent's last `KANBAN_STATUS:` report: is anything still left to do? Recorded in the same
+	 * turn-end patch as `reportedGitStatus`, for the same reason — the UI can say what the agent
+	 * claimed, which is otherwise invisible because the transcript strips the trailer.
+	 */
+	reportedKanbanStatus: runtimeTaskKanbanStatusSchema.nullable().optional(),
+	/**
+	 * The turn that just finished was the plan-only launch turn (`startInPlanMode`), so it was
+	 * expected to produce a plan and stop. Auto-continue suppresses exactly that turn — it is not
+	 * a mid-task stop — and nothing else. Read runtime-side from the plan-only turn set, because
+	 * the card's `startInPlanMode` flag is a launch preference that outlives the plan turn.
+	 */
+	planOnlyTurn: z.boolean().optional(),
+	/**
+	 * The most recent auto-continue decision for this task, continue or stop. Stamped by the
+	 * runtime so "why was my agent not nudged?" has an answer in the UI.
+	 */
+	lastAutoContinueDecision: runtimeAutoContinueDecisionSummarySchema.nullable().optional(),
 	latestTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 	previousTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 });

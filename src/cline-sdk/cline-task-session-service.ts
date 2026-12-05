@@ -2,6 +2,7 @@
 // runtime-api.ts uses this service to start sessions, send messages, load
 // history, and subscribe to summaries and chat events without knowing SDK
 // host, repository, or event-adapter details.
+import type { AutoContinueRecord } from "../auto-continue/auto-continue-record";
 import type {
 	RuntimeClineReasoningEffort,
 	RuntimeTaskImage,
@@ -130,8 +131,8 @@ export interface ClineTaskSessionService {
 	listSlashCommands(workspacePath: string): Promise<ClineSdkSlashCommand[]>;
 	loadTaskSessionMessages(taskId: string): Promise<ClineTaskMessage[]>;
 	applyTurnCheckpoint(taskId: string, checkpoint: RuntimeTaskTurnCheckpoint): RuntimeTaskSessionSummary | null;
-	/** Records one automatic nudge and its judged cost against the task summary. */
-	recordAutoContinue(taskId: string, costUsd: number): RuntimeTaskSessionSummary | null;
+	/** Records one auto-continue decision (a nudge or a deliberate stop) against the task summary. */
+	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null;
 	/**
 	 * Records an informational warning on the task summary (a rebuilt worktree, say) so the
 	 * composer can say what happened. Call it **after** the start/send it belongs to: dispatching
@@ -1018,8 +1019,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		return summary;
 	}
 
-	recordAutoContinue(taskId: string, costUsd: number): RuntimeTaskSessionSummary | null {
-		const summary = this.messageRepository.recordAutoContinue(taskId, costUsd);
+	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null {
+		const summary = this.messageRepository.recordAutoContinueDecision(taskId, record);
 		if (!summary) {
 			return null;
 		}

@@ -18,7 +18,7 @@ const CONTINUE: AutoContinueDecision = {
 	reason: "Jev P(finished)=0.100 < 0.7.",
 };
 
-function createBoard(columnId: BoardColumnId = "in_progress"): BoardData {
+function createBoard(columnId: BoardColumnId = "in_progress", startInPlanMode = false): BoardData {
 	return {
 		columns: [
 			{
@@ -29,7 +29,7 @@ function createBoard(columnId: BoardColumnId = "in_progress"): BoardData {
 						id: "task-1",
 						title: "Startup freeze",
 						prompt: "Fix the startup freeze.",
-						startInPlanMode: false,
+						startInPlanMode,
 						baseRef: "main",
 						createdAt: 0,
 						updatedAt: 0,
@@ -131,13 +131,67 @@ describe("useAutoContinue", () => {
 		expect(sendPrompt).not.toHaveBeenCalled();
 	});
 
-	it("ignores cards that are not in progress", async () => {
+	it("ignores cards that are not being worked on", async () => {
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderHarness({ board: createBoard("backlog"), evaluate, sendPrompt });
+
+		expect(evaluate).not.toHaveBeenCalled();
+	});
+
+	it("nudges a finished turn whose card already moved to review", async () => {
+		// A native Cline turn ends in `awaiting_review`, which moves the card to review in the
+		// same commit. Gating on `in_progress` alone therefore meant a task could only ever be
+		// nudged on its very first finished turn — the regression this case pins down.
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 
 		await renderHarness({ board: createBoard("review"), evaluate, sendPrompt });
 
-		expect(evaluate).not.toHaveBeenCalled();
+		expect(evaluate).toHaveBeenCalledTimes(1);
+		expect(sendPrompt).toHaveBeenCalledWith("task-1", CONTINUE.prompt);
+	});
+
+	it("suppresses the plan-only launch turn of a plan-first card", async () => {
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderHarness({
+			board: createBoard("in_progress", true),
+			session: createSession({ mode: "act", planOnlyTurn: true }),
+			evaluate,
+			sendPrompt,
+		});
+
+		// Tier 0 makes the actual decision; the hook's job is to report the turn as plan-only.
+		expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ planMode: true }));
+	});
+
+	it("nudges a plan-first card once its session is working in act mode", async () => {
+		// `startInPlanMode` is a launch preference that outlives the plan turn, so reading it as
+		// the session's mode suppressed every later turn of every plan-first card.
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderHarness({
+			board: createBoard("in_progress", true),
+			session: createSession({ mode: "act", planOnlyTurn: false }),
+			evaluate,
+			sendPrompt,
+		});
+
+		expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ planMode: false }));
+		expect(sendPrompt).toHaveBeenCalledWith("task-1", CONTINUE.prompt);
+	});
+
+	it("does not nudge a session that is still in plan mode", async () => {
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderHarness({ session: createSession({ mode: "plan" }), evaluate, sendPrompt });
+
+		expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ planMode: true }));
 	});
 
 	it("waits while the agent is still running", async () => {

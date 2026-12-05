@@ -15,12 +15,17 @@
 // so the user's own request stays the last thing the agent reads. It is Kanban talking, not the
 // user, so the transcript strips it back out again (see stripTaskStatusProtocol).
 
-import type { RuntimeTaskGitStatus } from "../core/api-contract";
+import {
+	type RuntimeTaskGitStatus,
+	type RuntimeTaskKanbanStatus,
+	runtimeTaskKanbanStatusSchema,
+} from "../core/api-contract";
 
 export const KANBAN_STATUS_MARKER = "KANBAN_STATUS";
 export const GIT_STATUS_MARKER = "GIT_STATUS";
 
-export type KanbanTaskStatus = "complete" | "partial" | "blocked";
+/** The status words are defined by the API contract, because the summary carries a report. */
+export type KanbanTaskStatus = RuntimeTaskKanbanStatus;
 
 const TASK_STATUS_PROTOCOL_HEADING = "# Task status protocol";
 const TASK_STATUS_PROTOCOL_LAST_LINE =
@@ -31,7 +36,7 @@ const TASK_STATUS_PROTOCOL_LAST_LINE =
 const BACKTICK = "\u0060";
 const MARKDOWN_PADDING = `[${BACKTICK}'"*]*`;
 
-const KANBAN_TASK_STATUS_VALUES: readonly KanbanTaskStatus[] = ["complete", "partial", "blocked"];
+const KANBAN_TASK_STATUS_VALUES: readonly KanbanTaskStatus[] = runtimeTaskKanbanStatusSchema.options;
 
 function isKanbanTaskStatus(value: string): value is KanbanTaskStatus {
 	return KANBAN_TASK_STATUS_VALUES.includes(value as KanbanTaskStatus);
