@@ -598,7 +598,7 @@ export default function App(): ReactElement {
 		handleAppendSessionPrompt,
 		handleSendSessionPrompt,
 		handleResumeTaskSession,
-		resumeSessionLoadingById,
+		pendingTaskSessionById,
 		moveToTrashLoadingById,
 		trashTaskCount,
 	} = useBoardInteractions({
@@ -993,6 +993,7 @@ export default function App(): ReactElement {
 												commitTaskLoadingById={commitTaskLoadingById}
 												openPrTaskLoadingById={openPrTaskLoadingById}
 												moveToTrashLoadingById={moveToTrashLoadingById}
+												pendingTaskSessionById={pendingTaskSessionById}
 												onMoveToTrashTask={handleMoveReviewCardToTrash}
 												onRestoreFromTrashTask={handleRestoreTaskFromTrash}
 												dependencies={board.dependencies}
@@ -1082,7 +1083,7 @@ export default function App(): ReactElement {
 									agentOpenPrTaskLoadingById={agentOpenPrTaskLoadingById}
 									moveToTrashLoadingById={moveToTrashLoadingById}
 									onResumeTaskSession={handleResumeTaskSession}
-									resumeSessionLoadingById={resumeSessionLoadingById}
+									pendingTaskSessionById={pendingTaskSessionById}
 									onMoveReviewCardToTrash={handleMoveReviewCardToTrash}
 									onRestoreTaskFromTrash={handleRestoreTaskFromTrash}
 									onCancelAutomaticTaskAction={handleCancelAutomaticTaskAction}

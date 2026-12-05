@@ -49,6 +49,9 @@ const SESSION_ACTIVITY_COLOR = {
 	secondary: "var(--color-text-secondary)",
 } as const;
 
+/** Shown while the card waits on its worktree / session being opened (restore, start, resume). */
+export const PREPARING_WORKTREE_LABEL = "Preparing worktree…";
+
 const DESCRIPTION_COLLAPSE_LINES = 3;
 const DESCRIPTION_EXPANDED_MAX_LINES = 10;
 const DESCRIPTION_EXPAND_LABEL = "See more";
@@ -239,6 +242,7 @@ export const BoardCard = memo(function BoardCard({
 	isCommitLoading = false,
 	isOpenPrLoading = false,
 	isMoveToTrashLoading = false,
+	isPreparingWorktree = false,
 	onDependencyPointerDown,
 	onDependencyPointerEnter,
 	isDependencySource = false,
@@ -266,6 +270,13 @@ export const BoardCard = memo(function BoardCard({
 	isCommitLoading?: boolean;
 	isOpenPrLoading?: boolean;
 	isMoveToTrashLoading?: boolean;
+	/**
+	 * The card's worktree / agent session is being opened right now (restored from Done, started
+	 * from Backlog, resumed after a restart). Client-side only: a session summary is never faked,
+	 * and the flag exists because `sessionSummary.state` stays stale for the seconds a worktree
+	 * rebuild takes.
+	 */
+	isPreparingWorktree?: boolean;
 	onDependencyPointerDown?: (taskId: string, event: MouseEvent<HTMLElement>) => void;
 	onDependencyPointerEnter?: (taskId: string) => void;
 	isDependencySource?: boolean;
@@ -299,7 +310,12 @@ export const BoardCard = memo(function BoardCard({
 	if (rawSessionActivity) {
 		lastSessionActivityRef.current = rawSessionActivity;
 	}
-	const sessionActivity = rawSessionActivity ?? lastSessionActivityRef.current;
+	// A card waiting on its worktree has no session activity yet and its summary is still the stale
+	// one from before it was stopped, so the pending flag supplies the only honest line on the card.
+	const pendingWorktreeActivity: CardSessionActivity | null = isPreparingWorktree
+		? { dotColor: SESSION_ACTIVITY_COLOR.thinking, text: PREPARING_WORKTREE_LABEL }
+		: null;
+	const sessionActivity = pendingWorktreeActivity ?? rawSessionActivity ?? lastSessionActivityRef.current;
 	const displayTitle = useMemo(
 		() => normalizePromptForDisplay(card.title) || truncateTaskPromptLabel(card.prompt),
 		[card.prompt, card.title],
@@ -428,6 +444,12 @@ export const BoardCard = memo(function BoardCard({
 
 	const isCreditLimit = isCardCreditLimitError(sessionSummary);
 	const renderStatusMarker = () => {
+		// Restoring a card from Done (or starting one from Backlog) rebuilds its worktree before
+		// anything runs, so the marker has to show that wait in every column — a Review card has no
+		// `running` summary to spin on.
+		if (isPreparingWorktree) {
+			return <Spinner size={12} />;
+		}
 		if (isCreditLimit) {
 			return <AlertTriangle size={12} className="text-status-orange" />;
 		}
@@ -487,7 +509,9 @@ export const BoardCard = memo(function BoardCard({
 			: reportedGitStatus === "committed" || reportedGitStatus === "pushed"
 				? "border-status-green/40"
 				: "border-border-bright";
-	const isAnyGitActionLoading = isCommitLoading || isOpenPrLoading;
+	// A rebuild in flight also blocks the git actions: committing against a half-built checkout is
+	// the one thing a restore cannot recover from.
+	const isAnyGitActionLoading = isCommitLoading || isOpenPrLoading || isPreparingWorktree;
 	// Task total = what the provider charged for this task's agent session plus Kanban's own
 	// auxiliary spend (auto-continue judgements). The pill itself is shared with the chat composer
 	// so both quote the same figure; here we only need to know whether anything is shown, so the
@@ -697,7 +721,7 @@ export const BoardCard = memo(function BoardCard({
 										icon={isMoveToTrashLoading ? <Spinner size={13} /> : <Trash2 size={13} />}
 										variant="ghost"
 										size="sm"
-										disabled={isMoveToTrashLoading}
+										disabled={isMoveToTrashLoading || isPreparingWorktree}
 										aria-label="Move task to done"
 										onMouseDown={stopEvent}
 										onClick={(event) => {

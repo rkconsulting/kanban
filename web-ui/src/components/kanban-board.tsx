@@ -47,6 +47,7 @@ export function KanbanBoard({
 	commitTaskLoadingById,
 	openPrTaskLoadingById,
 	moveToTrashLoadingById,
+	pendingTaskSessionById,
 	dependencies,
 	onCreateDependency,
 	onDeleteDependency,
@@ -74,6 +75,8 @@ export function KanbanBoard({
 	commitTaskLoadingById?: Record<string, boolean>;
 	openPrTaskLoadingById?: Record<string, boolean>;
 	moveToTrashLoadingById?: Record<string, boolean>;
+	/** Tasks whose worktree / session is being opened; their cards say so instead of looking idle. */
+	pendingTaskSessionById?: Record<string, boolean>;
 	dependencies: BoardDependency[];
 	onCreateDependency?: (fromTaskId: string, toTaskId: string) => void;
 	onDeleteDependency?: (dependencyId: string) => void;
@@ -415,6 +418,7 @@ export function KanbanBoard({
 						commitTaskLoadingById={column.id === "review" ? commitTaskLoadingById : undefined}
 						openPrTaskLoadingById={column.id === "review" ? openPrTaskLoadingById : undefined}
 						moveToTrashLoadingById={column.id === "review" ? moveToTrashLoadingById : undefined}
+						pendingTaskSessionById={pendingTaskSessionById}
 						activeDragTaskId={activeDragTaskId}
 						activeDragSourceColumnId={activeDragSourceColumnId}
 						programmaticCardMoveInFlight={programmaticCardMoveInFlight}

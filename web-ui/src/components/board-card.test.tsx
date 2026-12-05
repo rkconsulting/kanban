@@ -3,8 +3,9 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BoardCard } from "@/components/board-card";
+import { BoardCard, PREPARING_WORKTREE_LABEL } from "@/components/board-card";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import type { ReviewTaskWorkspaceSnapshot } from "@/types";
 
@@ -210,6 +211,53 @@ describe("BoardCard", () => {
 		expect(trashButton).toBeInstanceOf(HTMLButtonElement);
 		expect((trashButton as HTMLButtonElement | null)?.disabled).toBe(true);
 		expect(trashButton?.querySelector("svg.animate-spin")).toBeTruthy();
+	});
+
+	it("says the worktree is being prepared while a restored card waits on its checkout", async () => {
+		await act(async () => {
+			root.render(
+				<BoardCard
+					card={createCard()}
+					index={0}
+					columnId="review"
+					sessionSummary={createSummary("interrupted")}
+					isPreparingWorktree
+				/>,
+			);
+		});
+
+		// A card restored from Done keeps its stale `interrupted` summary, so the pending flag is the
+		// only thing that can show the wait — it has to spin in Review, where `running` never arrives.
+		expect(container.querySelector("svg.animate-spin")).toBeTruthy();
+		expect(container.textContent).toContain(PREPARING_WORKTREE_LABEL);
+		const trashButton = container.querySelector('button[aria-label="Move task to done"]');
+		expect((trashButton as HTMLButtonElement | null)?.disabled).toBe(true);
+	});
+
+	it("disables the review git actions while the worktree is being prepared", async () => {
+		await act(async () => {
+			root.render(
+				<BoardCard
+					card={createCard()}
+					index={0}
+					columnId="review"
+					sessionSummary={createSummary("interrupted", { reportedGitStatus: "uncommitted" })}
+					isPreparingWorktree
+					onCommit={() => {}}
+					onOpenPr={() => {}}
+				/>,
+			);
+		});
+
+		const findGitAction = (label: string) =>
+			Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === label);
+		const commitButton = findGitAction(TASK_GIT_ACTION_LABELS.commit);
+		const prButton = findGitAction(TASK_GIT_ACTION_LABELS.pr);
+		expect(commitButton).toBeInstanceOf(HTMLButtonElement);
+		expect(prButton).toBeInstanceOf(HTMLButtonElement);
+		// Committing against a half-built checkout is the one thing a restore cannot recover from.
+		expect((commitButton as HTMLButtonElement | undefined)?.disabled).toBe(true);
+		expect((prButton as HTMLButtonElement | undefined)?.disabled).toBe(true);
 	});
 
 	it("spins only while an agent is actually running, not for every in-progress card", async () => {

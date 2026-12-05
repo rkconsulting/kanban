@@ -70,6 +70,7 @@ interface HookSnapshot {
 	handleStartTask: (taskId: string) => void;
 	handleCardSelect: (taskId: string) => void;
 	handleConfirmClearTrash: () => void;
+	pendingTaskSessionById: Record<string, boolean>;
 }
 
 function createRect(width: number, height: number): DOMRect {
@@ -140,12 +141,14 @@ function HookHarness({
 			handleStartTask: actions.handleStartTask,
 			handleCardSelect: actions.handleCardSelect,
 			handleConfirmClearTrash: actions.handleConfirmClearTrash,
+			pendingTaskSessionById: actions.pendingTaskSessionById,
 		});
 	}, [
 		actions.handleCardSelect,
 		actions.handleConfirmClearTrash,
 		actions.handleRestoreTaskFromTrash,
 		actions.handleStartTask,
+		actions.pendingTaskSessionById,
 		onSnapshot,
 	]);
 
@@ -525,6 +528,107 @@ describe("useBoardInteractions", () => {
 			icon: "warning-sign",
 			message: "Saved task changes could not be reapplied automatically.",
 			timeout: 7000,
+		});
+	});
+
+	it("marks a restored task as pending until its worktree is ready, and starts it only once", async () => {
+		let latestSnapshot: HookSnapshot | null = null;
+
+		useProgrammaticCardMovesMock.mockReturnValue({
+			handleProgrammaticCardMoveReady: () => {},
+			setRequestMoveTaskToTrashHandler: () => {},
+			tryProgrammaticCardMove: () => "unavailable",
+			consumeProgrammaticCardMove: () => ({}),
+			resolvePendingProgrammaticTrashMove: () => {},
+			waitForProgrammaticCardMoveAvailability: async () => {},
+			resetProgrammaticCardMoves: () => {},
+			requestMoveTaskToTrashWithAnimation: async () => {},
+			programmaticCardMoveCycle: 0,
+		});
+
+		useLinkedBacklogTaskActionsMock.mockReturnValue({
+			handleCreateDependency: () => {},
+			handleDeleteDependency: () => {},
+			confirmMoveTaskToTrash: async () => {},
+			requestMoveTaskToTrash: async () => {},
+		});
+
+		const trashTask = createTask("task-trash-pending", "Trash task", 2);
+		const board: BoardData = {
+			columns: [
+				{ id: "backlog", title: "Backlog", cards: [] },
+				{ id: "in_progress", title: "In Progress", cards: [] },
+				{ id: "review", title: "Review", cards: [] },
+				{ id: "trash", title: "Done", cards: [trashTask] },
+			],
+			dependencies: [],
+		};
+		const setBoard = vi.fn<Dispatch<SetStateAction<BoardData>>>((_nextBoard) => {
+			// The optimistic move is not part of this assertion.
+		});
+
+		// Hold the rebuild open: a real restore waits seconds on `workspace.ensureWorktree`.
+		let finishEnsureTaskWorkspace: (() => void) | null = null;
+		const ensureTaskWorkspace = vi.fn(async () => {
+			await new Promise<void>((resolve) => {
+				finishEnsureTaskWorkspace = resolve;
+			});
+			return {
+				ok: true as const,
+				response: {
+					ok: true as const,
+					path: "/tmp/task-trash-pending",
+					baseRef: "main",
+					baseCommit: "abc123",
+				},
+			};
+		});
+		const startTaskSession = vi.fn(async () => ({ ok: true as const }));
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					board={board}
+					setBoard={setBoard}
+					ensureTaskWorkspace={ensureTaskWorkspace}
+					startTaskSession={startTaskSession}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+		});
+
+		const readSnapshot = (): HookSnapshot => {
+			if (!latestSnapshot) {
+				throw new Error("Expected a hook snapshot.");
+			}
+			return latestSnapshot;
+		};
+
+		await act(async () => {
+			readSnapshot().handleRestoreTaskFromTrash("task-trash-pending");
+			await Promise.resolve();
+		});
+		expect(readSnapshot().pendingTaskSessionById["task-trash-pending"]).toBe(true);
+
+		// A second restore while the worktree is still being rebuilt must not pay for it twice.
+		await act(async () => {
+			readSnapshot().handleRestoreTaskFromTrash("task-trash-pending");
+			await Promise.resolve();
+		});
+		expect(ensureTaskWorkspace).toHaveBeenCalledTimes(1);
+
+		await act(async () => {
+			finishEnsureTaskWorkspace?.();
+			for (let i = 0; i < 10; i++) {
+				await Promise.resolve();
+			}
+		});
+
+		expect(readSnapshot().pendingTaskSessionById["task-trash-pending"]).toBeUndefined();
+		expect(startTaskSession).toHaveBeenCalledWith(expect.objectContaining({ id: "task-trash-pending" }), {
+			resumeFromTrash: true,
 		});
 	});
 

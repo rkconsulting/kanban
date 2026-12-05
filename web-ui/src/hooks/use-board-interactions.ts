@@ -90,7 +90,13 @@ export interface UseBoardInteractionsResult {
 	 * to be launched again before its card can continue — without moving the card.
 	 */
 	handleResumeTaskSession: (taskId: string) => void;
-	resumeSessionLoadingById: Record<string, boolean>;
+	/**
+	 * Tasks whose worktree / agent session is currently being opened (restore from Done, start
+	 * from Backlog, resume after a restart). Purely client-side: it never touches a session
+	 * summary, and it exists so a card can say it is working instead of looking idle for the
+	 * seconds a worktree rebuild takes.
+	 */
+	pendingTaskSessionById: Record<string, boolean>;
 	confirmMoveTaskToTrash: (task: BoardCard, currentBoard?: BoardData) => Promise<void>;
 	handleCreateDependency: (fromTaskId: string, toTaskId: string) => void;
 	handleDeleteDependency: (dependencyId: string) => void;
@@ -141,8 +147,8 @@ export function useBoardInteractions({
 		Record<string, PendingProgrammaticStartMoveCompletion>
 	>({});
 	const [moveToTrashLoadingById, setMoveToTrashLoadingById] = useState<Record<string, boolean>>({});
-	const resumeSessionLoadingByIdRef = useRef<Record<string, true>>({});
-	const [resumeSessionLoadingById, setResumeSessionLoadingById] = useState<Record<string, boolean>>({});
+	const pendingTaskSessionByIdRef = useRef<Record<string, true>>({});
+	const [pendingTaskSessionById, setPendingTaskSessionById] = useState<Record<string, boolean>>({});
 	const {
 		handleProgrammaticCardMoveReady,
 		setRequestMoveTaskToTrashHandler,
@@ -240,6 +246,30 @@ export function useBoardInteractions({
 		});
 	}, []);
 
+	/**
+	 * Marks a task as waiting on its worktree / session being opened. Restore-from-Done, start
+	 * from Backlog and resume-after-restart all go through this one flag, because all three wait
+	 * on `ensureTaskWorkspace` and the card looks idle while they do. The ref mirrors the state so
+	 * a double click cannot start the same wait twice.
+	 */
+	const setTaskSessionPending = useCallback((taskId: string, isPending: boolean) => {
+		if (!isPending) {
+			delete pendingTaskSessionByIdRef.current[taskId];
+			setPendingTaskSessionById((current) => {
+				if (!current[taskId]) {
+					return current;
+				}
+				const next = { ...current };
+				delete next[taskId];
+				return next;
+			});
+			return;
+		}
+
+		pendingTaskSessionByIdRef.current[taskId] = true;
+		setPendingTaskSessionById((current) => (current[taskId] ? current : { ...current, [taskId]: true }));
+	}, []);
+
 	const handleAppendSessionPrompt = useCallback(
 		async (taskId: string, text: string) => {
 			const typed = await sendTaskSessionInput(taskId, text, { appendNewline: false, mode: "paste" });
@@ -311,75 +341,86 @@ export function useBoardInteractions({
 			fromColumnId: BoardColumnId,
 			options?: { optimisticMove?: boolean },
 		): Promise<boolean> => {
-			const optimisticMove = options?.optimisticMove ?? true;
-			const ensured = await ensureTaskWorkspace(task);
-			if (!ensured.ok) {
-				notifyError(ensured.message ?? "Could not set up task workspace.");
-				if (optimisticMove) {
-					setBoard((currentBoard) => {
-						const currentColumnId = getTaskColumnId(currentBoard, taskId);
-						if (currentColumnId !== "in_progress") {
-							return currentBoard;
-						}
-						const reverted = moveTaskToColumn(currentBoard, taskId, fromColumnId);
-						return reverted.moved ? reverted.board : currentBoard;
-					});
-				}
+			// A fresh task builds its whole worktree here, which takes seconds. The card shows that
+			// through `pendingTaskSessionById`, and the guard keeps a second click from paying for
+			// the same wait twice.
+			if (pendingTaskSessionByIdRef.current[taskId]) {
 				return false;
 			}
-			if (ensured.response?.warning) {
-				showAppToast({
-					intent: "warning",
-					icon: "warning-sign",
-					message: ensured.response.warning,
-					timeout: 7000,
-				});
-			}
-			if (selectedTaskId === taskId) {
-				if (ensured.response) {
-					setTaskWorkspaceInfo({
-						taskId,
-						path: ensured.response.path,
-						exists: true,
-						baseRef: ensured.response.baseRef,
-						branch: null,
-						isDetached: true,
-						headCommit: ensured.response.baseCommit,
-					});
-				}
-				const infoAfterEnsure = await fetchTaskWorkspaceInfo(task);
-				if (infoAfterEnsure) {
-					setTaskWorkspaceInfo(infoAfterEnsure);
-				}
-			}
-			const started = await startTaskSession(task);
-			if (!started.ok) {
-				notifyError(started.message ?? "Could not start task session.");
-				if (optimisticMove) {
-					setBoard((currentBoard) => {
-						const currentColumnId = getTaskColumnId(currentBoard, taskId);
-						if (currentColumnId !== "in_progress") {
-							return currentBoard;
-						}
-						const reverted = moveTaskToColumn(currentBoard, taskId, fromColumnId);
-						return reverted.moved ? reverted.board : currentBoard;
-					});
-				}
-				return false;
-			}
-			if (!optimisticMove) {
-				setBoard((currentBoard) => {
-					const currentColumnId = getTaskColumnId(currentBoard, taskId);
-					if (currentColumnId !== fromColumnId) {
-						return currentBoard;
+			setTaskSessionPending(taskId, true);
+			try {
+				const optimisticMove = options?.optimisticMove ?? true;
+				const ensured = await ensureTaskWorkspace(task);
+				if (!ensured.ok) {
+					notifyError(ensured.message ?? "Could not set up task workspace.");
+					if (optimisticMove) {
+						setBoard((currentBoard) => {
+							const currentColumnId = getTaskColumnId(currentBoard, taskId);
+							if (currentColumnId !== "in_progress") {
+								return currentBoard;
+							}
+							const reverted = moveTaskToColumn(currentBoard, taskId, fromColumnId);
+							return reverted.moved ? reverted.board : currentBoard;
+						});
 					}
-					const moved = moveTaskToColumn(currentBoard, taskId, "in_progress", { insertAtTop: true });
-					return moved.moved ? moved.board : currentBoard;
-				});
+					return false;
+				}
+				if (ensured.response?.warning) {
+					showAppToast({
+						intent: "warning",
+						icon: "warning-sign",
+						message: ensured.response.warning,
+						timeout: 7000,
+					});
+				}
+				if (selectedTaskId === taskId) {
+					if (ensured.response) {
+						setTaskWorkspaceInfo({
+							taskId,
+							path: ensured.response.path,
+							exists: true,
+							baseRef: ensured.response.baseRef,
+							branch: null,
+							isDetached: true,
+							headCommit: ensured.response.baseCommit,
+						});
+					}
+					const infoAfterEnsure = await fetchTaskWorkspaceInfo(task);
+					if (infoAfterEnsure) {
+						setTaskWorkspaceInfo(infoAfterEnsure);
+					}
+				}
+				const started = await startTaskSession(task);
+				if (!started.ok) {
+					notifyError(started.message ?? "Could not start task session.");
+					if (optimisticMove) {
+						setBoard((currentBoard) => {
+							const currentColumnId = getTaskColumnId(currentBoard, taskId);
+							if (currentColumnId !== "in_progress") {
+								return currentBoard;
+							}
+							const reverted = moveTaskToColumn(currentBoard, taskId, fromColumnId);
+							return reverted.moved ? reverted.board : currentBoard;
+						});
+					}
+					return false;
+				}
+				if (!optimisticMove) {
+					setBoard((currentBoard) => {
+						const currentColumnId = getTaskColumnId(currentBoard, taskId);
+						if (currentColumnId !== fromColumnId) {
+							return currentBoard;
+						}
+						const moved = moveTaskToColumn(currentBoard, taskId, "in_progress", { insertAtTop: true });
+						return moved.moved ? moved.board : currentBoard;
+					});
+				}
+				return true;
+			} finally {
+				setTaskSessionPending(taskId, false);
 			}
-			return true;
 		},
-		[ensureTaskWorkspace, fetchTaskWorkspaceInfo, selectedTaskId, setBoard, startTaskSession],
+		[ensureTaskWorkspace, fetchTaskWorkspaceInfo, selectedTaskId, setBoard, setTaskSessionPending, startTaskSession],
 	);
 
 	const startBacklogTaskImmediately = useCallback(
@@ -590,9 +631,50 @@ export function useBoardInteractions({
 
 	const resumeTaskFromTrash = useCallback(
 		async (task: BoardCard, taskId: string, options?: { optimisticMoveApplied?: boolean }): Promise<void> => {
-			const ensured = await ensureTaskWorkspace(task);
-			if (!ensured.ok) {
-				notifyError(ensured.message ?? "Could not set up task workspace.");
+			if (pendingTaskSessionByIdRef.current[taskId]) {
+				return;
+			}
+			// A card in Done has no worktree: restoring it rebuilds the whole checkout before the
+			// session can start, which takes seconds. The card reports that through
+			// `pendingTaskSessionById`, and `finally` keeps a failed rebuild from stranding it.
+			setTaskSessionPending(taskId, true);
+			try {
+				const ensured = await ensureTaskWorkspace(task);
+				if (!ensured.ok) {
+					notifyError(ensured.message ?? "Could not set up task workspace.");
+					if (!options?.optimisticMoveApplied) {
+						return;
+					}
+					setBoard((currentBoard) => {
+						const currentColumnId = getTaskColumnId(currentBoard, taskId);
+						if (currentColumnId !== "review") {
+							return currentBoard;
+						}
+						const reverted = moveTaskToColumn(currentBoard, taskId, "trash", {
+							insertAtTop: true,
+						});
+						return reverted.moved ? reverted.board : currentBoard;
+					});
+					return;
+				}
+				if (ensured.response?.warning) {
+					showAppToast({
+						intent: "warning",
+						icon: "warning-sign",
+						message: ensured.response.warning,
+						timeout: 7000,
+					});
+				}
+				const resumed = await startTaskSession(task, { resumeFromTrash: true });
+				if (resumed.ok) {
+					setBoard((currentBoard) => {
+						const disabledAutoReview = disableTaskAutoReview(currentBoard, taskId);
+						return disabledAutoReview.updated ? disabledAutoReview.board : currentBoard;
+					});
+					return;
+				}
+
+				notifyError(resumed.message ?? "Could not resume task session.");
 				if (!options?.optimisticMoveApplied) {
 					return;
 				}
@@ -606,41 +688,11 @@ export function useBoardInteractions({
 					});
 					return reverted.moved ? reverted.board : currentBoard;
 				});
-				return;
+			} finally {
+				setTaskSessionPending(taskId, false);
 			}
-			if (ensured.response?.warning) {
-				showAppToast({
-					intent: "warning",
-					icon: "warning-sign",
-					message: ensured.response.warning,
-					timeout: 7000,
-				});
-			}
-			const resumed = await startTaskSession(task, { resumeFromTrash: true });
-			if (resumed.ok) {
-				setBoard((currentBoard) => {
-					const disabledAutoReview = disableTaskAutoReview(currentBoard, taskId);
-					return disabledAutoReview.updated ? disabledAutoReview.board : currentBoard;
-				});
-				return;
-			}
-
-			notifyError(resumed.message ?? "Could not resume task session.");
-			if (!options?.optimisticMoveApplied) {
-				return;
-			}
-			setBoard((currentBoard) => {
-				const currentColumnId = getTaskColumnId(currentBoard, taskId);
-				if (currentColumnId !== "review") {
-					return currentBoard;
-				}
-				const reverted = moveTaskToColumn(currentBoard, taskId, "trash", {
-					insertAtTop: true,
-				});
-				return reverted.moved ? reverted.board : currentBoard;
-			});
 		},
-		[ensureTaskWorkspace, setBoard, startTaskSession],
+		[ensureTaskWorkspace, setBoard, setTaskSessionPending, startTaskSession],
 	);
 
 	const handleDragEnd = useCallback(
@@ -863,15 +915,14 @@ export function useBoardInteractions({
 	 */
 	const handleResumeTaskSession = useCallback(
 		(taskId: string) => {
-			if (resumeSessionLoadingByIdRef.current[taskId]) {
+			if (pendingTaskSessionByIdRef.current[taskId]) {
 				return;
 			}
 			const selection = findCardSelection(board, taskId);
 			if (!selection || (selection.column.id !== "in_progress" && selection.column.id !== "review")) {
 				return;
 			}
-			resumeSessionLoadingByIdRef.current[taskId] = true;
-			setResumeSessionLoadingById((current) => ({ ...current, [taskId]: true }));
+			setTaskSessionPending(taskId, true);
 			void (async () => {
 				const ensured = await ensureTaskWorkspace(selection.card);
 				if (!ensured.ok) {
@@ -891,18 +942,10 @@ export function useBoardInteractions({
 					notifyError(resumed.message ?? "Could not resume task session.");
 				}
 			})().finally(() => {
-				delete resumeSessionLoadingByIdRef.current[taskId];
-				setResumeSessionLoadingById((current) => {
-					if (!current[taskId]) {
-						return current;
-					}
-					const next = { ...current };
-					delete next[taskId];
-					return next;
-				});
+				setTaskSessionPending(taskId, false);
 			});
 		},
-		[board, ensureTaskWorkspace, startTaskSession],
+		[board, ensureTaskWorkspace, setTaskSessionPending, startTaskSession],
 	);
 
 	const handleCancelAutomaticTaskAction = useCallback(
@@ -981,8 +1024,8 @@ export function useBoardInteractions({
 		previousSessionsRef.current = {};
 		moveToTrashLoadingByIdRef.current = {};
 		setMoveToTrashLoadingById({});
-		resumeSessionLoadingByIdRef.current = {};
-		setResumeSessionLoadingById({});
+		pendingTaskSessionByIdRef.current = {};
+		setPendingTaskSessionById({});
 		for (const taskId of Object.keys(pendingProgrammaticStartMoveCompletionByTaskIdRef.current)) {
 			resolvePendingProgrammaticStartMove(taskId, false);
 		}
@@ -997,7 +1040,7 @@ export function useBoardInteractions({
 	return {
 		handleProgrammaticCardMoveReady,
 		handleResumeTaskSession,
-		resumeSessionLoadingById,
+		pendingTaskSessionById,
 		confirmMoveTaskToTrash,
 		handleCreateDependency,
 		handleDeleteDependency,
