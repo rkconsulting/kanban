@@ -32,6 +32,7 @@ function ColumnSection({
 	commitTaskLoadingById,
 	openPrTaskLoadingById,
 	moveToTrashLoadingById,
+	pendingTaskSessionById,
 	activeDragSourceColumnId,
 	workspacePath,
 	defaultClineModelId,
@@ -56,6 +57,7 @@ function ColumnSection({
 	commitTaskLoadingById?: Record<string, boolean>;
 	openPrTaskLoadingById?: Record<string, boolean>;
 	moveToTrashLoadingById?: Record<string, boolean>;
+	pendingTaskSessionById?: Record<string, boolean>;
 	activeDragSourceColumnId?: BoardColumnId | null;
 	workspacePath?: string | null;
 	defaultClineModelId?: string | null;
@@ -202,6 +204,7 @@ function ColumnSection({
 													isCommitLoading={commitTaskLoadingById?.[card.id] ?? false}
 													isOpenPrLoading={openPrTaskLoadingById?.[card.id] ?? false}
 													isMoveToTrashLoading={moveToTrashLoadingById?.[card.id] ?? false}
+													isPreparingWorktree={pendingTaskSessionById?.[card.id] ?? false}
 													workspacePath={workspacePath}
 													defaultClineModelId={defaultClineModelId}
 													onSaveTitle={onSaveTitle}
@@ -256,6 +259,7 @@ export function ColumnContextPanel({
 	commitTaskLoadingById,
 	openPrTaskLoadingById,
 	moveToTrashLoadingById,
+	pendingTaskSessionById,
 	panelWidth,
 }: {
 	selection: CardSelection;
@@ -278,6 +282,7 @@ export function ColumnContextPanel({
 	commitTaskLoadingById?: Record<string, boolean>;
 	openPrTaskLoadingById?: Record<string, boolean>;
 	moveToTrashLoadingById?: Record<string, boolean>;
+	pendingTaskSessionById?: Record<string, boolean>;
 	panelWidth?: string;
 	defaultClineModelId?: string | null;
 }): React.ReactElement {
@@ -372,6 +377,7 @@ export function ColumnContextPanel({
 							commitTaskLoadingById={column.id === "review" ? commitTaskLoadingById : undefined}
 							openPrTaskLoadingById={column.id === "review" ? openPrTaskLoadingById : undefined}
 							moveToTrashLoadingById={column.id === "review" ? moveToTrashLoadingById : undefined}
+							pendingTaskSessionById={pendingTaskSessionById}
 							activeDragSourceColumnId={activeDragSourceColumnId}
 							workspacePath={workspacePath}
 							defaultClineModelId={defaultClineModelId}

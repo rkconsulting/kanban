@@ -29,6 +29,7 @@ export function BoardColumn({
 	commitTaskLoadingById,
 	openPrTaskLoadingById,
 	moveToTrashLoadingById,
+	pendingTaskSessionById,
 	onCardSelect,
 	activeDragTaskId,
 	activeDragSourceColumnId,
@@ -59,6 +60,7 @@ export function BoardColumn({
 	commitTaskLoadingById?: Record<string, boolean>;
 	openPrTaskLoadingById?: Record<string, boolean>;
 	moveToTrashLoadingById?: Record<string, boolean>;
+	pendingTaskSessionById?: Record<string, boolean>;
 	onCardSelect?: (taskId: string) => void;
 	activeDragTaskId?: string | null;
 	activeDragSourceColumnId?: BoardColumnId | null;
@@ -184,6 +186,7 @@ export function BoardColumn({
 											isCommitLoading={commitTaskLoadingById?.[card.id] ?? false}
 											isOpenPrLoading={openPrTaskLoadingById?.[card.id] ?? false}
 											isMoveToTrashLoading={moveToTrashLoadingById?.[card.id] ?? false}
+											isPreparingWorktree={pendingTaskSessionById?.[card.id] ?? false}
 											onDependencyPointerDown={onDependencyPointerDown}
 											onDependencyPointerEnter={onDependencyPointerEnter}
 											isDependencySource={dependencySourceTaskId === card.id}

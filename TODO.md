@@ -1,5 +1,27 @@
 # TODO
 
+## Shipped — restoring a card shows that it is working
+
+A Done -> Review restore (button or drag) and a Backlog -> In Progress start both wait seconds on
+`workspace.ensureWorktree` and `startTaskSession` while the card renders as if nothing happened, so
+the app looked frozen.
+
+- [x] `use-board-interactions.ts`: `resumeSessionLoadingById` became `pendingTaskSessionById`, set
+      by `setTaskSessionPending` around all three waits (restore, start, resume) with a
+      re-entrancy guard and a `finally` clear so a failed restore cannot strand a spinner
+- [x] `board-card.tsx`: `isPreparingWorktree` puts the spinner in the status marker (Review
+      included, where `sessionSummary.state` was the only spinner trigger), swaps the activity line
+      for "Preparing worktree…", and disables Done / Commit + Push / Open PR while it runs
+- [x] Threaded through `App.tsx` -> `KanbanBoard` -> `BoardColumn` -> `BoardCard` and
+      `CardDetailView` -> `ColumnContextPanel`, because both surfaces render the same card
+- [x] Tests: card indicator and disabled actions, plus flag set/clear/guard around the restore flow
+- [x] Docs: `AGENTS.md`
+
+Future improvements:
+- The indicator is one label for the whole wait. Real per-phase progress ("rebuilding worktree" vs
+  "starting agent") would need `ensureTaskWorktreeIfDoesntExist` to report progress, which it
+  cannot do over a single tRPC response
+
 ## Shipped — a restart persists task status
 
 A Ctrl-C restart used to move every open card to Done, mark its session `interrupted` and delete

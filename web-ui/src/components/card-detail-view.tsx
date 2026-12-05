@@ -202,7 +202,7 @@ export function CardDetailView({
 	agentOpenPrTaskLoadingById,
 	moveToTrashLoadingById,
 	onResumeTaskSession,
-	resumeSessionLoadingById,
+	pendingTaskSessionById,
 	onAddReviewComments,
 	onSendReviewComments,
 	onSendTaskPrompt,
@@ -262,7 +262,7 @@ export function CardDetailView({
 	moveToTrashLoadingById?: Record<string, boolean>;
 	/** Reopen a task's agent session in place after the runtime restarted under it. */
 	onResumeTaskSession?: (taskId: string) => void;
-	resumeSessionLoadingById?: Record<string, boolean>;
+	pendingTaskSessionById?: Record<string, boolean>;
 	onAddReviewComments?: (taskId: string, text: string) => void;
 	onSendReviewComments?: (taskId: string, text: string) => void;
 	/** Types a prompt into a terminal agent session (action-row knowledge prompts). */
@@ -543,7 +543,7 @@ export function CardDetailView({
 			taskId={selection.card.id}
 			summary={sessionSummary}
 			onResumeSession={onResumeTaskSession ? () => onResumeTaskSession(selection.card.id) : undefined}
-			isResumeLoading={resumeSessionLoadingById?.[selection.card.id] ?? false}
+			isResumeLoading={pendingTaskSessionById?.[selection.card.id] ?? false}
 			projectRepoPath={workspacePath ?? null}
 			actionPromptTemplates={actionPromptTemplates}
 			defaultMode="act"
@@ -584,7 +584,7 @@ export function CardDetailView({
 			summary={sessionSummary}
 			onSummary={onSessionSummary}
 			onResumeSession={onResumeTaskSession ? () => onResumeTaskSession(selection.card.id) : undefined}
-			isResumeLoading={resumeSessionLoadingById?.[selection.card.id] ?? false}
+			isResumeLoading={pendingTaskSessionById?.[selection.card.id] ?? false}
 			onCommit={onAgentCommitTask ? () => onAgentCommitTask(selection.card.id) : undefined}
 			onOpenPr={onAgentOpenPrTask ? () => onAgentOpenPrTask(selection.card.id) : undefined}
 			isCommitLoading={agentCommitTaskLoadingById?.[selection.card.id] ?? false}
@@ -736,6 +736,7 @@ export function CardDetailView({
 							commitTaskLoadingById={commitTaskLoadingById}
 							openPrTaskLoadingById={openPrTaskLoadingById}
 							moveToTrashLoadingById={moveToTrashLoadingById}
+							pendingTaskSessionById={pendingTaskSessionById}
 							panelWidth="100%"
 							defaultClineModelId={runtimeConfig?.clineProviderSettings?.modelId ?? null}
 						/>

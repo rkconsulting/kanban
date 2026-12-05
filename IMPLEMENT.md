@@ -2,7 +2,7 @@
 
 No active implementation task.
 
-Restart persistence is shipped: a runtime restart settles only the live sessions and never touches
-the board or a worktree (`src/terminal/session-summary-settlement.ts` is the one place that decides
-what a restarted session looks like). `STRUCTURE.md` (*Shutdown & restart settlement*), `AGENTS.md`
-and `TODO.md` carry the design and the invariants; the next track is in `TODO.md`.
+Opening a card's session is slow — a restore from Done rebuilds the whole worktree — so the wait is
+now visible: `use-board-interactions.ts` owns one `pendingTaskSessionById` map for restore, start and
+resume, and `BoardCard` renders it as a spinner plus "Preparing worktree…" while disabling that
+card's own actions. `AGENTS.md` carries the invariant and `TODO.md` the shipped entry.
