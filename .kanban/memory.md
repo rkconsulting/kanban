@@ -14,7 +14,27 @@
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
 
 ## Current session state — READ THIS FIRST
-- **Nothing is in flight.** The latest batch is again only the already-shipped restart plan (~5 identical copies, ~75 total), with **no user message, no tool activity, no files modified**. No directive is pending and no implementation task is open — don't manufacture work from them.
-- **Restart persistence is SHIPPED** (in `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done. Do not re-derive or re-send that plan.
+- **Nothing is in flight.** This batch is again only copies of the already-shipped restart plan (5 more identical assistant messages, no user message, no tool activity, no files modified — now ~80 deliveries of it). Do not treat it as a pending request, do not re-derive it, do not reply to its confirm questions.
+- Pattern to recognise: the restart plan recurs verbatim across batches. It is replay noise, not a new task. Wait for an actual user message before doing anything.
+- **Restart persistence is SHIPPED** (`298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done.
 - **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed ancestor of the then-current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
-- **Dependency drift resolved upstream — nothing to
+
+## Restart / shutdown invariants (durable)
+- **A runtime restart settles the live-session dimension only — it never rewrites the board.** Cards keep their column and their worktree; nothing is moved to Done and no worktree is deleted at exit.
+- `interrupted` is reserved for *deliberate* stops (Pause/Stop, project removal via `workspace-registry.ts`, `projects-api.ts`); a restart is not a session death.
+- `running` settles to `idle` with a `warningMessage` note (rendered as the composer's amber note, cleared on next dispatch); everything else in the summary (agentId, cwd, usage/cost, checkpoints, hook activity) is preserved. `awaiting_review` stays `awaiting_review`; `idle`/`failed` untouched.
+- Restart-and-crash share one pure settlement helper so shutdown and startup recovery cannot drift; a SIGKILL that leaves `running` in `sessions.json` is settled on hydrate.
+- `awaiting_review` / `running` are the "live session" states used to disable resume affordances.
+
+## Key file locations
+- Shutdown path: `src/core/graceful-shutdown.ts` → `src/server/shutdown-coordinator.ts` (`shutdownRuntimeServer`); session stop/settle in `src/terminal/session-manager.ts` (`markInterruptedAndStopAll` is the *deliberate-stop* path, keep it).
+- Startup hydration: `src/server/workspace-registry.ts` (`hydrateFromRecord`, `collectProjectWorktreeTaskIdsForRemoval`); state writes via `mutateWorkspaceState` in `workspace-state.ts` (takes the lock, needs no `expectedRevision`, so it can't raise `WorkspaceStateConflictError`).
+- Session start plumbing: `src/core/api-contract.ts`, `src/trpc/runtime-api.ts`, `src/terminal/agent-session-adapters.ts`; Cline resume via `resumeFromPersistence` (`cline-task-session-service.ts`).
+- UI: `web-ui/src/components/board-card.tsx` (`renderStatusMarker` — spinner only for `running`), `web-ui/src/components/detail-panels/task-action-row.tsx` (documented home for new action buttons), `web-ui/src/hooks/use-task-sessions.ts`, `use-board-interactions.ts`, `use-auto-continue.ts`, `use-review-auto-actions.ts`.
+- Tests: `test/integration/shutdown-coordinator.integration.test.ts`, `test/integration/runtime-state-stream.integration.test.ts` (has a `--skip-shutdown-cleanup` case asserting cards/worktrees survive), `test/runtime/terminal/*`.
+- Docs to keep in sync when this area changes: `STRUCTURE.md` (Shutdown, Task worktrees, `interrupted` invariants), `AGENTS.md`, `DEVELOPMENT.md`, `TODO.md`.
+
+## Gotchas
+- `--skip-shutdown-cleanup` exists so a second instance (dogfood / dev-full scripts) doesn't settle another instance's shared sessions.
+- UI can act on restored card state on mount: auto-review may resume commit/PR immediately, and auto-continue can nudge once per app start because the in-memory turn-key ref resets on reload.
+- Worktree cleanup belongs to the move-to-Done path (`cleanupTaskWorkspace`), not to process exit.
