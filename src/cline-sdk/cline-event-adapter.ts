@@ -9,6 +9,7 @@ import {
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
 import { extractProviderErrorDetail, preferProviderErrorDetail } from "./cline-provider-error";
+import { describeProviderFailure } from "./cline-provider-failure-message";
 import {
 	appendAssistantChunk,
 	appendReasoningChunk,
@@ -108,6 +109,12 @@ export interface ApplyClineSessionEventInput {
 	 * turns "Provider returned error" into something actionable.
 	 */
 	providerErrorDetail?: string | null;
+	/**
+	 * Provider and model for this task, so a wrapper-only failure can name what failed
+	 * instead of echoing "Provider returned error".
+	 */
+	providerId?: string | null;
+	modelId?: string | null;
 	/**
 	 * Invoked once the SDK has finished the turn and cleared its own `aborting` flag, which
 	 * only the session-level `ended` event reports. The agent `done` / `run-finished` /
@@ -462,7 +469,13 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const sdkRecoverable = typeof agentEvent.recoverable === "boolean" ? agentEvent.recoverable : false;
 		const creditLimitError = input.isClineProvider && isCreditLimitError(creditLimitSource);
 		const recoverable = sdkRecoverable && !creditLimitError;
-		const displayMessage = toDisplayErrorMessage(detailedErrorMessage, recoverable ? "retrying" : "terminal");
+		const displayMessage = toDisplayErrorMessage(
+			describeProviderFailure(detailedErrorMessage, {
+				providerId: input.providerId,
+				modelId: input.modelId,
+			}),
+			recoverable ? "retrying" : "terminal",
+		);
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		if (!recoverable) {
 			// No settle here: a terminal error is still followed by the session `ended` event,
@@ -508,7 +521,13 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 		const errorMessage = "error" in agentEvent ? extractAgentErrorMessage(agentEvent.error) : null;
 		const detailedErrorMessage = preferProviderErrorDetail(errorMessage, input.providerErrorDetail);
-		const displayMessage = toDisplayErrorMessage(detailedErrorMessage, "terminal");
+		const displayMessage = toDisplayErrorMessage(
+			describeProviderFailure(detailedErrorMessage, {
+				providerId: input.providerId,
+				modelId: input.modelId,
+			}),
+			"terminal",
+		);
 		const retainedToolActivity = getRetainedClineToolActivity(entry);
 		clearActiveTurnState(entry);
 		emitSummary(input, {

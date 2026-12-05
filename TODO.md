@@ -2,6 +2,37 @@
 
 Current track: none.
 
+## Shipped — "Provider returned error" stops being the whole story
+
+- [x] Root cause found in the installed SDK, not by guessing: `@ai-sdk/openai-compatible@2.0.46`
+      parses an in-stream SSE `{"error":{...}}` chunk with `openaiCompatibleErrorDataSchema`, whose
+      `z.object` **strips `error.metadata`**, and `doStream` then enqueues only
+      `chunk.value.error.message`. `streamText.onError`, the SDK logger observer, `run-failed`, and
+      every Kanban layer receive the bare string `"Provider returned error"`. Only an HTTP-level
+      failure keeps `APICallError.responseBody`, which is why the previous fix worked there
+- [x] `cline-provider-error.ts`: `extractProviderErrorDetail` now runs a **specific-search pass**
+      first (a generic wrapper no longer short-circuits the walk, so an `error` string next to
+      `metadata.raw` is unwrapped) and only then a permissive pass that still returns the wrapper
+      for a genuine wrapper-only payload; `isGenericProviderErrorMessage` is exported
+- [x] `cline-provider-failure-message.ts`: `describeProviderFailure` leaves a specific message
+      untouched and enriches a wrapper-only failure with the provider + model and a next step
+      (retry / status page), pointing at the Kanban log and `CLINE_LOG_ENABLED=1` for the raw payload
+- [x] Wired at both failure seams: `cline-event-adapter` `error` / `run-failed` (input gains
+      `providerId` / `modelId`) and `cline-task-session-service.emitTaskFailure` (new
+      `modelIdByTaskId`, cleared with the provider map); credit-limit and context-overflow detection
+      still read the raw message
+- [x] `docs/provider-stream-error-detail-upstream.md` — local draft of the upstream issue, so the
+      real fix can land in `@clinebot/llms` / `@ai-sdk/openai-compatible` instead of a Kanban hack
+- [x] Tests: sibling `metadata.raw` with a bare wrapper string, generic-vs-specific sibling,
+      wrapper-only fallback, and the synthesis (provider/model naming, no-provider wording,
+      unknown-provider title-case, one-line collapse); adapter wrapper enrichment
+- [x] `npx tsc -p tsconfig.json --noEmit`, `npx vitest run test/runtime/cline-sdk` (provider +
+      adapter + service + message suites) green
+
+Future improvements:
+- Delete the synthesis once the upstream provider forwards the streamed error body; then
+  `describeProviderFailure` has real detail to show and this track's fallback is obsolete.
+
 ## Shipped — auto-continue actually nudges, and a non-nudge says why
 
 - [x] Root cause found in the live workspace state, not by reading code: task `ea39c` reported
