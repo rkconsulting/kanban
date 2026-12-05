@@ -212,6 +212,34 @@ describe("BoardCard", () => {
 		expect(trashButton?.querySelector("svg.animate-spin")).toBeTruthy();
 	});
 
+	it("spins only while an agent is actually running, not for every in-progress card", async () => {
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<BoardCard
+						card={createCard()}
+						index={0}
+						columnId="in_progress"
+						sessionSummary={createSummary("running")}
+					/>
+				</TooltipProvider>,
+			);
+		});
+		expect(container.querySelector("svg.animate-spin")).toBeTruthy();
+
+		// A restart keeps the card in this column with nothing running, so the spinner (which
+		// means "an agent is working") must not run forever.
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<BoardCard card={createCard()} index={0} columnId="in_progress" sessionSummary={createSummary("idle")} />
+				</TooltipProvider>,
+			);
+		});
+		expect(container.querySelector("svg.animate-spin")).toBeNull();
+		expect(container.querySelector("svg.lucide-circle-pause")).toBeTruthy();
+	});
+
 	it("shows inline see more and less controls for long descriptions", async () => {
 		const description =
 			"Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau final hidden segment";

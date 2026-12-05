@@ -48,7 +48,10 @@ Use `http://127.0.0.1:4173` while developing UI so changes hot reload.
 
 Use `npm run dev:full` when you are actively developing Kanban and want fast iteration. It runs the source checkout with `tsx watch` plus the Vite web UI dev server, so runtime changes reload and web UI changes get HMR.
 
-By default, `dev:full` now starts Kanban with `--skip-shutdown-cleanup` so stopping a debug/dev instance does not move cards to Trash or delete task worktrees from your active boards.
+By default, `dev:full` starts Kanban with `--skip-shutdown-cleanup` so stopping a debug/dev instance leaves
+your active boards completely alone. A normal shutdown is already non-destructive (cards keep their column
+and their worktree, only the live sessions are settled), but it still writes `sessions.json`; the flag keeps a
+dev instance from rewriting the sessions a second, already-running Kanban instance is using.
 
 To opt back into shutdown cleanup while using `dev:full`, run:
 
@@ -69,15 +72,19 @@ The repo includes `.vscode/launch.json` with two configurations:
 
 Shutdown cleanup flags:
 
-- `--skip-shutdown-cleanup`: do not move sessions to trash or delete task worktrees on shutdown
+- `--skip-shutdown-cleanup`: skip shutdown cleanup entirely (no session settlement, so a second instance cannot touch a live one's sessions)
 - `--shutdown-timeout <ms>`: how long Ctrl+C cleanup may run before Kanban force-exits (default: `120000`)
 - `KANBAN_SHUTDOWN_TIMEOUT_MS`: environment equivalent of `--shutdown-timeout`, handy when your boards
   live in large repos where worktree cleanup is slow
 
 The shutdown budget is a wall-clock watchdog, not an inactivity timer: it starts counting the moment
-the signal arrives and covers the whole cleanup sequence (stopping terminal sessions, persisting
-interrupted cards, deleting task worktrees, disposing the Cline runtime, closing the HTTP/WebSocket
-servers). Pressing Ctrl+C a second time still force-exits immediately.
+the signal arrives and covers the whole cleanup sequence (stopping terminal sessions, settling their
+summaries for the restart, disposing the Cline runtime, closing the HTTP/WebSocket servers, clearing
+worktree setup locks). Pressing Ctrl+C a second time still force-exits immediately.
+
+A restart never changes the board: open cards keep their column and their worktree, and a task whose turn
+was cut short settles to `idle` with a one-line note in its composer. Reopen the task and press
+**Resume Session** to bring its agent back.
 
 If cleanup is being cut short, the forced-exit message names the budget it used
 (`Forced exit after shutdown timeout (120000ms)`). Raise it for one run with

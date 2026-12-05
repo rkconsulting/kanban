@@ -97,6 +97,9 @@ export interface ClineAgentChatPanelProps {
 	isMoveToTrashLoading?: boolean;
 	onCancelAutomaticAction?: () => void;
 	cancelAutomaticActionLabel?: string | null;
+	/** Reopen the task session in place after the runtime restarted under it. */
+	onResumeSession?: () => void;
+	isResumeLoading?: boolean;
 	/** Renders the shared action row; the row itself decides which buttons are usable. */
 	showActionRow?: boolean;
 }
@@ -130,6 +133,8 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			isMoveToTrashLoading = false,
 			onCancelAutomaticAction,
 			cancelAutomaticActionLabel,
+			onResumeSession,
+			isResumeLoading = false,
 			showActionRow = false,
 		},
 		ref,
@@ -450,6 +455,9 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 					<TaskActionRow
 						projectRepoPath={projectRepoPath}
 						promptTemplates={actionPromptTemplates}
+						onResumeSession={onResumeSession}
+						isResumeLoading={isResumeLoading}
+						resumeDisabled={summary?.state === "running" || summary?.state === "awaiting_review"}
 						onCommit={onCommit}
 						onOpenPr={onOpenPr}
 						isCommitLoading={isCommitLoading}

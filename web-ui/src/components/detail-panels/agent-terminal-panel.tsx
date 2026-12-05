@@ -40,6 +40,9 @@ export interface AgentTerminalPanelProps {
 	isMoveToTrashLoading?: boolean;
 	onCancelAutomaticAction?: () => void;
 	cancelAutomaticActionLabel?: string | null;
+	/** Reopen the task session in place after the runtime restarted under it. */
+	onResumeSession?: () => void;
+	isResumeLoading?: boolean;
 	/** Renders the shared action row; the row itself decides which buttons are usable. */
 	showActionRow?: boolean;
 	showSessionToolbar?: boolean;
@@ -116,6 +119,8 @@ function AgentTerminalPanelLayout({
 	isMoveToTrashLoading = false,
 	onCancelAutomaticAction,
 	cancelAutomaticActionLabel,
+	onResumeSession,
+	isResumeLoading = false,
 	showActionRow,
 	showSessionToolbar = true,
 	onClose,
@@ -280,6 +285,9 @@ function AgentTerminalPanelLayout({
 					<TaskActionRow
 						projectRepoPath={projectRepoPath}
 						promptTemplates={actionPromptTemplates}
+						onResumeSession={onResumeSession}
+						isResumeLoading={isResumeLoading}
+						resumeDisabled={summary?.state === "running" || summary?.state === "awaiting_review"}
 						onCommit={onCommit}
 						onOpenPr={onOpenPr}
 						isCommitLoading={isCommitLoading}

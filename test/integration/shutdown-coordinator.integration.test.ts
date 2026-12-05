@@ -8,6 +8,10 @@ import type { RuntimeBoardData, RuntimeTaskSessionSummary } from "../../src/core
 import { shutdownRuntimeServer } from "../../src/server/shutdown-coordinator";
 import { loadWorkspaceState, saveWorkspaceState } from "../../src/state/workspace-state";
 import type { TerminalSessionManager } from "../../src/terminal/session-manager";
+import {
+	settleRestartedSessionSummary,
+	TASK_SESSION_RESTART_NOTE,
+} from "../../src/terminal/session-summary-settlement";
 import { createGitTestEnv } from "../utilities/git-env";
 import { createTempDir } from "../utilities/temp-dir";
 
@@ -95,7 +99,7 @@ function createSession(taskId: string, state: "running" | "awaiting_review" | "i
 }
 
 describe.sequential("shutdown coordinator integration", () => {
-	it("only interrupts and trashes cards for workspaces this runtime manages", async () => {
+	it("keeps open cards, their columns and their worktrees across a restart", async () => {
 		await withTemporaryHome(async () => {
 			const { path: sandboxRoot, cleanup } = createTempDir("kanban-shutdown-scope-");
 			try {
@@ -133,17 +137,10 @@ describe.sequential("shutdown coordinator integration", () => {
 
 				let didCloseRuntimeServer = false;
 				const managedTerminalManager = {
-					markInterruptedAndStopAll: () => [createSession("managed-running", "running")],
-					listSummaries: () => [createSession("managed-running", "running")],
-					getSummary: (taskId: string) => {
-						if (taskId === "managed-running") {
-							return createSession("managed-running", "running");
-						}
-						if (taskId === "managed-idle") {
-							return createSession("managed-idle", "idle");
-						}
-						return null;
-					},
+					// What the real manager returns for a live session: settled for the restart.
+					settleSessionsForShutdown: () => [
+						settleRestartedSessionSummary(createSession("managed-running", "running")),
+					],
 				} as unknown as TerminalSessionManager;
 				await shutdownRuntimeServer({
 					workspaceRegistry: {
@@ -164,12 +161,26 @@ describe.sequential("shutdown coordinator integration", () => {
 				expect(didCloseRuntimeServer).toBe(true);
 
 				const managedAfter = await loadWorkspaceState(managedProjectPath);
+				const managedInProgress =
+					managedAfter.board.columns.find((column) => column.id === "in_progress")?.cards ?? [];
+				const managedReview = managedAfter.board.columns.find((column) => column.id === "review")?.cards ?? [];
 				const managedTrash = managedAfter.board.columns.find((column) => column.id === "trash")?.cards ?? [];
-				expect(managedTrash.map((card) => card.id).sort()).toEqual(
-					["managed-idle", "managed-missing-session", "managed-running"].sort(),
+				// A restart is not a session death: every open card keeps the column the user left
+				// it in, and nothing is moved to Done.
+				expect(managedInProgress.map((card) => card.id).sort()).toEqual(
+					["managed-missing-session", "managed-running"].sort(),
 				);
-				expect(managedAfter.sessions["managed-running"]?.state).toBe("interrupted");
-				expect(managedAfter.sessions["managed-idle"]?.state).toBe("interrupted");
+				expect(managedReview.map((card) => card.id)).toEqual(["managed-idle"]);
+				expect(managedTrash).toEqual([]);
+				// The turn that was running was cut short, so it settles to `idle` and says so...
+				const settledRunning = managedAfter.sessions["managed-running"];
+				expect(settledRunning?.state).toBe("idle");
+				expect(settledRunning?.reviewReason).toBeNull();
+				expect(settledRunning?.pid).toBeNull();
+				expect(settledRunning?.warningMessage).toBe(TASK_SESSION_RESTART_NOTE);
+				// ...while a summary that was not live is left exactly as it was.
+				expect(managedAfter.sessions["managed-idle"]?.state).toBe("idle");
+				expect(managedAfter.sessions["managed-idle"]?.warningMessage ?? null).toBeNull();
 				expect(managedAfter.sessions["managed-missing-session"]).toBeUndefined();
 
 				// A project this runtime does not manage belongs to another Kanban instance:

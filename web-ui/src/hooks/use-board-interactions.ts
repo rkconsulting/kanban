@@ -85,6 +85,12 @@ interface UseBoardInteractionsInput {
 
 export interface UseBoardInteractionsResult {
 	handleProgrammaticCardMoveReady: ReturnType<typeof useProgrammaticCardMoves>["handleProgrammaticCardMoveReady"];
+	/**
+	 * Reopen a task's agent session in place. A restart leaves nothing running, so the agent has
+	 * to be launched again before its card can continue — without moving the card.
+	 */
+	handleResumeTaskSession: (taskId: string) => void;
+	resumeSessionLoadingById: Record<string, boolean>;
 	confirmMoveTaskToTrash: (task: BoardCard, currentBoard?: BoardData) => Promise<void>;
 	handleCreateDependency: (fromTaskId: string, toTaskId: string) => void;
 	handleDeleteDependency: (dependencyId: string) => void;
@@ -135,6 +141,8 @@ export function useBoardInteractions({
 		Record<string, PendingProgrammaticStartMoveCompletion>
 	>({});
 	const [moveToTrashLoadingById, setMoveToTrashLoadingById] = useState<Record<string, boolean>>({});
+	const resumeSessionLoadingByIdRef = useRef<Record<string, true>>({});
+	const [resumeSessionLoadingById, setResumeSessionLoadingById] = useState<Record<string, boolean>>({});
 	const {
 		handleProgrammaticCardMoveReady,
 		setRequestMoveTaskToTrashHandler,
@@ -846,6 +854,57 @@ export function useBoardInteractions({
 		[board, resumeTaskFromTrash, setBoard, tryProgrammaticCardMove],
 	);
 
+	/**
+	 * Reopens a task's session where the card already is.
+	 *
+	 * A restart leaves every card exactly where the user left it, but nothing is running any
+	 * more, so an agent has to be launched again before the card can continue. This never moves
+	 * the card: it ensures the worktree and starts the session in place.
+	 */
+	const handleResumeTaskSession = useCallback(
+		(taskId: string) => {
+			if (resumeSessionLoadingByIdRef.current[taskId]) {
+				return;
+			}
+			const selection = findCardSelection(board, taskId);
+			if (!selection || (selection.column.id !== "in_progress" && selection.column.id !== "review")) {
+				return;
+			}
+			resumeSessionLoadingByIdRef.current[taskId] = true;
+			setResumeSessionLoadingById((current) => ({ ...current, [taskId]: true }));
+			void (async () => {
+				const ensured = await ensureTaskWorkspace(selection.card);
+				if (!ensured.ok) {
+					notifyError(ensured.message ?? "Could not set up task workspace.");
+					return;
+				}
+				if (ensured.response?.warning) {
+					showAppToast({
+						intent: "warning",
+						icon: "warning-sign",
+						message: ensured.response.warning,
+						timeout: 7000,
+					});
+				}
+				const resumed = await startTaskSession(selection.card, { resume: true });
+				if (!resumed.ok) {
+					notifyError(resumed.message ?? "Could not resume task session.");
+				}
+			})().finally(() => {
+				delete resumeSessionLoadingByIdRef.current[taskId];
+				setResumeSessionLoadingById((current) => {
+					if (!current[taskId]) {
+						return current;
+					}
+					const next = { ...current };
+					delete next[taskId];
+					return next;
+				});
+			});
+		},
+		[board, ensureTaskWorkspace, startTaskSession],
+	);
+
 	const handleCancelAutomaticTaskAction = useCallback(
 		(taskId: string) => {
 			setBoard((currentBoard) => {
@@ -922,6 +981,8 @@ export function useBoardInteractions({
 		previousSessionsRef.current = {};
 		moveToTrashLoadingByIdRef.current = {};
 		setMoveToTrashLoadingById({});
+		resumeSessionLoadingByIdRef.current = {};
+		setResumeSessionLoadingById({});
 		for (const taskId of Object.keys(pendingProgrammaticStartMoveCompletionByTaskIdRef.current)) {
 			resolvePendingProgrammaticStartMove(taskId, false);
 		}
@@ -935,6 +996,8 @@ export function useBoardInteractions({
 
 	return {
 		handleProgrammaticCardMoveReady,
+		handleResumeTaskSession,
+		resumeSessionLoadingById,
 		confirmMoveTaskToTrash,
 		handleCreateDependency,
 		handleDeleteDependency,

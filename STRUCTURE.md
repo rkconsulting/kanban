@@ -25,9 +25,9 @@ kanban/
 | --- | --- |
 | `cli.ts`, `index.ts` | CLI entry, startup/shutdown, runtime wiring |
 | `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget |
-| `server/` | HTTP server, workspace registry, runtime state hub, assets |
+| `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, assets |
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`) |
-| `terminal/` | PTY sessions, terminal state mirror, websocket bridge |
+| `terminal/` | PTY sessions, terminal state mirror, websocket bridge, restart settlement of session summaries |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
@@ -58,24 +58,48 @@ to import `@clinebot/*` directly. Everything else talks to:
 - `cline-task-session-service.ts` — task-oriented facade used by `runtime-api.ts`
 - `task-spend-carry.ts` — keeps a task's already-incurred spend when its summary is rebuilt
 
-### Shutdown
+### Shutdown & restart settlement
+
+A restart is **not** a session death. Nothing touches the board: every card keeps its column
+and its worktree, and only the session dimension is settled to what is true afterwards
+(nothing is running).
 
 ```text
 SIGINT / SIGTERM / SIGHUP
    -> core/graceful-shutdown.ts   duplicate-signal suppression + wall-clock watchdog
-   -> server/shutdown-coordinator (stop PTY sessions -> persist interrupted cards
-                                   -> delete task worktrees -> close runtime server
-                                   -> clean worktree setup locks)
+   -> server/shutdown-coordinator
+        TerminalSessionManager.settleSessionsForShutdown()
+           running        -> idle + restart note      (session-summary-settlement.ts)
+           awaiting_review-> kept, pid cleared
+        persist settled summaries (workspace lock)  -> close runtime server
+        -> clean worktree setup locks
    -> cli.ts onTimeout            forced exit when the budget expires
+
+startup: WorkspaceRegistry.ensureTerminalManagerForWorkspace
+   -> server/restarted-session-recovery.ts   a SIGKILL/crash left `running` behind
+        settleRestartedSessionRecord -> mutateWorkspaceState -> hydrateFromRecord
 ```
 
 Key invariants:
 
+- `interrupted` is the board's "the session is gone" signal, and the UI answers it by moving
+  the card to Done. Only a **deliberate** stop may write it (`stopTaskSession` /
+  `abortTaskSession`, project removal via `markInterruptedAndStopAll`). A runtime restart must
+  never produce it, or every open card lands in Done on the next launch.
+- `session-summary-settlement.ts` owns the one restart rule, shared by shutdown and startup
+  recovery. It settles only what is still live, keeps everything else on the summary (agent,
+  cwd, usage/cost, checkpoints, hook activity, the agent's git/kanban claims) and returns the
+  same object when there is nothing to settle, so a second pass never rewrites the record.
+- Shutdown no longer deletes task worktrees: the card that owns one is still open. Worktrees are
+  reclaimed when a card is actually moved to Done, which already deletes it.
+- The settle is persisted under the workspace lock and only replaces a summary that is not newer,
+  so it cannot undo a summary another instance wrote in the meantime.
+- `--skip-shutdown-cleanup` skips even the settle (dogfood/dev runs); a second instance must not
+  rewrite the sessions of a live one.
 - The watchdog budget is resolved by `core/shutdown-timeout.ts`:
   `--shutdown-timeout <ms>` > `KANBAN_SHUTDOWN_TIMEOUT_MS` > 120s default. It caps the
   **whole** cleanup sequence from the moment the signal arrives — it is not an inactivity
   timer, so slow cleanup work consumes the same single budget.
-- `--skip-shutdown-cleanup` bypasses session interruption and worktree deletion entirely.
 - Cleanup is scoped to workspaces this runtime **manages**. Indexed workspaces it never
   opened belong to another Kanban instance and are left to that instance.
 - Outer launchers keep their own force-kill caps around that budget: the desktop shell
@@ -97,7 +121,7 @@ card -> in progress / cold chat send
                     broken      -> preserve patch + head commit, build staging, warn
                     unavailable -> return ok:false, touch nothing
                   rebuild commit = saved patch commit > saved head commit > task base ref
-trash / shutdown cleanup / project removal
+trash / project removal
    -> deleteTaskWorktree: capture dirty patch + always record HEAD commit -> remove
                            + sweep *.staging-* / *.retired-* leftovers
 ```
@@ -128,9 +152,10 @@ Key invariants:
   on the session summary's `warningMessage`, which the composer renders as a one-line row
   ("a tool call that ran while the worktree was rebuilt may have failed; retry it"). It is
   recorded *after* the start/send, because dispatching a turn clears the previous warning.
-- Shutdown cleanup only interrupts, trashes and deletes worktrees for workspaces this
-  runtime **manages**. An indexed workspace it never opened belongs to another Kanban
-  instance, whose live tasks must not be destroyed.
+- Shutdown never deletes a worktree, because the card that owns it is still open (see
+  *Shutdown & restart settlement*). A worktree is reclaimed when its card is moved to Done or
+  when its project is removed, and only for workspaces this runtime **manages** — an indexed
+  workspace it never opened belongs to another Kanban instance.
 - `~/.cline/worktrees/<taskId>/<repo>` and `~/.cline/kanban/reconcile-worktrees/<id>` are
   Kanban-owned and are **never projects**. `workspace/kanban-worktree-roots.ts` owns the
   roots and `git worktree list` owner lookup; `loadWorkspaceContext` remaps a cwd inside
@@ -603,6 +628,12 @@ Key invariants:
   plan-only launch turn the adapter publishes), never from the card's `startInPlanMode`. That flag is
   a launch preference that outlives the plan turn, so reading it suppressed every later turn of every
   plan-first card.
+- A finished turn is only eligible when this app run **saw the task running first**
+  (`seenRunningTaskIdsRef`). Since a restart keeps every card, a hydrated summary arrives
+  already carrying the turn the previous run handled; nudging it would restart every `partial`
+  task on every launch. A finished turn that appears without a preceding live turn is adopted
+  (its key is recorded, nothing is sent), which also fails closed for a turn that ran entirely
+  outside this app run.
 - `GIT_STATUS` is the git half of the protocol and is **advisory only**: it never feeds a
   decision. `cline-event-adapter` parses it once when a turn ends and stores it on
   `RuntimeTaskSessionSummary.reportedGitStatus`, so the card reads one field instead of re-parsing
@@ -702,6 +733,10 @@ summary.reportedGitStatus
 
 Key invariants:
 
+- The in-progress spinner means **"an agent is working"**, not "this card is in this column".
+  A card that survived a restart sits in `in_progress` with nothing running, so it renders a
+  muted `CirclePause` (tooltip: reopen the task to resume) instead of a spinner that would never
+  stop.
 - The card's Commit + Push / Open PR visibility comes from `reportedGitStatus`, **not** from
   `changedFiles`: a pushed card keeps its dirty worktree (later edits) without re-offering the
   prompts. The detail action row (`task-action-row.tsx`) stays un-gated — a commit can come from
@@ -918,6 +953,7 @@ card-detail-view  (showActionRow = in_progress | review, projectRepoPath = main 
    └─ AgentTerminalPanel  -> onSendPrompt = onSendTaskPrompt (types into the session)
 
 TaskActionRow  (buttons are flex-grow items -> the row is always fully occupied)
+   ├─ Resume Session        -> handleResumeTaskSession -> startTaskSession({ resume: true })
    ├─ Commit + Push         -> onCommit (useGitActions -> chat or terminal)
    ├─ Open PR              -> onOpenPr (useGitActions -> chat or terminal)
    ├─ Create Project Memory -> buildTaskKnowledgePrompt("project_memory")
@@ -935,6 +971,11 @@ Key invariants:
 - Buttons are **always rendered**. They are disabled only when the handler is missing
   or that action is in flight — never hidden because the worktree looks clean, since a
   commit/PR may have been produced from the CLI.
+- `Resume Session` is the way back from a restart: it is disabled while the session is live
+  (`running` / `awaiting_review`) and otherwise launches the agent again *in place*
+  (`resume: true` → Cline `resumeFromPersistence`, PTY `--continue`/`--resume`), with no
+  kickoff prompt and without moving the card. A resume also skips the prompt/memory
+  injection in `prepareAgentLaunch`: the continued conversation already carries it.
 - Commit/PR prompts are never column-gated: `useGitActions` sends them from any column.
 - Prompt buttons mirror the composer's send/pause button: while the agent owns the turn
   (`summary.state === "running"`) they grey out, because the composer offers Pause instead

@@ -26,6 +26,7 @@ import { hasCodexWorkspaceTrustPrompt, shouldAutoConfirmCodexWorkspaceTrust } fr
 import { stripAnsi } from "./output-utils";
 import { PtySession } from "./pty-session";
 import { reduceSessionTransition, type SessionTransitionEvent } from "./session-state-machine";
+import { settleRestartedSessionSummary } from "./session-summary-settlement";
 import {
 	createTerminalProtocolFilterState,
 	disableOscColorQueryIntercept,
@@ -74,6 +75,12 @@ interface SessionEntry {
 	suppressAutoRestartOnExit: boolean;
 	autoRestartTimestamps: number[];
 	pendingAutoRestart: Promise<void> | null;
+	/**
+	 * Set by `settleSessionsForShutdown`, which already rewrote this entry's summary for the
+	 * restart. The async process-exit report that follows must not undo it (`interrupted` /
+	 * `failed` would send the card to Done).
+	 */
+	shuttingDown: boolean;
 }
 
 export interface StartTaskSessionRequest {
@@ -86,7 +93,7 @@ export interface StartTaskSessionRequest {
 	prompt: string;
 	images?: RuntimeTaskImage[];
 	startInPlanMode?: boolean;
-	resumeFromTrash?: boolean;
+	resumeSession?: boolean;
 	cols?: number;
 	rows?: number;
 	env?: Record<string, string | undefined>;
@@ -260,6 +267,7 @@ export class TerminalSessionManager implements TerminalSessionService {
 				suppressAutoRestartOnExit: false,
 				autoRestartTimestamps: [],
 				pendingAutoRestart: null,
+				shuttingDown: false,
 			});
 		}
 	}
@@ -337,7 +345,7 @@ export class TerminalSessionManager implements TerminalSessionService {
 			prompt: request.prompt,
 			images: request.images,
 			startInPlanMode: request.startInPlanMode,
-			resumeFromTrash: request.resumeFromTrash,
+			resumeSession: request.resumeSession,
 			env: request.env,
 			workspaceId: request.workspaceId,
 			workspacePath: request.workspacePath,
@@ -460,19 +468,27 @@ export class TerminalSessionManager implements TerminalSessionService {
 					}
 					stopWorkspaceTrustTimers(currentActive);
 
-					const summary = this.applySessionEvent(currentEntry, {
-						type: "process.exit",
-						exitCode: event.exitCode,
-						interrupted: currentActive.session.wasInterrupted(),
-					});
-					const shouldAutoRestart = this.shouldAutoRestart(currentEntry);
+					// A runtime shutdown already settled this entry for the restart
+					// (`settleSessionsForShutdown`). The exit report that follows must not rewrite
+					// it — `interrupted`/`failed` would send the card to Done — and must not
+					// schedule an auto-restart while the runtime is cleaning up.
+					const summary = currentEntry.shuttingDown
+						? currentEntry.summary
+						: this.applySessionEvent(currentEntry, {
+								type: "process.exit",
+								exitCode: event.exitCode,
+								interrupted: currentActive.session.wasInterrupted(),
+							});
+					const shouldAutoRestart = currentEntry.shuttingDown ? false : this.shouldAutoRestart(currentEntry);
 
 					for (const taskListener of currentEntry.listeners.values()) {
 						taskListener.onState?.(cloneSummary(summary));
 						taskListener.onExit?.(event.exitCode);
 					}
 					currentEntry.active = null;
-					this.emitSummary(summary);
+					if (!currentEntry.shuttingDown) {
+						this.emitSummary(summary);
+					}
 					if (shouldAutoRestart) {
 						this.scheduleAutoRestart(currentEntry);
 					}
@@ -538,13 +554,13 @@ export class TerminalSessionManager implements TerminalSessionService {
 
 		const startedAt = now();
 		updateSummary(entry, {
-			state: request.resumeFromTrash ? "awaiting_review" : "running",
+			state: request.resumeSession ? "awaiting_review" : "running",
 			agentId: request.agentId,
 			workspacePath: request.cwd,
 			pid: session.pid,
 			startedAt,
 			lastOutputAt: null,
-			reviewReason: request.resumeFromTrash ? "attention" : null,
+			reviewReason: request.resumeSession ? "attention" : null,
 			exitCode: null,
 			lastHookAt: null,
 			latestHookActivity: null,
@@ -951,6 +967,10 @@ export class TerminalSessionManager implements TerminalSessionService {
 		return cloneSummary(entry.summary);
 	}
 
+	/**
+	 * Deliberate teardown (a removed project, a disposed workspace): the sessions are gone for
+	 * good, so `interrupted` is the honest state for the board to act on.
+	 */
 	markInterruptedAndStopAll(): RuntimeTaskSessionSummary[] {
 		const activeEntries = Array.from(this.entries.values()).filter((entry) => entry.active != null);
 		for (const entry of activeEntries) {
@@ -961,6 +981,37 @@ export class TerminalSessionManager implements TerminalSessionService {
 			entry.active.session.stop({ interrupted: true });
 		}
 		return activeEntries.map((entry) => cloneSummary(entry.summary));
+	}
+
+	/**
+	 * Settles every active session for a **runtime restart**.
+	 *
+	 * A restart is not a session death: the cards keep their columns, their worktrees and their
+	 * transcripts, and only the session dimension changes — nothing is running afterwards, so an
+	 * active summary is settled through the shared restart rule instead of being reported as
+	 * `interrupted` (which the board answers by moving the card to Done). Returns the settled
+	 * summaries so the caller can persist them.
+	 */
+	settleSessionsForShutdown(): RuntimeTaskSessionSummary[] {
+		const settled: RuntimeTaskSessionSummary[] = [];
+		for (const entry of this.entries.values()) {
+			const active = entry.active;
+			if (!active) {
+				continue;
+			}
+			entry.shuttingDown = true;
+			entry.suppressAutoRestartOnExit = true;
+			stopWorkspaceTrustTimers(active);
+			const summary = settleRestartedSessionSummary(entry.summary);
+			entry.summary = summary;
+			active.session.stop();
+			for (const listener of entry.listeners.values()) {
+				listener.onState?.(cloneSummary(summary));
+			}
+			this.emitSummary(summary);
+			settled.push(cloneSummary(summary));
+		}
+		return settled;
 	}
 
 	private applySessionEvent(entry: SessionEntry, event: SessionTransitionEvent): RuntimeTaskSessionSummary {
@@ -994,6 +1045,7 @@ export class TerminalSessionManager implements TerminalSessionService {
 			suppressAutoRestartOnExit: false,
 			autoRestartTimestamps: [],
 			pendingAutoRestart: null,
+			shuttingDown: false,
 		};
 		this.entries.set(taskId, created);
 		return created;
