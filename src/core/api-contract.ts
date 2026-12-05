@@ -503,6 +503,73 @@ export const runtimeWorkspaceStateNotifyResponseSchema = z.object({
 });
 export type RuntimeWorkspaceStateNotifyResponse = z.infer<typeof runtimeWorkspaceStateNotifyResponseSchema>;
 
+/**
+ * A granted checkout: a second repository this task may read and write, materialised as a
+ * linked git worktree inside the task worktree. Declared per project (`linkedProjects` in
+ * `.kanban/config.json`), opted into per task.
+ */
+export const runtimeLinkedCheckoutSchema = z.object({
+	label: z.string(),
+	/** Main checkout of the linked repository. */
+	repoPath: z.string(),
+	/** Branch its work publishes to; empty when it could not be resolved. */
+	baseRef: z.string(),
+	/** Granted path inside the task worktree. */
+	checkoutPath: z.string(),
+	/** Whether this task opted in. */
+	enabled: z.boolean(),
+	exists: z.boolean(),
+	headCommit: z.string().nullable(),
+	changedFiles: z.number().nullable(),
+	aheadCount: z.number().nullable(),
+	behindCount: z.number().nullable(),
+	error: z.string().nullable(),
+});
+export type RuntimeLinkedCheckout = z.infer<typeof runtimeLinkedCheckoutSchema>;
+
+export const runtimeLinkedCheckoutsResponseSchema = z.object({
+	taskId: z.string(),
+	worktreePath: z.string(),
+	linkedCheckouts: z.array(runtimeLinkedCheckoutSchema),
+});
+export type RuntimeLinkedCheckoutsResponse = z.infer<typeof runtimeLinkedCheckoutsResponseSchema>;
+
+export const runtimeLinkedCheckoutTaskRequestSchema = z.object({
+	taskId: z.string().min(1),
+});
+export type RuntimeLinkedCheckoutTaskRequest = z.infer<typeof runtimeLinkedCheckoutTaskRequestSchema>;
+
+export const runtimeLinkedCheckoutToggleRequestSchema = z.object({
+	taskId: z.string().min(1),
+	label: z.string().min(1),
+	enabled: z.boolean(),
+});
+export type RuntimeLinkedCheckoutToggleRequest = z.infer<typeof runtimeLinkedCheckoutToggleRequestSchema>;
+
+export const runtimeLinkedCheckoutPublishRequestSchema = z.object({
+	taskId: z.string().min(1),
+	/** Publish one checkout; omitted publishes every granted checkout. */
+	label: z.string().min(1).optional(),
+});
+export type RuntimeLinkedCheckoutPublishRequest = z.infer<typeof runtimeLinkedCheckoutPublishRequestSchema>;
+
+export const runtimeLinkedCheckoutPublishResultSchema = z.object({
+	label: z.string(),
+	ok: z.boolean(),
+	committed: z.boolean(),
+	pushed: z.boolean(),
+	baseRef: z.string(),
+	message: z.string().nullable(),
+});
+export type RuntimeLinkedCheckoutPublishResult = z.infer<typeof runtimeLinkedCheckoutPublishResultSchema>;
+
+export const runtimeLinkedCheckoutPublishResponseSchema = z.object({
+	taskId: z.string(),
+	ok: z.boolean(),
+	results: z.array(runtimeLinkedCheckoutPublishResultSchema),
+});
+export type RuntimeLinkedCheckoutPublishResponse = z.infer<typeof runtimeLinkedCheckoutPublishResponseSchema>;
+
 export const runtimeProjectTaskCountsSchema = z.object({
 	backlog: z.number(),
 	in_progress: z.number(),

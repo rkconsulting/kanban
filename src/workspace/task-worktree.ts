@@ -9,12 +9,20 @@ import type {
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { getRuntimeHomePath, getTaskWorktreesHomePath, loadWorkspaceContext } from "../state/workspace-state";
 import { getGitCommandErrorMessage, getGitStdout, readGitHeadInfo, resolveGitCommonDir, runGit } from "./git-utils";
+import {
+	captureLinkedCheckoutStates,
+	deleteLinkedCheckoutPatchFiles,
+	ensureLinkedCheckoutsForTask,
+	removeLinkedCheckout,
+} from "./linked-checkout-provisioning";
+import { resolveLinkedCheckoutGrants } from "./linked-checkouts";
 import { getWorkspaceFolderLabelForWorktreePath, normalizeTaskIdForWorktreePath } from "./task-worktree-path";
 import {
 	deleteTaskWorktreeState,
 	readTaskWorktreeState,
 	refreshTaskWorktreeState,
 	saveTaskWorktreeState,
+	type TaskWorktreeLinkedCheckoutState,
 } from "./task-worktree-state";
 import {
 	buildSwapStagingPath,
@@ -23,6 +31,7 @@ import {
 	swapStagedDirectoryIntoPlace,
 } from "./task-worktree-swap";
 import { listTurbopackNodeModulesSymlinkSkipPaths } from "./task-worktree-turbopack";
+import { applyWorktreePatch, captureWorktreePatch, writeWorktreePatch } from "./worktree-patch";
 
 const KANBAN_MANAGED_EXCLUDE_BLOCK_START = "# kanban-managed-symlinked-ignored-paths:start";
 const KANBAN_MANAGED_EXCLUDE_BLOCK_END = "# kanban-managed-symlinked-ignored-paths:end";
@@ -126,7 +135,7 @@ function getTrashedTaskPatchesRootPath(): string {
 	return join(getRuntimeHomePath(), KANBAN_TRASHED_TASK_PATCHES_DIR_NAME);
 }
 
-function getTaskWorktreePath(repoPath: string, taskId: string): string {
+export function getTaskWorktreePath(repoPath: string, taskId: string): string {
 	const workspaceLabel = getWorkspaceFolderLabelForWorktreePath(repoPath);
 	return join(getWorktreesRootPath(taskId), workspaceLabel);
 }
@@ -177,67 +186,28 @@ async function findTaskPatch(taskId: string): Promise<{ path: string; commit: st
 	};
 }
 
-function ensureTrailingNewline(value: string): string {
-	return value.endsWith("\n") ? value : `${value}\n`;
-}
-
-async function listUntrackedPaths(worktreePath: string): Promise<string[]> {
-	// Original used runGitRaw (throws on failure).
-	const output = await getGitStdout(["ls-files", "--others", "--exclude-standard", "-z"], worktreePath, {
-		trimStdout: false,
-	});
-	return output
-		.split("\0")
-		.map((path) => path.trim())
-		.filter((path) => path.length > 0);
-}
-
 async function captureTaskPatch(options: {
 	repoPath: string;
 	taskId: string;
 	worktreePath: string;
 }): Promise<{ headCommit: string; patchWritten: boolean }> {
-	const headCommit = await getGitStdout(["rev-parse", "--verify", "HEAD"], options.worktreePath);
-
-	const trackedResult = await runGit(options.worktreePath, ["diff", "--binary", "HEAD", "--"], { trimStdout: false });
-	if (!trackedResult.ok && trackedResult.exitCode !== 1) {
-		throw new Error(trackedResult.error ?? "Failed to capture tracked diff.");
-	}
-	const trackedPatch = trackedResult.stdout;
-	const patchChunks = trackedPatch.trim().length > 0 ? [ensureTrailingNewline(trackedPatch)] : [];
-
-	for (const relativePath of await listUntrackedPaths(options.worktreePath)) {
-		const untrackedResult = await runGit(
-			options.worktreePath,
-			["diff", "--binary", "--no-index", "--", "/dev/null", relativePath],
-			{ trimStdout: false },
-		);
-		if (!untrackedResult.ok && untrackedResult.exitCode !== 1) {
-			throw new Error(untrackedResult.error ?? "Failed to capture untracked diff.");
-		}
-		const untrackedPatch = untrackedResult.stdout;
-		if (untrackedPatch.trim().length > 0) {
-			patchChunks.push(ensureTrailingNewline(untrackedPatch));
-		}
-	}
+	const captured = await captureWorktreePatch(options.worktreePath);
 
 	await deleteTaskPatchFiles(options.taskId);
-	if (patchChunks.length === 0) {
-		return { headCommit, patchWritten: false };
+	if (captured.patch.length === 0) {
+		return { headCommit: captured.headCommit, patchWritten: false };
 	}
 
-	const patchesRootPath = getTrashedTaskPatchesRootPath();
-	await mkdir(patchesRootPath, { recursive: true });
-	const patchPath = join(
-		patchesRootPath,
-		`${normalizeTaskIdForWorktreePath(options.taskId)}.${headCommit}${TASK_PATCH_FILE_SUFFIX}`,
-	);
-	await lockedFileSystem.writeTextFileAtomic(patchPath, patchChunks.join(""));
-	return { headCommit, patchWritten: true };
+	await writeWorktreePatch({
+		patchesRootPath: getTrashedTaskPatchesRootPath(),
+		filename: `${normalizeTaskIdForWorktreePath(options.taskId)}.${captured.headCommit}${TASK_PATCH_FILE_SUFFIX}`,
+		patch: captured.patch,
+	});
+	return { headCommit: captured.headCommit, patchWritten: true };
 }
 
 async function applyTaskPatch(patchPath: string, worktreePath: string): Promise<void> {
-	await getGitStdout(["apply", "--binary", "--whitespace=nowarn", patchPath], worktreePath);
+	await applyWorktreePatch({ cwd: worktreePath, patchPath });
 }
 
 /**
@@ -252,6 +222,7 @@ async function preserveTaskWorktreeState(options: {
 	taskId: string;
 	baseRef: string;
 	worktreePath: string;
+	linkedCheckouts?: TaskWorktreeLinkedCheckoutState[];
 }): Promise<{ headCommit: string | null; patchSaved: boolean; headSaved: boolean }> {
 	let headCommit: string | null = null;
 	let patchSaved = false;
@@ -274,6 +245,7 @@ async function preserveTaskWorktreeState(options: {
 				taskId: options.taskId,
 				baseRef: options.baseRef,
 				headCommit,
+				linkedCheckouts: options.linkedCheckouts ?? [],
 			});
 			headSaved = true;
 		} catch {
@@ -340,6 +312,30 @@ async function rememberHealthyWorktreeHead(taskId: string, baseRef: string, head
 		await refreshTaskWorktreeState({ taskId, baseRef, headCommit });
 	} catch {
 		// Bookkeeping only; never fail an ensure because the record could not be written.
+	}
+}
+
+/**
+ * Re-create granted checkouts that went away with a rebuilt worktree.
+ *
+ * Best effort: a failure never fails the ensure, it rides back as a warning so the composer
+ * can say the grant needs attention.
+ */
+async function restoreLinkedCheckouts(options: {
+	repoPath: string;
+	taskId: string;
+	worktreePath: string;
+}): Promise<string | undefined> {
+	try {
+		return (
+			await ensureLinkedCheckoutsForTask({
+				repoRoot: options.repoPath,
+				taskId: options.taskId,
+				worktreePath: options.worktreePath,
+			})
+		).warning;
+	} catch {
+		return undefined;
 	}
 }
 
@@ -638,11 +634,17 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 		if (probe.state === "ready") {
 			await rememberHealthyWorktreeHead(taskId, requestedBaseRef, probe.headCommit);
 			await syncIgnoredPathsIntoWorktree(context.repoPath, worktreePath);
+			const linkedWarning = await restoreLinkedCheckouts({
+				repoPath: context.repoPath,
+				taskId,
+				worktreePath,
+			});
 			return {
 				ok: true,
 				path: worktreePath,
 				baseRef: requestedBaseRef,
 				baseCommit: probe.headCommit,
+				...(linkedWarning ? { warning: linkedWarning } : {}),
 			};
 		}
 		if (probe.state === "unavailable") {
@@ -660,11 +662,17 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 			if (lockedProbe.state === "ready") {
 				await rememberHealthyWorktreeHead(taskId, requestedBaseRef, lockedProbe.headCommit);
 				await syncIgnoredPathsIntoWorktree(context.repoPath, worktreePath);
+				const linkedWarning = await restoreLinkedCheckouts({
+					repoPath: context.repoPath,
+					taskId,
+					worktreePath,
+				});
 				return {
 					ok: true,
 					path: worktreePath,
 					baseRef: requestedBaseRef,
 					baseCommit: lockedProbe.headCommit,
+					...(linkedWarning ? { warning: linkedWarning } : {}),
 				};
 			}
 			if (lockedProbe.state === "unavailable") {
@@ -780,12 +788,18 @@ export async function ensureTaskWorktreeIfDoesntExist(options: {
 				}
 			}
 
+			const linkedWarning = await restoreLinkedCheckouts({
+				repoPath: context.repoPath,
+				taskId,
+				worktreePath,
+			});
+			const finalWarning = warning ?? linkedWarning;
 			return {
 				ok: true,
 				path: worktreePath,
 				baseRef: requestedBaseRef,
 				baseCommit,
-				warning,
+				...(finalWarning ? { warning: finalWarning } : {}),
 			};
 		});
 	} catch (error) {
@@ -811,6 +825,7 @@ export async function deleteTaskWorktree(options: {
 		if (!(await pathExists(worktreePath))) {
 			await cleanupStaleSwapDirectories(worktreePath);
 			await deleteTaskPatchFiles(taskId);
+			await deleteLinkedCheckoutPatchFiles(taskId);
 			await deleteTaskWorktreeState(taskId);
 			await pruneEmptyParents(rootPath, dirname(worktreePath));
 			return {
@@ -818,6 +833,16 @@ export async function deleteTaskWorktree(options: {
 				removed: false,
 			};
 		}
+
+		// Granted checkouts live inside the worktree, so they are captured before it is
+		// removed and rebuilt with it. Without this a rebuild silently drops the other
+		// repository's commits and uncommitted work.
+		const linkedCheckoutGrants = await resolveLinkedCheckoutGrants({
+			repoRoot: options.repoPath,
+			taskId,
+			worktreePath,
+		});
+		const linkedCheckouts = await captureLinkedCheckoutStates({ taskId, grants: linkedCheckoutGrants });
 
 		// Preservation is best-effort: a corrupted or partially-created worktree
 		// (e.g. plain directory, no git init) should still be removed, but the head
@@ -828,7 +853,11 @@ export async function deleteTaskWorktree(options: {
 			taskId,
 			baseRef: "",
 			worktreePath,
+			linkedCheckouts,
 		});
+		for (const grant of linkedCheckoutGrants) {
+			await removeLinkedCheckout(grant);
+		}
 		const removed = await removeTaskWorktreeInternal(options.repoPath, worktreePath);
 		await cleanupStaleSwapDirectories(worktreePath);
 		await pruneEmptyParents(rootPath, dirname(worktreePath));

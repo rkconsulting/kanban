@@ -26,6 +26,42 @@ Current track: none.
 - [ ] Manual: if `~/.cline/kanban/config.json` holds a *customised* commit prompt, reset it in
       Settings -> Action Prompts — migration deliberately leaves edited prompts alone
 
+## Shipped — one task, several repositories (granted checkouts)
+
+The worktree contract said "work only inside this directory", so a task that legitimately needed a
+sibling repo worked around it by cloning into `tmp/` — which Kanban cannot see, cannot publish, and
+loses on the next rebuild, while the clone's files pollute the task's own diff. The rule is now a
+*list* that only the user can widen.
+
+- [x] `src/prompts/task-worktree-contract.ts`: the perimeter is this worktree **plus** the granted
+      checkouts, named inline; "do not clone other repositories into this worktree", "ask the user or
+      file a linked task", "widening the perimeter is the user's decision"
+- [x] `<repo>/.kanban/config.json` → `linkedProjects` (committed, per project) via
+      `linked-checkout-declarations.ts`; per-task opt-in in
+      `~/.cline/kanban/task-linked-checkouts/<task>.json` (`linked-checkout-optins.ts`).
+      Declaring never grants
+- [x] `linked-checkouts.ts`: materialises `git worktree add --detach` of the linked repo at
+      `<worktree>/.kanban/checkouts/<label>`, container self-ignored (`*`), base ref resolved from
+      the declaration → linked repo's branch → `origin/HEAD`
+- [x] `linked-checkout-publish.ts` owns publishing (commit with hooks → push `HEAD:refs/heads/<base>`
+      → `base-branch-sync`), so the agent never runs raw git in the other repo and cannot report a
+      pushed status it did not push
+- [x] Lossless rebuild: `deleteTaskWorktree` records each checkout's HEAD + dirty patch
+      (`~/.cline/kanban/linked-checkout-patches/…`) in `task-worktree-state`, and
+      `ensureLinkedCheckoutsForTask` restores them through the existing `warning` channel
+- [x] `loadWorkspaceContext` remaps `<worktree>/.kanban/checkouts/…` to the linked repo's checkout,
+      so a `kanban …` call from there cannot mint a phantom project
+- [x] `config/project-config.ts`: `.kanban/config.json` has two owners now (memory overrides +
+      linked projects), so writers merge their own keys instead of replacing the document
+- [x] `kanban workspace checkouts list|enable|disable|publish` (`src/commands/workspace.ts`), tRPC
+      `workspace.getLinkedCheckouts|setLinkedCheckoutEnabled|publishLinkedCheckouts`, and the task
+      detail section (`LinkedCheckoutsSection` + `use-linked-checkouts`) for the user's grant
+- [x] Tests: contract wording (incl. no copyable status claim), label/path guards, declarations
+      (self/worktree/dupe rejection, shared config file), opt-ins, and a real-git test proving the
+      task worktree's `git status` and `git ls-files --others` stay clean with a checkout inside it
+- [ ] Model-initiated request (`kanban workspace checkouts request`) surfacing an approval in the UI —
+      deliberately not shipped: widening the perimeter must stay a user action
+- [ ] Cross-project handoff ergonomics: `kanban task create --project … --link-back <taskId>`
 
 ## Shipped — a Kanban worktree can no longer become a project
 
@@ -563,10 +599,14 @@ Future improvements:
       mid-turn) instead of only showing it as a normal user message
 - [ ] Split `src/cline-sdk/cline-task-session-service.ts` (~950 lines) into turn and
       lifecycle modules
+- [ ] Split `src/workspace/task-worktree.ts` (~1000 lines): the ignored-path mirroring, the
+      patch/state preservation and the staged rebuild are three separate concerns, and the
+      linked-checkout hooks made it longer again
 - [ ] Split the persisted-message hydration half out of
       `src/cline-sdk/cline-message-repository.ts` (~470 lines) into its own module
-- [ ] Path fencing in `requestToolApproval` so a task cannot write outside its own worktree
-      (enforcement; the prompts and the contract are persuasion only)
+- [ ] Path fencing in `requestToolApproval` so a task cannot write outside its own worktree plus its
+      granted checkouts (enforcement; the prompts and the contract are persuasion only). The allowed
+      set is already computable at session start — `resolveLinkedCheckoutGrants`
 - [ ] Give CLI agents the task-worktree contract too, as a prompt prefix — only the native
       Cline session gets a system prompt today
 - [ ] Rebuild `lastStartRequestByTaskId` from the persisted session record so a restarted

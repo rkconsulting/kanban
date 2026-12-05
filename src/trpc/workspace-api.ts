@@ -10,6 +10,9 @@ import type {
 	RuntimeGitSummaryResponse,
 	RuntimeGitSyncAction,
 	RuntimeGitSyncResponse,
+	RuntimeLinkedCheckoutPublishResponse,
+	RuntimeLinkedCheckoutPublishResult,
+	RuntimeLinkedCheckoutsResponse,
 	RuntimeTaskSessionSummary,
 	RuntimeWorkspaceChangesMode,
 	RuntimeWorkspaceFileSearchResponse,
@@ -41,11 +44,17 @@ import {
 } from "../workspace/get-workspace-changes";
 import { getCommitDiff, getGitLog, getGitRefs } from "../workspace/git-history";
 import { discardGitChanges, getGitSyncSummary, runGitCheckoutAction, runGitSyncAction } from "../workspace/git-sync";
+import { setLinkedCheckoutOptIn } from "../workspace/linked-checkout-optins";
+import { normalizeLinkedCheckoutLabel } from "../workspace/linked-checkout-paths";
+import { materializeLinkedCheckout } from "../workspace/linked-checkout-provisioning";
+import { publishLinkedCheckout } from "../workspace/linked-checkout-publish";
+import { getLinkedCheckoutStatuses, resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { searchWorkspaceFiles } from "../workspace/search-workspace-files";
 import {
 	deleteTaskWorktree,
 	ensureTaskWorktreeIfDoesntExist,
 	getTaskWorkspaceInfo,
+	getTaskWorktreePath,
 	resolveTaskCwd,
 } from "../workspace/task-worktree";
 import type { RuntimeTrpcContext } from "./app-router";
@@ -520,6 +529,70 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				cwd: diffCwd,
 				commitHash: input.commitHash,
 			});
+		},
+		loadLinkedCheckouts: async (workspaceScope, input): Promise<RuntimeLinkedCheckoutsResponse> => {
+			const taskId = input.taskId.trim();
+			const worktreePath = getTaskWorktreePath(workspaceScope.workspacePath, taskId);
+			const linkedCheckouts = await getLinkedCheckoutStatuses({
+				repoRoot: workspaceScope.workspacePath,
+				taskId,
+				worktreePath,
+			});
+			return { taskId, worktreePath, linkedCheckouts };
+		},
+		setLinkedCheckoutEnabled: async (workspaceScope, input): Promise<RuntimeLinkedCheckoutsResponse> => {
+			const taskId = input.taskId.trim();
+			const label = normalizeLinkedCheckoutLabel(input.label);
+			if (!label) {
+				throw new Error(`Invalid linked checkout label "${input.label}".`);
+			}
+			await setLinkedCheckoutOptIn({ taskId, label, enabled: input.enabled });
+			const worktreePath = getTaskWorktreePath(workspaceScope.workspacePath, taskId);
+			if (input.enabled) {
+				// Granting is only half the job: the checkout has to exist before an agent can
+				// use it, and failure is reported through the returned status.
+				const grant = (
+					await resolveLinkedCheckoutGrants({
+						repoRoot: workspaceScope.workspacePath,
+						taskId,
+						worktreePath,
+					})
+				).find((entry) => entry.label === label);
+				if (grant) {
+					await materializeLinkedCheckout(grant);
+				}
+			}
+			void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
+			const linkedCheckouts = await getLinkedCheckoutStatuses({
+				repoRoot: workspaceScope.workspacePath,
+				taskId,
+				worktreePath,
+			});
+			return { taskId, worktreePath, linkedCheckouts };
+		},
+		publishLinkedCheckouts: async (workspaceScope, input): Promise<RuntimeLinkedCheckoutPublishResponse> => {
+			const taskId = input.taskId.trim();
+			const worktreePath = getTaskWorktreePath(workspaceScope.workspacePath, taskId);
+			const grants = await resolveLinkedCheckoutGrants({
+				repoRoot: workspaceScope.workspacePath,
+				taskId,
+				worktreePath,
+			});
+			const wantedLabel = input.label ? normalizeLinkedCheckoutLabel(input.label) : null;
+			const selected = wantedLabel ? grants.filter((grant) => grant.label === wantedLabel) : grants;
+			const results: RuntimeLinkedCheckoutPublishResult[] = [];
+			for (const grant of selected) {
+				results.push(
+					await publishLinkedCheckout(grant, {
+						message: `Kanban task ${taskId}: update ${grant.label}`,
+					}),
+				);
+			}
+			const ok = results.length > 0 && results.every((result) => result.ok);
+			if (results.some((result) => result.pushed)) {
+				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
+			}
+			return { taskId, ok, results };
 		},
 	};
 }

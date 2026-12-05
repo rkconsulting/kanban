@@ -29,7 +29,7 @@ kanban/
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`) |
 | `terminal/` | PTY sessions, terminal state mirror, websocket bridge |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
-| `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), git operations, diffs, checkpoints, file search |
+| `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, local raw-history archive, consolidation/compaction, automatic memory commits |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
@@ -138,6 +138,64 @@ Key invariants:
   they land work with a push to `git push origin HEAD:refs/heads/<base>` or from a scratch
   worktree. Prompts saved verbatim from older defaults are migrated on load
   (`config/legacy-default-prompt-templates.ts`).
+
+### Linked checkouts (granted extra repositories)
+
+A task owns one worktree, but interrelated projects mean a task legitimately needs a *second*
+repository. The perimeter is therefore stated as **data** — this worktree plus any checkout
+Kanban granted for this task — instead of an absolute "one directory" rule that can only ever
+say no. Only the user widens it; an agent can ask, never grant itself.
+
+```text
+<repo>/.kanban/config.json   linkedProjects: [{ label, path, baseRef? }]   (committed, per project)
+~/.cline/kanban/task-linked-checkouts/<task>.json   { labels }             (per task opt-in)
+
+resolveLinkedCheckoutGrants (repoRoot, taskId, worktreePath)
+   = declarations ∩ opt-in, with the base ref resolved from the linked repo
+        -> cline-task-session-service.startTaskSession -> buildTaskWorktreeContract
+                                                                  (grant list in the prompt)
+
+materializeLinkedCheckout
+   -> <worktree>/.kanban/checkouts/<label>  = git worktree add --detach <linked repo>
+      container gets a self-ignoring .gitignore ("*")
+
+ensureTaskWorktreeIfDoesntExist / deleteTaskWorktree
+   -> ensureLinkedCheckoutsForTask      re-create a missing checkout from the saved head/patch
+   -> captureLinkedCheckoutsForTask     head commit + dirty patch into task-worktree-state
+
+kanban workspace checkouts list|enable|disable|publish      workspace.getLinkedCheckouts / …
+web-ui detail section (LinkedCheckoutsSection)              same tRPC procedures
+```
+
+Key invariants:
+
+- **Location is inside the task worktree** (`<worktree>/.kanban/checkouts/<label>`) so the
+  injected "work only inside this worktree" rule stays literally true, and the container is
+  self-ignoring so the nested checkout never appears in `git ls-files --others`, the Changes
+  view or `changedFiles`. A sibling directory under `~/.cline/worktrees/` would contradict the
+  contract's own "every other directory there belongs to another task" line.
+- **Declaring is not granting.** `.kanban/config.json` says "this project often needs that
+  repo"; the per-task opt-in (`task-linked-checkouts/<task>.json`) is what materialises a
+  checkout and what the contract lists. The contract must never name a path the task did not
+  opt into.
+- **Kanban publishes, not the agent.** `kanban workspace checkouts publish` commits (normal
+  commit, hooks included), pushes `HEAD:refs/heads/<base>` and fast-forwards the linked repo's
+  checkout through `base-branch-sync`. The contract forbids a hand-run `git push` in a linked
+  checkout and only lets a turn claim the published git status after that command succeeds.
+- **A rebuild stays lossless.** A linked checkout dies with the worktree it lives in, so
+  `deleteTaskWorktree` records its HEAD commit and dirty patch
+  (`~/.cline/kanban/linked-checkout-patches/<task>.<label>.<head>.patch`) in
+  `task-worktree-state/<task>.json`, and `ensureLinkedCheckoutsForTask` restores both. Failure
+  rides back as the same `warning` channel the worktree rebuild uses.
+- **An agent may not clone its way in.** Cloning another repository into the worktree (a `tmp/`
+  copy) is explicitly forbidden: it is invisible to Kanban, dies with the worktree, cannot be
+  published, and its files pollute the task's own `git status`.
+- **A granted checkout is never a project.** `loadWorkspaceContext` remaps a cwd inside
+  `<worktree>/.kanban/checkouts/…` to the linked repository that owns it (via
+  `git worktree list`), so a `kanban …` call made there acts on that project instead of minting
+  a phantom entry for a disposable path.
+- `getTaskWorktreePath` is exported from `workspace/task-worktree.ts` for these callers; every
+  other module derives the path from `<repo>/.kanban/config.json` + task id, never from the cwd.
 
 ### Context compaction
 
@@ -695,7 +753,10 @@ Key invariants:
 - Cline provider settings, keys, OAuth tokens: SDK-backed provider store.
 - Cline chat history: SDK persisted session artifacts (source of truth on reload).
 - Project memory: `<repo>/.kanban/memory.md` (committed; automatic passes commit it themselves)
-  + `.kanban/config.json` (project overrides: toggles, size budget).
+  + `.kanban/config.json` (project overrides: toggles, size budget, `linkedProjects`).
+  Both features share that one file through `config/project-config.ts`, which merges a writer's
+  own keys instead of replacing the document.
+- Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
 - Global memory prompts: `~/.cline/kanban/memory-defaults.json` (Settings -> Memory).
 - Raw memory history archive: `~/.cline/kanban/workspaces/<id>/archive/*.jsonl` (local only, never git).
 

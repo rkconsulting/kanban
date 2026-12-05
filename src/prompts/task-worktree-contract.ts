@@ -2,10 +2,26 @@
 // push work. It is appended once at session start so the rules survive every turn,
 // including turns where the user never mentions git.
 //
-// The rule that matters most: the base ref is checked out somewhere else on
-// purpose, so `git checkout <base ref>` inside the worktree fails. Without that
-// warning the agent reads the failure as "the branch lives elsewhere" and walks
-// out of its sandbox - see IMPLEMENT.md for the incident that motivated this.
+// The perimeter is stated as *data*: this worktree, plus any checkouts Kanban granted for
+// this task. A fixed "one directory only" rule collides with legitimate requests to touch a
+// second, related repository, and an absolute rule can only ever say no. Widening the
+// perimeter is Kanban's job (from user-owned config), never the agent's, so the rule and the
+// grant arrive in the same breath.
+//
+// The other rule that matters: the base ref is checked out somewhere else on purpose, so
+// `git checkout <base ref>` inside the worktree fails. Without that warning the agent reads
+// the failure as "the branch lives elsewhere" and walks out of its sandbox.
+
+export interface TaskWorktreeLinkedCheckoutGrant {
+	/** Label the project declared for the linked repository. */
+	label: string;
+	/** Main checkout of the linked repository. */
+	repoPath: string;
+	/** Granted path inside the task worktree. */
+	checkoutPath: string;
+	/** Branch the checkout pushes to; empty when it could not be resolved. */
+	baseRef: string;
+}
 
 export interface TaskWorktreeContractInput {
 	/** The task worktree this session runs in (the agent's cwd). */
@@ -14,6 +30,8 @@ export interface TaskWorktreeContractInput {
 	repoPath?: string | null;
 	/** Branch this worktree was created from. */
 	baseRef: string;
+	/** Extra repositories the user granted this task. */
+	linkedCheckouts?: TaskWorktreeLinkedCheckoutGrant[];
 }
 
 function resolveBaseRefCheckoutHint(repoPath?: string | null): string {
@@ -24,12 +42,34 @@ function resolveBaseRefCheckoutHint(repoPath?: string | null): string {
 	return "the user's main checkout (resolve it with `git worktree list --porcelain` when you need to read it, never to write)";
 }
 
+function buildLinkedCheckoutLines(linkedCheckouts: TaskWorktreeLinkedCheckoutGrant[]): string[] {
+	if (linkedCheckouts.length === 0) {
+		return [];
+	}
+	return [
+		"",
+		"### Linked checkouts (granted)",
+		"",
+		"These extra repositories belong to this task. They are the only paths outside the worktree root that you may read and write, and they are already provisioned:",
+		"",
+		...linkedCheckouts.map(
+			(checkout) =>
+				`- \`${checkout.label}\` -> ${checkout.checkoutPath} (repository ${checkout.repoPath}, base ${checkout.baseRef || "current branch"})`,
+		),
+		"",
+		"- Treat each one as a normal checkout: read, edit, build and test there.",
+		"- Do not create, move or delete checkouts yourself, and do not clone anything into them.",
+		"- To land linked work, run `kanban workspace checkouts publish` — it commits and pushes every granted checkout and reports what happened. Never run git push in a linked checkout by hand, and report the pushed status only once that command reports every checkout pushed.",
+	];
+}
+
 export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): string | null {
 	const worktreePath = input.worktreePath.trim();
 	const baseRef = input.baseRef.trim();
 	if (!worktreePath || !baseRef) {
 		return null;
 	}
+	const linkedCheckouts = input.linkedCheckouts ?? [];
 
 	return [
 		"## Kanban task worktree",
@@ -37,15 +77,18 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		`You are running inside a Kanban task worktree: ${worktreePath}`,
 		`This checkout is a git worktree on a DETACHED HEAD created from ${baseRef}.`,
 		"",
-		`- Work only inside this directory. Do not read or write files outside it, and never run git commands in another checkout. The only exception is a path Kanban names explicitly, such as the project memory file.`,
+		`- Work only inside this worktree${linkedCheckouts.length > 0 ? " and the granted linked checkouts listed below" : ""}. Do not read or write files outside it, and never run git commands in another checkout. The only other exceptions are paths Kanban names explicitly, such as the project memory file.`,
 		`- Never run git checkout, git switch, git reset, git stash or git clean in this worktree: moving this checkout's HEAD rewinds its files and destroys in-progress work.`,
 		`- ${baseRef} is checked out by the user at ${resolveBaseRefCheckoutHint(input.repoPath)}. Running \`git checkout ${baseRef}\` here therefore fails by design. Never work around that by changing directory or by moving the task elsewhere.`,
 		"- Every other directory under ~/.cline/worktrees/ belongs to another task. Never read, write or run git in one of them.",
+		"- Do not clone other repositories into this worktree (no `tmp/` copies): Kanban cannot see them, they are deleted with the worktree, and their work never reaches the branch.",
+		"- If the work belongs in another project you were not granted, ask the user to grant it for this task, or file a linked task with `kanban task create --project <path>` and report that the follow-up is filed.",
 		"- Commit in this worktree, then push that commit to the branch it was created from:",
 		"  git fetch origin",
 		`  git push origin HEAD:refs/heads/${baseRef}`,
 		"  If the push is rejected as non-fast-forward, land the commit from a temporary scratch checkout rather than re-pointing this worktree; the commit action describes that procedure.",
 		"  Kanban fast-forwards the user's local checkout afterwards, so do not update it yourself.",
-		"- If a step seems to require touching a directory outside this worktree, stop and report it instead. That is a Kanban bug, not a task step.",
+		...buildLinkedCheckoutLines(linkedCheckouts),
+		"- If a step seems to require touching a directory outside this perimeter, stop and report it instead. Widening the perimeter is the user's decision, made once, in Kanban.",
 	].join("\n");
 }

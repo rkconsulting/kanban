@@ -3,13 +3,9 @@
 // (`~/.cline/kanban/memory-defaults.json`). All writes are atomic.
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { updateProjectConfig } from "../config/project-config";
 import { lockedFileSystem } from "../fs/locked-file-system";
-import {
-	getGlobalMemoryDefaultsPath,
-	getProjectMemoryConfigPath,
-	getProjectMemoryDir,
-	getProjectMemoryPath,
-} from "./project-memory-paths";
+import { getGlobalMemoryDefaultsPath, getProjectMemoryConfigPath, getProjectMemoryPath } from "./project-memory-paths";
 import {
 	normalizeProjectMemoryOverrides,
 	normalizeProjectMemoryPromptOverrides,
@@ -75,8 +71,14 @@ export async function saveProjectMemoryOverrides(
 	overrides: ProjectMemoryOverrides,
 ): Promise<ProjectMemoryOverrides> {
 	const normalized = normalizeProjectMemoryOverrides(overrides);
-	await mkdir(getProjectMemoryDir(repoRoot), { recursive: true });
-	await writeJsonOverrides(getProjectMemoryConfigPath(repoRoot), normalized);
+	// `.kanban/config.json` also holds project-scoped settings owned by other features
+	// (linked projects), so memory only ever patches its own keys.
+	await updateProjectConfig(repoRoot, {
+		enabled: normalized.enabled ?? null,
+		consolidationEnabled: normalized.consolidationEnabled ?? null,
+		compactionEnabled: normalized.compactionEnabled ?? null,
+		maxBytes: normalized.maxBytes ?? null,
+	});
 	return normalized;
 }
 

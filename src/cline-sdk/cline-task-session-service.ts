@@ -15,6 +15,7 @@ import { resolveProjectMemoryInjection } from "../memory/project-memory-injectio
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
+import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import {
@@ -574,10 +575,21 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				if (projectMemoryPrompt) {
 					systemPrompt = `${systemPrompt}\n\n${projectMemoryPrompt}`;
 				}
+				// Granted checkouts are part of the perimeter, so they must be known before the
+				// contract is written. Home sidebar sessions have no task worktree to widen.
+				const linkedCheckouts =
+					request.workspacePath && request.baseRef && !isHomeAgentSessionId(request.taskId)
+						? await resolveLinkedCheckoutGrants({
+								repoRoot: request.workspacePath,
+								taskId: request.taskId,
+								worktreePath: request.cwd,
+							}).catch(() => [])
+						: [];
 				const worktreeContract = buildTaskWorktreeContract({
 					worktreePath: request.cwd,
 					repoPath: request.workspacePath ?? null,
 					baseRef: request.baseRef ?? "",
+					linkedCheckouts,
 				});
 				if (worktreeContract) {
 					systemPrompt = `${systemPrompt}\n\n${worktreeContract}`;

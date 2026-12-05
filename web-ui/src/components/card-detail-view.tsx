@@ -10,6 +10,7 @@ import { ClineAgentChatPanel, type ClineAgentChatPanelHandle } from "@/component
 import { ColumnContextPanel } from "@/components/detail-panels/column-context-panel";
 import type { DiffLineComment } from "@/components/detail-panels/diff-viewer-panel";
 import { FileTreePanel } from "@/components/detail-panels/file-tree-panel";
+import { LinkedCheckoutsSection } from "@/components/shared/linked-checkouts-section";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
@@ -699,7 +700,12 @@ export function CardDetailView({
 		<div ref={detailLayoutRef} className="flex min-h-0 flex-1 overflow-hidden bg-surface-0">
 			{!isDiffExpanded ? (
 				<>
-					<div className="flex min-h-0 min-w-0" style={{ width: taskCardsPanelPercent }}>
+					<div className="flex min-h-0 min-w-0 flex-col" style={{ width: taskCardsPanelPercent }}>
+						<LinkedCheckoutsSection
+							taskId={selection.card.id}
+							workspaceId={currentProjectId}
+							enabled={isRuntimeAvailable && isTaskTerminalEnabled}
+						/>
 						<ColumnContextPanel
 							selection={selection}
 							workspacePath={workspacePath}

@@ -71,4 +71,65 @@ describe("buildTaskWorktreeContract", () => {
 		expect(buildTaskWorktreeContract({ worktreePath: "  ", repoPath: REPO, baseRef: "main" })).toBeNull();
 		expect(buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "" })).toBeNull();
 	});
+
+	it("keeps the perimeter to the worktree when nothing was granted", () => {
+		const contract = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" });
+		const text = contract ?? "";
+
+		expect(text).toContain("Work only inside this worktree.");
+		expect(text).not.toContain("Linked checkouts (granted)");
+		expect(text).not.toContain("kanban workspace checkouts publish");
+	});
+
+	it("states that cloning another repository into the worktree is not a workaround", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		// The ad-hoc `tmp/` clone was the symptom this rule exists to stop.
+		expect(text).toContain("Do not clone other repositories into this worktree");
+		expect(text).toContain("Widening the perimeter is the user's decision");
+	});
+
+	it("names granted checkouts as the only extra writable paths", () => {
+		const checkoutPath = `${WORKTREE}/.kanban/checkouts/shared-lib`;
+		const text =
+			buildTaskWorktreeContract({
+				worktreePath: WORKTREE,
+				repoPath: REPO,
+				baseRef: "main",
+				linkedCheckouts: [
+					{
+						label: "shared-lib",
+						repoPath: "/Users/dev/projects/shared-lib",
+						checkoutPath,
+						baseRef: "develop",
+					},
+				],
+			}) ?? "";
+
+		expect(text).toContain("Work only inside this worktree and the granted linked checkouts listed below.");
+		expect(text).toContain("Linked checkouts (granted)");
+		expect(text).toContain(checkoutPath);
+		expect(text).toContain("/Users/dev/projects/shared-lib");
+		expect(text).toContain("base develop");
+		expect(text).toContain("kanban workspace checkouts publish");
+		// Publishing a linked checkout is Kanban's job, never a hand-run push.
+		expect(text).toContain("Never run git push in a linked checkout by hand");
+	});
+
+	it("never ships a copyable status claim, with or without grants", () => {
+		const plain = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+		const granted =
+			buildTaskWorktreeContract({
+				worktreePath: WORKTREE,
+				repoPath: REPO,
+				baseRef: "main",
+				linkedCheckouts: [
+					{ label: "shared-lib", repoPath: "/repo/shared-lib", checkoutPath: "/wt/shared-lib", baseRef: "main" },
+				],
+			}) ?? "";
+
+		// Agents parrot whatever example they are given; a claim line must never ship.
+		expect(plain).not.toContain("GIT_STATUS: pushed");
+		expect(granted).not.toContain("GIT_STATUS: pushed");
+	});
 });

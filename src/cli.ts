@@ -10,6 +10,7 @@ import { disposeCliTelemetryService } from "./cline-sdk/cline-telemetry-service.
 import { registerHooksCommand } from "./commands/hooks";
 import { registerMemoryCommand } from "./commands/memory";
 import { registerTaskCommand } from "./commands/task";
+import { registerWorkspaceCommand } from "./commands/workspace";
 import { loadGlobalRuntimeConfig, loadRuntimeConfig } from "./config/runtime-config";
 import type { RuntimeCommandRunResponse } from "./core/api-contract";
 import { createGitProcessEnv } from "./core/git-process-env";
@@ -718,6 +719,7 @@ function createProgram(invocationArgs: string[]): Command {
 	registerTaskCommand(program);
 	registerHooksCommand(program);
 	registerMemoryCommand(program);
+	registerWorkspaceCommand(program);
 
 	program
 		.command("mcp")

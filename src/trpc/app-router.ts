@@ -65,6 +65,11 @@ import type {
 	RuntimeGitSyncResponse,
 	RuntimeHookIngestRequest,
 	RuntimeHookIngestResponse,
+	RuntimeLinkedCheckoutPublishRequest,
+	RuntimeLinkedCheckoutPublishResponse,
+	RuntimeLinkedCheckoutsResponse,
+	RuntimeLinkedCheckoutTaskRequest,
+	RuntimeLinkedCheckoutToggleRequest,
 	RuntimeOpenFileRequest,
 	RuntimeOpenFileResponse,
 	RuntimeProjectAddRequest,
@@ -174,6 +179,11 @@ import {
 	runtimeGitSyncResponseSchema,
 	runtimeHookIngestRequestSchema,
 	runtimeHookIngestResponseSchema,
+	runtimeLinkedCheckoutPublishRequestSchema,
+	runtimeLinkedCheckoutPublishResponseSchema,
+	runtimeLinkedCheckoutsResponseSchema,
+	runtimeLinkedCheckoutTaskRequestSchema,
+	runtimeLinkedCheckoutToggleRequestSchema,
 	runtimeOpenFileRequestSchema,
 	runtimeOpenFileResponseSchema,
 	runtimeProjectAddRequestSchema,
@@ -416,6 +426,18 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeGitCommitDiffRequest,
 		) => Promise<RuntimeGitCommitDiffResponse>;
+		loadLinkedCheckouts: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeLinkedCheckoutTaskRequest,
+		) => Promise<RuntimeLinkedCheckoutsResponse>;
+		setLinkedCheckoutEnabled: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeLinkedCheckoutToggleRequest,
+		) => Promise<RuntimeLinkedCheckoutsResponse>;
+		publishLinkedCheckouts: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeLinkedCheckoutPublishRequest,
+		) => Promise<RuntimeLinkedCheckoutPublishResponse>;
 	};
 	projectsApi: {
 		listProjects: (preferredWorkspaceId: string | null) => Promise<RuntimeProjectsResponse>;
@@ -816,6 +838,24 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeGitCommitDiffResponseSchema)
 			.query(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.loadCommitDiff(ctx.workspaceScope, input);
+			}),
+		getLinkedCheckouts: workspaceProcedure
+			.input(runtimeLinkedCheckoutTaskRequestSchema)
+			.output(runtimeLinkedCheckoutsResponseSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.loadLinkedCheckouts(ctx.workspaceScope, input);
+			}),
+		setLinkedCheckoutEnabled: workspaceProcedure
+			.input(runtimeLinkedCheckoutToggleRequestSchema)
+			.output(runtimeLinkedCheckoutsResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.setLinkedCheckoutEnabled(ctx.workspaceScope, input);
+			}),
+		publishLinkedCheckouts: workspaceProcedure
+			.input(runtimeLinkedCheckoutPublishRequestSchema)
+			.output(runtimeLinkedCheckoutPublishResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.publishLinkedCheckouts(ctx.workspaceScope, input);
 			}),
 	}),
 	projects: t.router({

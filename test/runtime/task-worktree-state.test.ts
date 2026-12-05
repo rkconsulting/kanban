@@ -54,6 +54,7 @@ describe.sequential("task-worktree-state", () => {
 				baseRef: "main",
 				headCommit: HEAD_COMMIT,
 				savedAt: 1234,
+				linkedCheckouts: [],
 			});
 			expect(existsSync(join(getTaskWorktreeStateDirPath(), "task-a.json"))).toBe(true);
 		});

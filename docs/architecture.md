@@ -246,6 +246,21 @@ reappearing as worktrees are recreated. `listWorkspaceIndexEntries` filters such
 the registry prunes leftovers from older builds at startup, and `projects.add` refuses one
 with the owning repository named in the error.
 
+A task can legitimately need a second, related repository. Rather than an absolute "stay in
+one directory" rule, the perimeter is data: the task worktree plus any checkouts Kanban
+*granted* this task. A project declares related repositories in
+`<repo>/.kanban/config.json` (`linkedProjects`, committed, so the relation is shared), and a
+single task opts in by label (`~/.cline/kanban/task-linked-checkouts/<task>.json`). Only the
+user widens the perimeter — from the task detail section or
+`kanban workspace checkouts enable|disable`. Kanban then materialises a linked worktree of the
+other repository at `<task worktree>/.kanban/checkouts/<label>`: inside the worktree, so the
+contract stays literally true, and inside a self-ignoring container, so the task's own
+`git status` / Changes view never show it. Publishing is Kanban's job as well
+(`kanban workspace checkouts publish` commits, pushes to the linked repo's branch and
+fast-forwards its checkout), which is why an agent is never told to run git there by hand and
+cannot claim a published state it did not publish. The checkouts are restored with the
+worktree they live in (head commit + dirty patch in `task-worktree-state`).
+
 Keeping the user's checkout current is Kanban's job.
 `src/workspace/base-branch-sync.ts` finds the worktree that has the base ref
 checked out, fetches it, and decides what is safe from two independent signals:
@@ -415,6 +430,8 @@ Different state lives in different places on purpose.
 | selected agent, shortcuts, Kanban prompt templates | Kanban runtime config | these are Kanban preferences |
 | per-project UI or workflow state | workspace state or project config | this is workspace-scoped product state |
 | per-project memory | `<repo>/.kanban/memory.md` + `.kanban/config.json` | memories are versioned with the project; config carries project overrides |
+| related repositories a project declares | `<repo>/.kanban/config.json` → `linkedProjects` | which repos belong together is a property of the project |
+| which of them a task may use | `~/.cline/kanban/task-linked-checkouts/<task>.json` | granting is per task, and only the user grants |
 | raw memory history archive | local runtime home (`~/.cline/kanban/workspaces/<id>/archive`) | full messages must never enter git; only distilled memories do |
 | Cline provider settings, API keys, OAuth tokens | SDK-backed provider store | the SDK already owns auth and provider persistence |
 | Cline session history | SDK persisted session artifacts | this allows recovery without rebuilding another persistence layer |
@@ -511,6 +528,7 @@ When you are making a change, this table is often more useful than a file list.
 | per-project memory, consolidation, or memory prompts | `src/memory/*`, `sdk-provider-boundary.ts` for the LLM call, and the session start path | committing raw messages or importing `@clinebot/*` outside the boundary |
 | live board updates | the runtime state hub and browser stream consumers | falling back to polling or duplicating summary logic |
 | home sidebar agent behavior | the synthetic home session lifecycle | treating the sidebar like a normal task with a real worktree |
+| a task that needs a second repository | granted checkouts: project `linkedProjects` + the per-task opt-in, and `kanban workspace checkouts …` | letting an agent clone a repo into the worktree, or grant itself a checkout |
 | new architectural boundaries | the existing lint rules and ownership model | adding a rule that is too broad and becomes a nuisance |
 
 ## What A New Engineer Should Expect

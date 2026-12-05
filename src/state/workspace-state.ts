@@ -25,6 +25,7 @@ import {
 	isKanbanWorktreePath,
 	resolveOwningRepositoryPath,
 } from "../workspace/kanban-worktree-roots";
+import { resolveLinkedCheckoutWorktreePath } from "../workspace/linked-checkout-paths";
 
 const RUNTIME_HOME_PARENT_DIR = ".cline";
 const RUNTIME_HOME_DIR = "kanban";
@@ -672,7 +673,12 @@ async function resolveWorkspacePath(cwd: string): Promise<string> {
  * inside a worktree act on the real project.
  */
 async function resolveProjectRootForWorktree(workspacePath: string): Promise<string> {
-	if (!isKanbanWorktreePath(workspacePath)) {
+	// A granted checkout (`<task worktree>/.kanban/checkouts/<label>`) is a linked worktree of
+	// the *other* repository, so `git worktree list` already names its owner. Remapping keeps a
+	// `kanban …` invocation made from there attached to that project instead of minting a
+	// phantom entry for a disposable path.
+	const linkedCheckoutWorktree = resolveLinkedCheckoutWorktreePath(workspacePath);
+	if (!isKanbanWorktreePath(workspacePath) && !linkedCheckoutWorktree) {
 		return workspacePath;
 	}
 	const ownerPath = await resolveOwningRepositoryPath(workspacePath);

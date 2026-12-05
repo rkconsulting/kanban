@@ -21,6 +21,23 @@ export interface TaskWorktreeStateRecord {
 	baseRef: string;
 	headCommit: string;
 	savedAt: number;
+	/** Granted checkouts that lived inside this worktree, so a rebuild restores them too. */
+	linkedCheckouts: TaskWorktreeLinkedCheckoutState[];
+}
+
+/**
+ * Saved state for one granted checkout (`<worktree>/.kanban/checkouts/<label>`).
+ *
+ * A linked checkout is deleted together with the task worktree, so it needs the same
+ * lossless treatment as the worktree itself: its own HEAD commit always, and its dirty
+ * patch when it had one.
+ */
+export interface TaskWorktreeLinkedCheckoutState {
+	label: string;
+	repoPath: string;
+	baseRef: string;
+	headCommit: string;
+	patchPath: string | null;
 }
 
 export function getTaskWorktreeStateDirPath(): string {
@@ -55,7 +72,35 @@ function parseTaskWorktreeState(value: unknown): TaskWorktreeStateRecord | null 
 		baseRef,
 		headCommit,
 		savedAt: Number.isFinite(savedAt) ? savedAt : 0,
+		linkedCheckouts: parseLinkedCheckouts(candidate.linkedCheckouts),
 	};
+}
+
+function parseLinkedCheckouts(value: unknown): TaskWorktreeLinkedCheckoutState[] {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+	const records: TaskWorktreeLinkedCheckoutState[] = [];
+	for (const entry of value) {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+			continue;
+		}
+		const candidate = entry as Record<string, unknown>;
+		const label = typeof candidate.label === "string" ? candidate.label.trim() : "";
+		const repoPath = typeof candidate.repoPath === "string" ? candidate.repoPath.trim() : "";
+		if (!label || !repoPath) {
+			continue;
+		}
+		records.push({
+			label,
+			repoPath,
+			baseRef: typeof candidate.baseRef === "string" ? candidate.baseRef.trim() : "",
+			headCommit: typeof candidate.headCommit === "string" ? candidate.headCommit.trim() : "",
+			patchPath:
+				typeof candidate.patchPath === "string" && candidate.patchPath.trim() ? candidate.patchPath.trim() : null,
+		});
+	}
+	return records;
 }
 
 export async function saveTaskWorktreeState(input: {
@@ -63,6 +108,7 @@ export async function saveTaskWorktreeState(input: {
 	baseRef: string;
 	headCommit: string;
 	savedAt?: number;
+	linkedCheckouts?: TaskWorktreeLinkedCheckoutState[];
 }): Promise<void> {
 	const headCommit = input.headCommit.trim();
 	if (!isCommitHash(headCommit)) {
@@ -73,6 +119,7 @@ export async function saveTaskWorktreeState(input: {
 		baseRef: input.baseRef.trim(),
 		headCommit,
 		savedAt: input.savedAt ?? Date.now(),
+		linkedCheckouts: input.linkedCheckouts ?? [],
 	};
 	await lockedFileSystem.writeJsonFileAtomic(getTaskWorktreeStatePath(record.taskId), record, {
 		lock: null,
@@ -109,6 +156,9 @@ export async function refreshTaskWorktreeState(input: {
 		taskId: input.taskId,
 		baseRef: normalizedBaseRef,
 		headCommit: input.headCommit,
+		// A refresh only tracks the worktree head; the granted checkouts recorded at delete
+		// time must survive it.
+		linkedCheckouts: existing?.linkedCheckouts ?? [],
 	});
 }
 
