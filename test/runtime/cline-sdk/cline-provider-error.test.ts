@@ -82,6 +82,30 @@ describe("extractProviderErrorDetail", () => {
 
 		expect(extractProviderErrorDetail(payload)).toBe("Upstream failed");
 	});
+
+	it("unwraps a sibling metadata.raw when the top-level error is a bare wrapper string", () => {
+		const payload = {
+			error: "Provider returned error",
+			metadata: { raw: '{"error":{"message":"Model not found"}}' },
+		};
+
+		expect(extractProviderErrorDetail(payload)).toBe("Model not found");
+	});
+
+	it("does not let a generic message win over a specific sibling detail", () => {
+		const payload = {
+			message: "Provider returned error",
+			data: { cause: { error: { message: "max_tokens must be less than 8192" } } },
+		};
+
+		expect(extractProviderErrorDetail(payload)).toBe("max_tokens must be less than 8192");
+	});
+
+	it("keeps the wrapper when the payload carries nothing more specific", () => {
+		expect(extractProviderErrorDetail({ error: { message: "Provider returned error" } })).toBe(
+			"Provider returned error",
+		);
+	});
 });
 
 describe("preferProviderErrorDetail", () => {

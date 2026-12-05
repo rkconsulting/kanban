@@ -26,6 +26,8 @@ function applyEvent(input: {
 	planOnlyTurnTaskIds?: Set<string>;
 	isClineProvider?: boolean;
 	providerErrorDetail?: string | null;
+	providerId?: string | null;
+	modelId?: string | null;
 }) {
 	const taskId = input.taskId ?? "task-1";
 	const entry = input.entry ?? createEntry(taskId);
@@ -43,6 +45,8 @@ function applyEvent(input: {
 		planOnlyTurnTaskIds,
 		isClineProvider: input.isClineProvider ?? true,
 		providerErrorDetail: input.providerErrorDetail ?? null,
+		providerId: input.providerId ?? null,
+		modelId: input.modelId ?? null,
 		onTurnSettled: () => {
 			turnSettledCount += 1;
 		},
@@ -1105,6 +1109,32 @@ describe("applyClineSessionEvent", () => {
 		});
 
 		expect(result.entry.summary.warningMessage).toBe("Your credit balance is too low");
+	});
+
+	it("enriches a wrapper-only failure with the provider and model", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			providerId: "cline",
+			modelId: "anthropic/claude-sonnet-4.6",
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "error",
+						error: new Error("Provider returned error"),
+						recoverable: false,
+						iteration: 1,
+					},
+				},
+			},
+		});
+
+		expect(result.entry.summary.warningMessage).toContain("Cline provider failed (anthropic/claude-sonnet-4.6)");
+		expect(result.entry.summary.warningMessage).toContain("Provider returned error");
 	});
 
 	it("records real context usage from usage events without touching chat messages", () => {

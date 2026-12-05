@@ -45,7 +45,11 @@ to import `@clinebot/*` directly. Everything else talks to:
   persistence; LRU-bounds hydrated tasks and trims idle entries
 - `cline-event-adapter.ts` + `cline-session-state.ts` — event → state mutations
 - `cline-provider-error.ts` — unwraps provider error payloads (`responseBody`, `metadata.raw`,
-  `cause`) down to the one readable message shown in the composer
+  `cause`) down to the one readable message shown in the composer; a generic wrapper is
+  skipped so a more specific sibling wins
+- `cline-provider-failure-message.ts` — when only a generic wrapper survives (the AI SDK
+  OpenAI-compatible provider drops the in-stream upstream body), names the provider and model
+  and points at the log instead of echoing "Provider returned error"
 - `cline-runtime-logger.ts` — SDK log sink; its `onError` observer is the only place the raw
   provider error object is still intact
 - `cline-turn-settle.ts` — tracks whether an interrupted turn actually stopped

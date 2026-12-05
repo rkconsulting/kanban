@@ -32,6 +32,7 @@ import {
 	createTaskEntryFromPersistedSession,
 } from "./cline-message-repository";
 import { extractProviderErrorDetail, preferProviderErrorDetail } from "./cline-provider-error";
+import { describeProviderFailure } from "./cline-provider-failure-message";
 import { type ClineRuntimeSetup, createClineRuntimeSetup } from "./cline-runtime-setup";
 import {
 	type ClineSessionRuntime,
@@ -211,6 +212,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 */
 	private readonly turnEndCountAtCancelByTaskId = new Map<string, number>();
 	private readonly providerIdByTaskId = new Map<string, string>();
+	/** Model kanban launched the task with, so a failure can name it. */
+	private readonly modelIdByTaskId = new Map<string, string>();
 	/** Raw provider text the SDK logger reported, per task, for the current turn. */
 	private readonly providerErrorDetailByTaskId = new Map<string, string>();
 	private readonly sessionRuntime: ClineSessionRuntime;
@@ -277,7 +280,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const errorMessage =
 			preferProviderErrorDetail(sdkErrorMessage, this.providerErrorDetailByTaskId.get(taskId)) ?? sdkErrorMessage;
 		const creditLimitError = this.isClineProviderForTask(taskId) && isCreditLimitError(errorMessage);
-		const displayMessage = isContextOverflowMessage(errorMessage) ? formatContextOverflowMessage() : errorMessage;
+		const displayMessage = isContextOverflowMessage(errorMessage)
+			? formatContextOverflowMessage()
+			: (describeProviderFailure(errorMessage, {
+					providerId: this.resolveProviderIdForTask(taskId),
+					modelId: this.modelIdByTaskId.get(taskId) ?? null,
+				}) ?? errorMessage);
 		if (!creditLimitError) {
 			const systemMessage = createMessage(
 				taskId,
@@ -471,6 +479,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// A new session's failures are not described by the previous session's payload.
 		this.providerErrorDetailByTaskId.delete(request.taskId);
 		const modelId = request.modelId?.trim() || SDK_DEFAULT_MODEL_ID;
+		this.modelIdByTaskId.set(request.taskId, modelId);
 		const resolvedMode: RuntimeTaskSessionMode = request.startInPlanMode ? "act" : (request.mode ?? "act");
 		const normalizedPrompt = request.prompt.trim();
 		const hasRequestImages = Boolean(request.images && request.images.length > 0);
@@ -921,6 +930,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.planOnlyTurnTaskIds.delete(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
+		this.modelIdByTaskId.delete(taskId);
 		this.providerErrorDetailByTaskId.delete(taskId);
 		await this.sessionRuntime.clearTaskSessions(taskId).catch(() => undefined);
 		this.messageRepository.clearHydratedTaskMessages(taskId);
@@ -1044,6 +1054,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.pendingTurnCancelTaskIds.clear();
 		this.planOnlyTurnTaskIds.clear();
 		this.turnEndCountAtCancelByTaskId.clear();
+		this.modelIdByTaskId.clear();
 		this.providerErrorDetailByTaskId.clear();
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
 			try {
@@ -1129,6 +1140,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			planOnlyTurnTaskIds: this.planOnlyTurnTaskIds,
 			isClineProvider: this.isClineProviderForTask(taskId),
 			providerErrorDetail: this.providerErrorDetailByTaskId.get(taskId) ?? null,
+			providerId: this.resolveProviderIdForTask(taskId),
+			modelId: this.modelIdByTaskId.get(taskId) ?? null,
 			onTurnSettled: () => {
 				this.turnSettleTracker.settle(taskId);
 			},

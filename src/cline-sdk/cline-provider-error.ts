@@ -74,9 +74,14 @@ function parseJsonPayload(value: string): unknown {
 	}
 }
 
-function readArrayDetail(value: readonly unknown[], seen: Set<unknown>, depth: number): string | null {
+function readArrayDetail(
+	value: readonly unknown[],
+	seen: Set<unknown>,
+	depth: number,
+	requireSpecific: boolean,
+): string | null {
 	for (const entry of value) {
-		const detail = readDetail(entry, seen, depth + 1);
+		const detail = readDetail(entry, seen, depth + 1, requireSpecific);
 		if (detail) {
 			return detail;
 		}
@@ -84,13 +89,18 @@ function readArrayDetail(value: readonly unknown[], seen: Set<unknown>, depth: n
 	return null;
 }
 
-function readMetadataDetail(record: UnknownRecord, seen: Set<unknown>, depth: number): string | null {
+function readMetadataDetail(
+	record: UnknownRecord,
+	seen: Set<unknown>,
+	depth: number,
+	requireSpecific: boolean,
+): string | null {
 	const metadata = asRecord(record.metadata);
 	if (!metadata) {
 		return null;
 	}
 	for (const key of METADATA_DETAIL_KEYS) {
-		const detail = readDetail(metadata[key], seen, depth + 1);
+		const detail = readDetail(metadata[key], seen, depth + 1, requireSpecific);
 		if (detail) {
 			return detail;
 		}
@@ -98,17 +108,36 @@ function readMetadataDetail(record: UnknownRecord, seen: Set<unknown>, depth: nu
 	return null;
 }
 
-function readDetail(value: unknown, seen: Set<unknown>, depth: number): string | null {
+/**
+ * A generic wrapper (`Provider returned error`) says nothing about the failure, so the
+ * specific-search pass rejects it and keeps looking for a sibling that does. The
+ * permissive pass (used only when nothing specific exists) still returns it, so a
+ * genuine wrapper-only payload keeps its original message.
+ */
+function acceptDetail(detail: string | null, requireSpecific: boolean): string | null {
+	if (!detail) {
+		return null;
+	}
+	if (requireSpecific && isGenericProviderErrorMessage(detail)) {
+		return null;
+	}
+	return detail;
+}
+
+function readDetail(value: unknown, seen: Set<unknown>, depth: number, requireSpecific: boolean): string | null {
 	if (value === null || value === undefined || depth > MAX_UNWRAP_DEPTH) {
 		return null;
 	}
 	if (typeof value === "string") {
 		// Some providers hand back the whole JSON body as the error message.
 		const parsed = parseJsonPayload(value);
-		if (parsed === null) {
-			return normalizeToOneLine(value);
+		if (parsed !== null) {
+			const nested = readDetail(parsed, seen, depth + 1, requireSpecific);
+			if (nested) {
+				return nested;
+			}
 		}
-		return readDetail(parsed, seen, depth + 1) ?? normalizeToOneLine(value);
+		return acceptDetail(normalizeToOneLine(value), requireSpecific);
 	}
 	if (typeof value !== "object") {
 		return null;
@@ -118,46 +147,53 @@ function readDetail(value: unknown, seen: Set<unknown>, depth: number): string |
 	}
 	seen.add(value);
 	if (Array.isArray(value)) {
-		return readArrayDetail(value, seen, depth);
+		return readArrayDetail(value, seen, depth, requireSpecific);
 	}
 
 	const record = value as UnknownRecord;
 	for (const key of NESTED_PAYLOAD_KEYS) {
-		const detail = readDetail(record[key], seen, depth + 1);
+		const detail = readDetail(record[key], seen, depth + 1, requireSpecific);
 		if (detail) {
 			return detail;
 		}
 	}
 	// A concrete message always loses to the upstream body it wraps, so unwrap
 	// `metadata.raw` before falling back to `message`.
-	const metadataDetail = readMetadataDetail(record, seen, depth);
+	const metadataDetail = readMetadataDetail(record, seen, depth, requireSpecific);
 	if (metadataDetail) {
 		return metadataDetail;
 	}
-	const detail = readDetail(record.detail, seen, depth + 1);
+	const detail = readDetail(record.detail, seen, depth + 1, requireSpecific);
 	if (detail) {
 		return detail;
 	}
-	const errorsDetail = readArrayDetail(Array.isArray(record.errors) ? record.errors : [], seen, depth);
+	const errorsDetail = readArrayDetail(
+		Array.isArray(record.errors) ? record.errors : [],
+		seen,
+		depth,
+		requireSpecific,
+	);
 	if (errorsDetail) {
 		return errorsDetail;
 	}
-	const messageDetail = readDetail(record.message, seen, depth + 1);
+	const messageDetail = readDetail(record.message, seen, depth + 1, requireSpecific);
 	if (messageDetail) {
 		return messageDetail;
 	}
 	// Some bodies only carry a machine-readable code (`context_length_exceeded`),
 	// which is still far more useful than the wrapper phrase above it.
-	return readDetail(record.code, seen, depth + 1);
+	return readDetail(record.code, seen, depth + 1, requireSpecific);
 }
 
 /** Most specific, single-line message the payload can produce, or null. */
 export function extractProviderErrorDetail(value: unknown): string | null {
-	const detail = readDetail(value, new Set<unknown>(), 0);
+	const specific = readDetail(value, new Set<unknown>(), 0, true);
+	const detail = specific ?? readDetail(value, new Set<unknown>(), 0, false);
 	return detail ? truncate(detail) : null;
 }
 
-function isGenericProviderErrorMessage(message: string): boolean {
+/** True when `message` is one of the wrapper phrases that describes no real failure. */
+export function isGenericProviderErrorMessage(message: string): boolean {
 	const normalized = message.toLowerCase();
 	return GENERIC_PROVIDER_ERROR_PATTERNS.some((pattern) => normalized.includes(pattern));
 }
