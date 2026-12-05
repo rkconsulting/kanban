@@ -8,16 +8,19 @@
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then Phase 1.
 - Answers arrive as short directives ("yes", "do X"). Once the user has spoken, implement rather than re-planning.
 - **Never commit or push without an explicit go-ahead.** Ask, then leave the branch untouched if the user wants to verify visually first.
-- Never rewrite or rebase the user's own commits in their main checkout. If it has diverged, report the exact state and the fix command; leave it alone.
+- Never rewrite or rebase the user's own commits in their main checkout. If it has diverged, report the exact state and the fix command; leave it alone. Don't `git reset` in a worktree to drop history either.
+- Investigate before pushing: confirm what the commit would actually land on top of `origin`, not just that it applied. A stale-base commit can silently revert newer changes.
 - When diagnosing "the fix did nothing", verify the actual running process and asset path before theorising — the user expects evidence from real seams.
 - Don't touch the dependency tree / lockfile unasked; offer options and recommendation instead.
 
 ## Current session state — READ THIS FIRST
-- **Restart persistence is SHIPPED** (in `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done; it settles live sessions and leaves the board and worktrees untouched. Do not re-derive or re-send that plan.
-- **Detail-panel layout fix is SHIPPED and pushed**: commit `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`. Pre-commit gate (Biome + typecheck + 885 root tests) passed.
-- Outstanding for the user, not for you to do unasked: (1) `/Users/rob/dev/projects/kanban` is **diverged** — sits on `644e6ad0 chore(memory): update project memory`, so `--ff-only` refuses; needs `git pull --rebase && git push` (or the top-bar `⇅` control). (2) Then `npm run build` (**not** `web:build` — see build section), then reload the browser. No runtime restart needed. Safe order: reconcile → build → reload.
-- **Push-rejected recipe:** when `origin/<branch>` is ahead, don't force and don't touch the user's checkout. Use a scratch worktree: `git worktree add` → `cherry-pick` own commit → `push` → verify the pushed tree contains the change → `git worktree remove`.
-- **Repeated-message gotcha (recurs):** the same assistant message appears many identical times per activity batch. Copies are re-emissions, not new work — no files changed. Treat once; never restate. This has hit: the restart plan, the "no restart needed / use `npm run build`" asset advice, and the zod `INVALID_ANNOTATION` warning explanation.
+- **Restart persistence is SHIPPED** (in `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done. Do not re-derive or re-send that plan.
+- **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed an ancestor of the current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
+- **Dependency drift is resolved upstream — nothing to do.** `origin/rkc-custom` refreshed `package.json`: `zod ^4.6.6`, `undici ^6.29.1`, `esbuild ^0.28.1`; its lock pins `zod 4.6.7`. The user's checkout (`c30a0070`) is clean and aligned: declared ranges = lockfile = installed (`zod 4.6.7`, `undici 6.29.1`, `esbuild 0.28.2`, `ws 8.21.2`). No `npm ci`, no lockfile work.
+- **Abandoned commit — never land it:** `60401530` (`[FIX] record the zod 4.6.7 the tree actually installs`, package-lock only) sits unpushed in a task worktree. Landing it would revert `undici ^6.29.1 → ^6.27.0`, `esbuild ^0.28.1 → ^0.27.4` and resurrect the leaked `../sdk-wip/packages/llms` extraneous lock entry. It exists only because that worktree's base was several refreshes stale.
+- Next step for the user: `npm run build` (**not** `web:build` — see build section), then reload the browser. No runtime restart needed.
+- **Push-rejected recipe:** when `origin/<branch>` is ahead, don't force and don't touch the user's checkout. Use a scratch worktree: `git worktree add` → `cherry-pick` own commit → inspect the *surviving* hunks → `push` only if it lands what you intend → verify pushed tree → `git worktree remove`. Discard silently if the cherry-pick degenerates.
+- **Repeated-message gotcha (recurs):** the same assistant message appears many identical times per activity batch. Copies are re-emissions, not new work — no files changed. Treat once; never restate. So far: the restart plan, the "no restart needed / use `npm run build`" asset advice, the zod `INVALID_ANNOTATION` explanation, and the zod lockfile/`60401530` investigation report.
 - **Stale-plan gotcha:** the pre-approval restart plan text (root-cause trace through `shutdown-coordinator.ts`, `persistInterruptedSessions`, `moveTaskToTrash`, `collectWorkColumnTaskIds`, `cleanupInterruptedTaskWorktrees`, phases 1–3, confirm questions 1–4) keeps reappearing. Those are re-emissions of an already-answered plan: **no files were modified by them**. Never act on it or its line refs; if you find such code in the tree, it is a regression. If the user reopens the topic, verify current code and report deltas.
 
 ## Repo & architecture
@@ -45,8 +48,8 @@
 
 ## Known-benign build output
 - Rollup `INVALID_ANNOTATION` warnings on build are **not errors**. They come from `node_modules/zod` prose comments that literally contain `@__PURE__` (e.g. `zod/v4/core/util.js`, `zod/v4/core/regexes.js`); Rollup strips those comments. Real annotations elsewhere still tree-shake; bundle output unchanged.
-- Cause is dependency drift: installed zod 4.6.7 vs `package-lock.json` pin `^4.3.6`; `node_modules` is shared with `~/dev/projects/kanban`. Harmless.
-- Options if raised again: leave them (recommended), filter in `web-ui/vite.config.ts` via `build.rollupOptions.onwarn` for `INVALID_ANNOTATION` + `node_modules/zod/`, or fix drift with `npm ci` / refresh lockfile. User has not chosen; don't act unasked.
+- These are **inherent to zod 4.6.7**, not to any version drift — they persist now that declared ranges, lockfile and installed tree all agree. Don't attribute them to drift.
+- Options if raised again: leave them (default), or filter in `web-ui/vite.config.ts` via `build.rollupOptions.onwarn` for `INVALID_ANNOTATION` + `node_modules/zod/`. User has not chosen; don't act unasked.
 - `Skipping Sentry sourcemap upload because SENTRY_AUTH_TOKEN is not set.` is normal.
 
 ## Layout debugging
