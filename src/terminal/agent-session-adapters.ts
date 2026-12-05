@@ -37,7 +37,12 @@ export interface AgentAdapterLaunchInput {
 	prompt: string;
 	images?: RuntimeTaskImage[];
 	startInPlanMode?: boolean;
-	resumeFromTrash?: boolean;
+	/**
+	 * Reopen the agent's previous conversation instead of starting a new one (a card restored
+	 * from Done, or a task whose session died with the runtime). Each adapter turns this into its
+	 * own `--continue` / `--resume` flag.
+	 */
+	resumeSession?: boolean;
 	env?: Record<string, string | undefined>;
 	workspaceId?: string;
 	/** Canonical main repo root (not the task worktree) for repo-local project memory. */
@@ -650,7 +655,7 @@ const claudeAdapter: AgentSessionAdapter = {
 		) {
 			args.push("--permission-mode", "auto");
 		}
-		if (input.resumeFromTrash && !hasCliOption(args, "--continue")) {
+		if (input.resumeSession && !hasCliOption(args, "--continue")) {
 			args.push("--continue");
 		}
 		if (input.startInPlanMode) {
@@ -777,7 +782,7 @@ const codexAdapter: AgentSessionAdapter = {
 			codexArgs.push("--dangerously-bypass-approvals-and-sandbox");
 		}
 
-		if (input.resumeFromTrash) {
+		if (input.resumeSession) {
 			if (!codexArgs.includes("resume")) {
 				codexArgs.push("resume");
 			}
@@ -841,7 +846,7 @@ const geminiAdapter: AgentSessionAdapter = {
 			args.push("--yolo");
 		}
 
-		if (input.resumeFromTrash && !hasCliOption(args, "--resume")) {
+		if (input.resumeSession && !hasCliOption(args, "--resume")) {
 			args.push("--resume", "latest");
 		}
 
@@ -1142,7 +1147,7 @@ const opencodeAdapter: AgentSessionAdapter = {
 		const args = [...input.args];
 		const env: Record<string, string | undefined> = {};
 		const baseConfigPath = await resolveOpenCodeBaseConfigPath(input.env?.OPENCODE_CONFIG);
-		if (input.resumeFromTrash && !hasCliOption(args, "--continue")) {
+		if (input.resumeSession && !hasCliOption(args, "--continue")) {
 			args.push("--continue");
 		}
 
@@ -1209,7 +1214,7 @@ const droidAdapter: AgentSessionAdapter = {
 		const args = [...input.args];
 		const env: Record<string, string | undefined> = {};
 
-		if (input.resumeFromTrash && !hasCliOption(args, "--resume") && !hasCliOption(args, "-r")) {
+		if (input.resumeSession && !hasCliOption(args, "--resume") && !hasCliOption(args, "-r")) {
 			args.push("--resume");
 		}
 
@@ -1295,7 +1300,7 @@ const kiroAdapter: AgentSessionAdapter = {
 			args.push("--trust-all-tools");
 		}
 
-		if (input.resumeFromTrash && !hasCliOption(args, "--resume") && !hasCliOption(args, "-r")) {
+		if (input.resumeSession && !hasCliOption(args, "--resume") && !hasCliOption(args, "-r")) {
 			args.push("--resume");
 		}
 
@@ -1399,7 +1404,7 @@ const clineAdapter: AgentSessionAdapter = {
 			args.push("--auto-approve-all");
 		}
 
-		if (input.resumeFromTrash && !hasCliOption(args, "--continue")) {
+		if (input.resumeSession && !hasCliOption(args, "--continue")) {
 			args.push("--continue");
 		}
 
@@ -1458,12 +1463,19 @@ const ADAPTERS: Record<RuntimeAgentId, AgentSessionAdapter> = {
 };
 
 export async function prepareAgentLaunch(input: AgentAdapterLaunchInput): Promise<PreparedAgentLaunch> {
-	const preparedPrompt = await prepareTaskPromptWithImages({
-		prompt: input.prompt,
-		images: input.images,
-	});
+	// A resume reopens the agent's own conversation, which already carries the system prompt and
+	// memory it was started with: handing it the memory block again would type that block into the
+	// continued conversation as a user message.
+	const preparedPrompt = input.resumeSession
+		? ""
+		: await prepareTaskPromptWithImages({
+				prompt: input.prompt,
+				images: input.images,
+			});
 	const appendedSystemPrompt = resolveHomeAgentAppendSystemPrompt(input.taskId) ?? undefined;
-	const memoryPrompt = (await resolveSessionMemoryInjection({ repoPath: input.workspacePath })) ?? undefined;
+	const memoryPrompt = input.resumeSession
+		? undefined
+		: ((await resolveSessionMemoryInjection({ repoPath: input.workspacePath })) ?? undefined);
 	return await ADAPTERS[input.agentId].prepare({
 		...input,
 		prompt: preparedPrompt,

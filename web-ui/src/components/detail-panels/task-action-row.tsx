@@ -25,6 +25,11 @@ export interface TaskActionRowProps {
 	projectRepoPath?: string | null;
 	/** Editable action prompt templates from the runtime config. */
 	promptTemplates?: TaskKnowledgePromptTemplates | null;
+	/** Reopen the task's session in place after the runtime restarted under it. */
+	onResumeSession?: () => void;
+	isResumeLoading?: boolean;
+	/** True while the session is live, so there is nothing to resume. */
+	resumeDisabled?: boolean;
 	onCommit?: () => void;
 	onOpenPr?: () => void;
 	isCommitLoading?: boolean;
@@ -79,6 +84,9 @@ function ActionButton({
 export function TaskActionRow({
 	projectRepoPath = null,
 	promptTemplates = null,
+	onResumeSession,
+	isResumeLoading = false,
+	resumeDisabled = false,
 	onCommit,
 	onOpenPr,
 	isCommitLoading = false,
@@ -115,6 +123,17 @@ export function TaskActionRow({
 
 	return (
 		<div className="flex min-w-0 flex-wrap items-stretch gap-2 px-2 pb-3">
+			<ActionButton
+				label="Resume Session"
+				tooltip={
+					resumeDisabled
+						? "This task's agent session is already live."
+						: "Reopen this task's agent session where the card is, after a Kanban restart stopped it."
+				}
+				onClick={onResumeSession}
+				disabled={!onResumeSession || resumeDisabled || isResumeLoading}
+				isLoading={isResumeLoading}
+			/>
 			<ActionButton
 				label={TASK_GIT_ACTION_LABELS.commit}
 				tooltip={withBusyTooltip(

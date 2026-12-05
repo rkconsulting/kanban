@@ -87,6 +87,14 @@ export function useAutoContinue({
 	const onNudgeSentRef = useRef(onNudgeSent);
 	/** Last turn we already decided for, per task, so a summary re-render cannot re-nudge. */
 	const lastTurnKeyByTaskIdRef = useRef<Record<string, string>>({});
+	/**
+	 * Tasks this app run has seen mid-turn. A restart keeps every card, so a session hydrated
+	 * from `sessions.json` arrives already carrying the turn the previous run handled. Acting on
+	 * it would let every restart re-nudge a `partial` task once; seeing the task run first is what
+	 * separates a turn produced in this run from one inherited from the last. A finished turn on
+	 * a task we never saw running is adopted instead, which also fails closed.
+	 */
+	const seenRunningTaskIdsRef = useRef<Set<string>>(new Set());
 	const inFlightTaskIdsRef = useRef<Set<string>>(new Set());
 
 	useEffect(() => {
@@ -166,7 +174,19 @@ export function useAutoContinue({
 		}
 		for (const taskId of Object.keys(sessions)) {
 			const session = sessions[taskId];
-			if (!session || !FINISHED_TURN_STATES.includes(session.state)) {
+			if (!session) {
+				continue;
+			}
+			if (!FINISHED_TURN_STATES.includes(session.state)) {
+				seenRunningTaskIdsRef.current.add(taskId);
+				continue;
+			}
+			if (!seenRunningTaskIdsRef.current.has(taskId)) {
+				// This turn arrived with the session, not from work we watched happen: it was
+				// already handled by whichever run produced it (or predates this app run).
+				// Adopt its key so the turn is never nudged, and let a later turn be judged on
+				// its own merits.
+				lastTurnKeyByTaskIdRef.current[taskId] = turnKey(session);
 				continue;
 			}
 			if (lastTurnKeyByTaskIdRef.current[taskId] === turnKey(session)) {

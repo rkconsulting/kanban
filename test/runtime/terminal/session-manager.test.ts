@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RuntimeTaskSessionSummary } from "../../../src/core/api-contract";
 import { buildShellCommandLine } from "../../../src/core/shell";
 import { TerminalSessionManager } from "../../../src/terminal/session-manager";
+import { TASK_SESSION_RESTART_NOTE } from "../../../src/terminal/session-summary-settlement";
 
 function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): RuntimeTaskSessionSummary {
 	return {
@@ -20,6 +21,41 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		latestHookActivity: null,
 		...overrides,
 	};
+}
+
+interface SeededEntry {
+	summary: RuntimeTaskSessionSummary;
+	active: {
+		session: { stop: (options?: { interrupted?: boolean }) => void };
+		workspaceTrustBuffer: string | null;
+		workspaceTrustConfirmTimer: NodeJS.Timeout | null;
+	};
+	listeners: Map<number, unknown>;
+	listenerIdCounter: number;
+	shuttingDown: boolean;
+	suppressAutoRestartOnExit: boolean;
+}
+
+/** Drops a live entry into the manager without spawning a PTY. */
+function seedActiveEntry(
+	manager: TerminalSessionManager,
+	summaryOverrides: Partial<RuntimeTaskSessionSummary>,
+	stop: (options?: { interrupted?: boolean }) => void,
+): SeededEntry {
+	const entry: SeededEntry = {
+		summary: createSummary(summaryOverrides),
+		active: {
+			session: { stop },
+			workspaceTrustBuffer: null,
+			workspaceTrustConfirmTimer: null,
+		},
+		listeners: new Map(),
+		listenerIdCounter: 1,
+		shuttingDown: false,
+		suppressAutoRestartOnExit: false,
+	};
+	(manager as unknown as { entries: Map<string, SeededEntry> }).entries.set(entry.summary.taskId, entry);
+	return entry;
 }
 
 describe("TerminalSessionManager", () => {
@@ -82,6 +118,33 @@ describe("TerminalSessionManager", () => {
 		expect(recovered?.agentId).toBe("claude");
 		expect(recovered?.workspacePath).toBeNull();
 		expect(recovered?.reviewReason).toBeNull();
+	});
+
+	it("settles live sessions for a restart without reporting them interrupted", () => {
+		const manager = new TerminalSessionManager();
+		const stop = vi.fn();
+		seedActiveEntry(manager, { state: "running" }, stop);
+
+		const settled = manager.settleSessionsForShutdown();
+
+		expect(settled).toHaveLength(1);
+		const summary = settled[0];
+		expect(summary?.state).toBe("idle");
+		expect(summary?.pid).toBeNull();
+		expect(summary?.warningMessage).toBe(TASK_SESSION_RESTART_NOTE);
+		// Stopped without the `interrupted` flag: a restart is not a deliberate stop.
+		expect(stop).toHaveBeenCalledWith();
+		expect(manager.getSummary("task-1")?.state).toBe("idle");
+	});
+
+	it("keeps a deliberate teardown interrupted", () => {
+		const manager = new TerminalSessionManager();
+		const stop = vi.fn();
+		seedActiveEntry(manager, { state: "running" }, stop);
+
+		manager.markInterruptedAndStopAll();
+
+		expect(stop).toHaveBeenCalledWith({ interrupted: true });
 	});
 
 	it("tracks only the latest two turn checkpoints", () => {

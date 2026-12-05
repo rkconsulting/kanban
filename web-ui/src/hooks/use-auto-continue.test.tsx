@@ -99,12 +99,26 @@ describe("useAutoContinue", () => {
 		});
 	}
 
+	/**
+	 * The real sequence for a turn this app run produced: the task is seen mid-turn first, then
+	 * the finished turn arrives. Only that second step is eligible for a nudge — a finished turn
+	 * that appears without it came from disk (see the adoption test at the end).
+	 */
+	async function renderFinishedTurn(props: HarnessProps): Promise<void> {
+		const finished = props.session ?? createSession();
+		await renderHarness({
+			...props,
+			session: { ...finished, state: "running", updatedAt: finished.updatedAt - 1 },
+		});
+		await renderHarness({ ...props, session: finished });
+	}
+
 	it("requests a decision for a finished turn and sends the nudge", async () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 		const onNudgeSent = vi.fn();
 
-		await renderHarness({ evaluate, sendPrompt, onNudgeSent });
+		await renderFinishedTurn({ evaluate, sendPrompt, onNudgeSent });
 
 		expect(evaluate).toHaveBeenCalledTimes(1);
 		expect(evaluate).toHaveBeenCalledWith(
@@ -147,7 +161,7 @@ describe("useAutoContinue", () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 
-		await renderHarness({ board: createBoard("review"), evaluate, sendPrompt });
+		await renderFinishedTurn({ board: createBoard("review"), evaluate, sendPrompt });
 
 		expect(evaluate).toHaveBeenCalledTimes(1);
 		expect(sendPrompt).toHaveBeenCalledWith("task-1", CONTINUE.prompt);
@@ -157,7 +171,7 @@ describe("useAutoContinue", () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 
-		await renderHarness({
+		await renderFinishedTurn({
 			board: createBoard("in_progress", true),
 			session: createSession({ mode: "act", planOnlyTurn: true }),
 			evaluate,
@@ -174,7 +188,7 @@ describe("useAutoContinue", () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 
-		await renderHarness({
+		await renderFinishedTurn({
 			board: createBoard("in_progress", true),
 			session: createSession({ mode: "act", planOnlyTurn: false }),
 			evaluate,
@@ -189,7 +203,7 @@ describe("useAutoContinue", () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 
-		await renderHarness({ session: createSession({ mode: "plan" }), evaluate, sendPrompt });
+		await renderFinishedTurn({ session: createSession({ mode: "plan" }), evaluate, sendPrompt });
 
 		expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ planMode: true }));
 	});
@@ -207,7 +221,7 @@ describe("useAutoContinue", () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 
-		await renderHarness({ evaluate, sendPrompt });
+		await renderFinishedTurn({ evaluate, sendPrompt });
 		await renderHarness({ evaluate, sendPrompt });
 
 		expect(evaluate).toHaveBeenCalledTimes(1);
@@ -217,10 +231,38 @@ describe("useAutoContinue", () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
 
-		await renderHarness({ evaluate, sendPrompt });
+		await renderFinishedTurn({ evaluate, sendPrompt });
 		await renderHarness({ session: createSession({ updatedAt: 20 }), evaluate, sendPrompt });
 
 		expect(evaluate).toHaveBeenCalledTimes(2);
+	});
+
+	it("adopts a finished turn that a previous run already handled", async () => {
+		// A restart keeps every card, so `sessions.json` hydrates a summary that still carries the
+		// last finished turn. Nudging it would restart every partial task on every restart.
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderHarness({ evaluate, sendPrompt });
+
+		expect(evaluate).not.toHaveBeenCalled();
+		expect(sendPrompt).not.toHaveBeenCalled();
+	});
+
+	it("still nudges a turn that finishes after an adopted one", async () => {
+		// Adoption must not silence the task forever: the next turn it produces is judged.
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderHarness({ evaluate, sendPrompt });
+		await renderFinishedTurn({
+			evaluate,
+			sendPrompt,
+			session: createSession({ updatedAt: 30 }),
+		});
+
+		expect(evaluate).toHaveBeenCalledTimes(1);
+		expect(sendPrompt).toHaveBeenCalledWith("task-1", CONTINUE.prompt);
 	});
 
 	it("does not report a nudge when the session refused the prompt", async () => {
@@ -228,8 +270,9 @@ describe("useAutoContinue", () => {
 		const sendPrompt = vi.fn(async () => false);
 		const onNudgeSent = vi.fn();
 
-		await renderHarness({ evaluate, sendPrompt, onNudgeSent });
+		await renderFinishedTurn({ evaluate, sendPrompt, onNudgeSent });
 
+		expect(evaluate).toHaveBeenCalledTimes(1);
 		expect(onNudgeSent).not.toHaveBeenCalled();
 	});
 
@@ -239,8 +282,9 @@ describe("useAutoContinue", () => {
 		});
 		const sendPrompt = vi.fn(async () => true);
 
-		await renderHarness({ evaluate, sendPrompt });
+		await renderFinishedTurn({ evaluate, sendPrompt });
 
+		expect(evaluate).toHaveBeenCalledTimes(1);
 		expect(sendPrompt).not.toHaveBeenCalled();
 	});
 });

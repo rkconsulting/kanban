@@ -535,7 +535,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: [],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 		});
 		expect(codexLaunch.args).toEqual(expect.arrayContaining(["resume", "--last"]));
 
@@ -546,7 +546,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: [],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 		});
 		expect(claudeLaunch.args).toContain("--continue");
 
@@ -557,7 +557,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: [],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 		});
 		expect(geminiLaunch.args).toEqual(expect.arrayContaining(["--resume", "latest"]));
 
@@ -568,7 +568,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: [],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 		});
 		expect(opencodeLaunch.args).toContain("--continue");
 
@@ -579,7 +579,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: [],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 		});
 		expect(droidLaunch.args).toContain("--resume");
 
@@ -590,7 +590,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: ["chat"],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 		});
 		expect(kiroLaunch.args).toContain("--resume");
 
@@ -601,7 +601,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: [],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 		});
 		expect(clineLaunch.args).toContain("--continue");
 	});
@@ -615,7 +615,7 @@ describe("prepareAgentLaunch hook strategies", () => {
 			args: [],
 			cwd: "/tmp",
 			prompt: "",
-			resumeFromTrash: true,
+			resumeSession: true,
 			workspaceId: "workspace-1",
 		});
 

@@ -45,7 +45,13 @@ interface StartTaskSessionResult {
 }
 
 interface StartTaskSessionOptions {
+	/** Restore a card from Done: reopen its session with no kickoff prompt. */
 	resumeFromTrash?: boolean;
+	/**
+	 * Reopen the task's session where it already is — its process stopped when Kanban restarted.
+	 * The card keeps its column and its transcript, so no kickoff prompt is sent either.
+	 */
+	resume?: boolean;
 }
 
 export interface UseTaskSessionsResult {
@@ -155,7 +161,10 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 				return { ok: false, message: "No project selected." };
 			}
 			try {
-				const kickoffPrompt = options?.resumeFromTrash ? "" : task.prompt.trim();
+				// A resume reopens the agent's own conversation: no kickoff prompt, no fresh plan
+				// turn, no re-attached images.
+				const isResume = options?.resumeFromTrash === true || options?.resume === true;
+				const kickoffPrompt = isResume ? "" : task.prompt.trim();
 				const trpcClient = getRuntimeTrpcClient(currentProjectId);
 				const geometry =
 					getTerminalGeometry(task.id) ?? estimateTaskSessionGeometry(window.innerWidth, window.innerHeight);
@@ -163,9 +172,10 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 					taskId: task.id,
 					prompt: kickoffPrompt,
 					taskTitle: task.title,
-					images: options?.resumeFromTrash ? undefined : task.images,
-					startInPlanMode: options?.resumeFromTrash ? undefined : task.startInPlanMode,
+					images: isResume ? undefined : task.images,
+					startInPlanMode: isResume ? undefined : task.startInPlanMode,
 					resumeFromTrash: options?.resumeFromTrash,
+					resume: options?.resume,
 					baseRef: task.baseRef,
 					cols: geometry.cols,
 					rows: geometry.rows,

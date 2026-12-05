@@ -17,6 +17,7 @@ import {
 	removeWorkspaceStateFiles,
 } from "../state/workspace-state";
 import { TerminalSessionManager } from "../terminal/session-manager";
+import { recoverRestartedWorkspaceSessions } from "./restarted-session-recovery";
 
 export interface WorkspaceRegistryScope {
 	workspaceId: string;
@@ -266,7 +267,11 @@ export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDepen
 			const manager = new TerminalSessionManager();
 			try {
 				const existingWorkspace = await loadWorkspaceState(repoPath);
-				manager.hydrateFromRecord(existingWorkspace.sessions);
+				// A session whose process died with the previous runtime (SIGKILL, crash, forced
+				// exit) would hydrate as `running` and never stop looking live. Settle it before
+				// it reaches the board; a clean shutdown has already done this.
+				const sessions = await recoverRestartedWorkspaceSessions(repoPath, existingWorkspace.sessions);
+				manager.hydrateFromRecord(sessions);
 			} catch {
 				// Workspace state will be created on demand.
 			}
@@ -348,8 +353,11 @@ export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDepen
 		workspaceId: string,
 		workspacePath: string,
 	): Promise<RuntimeWorkspaceStateResponse> => {
-		const response = await loadWorkspaceState(workspacePath);
+		// The manager is ensured first because creating it can settle sessions a crash left
+		// behind, which writes the record and bumps the revision. Loading afterwards keeps the
+		// snapshot's revision in step with the files a client is about to save against.
 		const terminalManager = await ensureTerminalManagerForWorkspace(workspaceId, workspacePath);
+		const response = await loadWorkspaceState(workspacePath);
 		for (const summary of terminalManager.listSummaries()) {
 			response.sessions[summary.taskId] = summary;
 		}

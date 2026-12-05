@@ -201,6 +201,8 @@ export function CardDetailView({
 	agentCommitTaskLoadingById,
 	agentOpenPrTaskLoadingById,
 	moveToTrashLoadingById,
+	onResumeTaskSession,
+	resumeSessionLoadingById,
 	onAddReviewComments,
 	onSendReviewComments,
 	onSendTaskPrompt,
@@ -258,6 +260,9 @@ export function CardDetailView({
 	agentCommitTaskLoadingById?: Record<string, boolean>;
 	agentOpenPrTaskLoadingById?: Record<string, boolean>;
 	moveToTrashLoadingById?: Record<string, boolean>;
+	/** Reopen a task's agent session in place after the runtime restarted under it. */
+	onResumeTaskSession?: (taskId: string) => void;
+	resumeSessionLoadingById?: Record<string, boolean>;
 	onAddReviewComments?: (taskId: string, text: string) => void;
 	onSendReviewComments?: (taskId: string, text: string) => void;
 	/** Types a prompt into a terminal agent session (action-row knowledge prompts). */
@@ -537,6 +542,8 @@ export function CardDetailView({
 			ref={clineAgentChatPanelRef}
 			taskId={selection.card.id}
 			summary={sessionSummary}
+			onResumeSession={onResumeTaskSession ? () => onResumeTaskSession(selection.card.id) : undefined}
+			isResumeLoading={resumeSessionLoadingById?.[selection.card.id] ?? false}
 			projectRepoPath={workspacePath ?? null}
 			actionPromptTemplates={actionPromptTemplates}
 			defaultMode="act"
@@ -576,6 +583,8 @@ export function CardDetailView({
 			terminalEnabled={isTaskTerminalEnabled}
 			summary={sessionSummary}
 			onSummary={onSessionSummary}
+			onResumeSession={onResumeTaskSession ? () => onResumeTaskSession(selection.card.id) : undefined}
+			isResumeLoading={resumeSessionLoadingById?.[selection.card.id] ?? false}
 			onCommit={onAgentCommitTask ? () => onAgentCommitTask(selection.card.id) : undefined}
 			onOpenPr={onAgentOpenPrTask ? () => onAgentOpenPrTask(selection.card.id) : undefined}
 			isCommitLoading={agentCommitTaskLoadingById?.[selection.card.id] ?? false}

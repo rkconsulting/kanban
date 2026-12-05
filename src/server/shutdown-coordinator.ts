@@ -1,10 +1,7 @@
-import type { RuntimeTaskSessionSummary, RuntimeWorkspaceStateResponse } from "../core/api-contract";
-import { updateTaskDependencies } from "../core/task-board-mutations";
-import { listWorkspaceIndexEntries, loadWorkspaceState, saveWorkspaceState } from "../state/workspace-state";
-import type { TerminalSessionManager } from "../terminal/session-manager";
-import { deleteTaskWorktree, removeTaskWorktreeSetupLock } from "../workspace/task-worktree";
+import type { RuntimeTaskSessionSummary } from "../core/api-contract";
+import { listWorkspaceIndexEntries, mutateWorkspaceState } from "../state/workspace-state";
+import { removeTaskWorktreeSetupLock } from "../workspace/task-worktree";
 import type { WorkspaceRegistry } from "./workspace-registry";
-import { collectProjectWorktreeTaskIdsForRemoval } from "./workspace-registry";
 
 export interface RuntimeShutdownCoordinatorDependencies {
 	workspaceRegistry: Pick<WorkspaceRegistry, "listManagedWorkspaces">;
@@ -13,110 +10,40 @@ export interface RuntimeShutdownCoordinatorDependencies {
 	skipSessionCleanup?: boolean;
 }
 
-function moveTaskToTrash(
-	board: RuntimeWorkspaceStateResponse["board"],
-	taskId: string,
-): RuntimeWorkspaceStateResponse["board"] {
-	const columns = board.columns.map((column) => ({
-		...column,
-		cards: [...column.cards],
-	}));
-	let removedCard: RuntimeWorkspaceStateResponse["board"]["columns"][number]["cards"][number] | undefined;
-
-	for (const column of columns) {
-		const cardIndex = column.cards.findIndex((candidate) => candidate.id === taskId);
-		if (cardIndex === -1) {
-			continue;
+/**
+ * Persists the summaries `settleSessionsForShutdown` produced.
+ *
+ * The write runs under the workspace lock and re-reads the record first, so a summary that
+ * another reader or instance already advanced is never replaced with an older one.
+ */
+async function persistSettledSessions(workspacePath: string, summaries: RuntimeTaskSessionSummary[]): Promise<void> {
+	const settledByTaskId = new Map(summaries.map((summary) => [summary.taskId, summary]));
+	await mutateWorkspaceState(workspacePath, (state) => {
+		const nextSessions = {
+			...state.sessions,
+		};
+		let changed = false;
+		for (const [taskId, summary] of settledByTaskId) {
+			const current = nextSessions[taskId];
+			if (current && current.updatedAt > summary.updatedAt) {
+				continue;
+			}
+			nextSessions[taskId] = summary;
+			changed = true;
 		}
-		removedCard = column.cards[cardIndex];
-		column.cards.splice(cardIndex, 1);
-		break;
-	}
-
-	if (!removedCard) {
-		return board;
-	}
-	const trashColumnIndex = columns.findIndex((column) => column.id === "trash");
-	if (trashColumnIndex === -1) {
-		return board;
-	}
-	const trashColumn = columns[trashColumnIndex];
-	if (!trashColumn.cards.some((candidate) => candidate.id === taskId)) {
-		trashColumn.cards.unshift({
-			...removedCard,
-			updatedAt: Date.now(),
-		});
-	}
-	return updateTaskDependencies({
-		...board,
-		columns,
-	});
-}
-
-async function persistInterruptedSessions(
-	workspacePath: string,
-	interruptedTaskIds: string[],
-	options?: {
-		workspaceState?: RuntimeWorkspaceStateResponse;
-		resolveSummary?: (taskId: string) => RuntimeTaskSessionSummary | null;
-	},
-): Promise<string[]> {
-	if (interruptedTaskIds.length === 0) {
-		return [];
-	}
-	const workspaceState = options?.workspaceState ?? (await loadWorkspaceState(workspacePath));
-	const worktreeTaskIds = collectProjectWorktreeTaskIdsForRemoval(workspaceState.board);
-	const worktreeTaskIdsToCleanup = interruptedTaskIds.filter((taskId) => worktreeTaskIds.has(taskId));
-	let nextBoard = workspaceState.board;
-	for (const taskId of interruptedTaskIds) {
-		nextBoard = moveTaskToTrash(nextBoard, taskId);
-	}
-	const nextSessions = {
-		...workspaceState.sessions,
-	};
-	for (const taskId of interruptedTaskIds) {
-		const summary = options?.resolveSummary?.(taskId) ?? workspaceState.sessions[taskId] ?? null;
-		if (summary) {
-			nextSessions[taskId] = {
-				...summary,
-				state: "interrupted",
-				reviewReason: "interrupted",
-				pid: null,
-				updatedAt: Date.now(),
+		if (!changed) {
+			return {
+				board: state.board,
+				value: null,
+				save: false,
 			};
 		}
-	}
-	await saveWorkspaceState(workspacePath, {
-		board: nextBoard,
-		sessions: nextSessions,
+		return {
+			board: state.board,
+			sessions: nextSessions,
+			value: null,
+		};
 	});
-	return worktreeTaskIdsToCleanup;
-}
-
-async function cleanupInterruptedTaskWorktrees(
-	repoPath: string,
-	taskIds: string[],
-	warn: (message: string) => void,
-): Promise<void> {
-	if (taskIds.length === 0) {
-		return;
-	}
-	const deletions = await Promise.all(
-		taskIds.map(async (taskId) => ({
-			taskId,
-			deleted: await deleteTaskWorktree({
-				repoPath,
-				taskId,
-			}),
-		})),
-	);
-	for (const { taskId, deleted } of deletions) {
-		if (deleted.ok) {
-			continue;
-		}
-		const message = deleted.error ?? `Could not delete task workspace for task "${taskId}" during shutdown.`;
-		warn(message);
-	}
 }
 
 async function cleanupTaskWorktreeSetupLocks(
@@ -135,92 +62,55 @@ async function cleanupTaskWorktreeSetupLocks(
 	);
 }
 
-function shouldInterruptSessionOnShutdown(summary: RuntimeTaskSessionSummary): boolean {
-	if (summary.state === "running") {
-		return true;
-	}
-	return summary.state === "awaiting_review";
-}
-
-function collectShutdownInterruptedTaskIds(
-	interruptedSummaries: RuntimeTaskSessionSummary[],
-	terminalManager: TerminalSessionManager,
-): string[] {
-	const taskIds = new Set(interruptedSummaries.map((summary) => summary.taskId));
-	for (const summary of terminalManager.listSummaries()) {
-		if (!shouldInterruptSessionOnShutdown(summary)) {
-			continue;
-		}
-		taskIds.add(summary.taskId);
-	}
-	return Array.from(taskIds);
-}
-
-function collectWorkColumnTaskIds(workspaceState: RuntimeWorkspaceStateResponse): string[] {
-	return Array.from(collectProjectWorktreeTaskIdsForRemoval(workspaceState.board));
-}
-
 export async function shutdownRuntimeServer(deps: RuntimeShutdownCoordinatorDependencies): Promise<void> {
 	if (deps.skipSessionCleanup) {
 		await deps.closeRuntimeServer();
 		return;
 	}
 
-	const interruptedByWorkspace: Array<{
-		workspacePath: string;
-		interruptedTaskIds: string[];
-		workspaceState?: RuntimeWorkspaceStateResponse;
-		resolveSummary?: (taskId: string) => RuntimeTaskSessionSummary | null;
-	}> = [];
 	const managedWorkspacePaths = new Set<string>();
+	const settledByWorkspace: Array<{
+		workspacePath: string;
+		summaries: RuntimeTaskSessionSummary[];
+	}> = [];
 
 	for (const { workspacePath, terminalManager } of deps.workspaceRegistry.listManagedWorkspaces()) {
-		const interrupted = terminalManager.markInterruptedAndStopAll();
-		const interruptedTaskIds = new Set(collectShutdownInterruptedTaskIds(interrupted, terminalManager));
+		// A restart is not a session death. Stop whatever is running and settle those summaries
+		// for a world where nothing runs — then leave every card, its column and its worktree
+		// exactly where the user left it, so open tasks keep their status across runs.
+		// `interrupted` stays reserved for deliberate stops: the board answers it by moving the
+		// card to Done, which is the opposite of what a restart should do.
+		const settled = terminalManager.settleSessionsForShutdown();
 		if (!workspacePath) {
 			continue;
 		}
 		managedWorkspacePaths.add(workspacePath);
-		try {
-			const workspaceState = await loadWorkspaceState(workspacePath);
-			for (const taskId of collectWorkColumnTaskIds(workspaceState)) {
-				interruptedTaskIds.add(taskId);
-			}
-			interruptedByWorkspace.push({
+		if (settled.length > 0) {
+			settledByWorkspace.push({
 				workspacePath,
-				interruptedTaskIds: Array.from(interruptedTaskIds),
-				workspaceState,
-				resolveSummary: (taskId) => terminalManager.getSummary(taskId),
+				summaries: settled,
 			});
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			deps.warn(`Could not load workspace state for ${workspacePath} during shutdown cleanup. ${message}`);
 		}
 	}
 
-	const indexedWorkspaces = await listWorkspaceIndexEntries();
-	// Indexed workspaces that this runtime does not manage belong to another Kanban
-	// instance (or to a previous run that already cleaned up). Their cards and worktrees
-	// are left untouched: interrupting, trashing and deleting them from here destroyed
-	// live task worktrees whenever a second runtime was stopped. Only the setup locks are
-	// cleared below, which is safe for any workspace.
-
 	await Promise.all(
-		interruptedByWorkspace.map(async (workspace) => {
-			const worktreeTaskIds = await persistInterruptedSessions(
-				workspace.workspacePath,
-				workspace.interruptedTaskIds,
-				{
-					workspaceState: workspace.workspaceState,
-					resolveSummary: workspace.resolveSummary,
-				},
-			);
-			await cleanupInterruptedTaskWorktrees(workspace.workspacePath, worktreeTaskIds, deps.warn);
+		settledByWorkspace.map(async (workspace) => {
+			try {
+				await persistSettledSessions(workspace.workspacePath, workspace.summaries);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				deps.warn(`Could not persist settled task sessions for ${workspace.workspacePath}. ${message}`);
+			}
 		}),
 	);
 
 	await deps.closeRuntimeServer();
 
+	const indexedWorkspaces = await listWorkspaceIndexEntries();
+	// Indexed workspaces that this runtime does not manage belong to another Kanban instance (or
+	// to a previous run). Their cards, sessions and worktrees are left untouched: interrupting or
+	// trashing them from here destroyed another instance's live tasks. Only the setup locks are
+	// cleared for them, which is safe for any workspace.
 	await cleanupTaskWorktreeSetupLocks(
 		[...managedWorkspacePaths, ...indexedWorkspaces.map((workspace) => workspace.repoPath)],
 		deps.warn,

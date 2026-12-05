@@ -229,6 +229,11 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 		startTaskSession: async (workspaceScope, input) => {
 			try {
 				const body = parseTaskSessionStartRequest(input);
+				// Both launch kinds reopen an existing session instead of starting a fresh turn:
+				// `resumeFromTrash` restores a card from Done (and its transcript has to be
+				// cleared), while `resume` reopens a session in place after its process died with
+				// the runtime. Only the trash path discards the cached chat.
+				const isResume = body.resumeFromTrash === true || body.resume === true;
 				if (body.resumeFromTrash) {
 					deps.broadcastTaskChatCleared?.(workspaceScope.workspaceId, body.taskId);
 				}
@@ -247,7 +252,9 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 							baseRef: body.baseRef,
 						});
 				const taskCwd = taskWorktree?.path ?? workspaceScope.workspacePath;
-				const shouldCaptureTurnCheckpoint = !body.resumeFromTrash && !isHomeAgentSessionId(body.taskId);
+				// A resume reopens a conversation instead of producing a turn, so there is nothing
+				// new to checkpoint.
+				const shouldCaptureTurnCheckpoint = !isResume && !isHomeAgentSessionId(body.taskId);
 
 				// Per-task config source-of-truth precedence:
 				//
@@ -268,11 +275,12 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				// uses it to keep a task's already-incurred spend when it has to rebuild the summary
 				// (a cold start after a runtime restart).
 				const previousTaskSummary = terminalManager.getSummary(body.taskId);
-				const previousTerminalAgentId = body.resumeFromTrash ? (previousTaskSummary?.agentId ?? null) : null;
+				// A resume must reopen the session with the agent runtime it was running on, so the
+				// persisted summary wins over the card's current override.
+				const previousTerminalAgentId = isResume ? (previousTaskSummary?.agentId ?? null) : null;
 				const effectiveAgentId = previousTerminalAgentId ?? body.agentId ?? scopedRuntimeConfig.selectedAgentId;
 				let useClinePath = effectiveAgentId === "cline";
-				const shouldProbePersistedClineSession =
-					body.resumeFromTrash && !useClinePath && previousTerminalAgentId === null;
+				const shouldProbePersistedClineSession = isResume && !useClinePath && previousTerminalAgentId === null;
 				if (shouldProbePersistedClineSession) {
 					// If the terminal summary already has a concrete non-Cline agentId,
 					// skip Cline persisted-session probing. That probe can cold-start the
@@ -313,6 +321,9 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						taskTitle: resolvedClineTitle.length > 0 ? resolvedClineTitle : undefined,
 						images: body.images,
 						resumeFromTrash: body.resumeFromTrash,
+						// Restoring from Done already rehydrates persisted history; an in-place
+						// resume needs it too, and with an empty prompt it lands idle (no turn).
+						resumeFromPersistence: isResume,
 						providerId: clineLaunchConfig.providerId,
 						modelId: clineLaunchConfig.modelId,
 						mode: requestedClineTaskMode,
@@ -373,7 +384,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					prompt: taskPrompt,
 					images: body.images,
 					startInPlanMode: body.startInPlanMode,
-					resumeFromTrash: body.resumeFromTrash,
+					resumeSession: isResume,
 					cols: body.cols,
 					rows: body.rows,
 					workspaceId: workspaceScope.workspaceId,

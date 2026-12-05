@@ -2,7 +2,7 @@ import { Draggable } from "@hello-pangea/dnd";
 import { getRuntimeAgentCatalogEntry } from "@runtime-agent-catalog";
 import { formatClineToolCallLabel } from "@runtime-cline-tool-call-display";
 import { buildTaskWorktreeDisplayPath } from "@runtime-task-worktree-path";
-import { AlertCircle, AlertTriangle, Bot, GitBranch, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, Bot, CirclePause, GitBranch, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -435,7 +435,20 @@ export const BoardCard = memo(function BoardCard({
 			if (sessionSummary?.state === "failed") {
 				return <AlertCircle size={12} className="text-status-red" />;
 			}
-			return <Spinner size={12} />;
+			// The spinner means "an agent is working", not "this card is in this column": after a
+			// restart the card keeps its column with nothing running, so it must not spin forever.
+			if (sessionSummary?.state === "running") {
+				return <Spinner size={12} />;
+			}
+			if (sessionSummary?.state === "idle" || sessionSummary?.state === "interrupted") {
+				return (
+					<Tooltip content="No agent is running for this task. Reopen the task to resume its session.">
+						<span className="inline-flex">
+							<CirclePause size={12} className="text-text-tertiary" />
+						</span>
+					</Tooltip>
+				);
+			}
 		}
 		return null;
 	};

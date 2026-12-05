@@ -1401,7 +1401,13 @@ export const runtimeTaskSessionStartRequestSchema = z.object({
 	images: z.array(runtimeTaskImageSchema).optional(),
 	startInPlanMode: z.boolean().optional(),
 	mode: runtimeTaskSessionModeSchema.optional(),
+	/** Restore a card from Done into Review: reopen its session without a kickoff prompt. */
 	resumeFromTrash: z.boolean().optional(),
+	/**
+	 * Reopen the task's existing session where it already is (the agent's process died with the
+	 * runtime). Unlike `resumeFromTrash` this keeps the card's column and its transcript.
+	 */
+	resume: z.boolean().optional(),
 	baseRef: z.string(),
 	cols: z.number().int().positive().optional(),
 	rows: z.number().int().positive().optional(),

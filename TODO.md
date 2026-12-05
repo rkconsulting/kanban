@@ -1,5 +1,33 @@
 # TODO
 
+## Shipped — a restart persists task status
+
+A Ctrl-C restart used to move every open card to Done, mark its session `interrupted` and delete
+its worktree. It now leaves the board untouched and only settles what was actually live.
+
+- [x] `terminal/session-summary-settlement.ts` — one pure settlement rule (`running` -> `idle` +
+      restart note, `awaiting_review` kept, everything else untouched) shared by shutdown and
+      startup recovery
+- [x] `TerminalSessionManager.settleSessionsForShutdown()` — stop active PTYs without the
+      `interrupted` flag, keep the async exit handler from rewriting the summary
+- [x] `shutdown-coordinator.ts` — persist settled summaries only: no board write, no trash move,
+      no worktree deletion
+- [x] `workspace-registry.ts` — settle hydrated `running` summaries left behind by a SIGKILL/crash
+- [x] Board card: the in-progress spinner means "running", not "in this column"; a resting card
+      gets a muted marker instead
+- [x] Resume Session action row button + `resume` start flag (Cline `resumeFromPersistence`,
+      PTY `--continue`/`--resume`), `resumeFromTrash` renamed to `resumeSession` in the launch path
+- [x] `useAutoContinue` seeds the last-seen turn key on first observation (no re-nudge on load)
+- [x] Tests: shutdown keeps cards/summaries/worktrees, crash recovery, settlement helper, resume
+      plumbing, resting card marker, auto-continue seeding
+- [x] Docs: `STRUCTURE.md`, `AGENTS.md`, `DEVELOPMENT.md`
+
+Future improvements:
+- A card that stops because the runtime died still has no state of its own (`idle` + a note is
+  the current answer); revisit if the note proves too weak
+- `useAutoContinue` still passes `cancelled: session.state === "interrupted"`, which its own
+  state gate makes unreachable — the runtime should supply turn-cancel knowledge instead
+
 Current track: **global memory** — phases 0 and 1 are done; the rest of the plan is below.
 
 ## Shipped — the archive is permanent (phase 0)
