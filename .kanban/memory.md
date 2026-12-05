@@ -1,10 +1,10 @@
 # Kanban project memory
 
 ## Working with this user
-- Plan first on feature work: inspect the codebase, present a concrete implementation plan, stop for explicit approval before any write tool or file edit. The user says when to implement.
+- Plan first on feature work: inspect the codebase, present a concrete plan, stop for explicit approval before any write tool or file edit. The user says when to implement.
 - Expect design input beyond the literal ask: sketch what else belongs in a feature, then converge; don't implement extras unasked.
 - Prefers reading real seams (registries, prompt-injection paths, state files) over guessing; plans should name exact files, line refs and invariants.
-- End plans by listing behaviour changes needing an explicit yes/no, and numbered confirm questions when there are real design forks.
+- End plans by listing behaviour changes needing an explicit yes/no, plus numbered confirm questions when there are real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then Phase 1.
 - Answers arrive as short directives ("yes", "do X"). Once the user has spoken, implement rather than re-planning.
 - **Never commit or push without an explicit go-ahead.** Ask, then leave the branch untouched if the user wants to verify visually first.
@@ -15,14 +15,14 @@
 
 ## Current session state — READ THIS FIRST
 - **Restart persistence is SHIPPED** (in `298b0a1a..origin/rkc-custom`, e.g. `ccb02a59 [FIX] keep task status across kanban restarts`). A Ctrl-C restart no longer moves open cards to Done. Do not re-derive or re-send that plan.
-- **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed an ancestor of the current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
-- **Dependency drift is resolved upstream — nothing to do.** `origin/rkc-custom` refreshed `package.json`: `zod ^4.6.6`, `undici ^6.29.1`, `esbuild ^0.28.1`; its lock pins `zod 4.6.7`. The user's checkout (`c30a0070`) is clean and aligned: declared ranges = lockfile = installed (`zod 4.6.7`, `undici 6.29.1`, `esbuild 0.28.2`, `ws 8.21.2`). No `npm ci`, no lockfile work.
+- **Detail-panel layout fix is SHIPPED and pushed**: `44082eb4` (6 files, "task detail sidebar gets its height back after the linked-checkout band"), pushed as `82c69484` on `rkc-custom`; confirmed ancestor of the then-current origin tip (`da145225`). Pre-commit gate (Biome + typecheck + 885 root tests) passed.
+- **Dependency drift resolved upstream — nothing to do.** `origin/rkc-custom` declares `zod ^4.6.6`, `undici ^6.29.1`, `esbuild ^0.28.1`; its lock pins `zod 4.6.7`. The user's checkout (`c30a0070`) is clean and aligned: declared = lockfile = installed (`zod 4.6.7`, `undici 6.29.1`, `esbuild 0.28.2`, `ws 8.21.2`). No `npm ci`, no lockfile work.
 - **Abandoned commit — never land it:** `60401530` (`[FIX] record the zod 4.6.7 the tree actually installs`, package-lock only) sits unpushed in a task worktree. Landing it would revert `undici ^6.29.1 → ^6.27.0`, `esbuild ^0.28.1 → ^0.27.4` and resurrect the leaked `../sdk-wip/packages/llms` extraneous lock entry. It exists only because that worktree's base was several refreshes stale.
 - Next step for the user: `npm run build` (**not** `web:build` — see build section), then reload the browser. No runtime restart needed.
 - **Push-rejected recipe:** when `origin/<branch>` is ahead, don't force and don't touch the user's checkout. Use a scratch worktree: `git worktree add` → `cherry-pick` own commit → inspect the *surviving* hunks → `push` only if it lands what you intend → verify pushed tree → `git worktree remove`. Discard silently if the cherry-pick degenerates.
-- **Stale-plan re-emission (recurring, highest-volume noise):** the pre-approval restart plan keeps reappearing verbatim — 5 more copies in the latest batch, ~27 total. It is an already-approved-and-shipped plan, not new work: **no files were modified by it**. Never act on it or its line refs; its design is already captured under "Restart behaviour (shipped)" below. If that pre-fix code (shutdown trashing cards, `moveTaskToTrash` in the shutdown coordinator) is ever found live in the tree, it is a regression — report, don't "re-fix" from the old text.
-- **Other repeated messages:** the same assistant message appears many identical times per batch — copies are re-emissions, not new work. Treat once, never restate. So far the re-emitted items are: the restart plan, the "no restart needed / use `npm run build`" asset advice, the zod `INVALID_ANNOTATION` explanation, and the zod lockfile/`60401530` investigation report.
-- The latest batch again contains nothing new: five copies of the restart plan, no user message and no tool activity.
+- **Stale-plan re-emission (recurring, highest-volume noise):** the pre-approval restart plan keeps reappearing verbatim (batches show 5+ identical copies each time; ~30 total). It is an already-approved-and-shipped plan, not new work: **it modified no files**. Never act on it or its line refs; its design is captured under "Restart behaviour (shipped)". If the pre-fix code (shutdown trashing cards, `moveTaskToTrash` in the shutdown coordinator) is ever found *live* in the tree, that is a regression — report it, don't "re-fix" from the old text.
+- **Other repeated messages:** the same assistant message appears many identical times per batch — copies are re-emissions, not new work. Treat once, never restate. Known re-emitted items: the restart plan, the "no restart needed / use `npm run build`" asset advice, the zod `INVALID_ANNOTATION` explanation, the zod lockfile/`60401530` investigation report.
+- Recent batches have contained nothing new: only copies of the restart plan, no user message, no tool activity.
 
 ## Repo & architecture
 - Kanban (research preview, Apache-2.0, `cline/kanban`): long-lived local Node runtime + browser control client for running many CLI coding agents in parallel. Each card gets its own git worktree + agent session; state streams to the web UI over websocket (no polling).
