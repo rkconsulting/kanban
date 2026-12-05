@@ -13,6 +13,12 @@ export interface ClineContextUsageMeterProps {
 const WARNING_UTILIZATION = 0.7;
 const DANGER_UTILIZATION = 0.9;
 
+// The meter is a caption-sized readout sitting beside the composer's model chip, so it takes the
+// chip's control height (`Button size="xs"` is `h-6`) instead of hugging its own text line. With
+// equal-height boxes the composer row's `items-end` lands both bottom edges on one line and the two
+// 11px runs of text share a centre line; without it the readout drifted below the chip.
+const METER_BOX_CLASS = "flex h-6 shrink-0 items-center whitespace-nowrap text-[11px] text-text-tertiary";
+
 function getUtilizationBarClassName(utilization: number): string {
 	if (utilization >= DANGER_UTILIZATION) {
 		return "bg-status-red";
@@ -40,11 +46,7 @@ export function ClineContextUsageMeter({
 			: null;
 
 	if (windowTokens === null) {
-		return (
-			<span className={cn("shrink-0 whitespace-nowrap text-[11px] text-text-tertiary", className)}>
-				{formatTokenCount(usedTokens)} tokens
-			</span>
-		);
+		return <span className={cn(METER_BOX_CLASS, className)}>{formatTokenCount(usedTokens)} tokens</span>;
 	}
 
 	const rawUtilization = usedTokens / windowTokens;
@@ -54,10 +56,7 @@ export function ClineContextUsageMeter({
 
 	return (
 		<div
-			className={cn(
-				"flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-text-tertiary",
-				className,
-			)}
+			className={cn(METER_BOX_CLASS, "gap-1.5", className)}
 			title={`${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} context tokens used (${percent}%)`}
 		>
 			<div

@@ -537,7 +537,11 @@ Key invariants:
   reading in both. A solid token would need a per-theme override.
 - The card corner and the chat composer row align their children with `items-end`, so every corner
   pill shares one bottom baseline. Heights may differ (the bordered cost pill is the tall one); do
-  not reintroduce a `top-[…]` nudge to fake a centre alignment.
+  not reintroduce a `top-[…]` nudge to fake a centre alignment. In the composer footer the model chip
+  and `ClineContextUsageMeter` both occupy the `h-6` control height (`METER_BOX_CLASS`), so their
+  bottom edges and their text centres line up; the chip's wrapper is a **flex** row because an
+  inline-flex button inside a block wrapper adds baseline strut under itself and lifts the chip off
+  that shared line.
 - A chip can only come from a genuine report: see the protocol section — only a trailer line counts
   (quoted or fenced mentions do not), and a plan turn records no claim at all. A card showing
   `git ✓✓` therefore means some turn claimed it pushed, not that git was probed.

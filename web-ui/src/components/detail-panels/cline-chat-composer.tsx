@@ -511,12 +511,18 @@ export function ClineChatComposer({
 				<TaskImageStrip images={images} onRemoveImage={handleRemoveImage} className="mt-2" />
 			) : null}
 			{/*
-				Bottom-aligned footer: the context meter is a caption-sized readout, so it has to sit
-				flush with the bottom edge of the model select. `items-end` owns that alignment for
-				the select, the meter and the action cluster instead of centring them.
+				Bottom-aligned footer: `items-end` owns the bottom line for the model chip, the
+				context meter and the action cluster instead of centring them. The chip and the meter
+				are both control-height (`h-6`) boxes, so their bottom edges and their text centres
+				land together — do not reintroduce a nudge offset.
 			*/}
 			<div className="mt-2 flex min-w-0 items-end gap-2">
-				<div className="min-w-0 shrink overflow-hidden">
+				{/*
+					Flex, not block: the chip is an inline-flex button, so a block wrapper would grow a
+					line box whose strut adds empty space under it and lifts the chip's bottom edge off
+					the row's `items-end` line.
+				*/}
+				<div className="flex min-w-0 shrink overflow-hidden">
 					<ClineChatModelSelector
 						modelOptions={modelOptions}
 						recommendedModelIds={recommendedModelIds}

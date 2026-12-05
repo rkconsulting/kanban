@@ -1353,4 +1353,39 @@ describe("ClineAgentChatPanel", () => {
 		expect(getActionRowButton(container, "Create Project Memory").disabled).toBe(true);
 		expect(getActionRowButton(container, "Add to .clinerules").disabled).toBe(true);
 	});
+
+	it("sits the context meter on the model chip's bottom edge", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("idle", null, {
+						contextTokens: 42_000,
+						contextWindowTokens: 200_000,
+					})}
+					onLoadMessages={async () => []}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const chip = container.querySelector("#cline-chat-model-picker");
+		expect(chip).toBeInstanceOf(HTMLButtonElement);
+		if (!(chip instanceof HTMLButtonElement)) {
+			throw new Error("Expected the composer model chip");
+		}
+
+		// The chip is an inline-flex button: a block wrapper would add baseline strut under it and
+		// lift its bottom edge off the footer row's `items-end` line.
+		const chipWrapper = chip.parentElement;
+		expect(chipWrapper?.classList.contains("flex")).toBe(true);
+		expect(chipWrapper?.parentElement?.classList.contains("items-end")).toBe(true);
+
+		// The meter shares the chip's control height, so both bottom edges land together.
+		const meter = chipWrapper?.nextElementSibling;
+		expect(meter?.classList.contains("h-6")).toBe(true);
+		expect(meter?.classList.contains("items-center")).toBe(true);
+		expect(meter?.textContent).toContain("42k/200k");
+	});
 });

@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 
+function hasClass(element: Element | null, className: string): boolean {
+	return element?.classList.contains(className) ?? false;
+}
+
 describe("ClineContextUsageMeter", () => {
 	let container: HTMLDivElement;
 	let root: Root;
@@ -93,5 +97,23 @@ describe("ClineContextUsageMeter", () => {
 
 		expect(container.querySelector("[role='progressbar']")).toBeNull();
 		expect(container.textContent).toContain("42k tokens");
+	});
+
+	it("takes the model chip's control height so both bottoms sit on one line", () => {
+		render(42_000, 200_000);
+
+		const meter = container.querySelector("[title]");
+		// Same box as the composer's `xs` model chip: equal heights let the row's `items-end`
+		// level the two bottom edges instead of dropping the readout below the chip.
+		expect(hasClass(meter, "h-6")).toBe(true);
+		expect(hasClass(meter, "items-center")).toBe(true);
+	});
+
+	it("keeps that control height for the bare token count", () => {
+		render(42_000, null);
+
+		const fallback = container.querySelector("span");
+		expect(hasClass(fallback, "h-6")).toBe(true);
+		expect(hasClass(fallback, "items-center")).toBe(true);
 	});
 });
