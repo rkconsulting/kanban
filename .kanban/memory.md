@@ -50,6 +50,49 @@
   utilities resolve by stylesheet order, not class order. Never override a `Button` `size` preset
   with same-property classes (e.g. `px-*`); omit the conflicting class or pass no preset instead.
 
+## API surface & session plumbing
+
+- `src/core/api-contract.ts` holds the shared zod schemas + inferred types for the runtime API:
+  `runtimeTaskSessionSummarySchema` (includes `reportedGitStatus`, `latestTurnCheckpoint`,
+  `previousTurnCheckpoint`), `runtimeWorkspaceStateResponseSchema` (`repoPath`, `statePath`,
+  `git`, `board`, `sessions`, `revision`), `runtimeWorkspaceStateSaveRequestSchema`
+  (`expectedRevision`), the `…StateConflictResponseSchema` (`currentRevision`), project task-count
+  / project-summary schemas, and `runtimeTaskWorkspaceMetadataSchema` (`taskId`, `path`, `exists`).
+  Anything crossing the runtime↔UI boundary belongs here, not in ad-hoc types.
+- `StartTaskSessionRequest` is **not** in `api-contract.ts`; the interface lives in
+  `src/terminal/session-manager.ts` (`startTaskSession`, `restartRequest`, clone helper). It
+  carries `cwd`, `workspacePath`, `baseRef` and is consumed by
+  `src/cline-sdk/cline-task-session-service.ts`.
+- Session summaries are persisted through the workspace state save/notify path; `revision` +
+  `expectedRevision` give optimistic concurrency (conflict responses carry `currentRevision`).
+
+## Worktree path & creation plumbing
+
+- `src/workspace/task-worktree-path.ts` owns the layout constants
+  (`KANBAN_RUNTIME_HOME_DIR_NAME = ".cline/kanban"`,
+  `KANBAN_TASK_WORKTREES_HOME_DIR_NAME = ".cline/worktrees"`) and
+  `buildTaskWorktreeDisplayPath(taskId, repoPath)` → `~/.cline/worktrees/<taskId>/<repoFolderLabel>`;
+  task ids are normalized and rejected when empty or containing `/`, `\`, `..`.
+- `src/workspace/task-worktree.ts` owns the lifecycle: `ensureTaskWorktreeIfDoesntExist`,
+  `deleteTaskWorktree`, `resolveTaskCwd`, `resolveTaskSessionWorktree`,
+  `getTaskWorkspaceInfo`, `mirrorIgnoredPath` (symlinks ignored-but-needed paths), and a
+  setup-lock (`removeTaskWorktreeSetupLock`) so an interrupted `git worktree add` can recover
+  instead of failing with "missing but already registered".
+- Consequence for any "second repo per task" idea: a linked checkout would be a **sibling under
+  `~/.cline/worktrees/<taskId>/`**, which the path helpers and `isTaskWorktreePath` currently
+  interpret as "another task's tree" — extend those helpers rather than inventing a new root.
+
+## Repo-local Kanban config (`.kanban/`)
+
+- `src/memory/project-memory-paths.ts` defines `PROJECT_MEMORY_DIR_NAME = ".kanban"` and
+  `PROJECT_MEMORY_CONFIG_FILENAME = "config.json"`; memories live in versioned
+  `<repo>/.kanban/memory.md`.
+- `src/memory/` modules: `project-memory-{store,paths,settings,injection,prompt,scheduler,archive,
+  consolidation,commit}.ts`. `project-memory-settings.ts` normalizes untrusted overrides from
+  `.kanban/config.json` (`normalizeProjectMemoryOverrides`) and **drops unknown/prompt keys** — any
+  new per-project setting (e.g. linked repos) must be added to that sanitizer or it will be
+  silently discarded. Credentials/prompt text are never stored there.
+
 ## Task worktree sandbox & cross-repo requests
 
 - The rules a task agent follows live in `src/prompts/task-worktree-contract.ts`
@@ -92,7 +135,8 @@
   turn's work is done. `uncommitted` unless *this* turn published; planning/investigating is not
   publishing. Never reply asking whether to continue — report `partial` and keep working.
 - A plan-only launch turn (`request.startInPlanMode` → `planOnlyTurnTaskIds`) must not claim it
-  published anything; the event adapter tracks this.
+  published anything; the event adapter tracks this and the current claim is surfaced as
+  `reportedGitStatus` on the session summary (stale claims clear to `null`).
 
 ## Remotes, forks & PR publication
 
@@ -175,4 +219,6 @@
 
 ## Git identity & authorship
 
-- Local git identity is `rkconsulting <rkirscht
+- Local git identity is `rkconsulting` (check `git config user.name` / `user.email` before
+  rewriting history so authorship is preserved); commits intended for upstream keep that identity
+  unless the user says otherwise.
