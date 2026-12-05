@@ -13,6 +13,7 @@ import {
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
+import { TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
 import { type TaskKnowledgePromptTransport, useTaskKnowledgeAction } from "@/hooks/use-task-knowledge-action";
 
 // Equal grow + content basis: every button keeps its natural width and then claims
@@ -115,9 +116,9 @@ export function TaskActionRow({
 	return (
 		<div className="flex min-w-0 flex-wrap items-stretch gap-2 px-2 pb-3">
 			<ActionButton
-				label="Commit"
+				label={TASK_GIT_ACTION_LABELS.commit}
 				tooltip={withBusyTooltip(
-					"Send the commit prompt to this task's agent. Use it any time, including after committing from the CLI.",
+					"Ask this task's agent to commit its work and push that commit to the base branch. Use it any time, including after committing from the CLI.",
 				)}
 				variant="primary"
 				onClick={onCommit}
@@ -125,7 +126,7 @@ export function TaskActionRow({
 				isLoading={isCommitLoading}
 			/>
 			<ActionButton
-				label="Open PR"
+				label={TASK_GIT_ACTION_LABELS.pr}
 				tooltip={withBusyTooltip("Send the open-pull-request prompt to this task's agent.")}
 				variant="primary"
 				onClick={onOpenPr}

@@ -1276,12 +1276,12 @@ describe("ClineAgentChatPanel", () => {
 			await Promise.resolve();
 		});
 
-		expect(container.textContent).toContain("Commit");
+		expect(container.textContent).toContain("Commit + Push");
 		expect(container.textContent).toContain("Open PR");
 		expect(container.textContent).toContain("Create Project Memory");
 		expect(container.textContent).toContain("Add to .clinerules");
 		expect(container.textContent).toContain("Move Card To Done");
-		expect(getActionRowButton(container, "Commit").disabled).toBe(false);
+		expect(getActionRowButton(container, "Commit + Push").disabled).toBe(false);
 		expect(getActionRowButton(container, "Open PR").disabled).toBe(false);
 	});
 
@@ -1300,7 +1300,7 @@ describe("ClineAgentChatPanel", () => {
 			await Promise.resolve();
 		});
 
-		expect(getActionRowButton(container, "Commit").disabled).toBe(true);
+		expect(getActionRowButton(container, "Commit + Push").disabled).toBe(true);
 		expect(getActionRowButton(container, "Open PR").disabled).toBe(true);
 		expect(getActionRowButton(container, "Move Card To Done").disabled).toBe(true);
 		expect(getActionRowButton(container, "Create Project Memory").disabled).toBe(false);
@@ -1325,7 +1325,7 @@ describe("ClineAgentChatPanel", () => {
 			await Promise.resolve();
 		});
 
-		expect(getActionRowButton(container, "Commit").disabled).toBe(true);
+		expect(getActionRowButton(container, "Commit + Push").disabled).toBe(true);
 		expect(getActionRowButton(container, "Open PR").disabled).toBe(true);
 		expect(getActionRowButton(container, "Create Project Memory").disabled).toBe(true);
 		expect(getActionRowButton(container, "Add to .clinerules").disabled).toBe(true);
@@ -1349,7 +1349,7 @@ describe("ClineAgentChatPanel", () => {
 			await Promise.resolve();
 		});
 
-		expect(getActionRowButton(container, "Commit").disabled).toBe(false);
+		expect(getActionRowButton(container, "Commit + Push").disabled).toBe(false);
 		expect(getActionRowButton(container, "Create Project Memory").disabled).toBe(true);
 		expect(getActionRowButton(container, "Add to .clinerules").disabled).toBe(true);
 	});

@@ -482,7 +482,7 @@ corner quiet for the case that actually needs action.
 
 ```text
 summary.reportedGitStatus
-   uncommitted  -> Commit / Open PR buttons + blue accent, no corner chip
+   uncommitted  -> Commit + Push / Open PR buttons + blue accent, no corner chip
    committed    -> "✓"  corner mark + green accent, prompt buttons retired
    pushed       -> "✓✓" corner mark + green accent, prompt buttons retired
    null (never reported: PTY agents, older sessions)
@@ -491,7 +491,7 @@ summary.reportedGitStatus
 
 Key invariants:
 
-- The card's Commit / Open PR visibility comes from `reportedGitStatus`, **not** from
+- The card's Commit + Push / Open PR visibility comes from `reportedGitStatus`, **not** from
   `changedFiles`: a pushed card keeps its dirty worktree (later edits) without re-offering the
   prompts. The detail action row (`task-action-row.tsx`) stays un-gated — a commit can come from
   the CLI or a hand-typed turn.
@@ -572,7 +572,8 @@ Key invariants:
   detail sidebar (both `BoardCard`) and the chat composer. One component reading one summary is what
   keeps the composer and the card from quoting different numbers. On a card the pill sits in an
   absolutely positioned bottom-right corner group, deliberately hovering over whatever text ends
-  there; rows that would otherwise sit under it (Commit / Open PR, the automatic-action cancel)
+  there; rows that would otherwise sit under it (Commit + Push / Open PR, the automatic-action
+  cancel)
   reserve `cornerReserveClass` (`pr-16`, or `pr-24` once the git chip shares the corner) so the pills
   never cover a button.
 
@@ -702,7 +703,8 @@ card-detail-view  (showActionRow = in_progress | review, projectRepoPath = main 
    └─ AgentTerminalPanel  -> onSendPrompt = onSendTaskPrompt (types into the session)
 
 TaskActionRow  (buttons are flex-grow items -> the row is always fully occupied)
-   ├─ Commit / Open PR      -> onCommit / onOpenPr (useGitActions -> chat or terminal)
+   ├─ Commit + Push         -> onCommit (useGitActions -> chat or terminal)
+   ├─ Open PR              -> onOpenPr (useGitActions -> chat or terminal)
    ├─ Create Project Memory -> buildTaskKnowledgePrompt("project_memory")
    ├─ Add to .clinerules    -> buildTaskKnowledgePrompt("cline_rules")
    └─ Move Card To Done     -> last item, always at the right edge
@@ -729,6 +731,11 @@ Key invariants:
   `{{token}}` variables are declared next to each builder.
 - `web-ui/src/prompts/action-prompt-template.ts` owns the shared resolve/interpolate
   helpers so Git and knowledge prompts cannot drift apart.
+- `web-ui/src/git-actions/task-git-action-labels.ts` (`TASK_GIT_ACTION_LABELS`) owns the
+  button wording for the two git actions. The detail action row, the review board card and
+  the Settings -> Action Prompts entries all read it, so a rename cannot land on one surface
+  and miss the others. The commit entry is "Commit + Push" because the prompt commits and
+  pushes in one turn; the Settings PR prompt keeps its own "Make PR" wording.
 - The commit prompt is a **push** procedure: commit in the task worktree, then push that
   commit to `refs/heads/<base ref>`. A rejected push is landed from a temporary scratch
   checkout, never by re-pointing the live worktree. It must never send the agent into the

@@ -793,7 +793,7 @@ describe("BoardCard", () => {
 		expect(autoContinueBadge?.className).not.toContain("absolute");
 	});
 
-	it("shows Commit and Open PR only while the agent reports uncommitted work", async () => {
+	it("shows Commit + Push and Open PR only while the agent reports uncommitted work", async () => {
 		mockWorkspaceSnapshot = {
 			taskId: "task-1",
 			path: "/tmp/worktrees/task-1",
@@ -821,20 +821,20 @@ describe("BoardCard", () => {
 			Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === label);
 
 		await renderCard("uncommitted");
-		expect(findGitAction("Commit")).toBeTruthy();
+		expect(findGitAction("Commit + Push")).toBeTruthy();
 		expect(findGitAction("Open PR")).toBeTruthy();
 
 		// A pushed card retires the prompts even while the worktree still shows changes.
 		await renderCard("committed");
-		expect(findGitAction("Commit")).toBeUndefined();
+		expect(findGitAction("Commit + Push")).toBeUndefined();
 		expect(findGitAction("Open PR")).toBeUndefined();
 
 		await renderCard("pushed");
-		expect(findGitAction("Commit")).toBeUndefined();
+		expect(findGitAction("Commit + Push")).toBeUndefined();
 
 		// No report at all (PTY agents, older sessions) keeps the worktree-based buttons.
 		await renderCard(null);
-		expect(findGitAction("Commit")).toBeTruthy();
+		expect(findGitAction("Commit + Push")).toBeTruthy();
 	});
 
 	it("shows the committed / pushed state as a git chip in the card corner", async () => {

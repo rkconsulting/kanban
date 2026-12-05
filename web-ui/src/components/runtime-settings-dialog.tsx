@@ -54,6 +54,7 @@ import { cn } from "@/components/ui/cn";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/native-select";
 import { TASK_GIT_BASE_REF_PROMPT_VARIABLE, type TaskGitAction } from "@/git-actions/build-task-git-action-prompt";
+import { TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
 import { useRuntimeSettingsClineController } from "@/hooks/use-runtime-settings-cline-controller";
 import { useRuntimeSettingsClineMcpController } from "@/hooks/use-runtime-settings-cline-mcp-controller";
 import { previewThemeId, readStoredThemeId, saveThemeId, THEME_GROUPS, THEMES, type ThemeId } from "@/hooks/use-theme";
@@ -116,8 +117,8 @@ interface ActionPromptVariantOption {
 const ACTION_PROMPT_VARIANT_OPTIONS: readonly ActionPromptVariantOption[] = [
 	{
 		value: "commit",
-		label: "Commit",
-		placeholder: "Commit prompt template",
+		label: TASK_GIT_ACTION_LABELS.commit,
+		placeholder: `${TASK_GIT_ACTION_LABELS.commit} prompt template`,
 		variables: [TASK_GIT_BASE_REF_PROMPT_VARIABLE],
 	},
 	{
@@ -1033,8 +1034,8 @@ export function RuntimeSettingsDialog({
 					<SettingsSectionHeader id="action-prompts" title="Action Prompts" icon={<Wand2 size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<p className="text-text-secondary text-[13px] mt-0 mb-2">
-							Modify the prompts sent to the agent by the task action buttons: Commit, Make PR, Create Project
-							Memory, Add to .clinerules, and Resolve Divergence.
+							Modify the prompts sent to the agent by the task action buttons: {TASK_GIT_ACTION_LABELS.commit},
+							Make PR, Create Project Memory, Add to .clinerules, and Resolve Divergence.
 						</p>
 						<div className="flex items-center justify-between gap-2 mb-2">
 							<NativeSelect

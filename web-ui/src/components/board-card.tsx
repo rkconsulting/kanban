@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
+import { TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { useTaskWorkspaceSnapshotValue } from "@/stores/workspace-metadata-store";
 import type { BoardCard as BoardCardModel, BoardColumnId } from "@/types";
@@ -457,9 +458,10 @@ export const BoardCard = memo(function BoardCard({
 	// What the agent last said about committing / pushing this task's work; `null` when it never
 	// reported.
 	const reportedGitStatus = sessionSummary?.reportedGitStatus ?? null;
-	// Commit / Open PR follow the agent's own report: an `uncommitted` claim is the call to action
-	// and a `committed` / `pushed` claim retires the buttons. A card whose agent never reported one
-	// (PTY agents, sessions from before the protocol) keeps the worktree heuristic it always had.
+	// Commit + Push / Open PR follow the agent's own report: an `uncommitted` claim is the call to
+	// action and a `committed` / `pushed` claim retires the buttons. A card whose agent never
+	// reported one (PTY agents, sessions from before the protocol) keeps the worktree heuristic it
+	// always had.
 	const hasWorktreeChanges = (reviewWorkspaceSnapshot?.changedFiles ?? 0) > 0;
 	const showReviewGitActions =
 		columnId === "review" && (reportedGitStatus === null ? hasWorktreeChanges : reportedGitStatus === "uncommitted");
@@ -479,7 +481,8 @@ export const BoardCard = memo(function BoardCard({
 	const autoContinueCount = sessionSummary?.autoContinueCount ?? 0;
 	const hasTaskCost = resolveTaskCostDisplay(sessionSummary) !== null;
 	// The card corner shows the committed / pushed state next to the cost total; an uncommitted
-	// card shows the Commit / Open PR buttons instead, so the two never compete for the pixels.
+	// card shows the Commit + Push / Open PR buttons instead, so the two never compete for the
+	// pixels.
 	const cornerGitStatus =
 		reportedGitStatus === "committed" || reportedGitStatus === "pushed" ? reportedGitStatus : null;
 	// Rows that would sit under the corner reserve room for whichever pills are there.
@@ -874,6 +877,7 @@ export const BoardCard = memo(function BoardCard({
 										size="sm"
 										icon={isCommitLoading ? <Spinner size={12} /> : undefined}
 										disabled={isAnyGitActionLoading}
+										className="whitespace-nowrap"
 										style={{ flex: "1 1 0" }}
 										onMouseDown={stopEvent}
 										onClick={(event) => {
@@ -881,13 +885,14 @@ export const BoardCard = memo(function BoardCard({
 											onCommit?.(card.id);
 										}}
 									>
-										Commit
+										{TASK_GIT_ACTION_LABELS.commit}
 									</Button>
 									<Button
 										variant="primary"
 										size="sm"
 										icon={isOpenPrLoading ? <Spinner size={12} /> : undefined}
 										disabled={isAnyGitActionLoading}
+										className="whitespace-nowrap"
 										style={{ flex: "1 1 0" }}
 										onMouseDown={stopEvent}
 										onClick={(event) => {
@@ -895,7 +900,7 @@ export const BoardCard = memo(function BoardCard({
 											onOpenPr?.(card.id);
 										}}
 									>
-										Open PR
+										{TASK_GIT_ACTION_LABELS.pr}
 									</Button>
 								</div>
 							) : null}
