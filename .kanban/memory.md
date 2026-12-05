@@ -1,5 +1,3 @@
-### Project Memory
-
 ## Repo overview
 
 - Kanban (research preview, Apache-2.0, `cline/kanban`): local long-lived Node runtime + browser control client for running many CLI coding agents in parallel. Each task card gets its own git worktree + agent session; state streams to the web UI over websocket (no polling).
@@ -14,10 +12,11 @@
 
 - `npm run dev` (backend watch), `npm run web:dev` (Vite, separate terminal).
 - `npm run check` = lint + typecheck + tests; `npm run build` = full production build. Both must pass before a PR. `npm run test:fast` runs in the husky pre-commit hook.
-- Targeted verification: `npx vitest run test/runtime/memory` (memory suite, ~71 tests / 10 files), `npx vitest run test/runtime/terminal test/runtime/cline-sdk` (session/adapter seams), `npx tsc -p tsconfig.json --noEmit`.
+- Targeted verification: `npx vitest run test/runtime/memory` (memory suite), `npx vitest run test/runtime/terminal test/runtime/cline-sdk` (session/adapter seams), `npx tsc -p tsconfig.json --noEmit`.
 - Lint/format is **Biome** (`npx @biomejs/biome check .`); `check --write .` applies safe fixes only and is the normal way to clear formatting drift before re-checking.
 - Task worktrees live at `~/.cline/worktrees/<shortid>/kanban` with `node_modules` and `dist` symlinked to main checkout (`/Users/rob/dev/projects/kanban/...`), so no per-task installs. Run commands from the worktree path the task gives you, not the main checkout.
 - Full `test:fast` suite is ~867 tests / 82 files and runs in a few seconds; use it as the broad signal, not just the targeted dirs.
+- For one-off renderer checks, write a throwaway `tsx` script under `/tmp` (e.g. `npx tsx /tmp/smoke-global-memory.mts`) rather than committing scratch tests.
 
 ## Session usage & cost
 
@@ -46,24 +45,25 @@
 - Settings split by scope: global prompts in `~/.cline/kanban/memory-defaults.json` (Settings → Memory), project overrides in `.kanban/config.json` (toggles, size budget only — a project can never pin a prompt).
 - The consolidation scheduler is unref'd and best-effort; it never blocks task startup.
 - Injection reads the **main repo root**, not the task worktree, so worktrees always see current memory.
+- `kanban memory show --project-path <path>` reads another project's memory from a session; project-memory content is never copied into a worktree.
 
 ## Global memory (machine-wide)
 
 - `~/.cline/kanban/global-memory.md` is **never committed** — it describes this machine/Kanban install, so it has no repo to belong to. It carries project shorthands, cross-project relations, and machine/Kanban facts.
 - **Identity is derived, knowledge is curated.** Project id, folder name and path are read live from `~/.cline/kanban/workspaces/index.json` on every render (stored paths can't go stale); only the `## Project shorthands` table and the prose notes live in the file. Shorthands can't be derived from a folder name, so they are learned from the user, never guessed.
-- **Task worktrees are registered in the same index as real projects** (`~/.cline/worktrees/<id>/kanban`), so the global-memory project table must filter them out — otherwise other agents' worktrees render as sibling projects. Task-worktree entries are excluded; only real checkouts appear.
+- **Task worktrees are excluded from the project table.** `index.json` registers `~/.cline/worktrees/<id>/kanban` entries for every running task; the renderer drops them so the block lists only real projects (verified: 20 rows, ~1.7 KB of an 8 KB budget).
 - A shorthand is used only when the live index confirms it: a row naming an unregistered project is dropped, and a shorthand claimed by two projects is dropped from both. Ambiguity must fail closed or the agent is pointed at the wrong repository.
-- Rendered block shape: header ("Paths are relative to `~/dev/projects/` unless absolute."), the shorthand/project table, a `This session is in: <id> (`<path>`)` line, then an "Other projects live on this machine but not in this checkout" section pointing at `kanban memory show --project-path <path>` and warning that listed paths are machine paths which must never be copied into project memory or `.clinerules` (both are committed/shared). The render logs `bytes: N budget: M` for tuning.
 - The rendered block is bounded by `maxBytes` (default 8 KB, tuned in `global-memory.json`). The project table is measured first and may take at most `PROJECT_TABLE_BUDGET_RATIO` (60%); notes get the remainder and are truncated, so a machine with hundreds of projects can't squeeze them out.
 - A registered project whose directory is missing renders `[missing]`, not dropped — an unmounted volume must not read as "no such project"; the agent is told to verify the path.
+- Rendered shape: `## Project shorthands` table (Short / Project / Path, paths relative to `~/dev/projects/` unless absolute), a `This session is in: <project> (<path>)` line, then guidance pointing agents at `kanban memory show --project-path <path>` and warning them never to `cd` out of their worktree.
 - Order in the injected block: global (broader) first, then project (more specific). It lands in the system prompt at session start, so transcript strippers never see it and it never becomes a chat message, card title, or git artifact.
 - Written by several concurrent task agents, so every write is atomic + locked (`lockedFileSystem`); the block is read fresh at each session start.
-- **A task agent cannot seed global memory**: `~/.cline/kanban/global-memory.md` is outside the task worktree and the task rules forbid writing outside it. Adding shorthands is a user-side action (hand-edit today; an alias command is planned) — surface a ready-to-paste snippet in the summary instead of writing the file.
+- `kanban memory alias` (interactive shorthand seeding) is still a planned phase; today shorthands are hand-edited into the file. Task agents must **not** write `global-memory.md` from inside a worktree (Kanban's worktree rule only excepts the named project-memory path) — give the user a snippet to paste instead.
 
 ## Conventions & gotchas
 
 - Tests that touch HOME must set it to a temp dir; other suites (e.g. `cline-task-session-service`) may hit the real `~/.cline/kanban/workspaces/index.json` and render a real project table into prompts — harmless but does real fs stats, and assertions must not depend on the user's machine state.
 - `AGENTS.md` says **never commit unless the user asks**; that overrides the generic "commit when a task finishes" habit. In Kanban task worktrees, leave work uncommitted and report `GIT_STATUS: uncommitted` unless this turn actually published.
+- Work within the task worktree; the only writes outside it that Kanban sanctions are the two memory paths it names (project `.kanban/memory.md`, global memory via the UI/CLI). Global machine files are otherwise off-limits.
 - Repo rule: every new file must be recorded in `STRUCTURE.md`. Completion protocol: update `STRUCTURE.md`/`TODO.md` (tick shipped phases, record root cause + tests/docs), then clear `IMPLEMENT.md`.
 - Formatter/lint failures on new files are expected after a large edit batch — run `biome check --write .` then re-run typecheck + targeted tests, not the whole suite first.
-- When a change alters anything agents see at session start (memory injection, project table, prompts), verify end-to-end with a smoke script that renders the real block for this machine, not only unit assertions.
