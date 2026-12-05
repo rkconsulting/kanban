@@ -142,4 +142,49 @@ describe("ColumnContextPanel", () => {
 			inline: "nearest",
 		});
 	});
+
+	it("fills the column it is stacked in so the card list stays visible", async () => {
+		// The detail view stacks this panel under LinkedCheckoutsSection inside a flex column.
+		// The panel's scroller is `flex: 1 1 0`, which resolves to zero height in an auto-height
+		// column unless the panel itself grows — that is what hid every column behind the panel's
+		// `overflow: hidden` and left an empty sidebar.
+		const columns: BoardColumn[] = [
+			{ id: "backlog", title: "Backlog", cards: [createCard("task-1", "Backlog task")] },
+			{ id: "in_progress", title: "In Progress", cards: [] },
+			{ id: "review", title: "Review", cards: [] },
+			{ id: "trash", title: "Done", cards: [] },
+		];
+
+		await act(async () => {
+			root.render(
+				<div data-testid="detail-sidebar-column" style={{ display: "flex", flexDirection: "column" }}>
+					<div data-testid="linked-checkouts-band" />
+					<ColumnContextPanel
+						selection={createSelection(columns, "task-1")}
+						onCardSelect={() => {}}
+						taskSessions={{}}
+						onTaskDragEnd={() => {}}
+					/>
+				</div>,
+			);
+		});
+
+		const column = container.querySelector<HTMLElement>('[data-testid="detail-sidebar-column"]');
+		const panel = column?.children.item(1);
+		if (!(panel instanceof HTMLElement)) {
+			throw new Error("ColumnContextPanel did not render inside the sidebar column.");
+		}
+		const scroller = panel.children.item(0);
+		if (!(scroller instanceof HTMLElement)) {
+			throw new Error("ColumnContextPanel did not render its scroll container.");
+		}
+
+		// Shorthand coordinates are normalised by the CSSOM, so assert the longhands: the panel
+		// has to grow into the column, and the scroller has to fill the panel and scroll inside it.
+		expect(panel.style.flexGrow).toBe("1");
+		expect(panel.style.flexBasis).toBe("auto");
+		expect(scroller.style.flexGrow).toBe("1");
+		expect(scroller.style.flexBasis).toBe("0px");
+		expect(scroller.style.overflowY).toBe("auto");
+	});
 });

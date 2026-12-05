@@ -53,7 +53,8 @@ export function LinkedCheckoutsSection({
 	const canPublish = grantedCheckouts.some((checkout) => checkout.exists);
 
 	return (
-		<section className="border-b border-border bg-surface-1 px-3 py-2">
+		// `shrink-0`: this band is chrome above the card list; the panel below owns the scrolling.
+		<section className="shrink-0 border-b border-border bg-surface-1 px-3 py-2">
 			<div className="mb-1.5 flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
 					<FolderGit2 size={12} />

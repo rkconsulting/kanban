@@ -322,10 +322,15 @@ export function ColumnContextPanel({
 	}, [selection.card.id, selection.column.id]);
 
 	return (
+		// `flex: 1 1 auto` is load-bearing: the detail view stacks this panel under
+		// `LinkedCheckoutsSection` in a column, and the panel's own scroller is `flex: 1 1 0`.
+		// Without growth here the panel gets a content-based height from a basis-0 child, which
+		// resolves to zero and hides every column behind the panel's `overflow: hidden`.
 		<div
 			style={{
 				display: "flex",
 				flexDirection: "column",
+				flex: "1 1 auto",
 				width: panelWidth ?? "20%",
 				minHeight: 0,
 				overflow: "hidden",
