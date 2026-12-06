@@ -2,7 +2,7 @@
 
 ## Working with the user
 - **Plan first on feature work:** inspect the codebase, present a concrete plan naming exact files/line refs/invariants, then stop for explicit approval before any write tool or file edit. The user says when to implement.
-- **Send a plan once, then wait.** Repeating an identical plan/report adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan or report, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
+- **Send a plan once, then wait.** Repeating an identical plan/report adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan, report, or landing summary, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
 - Expect design input beyond the literal ask: sketch what else belongs, then converge; do not implement extras unasked.
 - End plans with the behaviour changes needing an explicit yes/no, plus numbered questions when there are real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Answers arrive as short directives — once the user has spoken, implement rather than re-plan.
@@ -53,7 +53,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **The landing summary replays in bulk and is the dominant noise now (~25+ identical copies in the latest batch, no user message, nothing new):** "Done. Landing summary: Commit `95e7f542…` / Pushed `6ab968aa…` via cherry-pick / local checkout skipped (42 ahead / 2 behind) / follow-up `git pull --rebase` + root `npm run build`". This describes **shipped** state — do not resend, do not act, do not re-verify.
+- **The landing summary is replayed in bulk and is the dominant noise (dozens of identical copies per batch, no user message, nothing new):** "Done. Landing summary: Commit `95e7f542…` / Pushed `6ab968aa…` via cherry-pick / local checkout skipped (42 ahead / 2 behind) / follow-up `git pull --rebase` + root `npm run build`". This describes **shipped** state — do not resend, do not act, do not re-verify.
 - Also still replayed: the "Done — the full fix is implemented and validated (uncommitted)…" A+B+C report — stale ("uncommitted" is false; it is pushed as `6ab968aa`; its test delta "was 662, +10" is stale — prior full run 668/94, now 672/95; "Deferred (per your call)" listed defaults the user never confirmed).
 - Older copies of the landing summary say the diverged checkout is 4 ahead / 1 behind — stale; it is **42 ahead / 2 behind**, HEAD `cc8f3d96`.
 - The transcript-loading "Done — implemented … want me to commit and push?" report replayed over ~200 copies; its plan replayed hundreds of times before approval. Now shipped as `3d531b3f` — stale ask.
