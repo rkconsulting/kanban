@@ -2,7 +2,7 @@
 
 ## Working with the user
 - **Plan first on feature work:** inspect the codebase, present a concrete plan naming exact files/line refs/invariants, then stop for explicit approval before any write tool or file edit. The user says when to implement.
-- **Send a plan once, then wait.** Repeating an identical plan adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan or report, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
+- **Send a plan once, then wait.** Repeating an identical plan/report adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan or report, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
 - Expect design input beyond the literal ask: sketch what else belongs, then converge; do not implement extras unasked.
 - End plans with the behaviour changes needing an explicit yes/no, plus numbered questions when there are real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Answers arrive as short directives — once the user has spoken, implement rather than re-plan.
@@ -54,7 +54,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **Latest batch: ~13 more verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report, no user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask. Replay counts run in the dozens per batch; ignore all of them.
+- **Latest batch: ~10 more verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report, no user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask. Replay counts run in the dozens per batch; ignore all of them.
 - That report's known inaccuracies (repeat only if ever re-quoted, don't act): "Deferred (per your call)" for defaults the user never confirmed; test delta ("was 662, +10") stale — prior full run before it was 668/94, now 672/95.
 - Its "see it in the app" command is partly wrong: this worktree has no `web-ui/dist`, so use `npm run web:dev` here; the linked CLI in `/Users/rob/dev/projects/kanban` needs root `npm run build` + reload (not `web:build`).
 - The transcript-loading "Done — implemented … want me to commit and push?" report has replayed over ~200 copies; its plan replayed hundreds of times before approval. Both are **implemented** — stale, not new work.
