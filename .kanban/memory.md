@@ -52,9 +52,10 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch is again 100% replay (~22 consecutive batches now), and it now contains two stale reports:**
-  1. The transcript-loading "Done — implemented … Want me to commit and push this to `rkc-custom`?" summary, verbatim, many times. **Stale on every count:** the work is **committed and pushed as `3d531b3f`**; "I have not committed" is false; its numbers ("668 / 94, was 662/93, +6") are pre-cherry-pick and superseded by **672 / 95**; its "use `npm run web:build`" advice is wrong for the linked-CLI dogfood app — root `npm run build`. (Worktree dev server: `npm run web:dev` is still fine for local preview.)
-  2. The "Committed and pushed. ✅ `3d531b3f` …" confirmation, many times — correct and already reflected above; nothing to do.
+- **This batch is again 100% replay (~23 consecutive batches now)**, containing the same stale report many times over:
+  1. The transcript-loading "Done — implemented … Want me to commit and push this to `rkc-custom`?" summary, verbatim. **Stale on every count:** the work is **committed and pushed as `3d531b3f`**; "I have not committed" is false; its numbers ("668 / 94, was 662/93, +6") are pre-cherry-pick and superseded by **672 / 95**; its "use `npm run web:build`" advice is wrong for the linked-CLI dogfood app — root `npm run build`. (Worktree dev server: `npm run web:dev` is still fine for local preview — vite on 4173 proxied to the runtime.)
+  2. The "Committed and pushed. ✅ `3d531b3f` …" confirmation, repeated — correct and already reflected above; nothing to do.
+- **Its closing note "Kanban will fast-forward your local `rkc-custom` checkout to this commit" is also false** — the local checkout did **not** fast-forward; it sat 42 ahead / 2 behind (see Session state). Do not repeat that claim.
 - No user message accompanied any of it: noise, no action, no re-verification, no re-report. Memory unchanged apart from this counter.
 - Other already-shipped work that keeps replaying: the **landing summary** (draft durability / reconnect-grace / FIX A–C) — shipped as `6ab968aa`; the **worktree-preparing indicator** — shipped as `a182b079`. Do not re-plan or re-implement any of them.
 - The commit-and-push question in report (1) was **already answered by the shipped commits** — do not treat its "Want me to commit and push?" as a live ask.
