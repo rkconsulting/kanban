@@ -2,9 +2,9 @@
 
 ## Working with the user
 - **Plan first on feature work:** inspect the codebase, present a concrete plan naming exact files/line refs/invariants, then stop for explicit approval before any write tool or file edit. The user says when to implement.
+- **Send a plan once, then wait.** A repeated identical plan adds nothing; silence is not approval. If a batch of activity contains only replays of an already-delivered plan, do not re-derive, re-plan, re-report, or touch files — just stay quiet and keep memory current.
 - Expect design input beyond the literal ask: sketch what else belongs, then converge; do not implement extras unasked.
 - End plans with the behaviour changes needing an explicit yes/no, plus numbered questions when there are real design forks.
-- **Never re-send an already-delivered plan.** If the user has been silent, wait — repeating the same plan adds nothing.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Answers arrive as short directives — once the user has spoken, implement rather than re-plan.
 - **Never commit or push without an explicit go-ahead.** Ask; leave the branch untouched if the user wants to verify visually first.
 - Never rewrite/rebase the user's own commits in their main checkout; if diverged, report the exact state and the fix command. In this task worktree: forward-only (`git merge --ff-only`), never checkout/switch/reset/stash/clean.
@@ -58,7 +58,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 
 ## Replayed noise — do not re-derive or re-litigate
 - Replayed verbatim many times: (a) the "Implemented and verified, nothing committed" report (7×) — **stale, it is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality, no need to repeat; (c) the restore-feedback **plan** (5×) — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
-- **The transcript-loading plan has replayed many dozens of times verbatim (~67× as of this batch: another 8 identical copies, still no user message).** It is a pending proposal only — not implemented. Do not re-send, do not re-derive, do not touch files; the spec above is complete. Wait for the user's answers to the wording/timing questions.
+- **The transcript-loading plan has replayed many dozens of times verbatim (~75× as of this batch: another 8 identical copies, still no user message).** It is a pending proposal only — not implemented. Do not re-send, do not re-derive, do not touch files; the spec above is complete. Wait for the user's answers to the wording/timing questions.
 
 ## Architecture notes / gotchas
 - **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added.
