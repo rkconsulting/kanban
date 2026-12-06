@@ -57,7 +57,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 - Deliberately left alone: drag still works on a card mid-restore (harmless); the label is a single generic string — per-phase progress would need streaming progress out of `ensureTaskWorktreeIfDoesntExist` (logged as a future improvement in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch:** the draft/transcript durability plan arrived ~5 more verbatim times and the transcript-loading "Done — implemented … want me to commit and push?" report ~1 more time. **No user message in the batch.** Both match reality: plan unapproved/untouched, transcript change uncommitted. Do not resend either.
+- **This batch:** the draft/transcript durability plan arrived ~6 more verbatim times and the transcript-loading "Done — implemented … want me to commit and push?" report ~1 more time. **No user message in the batch.** Both match reality: plan unapproved/untouched, transcript change uncommitted. Do not resend either.
 - The transcript-loading report has replayed across many batches (well over 190 copies). Any appearance is stale repetition, not new work.
 - **Minor inaccuracy inside that replayed report:** it suggests `npm run web:build` + reload. The linked CLI in `/Users/rob/dev/projects/kanban` serves `dist/web-ui`, so the correct command there is root `npm run build`; `web:dev` is the option for this worktree. Use the memory version, not the replay's.
 - The transcript-loading plan replayed hundreds of times before approval (same 3 behaviour questions each time). It is **implemented**, so any further copy is stale.
