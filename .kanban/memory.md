@@ -34,7 +34,6 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Docs updated: `STRUCTURE.md` (chat-streaming invariants), `AGENTS.md` (why not to map `isRuntimeDisconnected` straight to an early return), `TODO.md` (shipped), `IMPLEMENT.md` reset to idle.
 - Validation: `npm --prefix web-ui run typecheck` clean; `npm --prefix web-ui run test` **672 passed / 95 files**; biome clean on touched files. New tests: `composer-draft-store.test.ts`, `use-connection-grace.test.tsx`, controller restore/isolation/clear-on-send, chat-session union.
 - **Deferred deliberately:** attached-image draft persistence (base64 blobs, much bigger job), and a durable client-side "pending outgoing" message for a turn aborted before it reached the persisted SDK session after a runtime *process* restart.
-- **Report inaccuracies in the replay:** "Deferred (per your call)" — the user never answered; treat as defaults taken. Its test delta ("was 662, +10") is stale; the prior full run was 668/94.
 
 ## Implemented (uncommitted): transcript loading state
 - **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body rendered nothing, so the pane looked frozen. The "spinner seen before" is `ClineThinkingIndicator` ("Thinking..."), only rendered when `summary.state === "running"`. `useClineChatSession` already tracked an internal `isLoading` but folded it into `isSending`, so it only disabled the send button.
@@ -46,7 +45,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - **`cline-agent-chat-panel.tsx`** — passes `loading={isLoadingTranscript}` and suppresses the "Thinking..." footer while loading (no double spinner); credit-limit notice kept.
 - Both hosting surfaces (task detail view, home sidebar chat) get it automatically — they share panel/controller. First-open and restore-from-Done both covered.
 - Docs: `AGENTS.md` and chat data-flow invariants in `STRUCTURE.md` (~lines 843–861). `IMPLEMENT.md` reset; `TODO.md` marks it shipped.
-- Validation: typecheck clean; full web suite **668 tests / 94 files** (was 662/93); biome clean on touched files. New tests: `use-stable-loading` timing, panel two-line loader, message-list placeholder, `isLoadingHistory` on the hook.
+- Validation: typecheck clean; full web suite **668 tests / 94 files** at the time of that change (baseline then 662/93); biome clean on touched files. New tests: `use-stable-loading` timing, panel two-line loader, message-list placeholder, `isLoadingHistory` on the hook.
 
 ## Shipped feature: "Preparing worktree…" card indicator
 - **One client-side pending map covers every "a session is being opened" wait.** In `web-ui/src/hooks/use-board-interactions.ts`: `pendingTaskSessionById` (ref + state; renamed from `resumeSessionLoadingById`) plus a shared `setTaskSessionPending(taskId, isPending)` next to `setTaskMoveToTrashLoading`.
@@ -57,11 +56,10 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch again: many more verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report. No user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask.
-- That A+B+C report has now replayed across many batches; a draft/transcript durability **plan** also replayed ~3 times. The plan is stale — the fix shipped to the worktree.
-- The transcript-loading "Done — implemented … want me to commit and push?" report has replayed over ~200 copies. Stale repetition, not new work.
-- **Minor inaccuracies inside the A+B+C report:** it suggests `npm run web:build` + reload — the linked CLI in `/Users/rob/dev/projects/kanban` serves `dist/web-ui`, so the correct command there is root `npm run build`; `web:dev` is the option for this worktree. It also says "Deferred (per your call)" for defaults the user never confirmed.
-- The transcript-loading plan replayed hundreds of times before approval; it is **implemented**, so any further copy is stale.
+- **This batch: yet more verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report. No user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask. The replay count is now in the dozens per batch; ignore all of them.
+- The A+B+C report's known inaccuracies (repeat if ever re-quoted, but don't act on them): it says "Deferred (per your call)" for defaults the user never confirmed, and its test delta ("was 662, +10") is stale — the prior full run before it was 668/94, now 672/95.
+- Its suggested "see it in the app" command is partly wrong: this worktree has no `web-ui/dist`, so use `npm run web:dev` here; the linked CLI in `/Users/rob/dev/projects/kanban` needs root `npm run build` + reload (not `web:build`).
+- The transcript-loading "Done — implemented … want me to commit and push?" report has replayed over ~200 copies; its plan replayed hundreds of times before approval. Both are **implemented** — stale, not new work.
 - Other replayed verbatim noise: (a) the "Implemented and verified, nothing committed" report for the worktree indicator — **stale, that one is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality; (c) the restore-feedback plan — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
 
 ## Architecture notes / gotchas
