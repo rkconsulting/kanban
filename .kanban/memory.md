@@ -2,7 +2,7 @@
 
 ## Working with the user
 - **Plan first on feature work:** inspect the codebase, present a concrete plan naming exact files/line refs/invariants, then stop for explicit approval before any write tool or file edit. The user says when to implement.
-- **Send a plan once, then wait.** A repeated identical plan adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
+- **Send a plan once, then wait.** A repeated identical plan adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan or an already-delivered report, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
 - Expect design input beyond the literal ask: sketch what else belongs, then converge; do not implement extras unasked.
 - End plans with the behaviour changes needing an explicit yes/no, plus numbered questions when there are real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Answers arrive as short directives — once the user has spoken, implement rather than re-plan.
@@ -14,34 +14,29 @@
 - **Author filter:** only our-author commits count in a "what's missing from the branch" sweep; upstream contributors' commits (e.g. James Arlen) are not ours.
 - Ask before running validation suites (biome/typecheck/tests).
 - Commit titles in this fork use a bracketed prefix, e.g. `[FEAT] …`; memory chores land as `chore(memory): update project memory`.
-- Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate reporting, not new work. Never report `committed`/`pushed` for a turn that only planned or investigated.
+- Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate reporting, not new work. Never report `committed`/`pushed` for a turn that only planned, investigated, or implemented locally.
 
 ## Session state — READ THIS FIRST
-- **No implementation in flight; one plan awaiting approval, and the user has been silent through many turns (latest batch again had no user message — only replays).** Do not start coding the transcript loader until the user answers.
-- Shipped: the worktree-preparing indicator feature — **implemented, verified, committed and pushed.**
-  - Commit `a182b079a3b453f13a796f6550456709f7a6b69e` — `[FEAT] show a card preparing its worktree while restore, start or resume runs` (12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`. Pre-commit hook passed (biome, `tsc`, `test:fast` 995 tests).
-- **New, unapproved plan:** transcript loading state while persisted Cline history loads. No files changed.
-- **Local `rkc-custom` checkout needs the user's reconcile.** `/Users/rob/dev/projects/kanban` is clean but diverged: 4 local `chore(memory)` commits ahead (`a42d162e`, `5bd4dc67`, `03fd8ede`, `e2b0a14c`), 1 behind (`a182b079`). HEAD still `a42d162e`; `merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅`), then `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload.
+- **No work in flight, no plan awaiting approval.** The transcript-loading feature below was approved, implemented, validated, and is sitting **uncommitted** in the worktree. Commit/push go-ahead has been requested and not yet given.
+- Shipped earlier: the worktree-preparing indicator — commit `a182b079a3b453f13a796f6550456709f7a6b69e` (`[FEAT] show a card preparing its worktree while restore, start or resume runs`, 12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`. Pre-commit hook passed (biome, `tsc`, `test:fast` 995 tests).
+- **Local `rkc-custom` checkout needs the user's reconcile.** `/Users/rob/dev/projects/kanban` is clean but diverged: 4 local `chore(memory)` commits ahead (`a42d162e`, `5bd4dc67`, `03fd8ede`, `e2b0a14c`), 1 behind (`a182b079`). HEAD still `a42d162e`; `merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅`), then `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload. It will also need to pick up the transcript commit once that is pushed.
 - **Outstanding, awaiting a user message:**
-  1. `npm install` in `/Users/rob/dev/projects/kanban` — lockfiles changed twice and `node_modules` is symlinked from that checkout (outside this task). Use `npm install`, **not `npm ci`**: the merged lockfile came from the upstream branch's tree. Typecheck/fast tests currently pass.
-  2. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
+  1. Whether to commit + push the transcript-loading change (ask again only when the user speaks; do not repeat the report).
+  2. `npm install` in `/Users/rob/dev/projects/kanban` — lockfiles changed twice and `node_modules` is symlinked from that checkout (outside this task). Use `npm install`, **not `npm ci`**: the merged lockfile came from the upstream branch's tree. Typecheck/fast tests currently pass.
+  3. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
 
-## Proposed feature (unapproved): transcript loading state
-Fully specified below — **do not re-derive or re-send it**; wait for answers.
-- **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks and the transcript body renders nothing, so the pane looks frozen.
-- `web-ui/src/hooks/use-cline-chat-session.ts` keeps an internal `isLoading` for that load (~line 47) but **does not return it**; it is folded into `isSending` (`isSending || isLoading`, ~line 171), which only disables the composer send button. No loader is rendered anywhere.
-- `cline-agent-chat-panel.tsx` (~line 408) renders `ClineThinkingIndicator` ("Thinking...") only when `summary.state === "running"` — idle/old tasks and restores never show it. The user's "spinner I saw before" is that indicator, not a history loader.
-- **Plan if approved:**
-  1. `use-cline-chat-session.ts`: add `isLoadingHistory: boolean` to the result; lazy-init `useState(() => Boolean(onLoadMessages))` so it shows on first paint; leave `isSending: isSending || isLoading` unchanged.
-  2. `use-cline-chat-panel-controller.ts`: expose `isLoadingTranscript = isLoadingHistory && messages.length === 0` (does not cover streaming content arriving before history).
-  3. New `web-ui/src/components/detail-panels/cline-transcript-loading.tsx`: centered `Spinner` from `@/components/ui/spinner` + muted label, `role="status"`, `aria-live="polite"`, ~15 lines.
-  4. `cline-chat-message-list.tsx`: add `loading?: boolean`; both `ScrollableMessageList` and `VirtualizedMessageList` render the loader in the flex body when `loading && messages.length === 0`; virtualized wrapper becomes a flex column. No change when false/undefined.
-  5. `cline-agent-chat-panel.tsx`: pass `loading={isLoadingTranscript}`; suppress "Thinking..." footer while loading (avoid double spinner); keep the credit-limit notice.
-  - Both hosting surfaces (task detail view, home sidebar chat) get it automatically — they share the panel/controller.
-  6. Tests: `use-cline-chat-session`, `cline-agent-chat-panel`, `cline-chat-message-list`, `use-cline-chat-panel-controller` — deferred `onLoadMessages`, assert loader before resolve and message after.
-  7. Docs: `STRUCTURE.md` chat data-flow invariants (~lines 843–861); optionally one line in `AGENTS.md`.
-- **Open decisions:** label wording (default "Loading transcript…" vs "Loading conversation…" / "Restoring transcript…"); immediate show vs ~150 ms delayed show (recommend immediate); suppress Thinking footer (default yes); match any remembered spinner style.
-- Verification on go-ahead: targeted tests first, then `npm --prefix web-ui run typecheck` and `npm --prefix web-ui run test`.
+## Implemented (uncommitted): transcript loading state
+Durable behaviour and invariants — this is the shipped-in-worktree shape:
+- **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body rendered nothing, so the pane looked frozen. The "spinner seen before" is `ClineThinkingIndicator` ("Thinking..."), which only renders when `summary.state === "running"`.
+- **`web-ui/src/hooks/use-cline-chat-session.ts`** — internal `isLoading` lazy-initialised from `Boolean(onLoadMessages)` and exposed as `isLoadingHistory` (added to `UseClineChatSessionResult`). `isSending: isSending || isLoading` left unchanged, so `canSend` still blocks sending mid-load.
+- **`web-ui/src/hooks/use-stable-loading.ts`** *(new)* — anti-flicker hook: indicator appears only if loading outlasts **150 ms** and, once shown, stays at least **300 ms**. Fast loads show nothing. Defaults live here and are easy to tune; the user chose delayed-show over immediate.
+- **`web-ui/src/hooks/use-cline-chat-panel-controller.ts`** — exposes `isLoadingTranscript = useStableLoading(isLoadingHistory && messages.length === 0)`. It intentionally covers only an *empty* transcript and never hides an early streamed message (the late-merge path).
+- **`web-ui/src/components/detail-panels/cline-transcript-loading.tsx`** *(new)* — two-line placeholder: spinner + primary header `Loading transcript…` and muted subline `Fetching this task's conversation history`. `role="status"`, `aria-live="polite"`.
+- **`web-ui/src/components/detail-panels/cline-chat-message-list.tsx`** — new `loading?: boolean`; renders the placeholder in place of the scroller in **both** `VirtualizedMessageList` and `ScrollableMessageList` branches when `loading && messages.length === 0`. No change when false/undefined.
+- **`web-ui/src/components/detail-panels/cline-agent-chat-panel.tsx`** — passes `loading={isLoadingTranscript}` and suppresses the "Thinking..." footer while loading (no double spinner); credit-limit notice kept.
+- Both hosting surfaces (task detail view, home sidebar chat) get it automatically — they share the panel/controller. First-open and restore-from-Done both covered.
+- Docs updated: `AGENTS.md` and the chat data-flow invariants in `STRUCTURE.md` (~lines 843–861). `IMPLEMENT.md` reset to idle; `TODO.md` marks it shipped.
+- Validation: `npm --prefix web-ui run typecheck` clean; full web suite **668 tests / 94 files** (was 662/93, +6); biome clean on touched files. New tests: `use-stable-loading` timing (no flash on fast load, shows after delay, min-visible), panel two-line loader, message-list placeholder, `isLoadingHistory` on the session hook.
 
 ## Shipped feature: "Preparing worktree…" card indicator
 Durable behaviour and invariants (also recorded in `AGENTS.md`):
@@ -57,17 +52,18 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 - Deliberately left alone: drag still works on a card mid-restore (harmless); the label is a single generic string — per-phase progress would need streaming progress out of `ensureTaskWorktreeIfDoesntExist` (logged as a future improvement in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- Replayed verbatim many times: (a) the "Implemented and verified, nothing committed" report (7×) — **stale, it is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality, no need to repeat; (c) the restore-feedback **plan** (5×) — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
-- **The transcript-loading plan has replayed verbatim many dozens of times (~105× as of this batch: another ~8 identical copies including the same 3 behaviour questions, still no user message).** It is a pending proposal only — not implemented. Do not re-send, do not re-derive, do not touch files; the spec above is complete. Wait for the user's answers to the wording/timing questions.
+- **The transcript-loading plan replayed hundreds of times before approval** (same 3 behaviour questions each time, no user message). It is now **implemented**, so any further copy of that plan is stale — do not re-send or re-plan it.
+- **The "Done — implemented, typechecked, tested, and linted / not committed / want me to commit and push?" transcript report is now replaying verbatim (several identical copies this batch).** Matches reality exactly as of now: implemented, uncommitted, awaiting go-ahead. Do not repeat the summary; wait for the user.
+- Other replayed verbatim noise: (a) the "Implemented and verified, nothing committed" report for the worktree indicator (7×) — **stale, that one is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality; (c) the restore-feedback plan (5×) — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
 
 ## Architecture notes / gotchas
 - **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added.
 - Runtime work is async `runGit`; only `detectGitRepositoryInfo`/`resolveWorkspacePath` use cached `spawnSync` — slowness is not an event-loop stall.
-- `IMPLEMENT.md` holds GOAL/ANALYSIS/IMPLEMENTATION during a task and is cleared to idle at completion; shipped items go in `TODO.md`; `STRUCTURE.md` only changes when files are added.
-- Dogfood/visual checks: this worktree has no `web-ui/dist`, so use `npm run web:dev` (vite on 4173, proxied to `KANBAN_RUNTIME_PORT`, default 3484). The linked CLI needs `npm run build`.
+- `IMPLEMENT.md` holds GOAL/ANALYSIS/IMPLEMENTATION during a task and is cleared to idle at completion; shipped items go in `TODO.md`; `STRUCTURE.md` only changes when files are added (or invariants genuinely change).
+- Dogfood/visual checks: this worktree has no `web-ui/dist`, so use `npm run web:dev` (vite on 4173, proxied to `KANBAN_RUNTIME_PORT`, default 3484). The linked CLI needs `npm run build`. A `web-ui/src` change is invisible until the built bundle is rebuilt or web:dev is used.
 
 ## Commands & verification
 - `npm --prefix web-ui run typecheck`; root `npm run typecheck`.
-- `npm --prefix web-ui run test` (last full run: 662 passed / 93 files); `npm run test:fast` (995 passed / 100 files).
+- `npm --prefix web-ui run test` (last full run: 668 passed / 94 files); `npm run test:fast` (995 passed / 100 files).
 - `npm run lint` and `npx @biomejs/biome check .` (615 files clean).
-- Targeted test files first when iterating: `board-card.test.tsx`, `use-board-interactions.test.tsx`; for the proposed transcript work: `cline-agent-chat-panel.test.tsx`, `use-cline-chat-session.test.tsx`, `cline-chat-message-list.test.tsx`, `use-cline-chat-panel-controller.test.tsx`.
+- Targeted test files first when iterating: `board-card.test.tsx`, `use-board-interactions.test.tsx`; for chat/transcript work: `cline-agent-chat-panel.test.tsx`, `use-cline-chat-session.test.tsx`, `cline-chat-message-list.test.tsx`, `use-cline-chat-panel-controller.test.tsx`, `use-stable-loading.test.tsx`.
