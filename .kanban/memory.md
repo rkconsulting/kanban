@@ -2,7 +2,7 @@
 
 ## Working with the user
 - **Plan first on feature work:** inspect the codebase, present a concrete plan naming exact files/line refs/invariants, then stop for explicit approval before any write tool or file edit. The user says when to implement.
-- **Send a plan once, then wait.** Repeating an identical plan/report adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan, report, or landing summary, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
+- **Send a plan once, then wait.** Repeating an identical plan/report adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan or report, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
 - Expect design input beyond the literal ask: sketch what else belongs, then converge; do not implement extras unasked.
 - End plans with the behaviour changes needing an explicit yes/no, plus numbered questions when there are real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Answers arrive as short directives — once the user has spoken, implement rather than re-plan.
@@ -36,13 +36,13 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body rendered nothing, so the pane looked frozen. The spinner seen before is `ClineThinkingIndicator` ("Thinking..."), only rendered when `summary.state === "running"`. `useClineChatSession` already tracked an internal `isLoading` but folded it into `isSending`, so it only disabled the send button.
 - **`web-ui/src/hooks/use-cline-chat-session.ts`** — internal `isLoading` lazy-initialised from `Boolean(onLoadMessages)`, exposed as `isLoadingHistory` on `UseClineChatSessionResult`. `isSending: isSending || isLoading` unchanged, so `canSend` still blocks sending mid-load.
 - **`web-ui/src/hooks/use-stable-loading.ts`** *(new)* — anti-flicker hook: indicator appears only if loading outlasts **150 ms** and, once shown, stays at least **300 ms**. Fast loads show nothing. User chose delayed-show over immediate.
-- **`web-ui/src/hooks/use-cline-chat-panel-controller.ts`** — exposes `isLoadingTranscript = useStableLoading(isLoadingHistory && messages.length === 0)`; covers only an *empty* transcript and never hides an early streamed message (late-merge path).
+- **`use-cline-chat-panel-controller.ts`** — exposes `isLoadingTranscript = useStableLoading(isLoadingHistory && messages.length === 0)`; covers only an *empty* transcript and never hides an early streamed message (late-merge path).
 - **`web-ui/src/components/detail-panels/cline-transcript-loading.tsx`** *(new)* — spinner + `Loading transcript…` with muted subline; `role="status"`, `aria-live="polite"`.
 - **`cline-chat-message-list.tsx`** — new `loading?: boolean`; renders the placeholder in place of the scroller in **both** `VirtualizedMessageList` and `ScrollableMessageList` branches when `loading && messages.length === 0`.
 - **`cline-agent-chat-panel.tsx`** — passes `loading={isLoadingTranscript}` and suppresses the "Thinking..." footer while loading (no double spinner); credit-limit notice kept.
 - Both hosting surfaces (task detail view, home sidebar chat) get it automatically — they share panel/controller. First-open and restore-from-Done both covered.
 - Docs: `AGENTS.md` and chat data-flow invariants in `STRUCTURE.md` (~lines 843–861). `IMPLEMENT.md` reset; `TODO.md` marks it shipped.
-- Validation: typecheck clean; full web suite **668 tests / 94 files** at the time of that change (baseline then 662/93); biome clean on touched files. New tests: `use-stable-loading` timing, panel two-line loader, message-list placeholder, `isLoadingHistory` on the hook.
+- Validation: typecheck clean; full web suite **668 tests / 94 files** at the time of that change (baseline then 662/93); biome clean on touched files.
 
 ## Shipped: "Preparing worktree…" card indicator
 - **One client-side pending map covers every "a session is being opened" wait.** In `web-ui/src/hooks/use-board-interactions.ts`: `pendingTaskSessionById` (ref + state; renamed from `resumeSessionLoadingById`) plus a shared `setTaskSessionPending(taskId, isPending)` next to `setTaskMoveToTrashLoading`.
@@ -53,7 +53,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **The landing summary is replayed in bulk and is the dominant noise (dozens of identical copies per batch, no user message, nothing new):** "Done. Landing summary: Commit `95e7f542…` / Pushed `6ab968aa…` via cherry-pick / local checkout skipped (42 ahead / 2 behind) / follow-up `git pull --rebase` + root `npm run build`". This describes **shipped** state — do not resend, do not act, do not re-verify.
+- **The landing summary replays in bulk and is the dominant noise (~hundreds of identical copies across batches, no user message, nothing new):** "Done. Landing summary: Commit `95e7f542…` / Pushed `6ab968aa…` via cherry-pick / local checkout skipped (42 ahead / 2 behind) / follow-up `git pull --rebase` + root `npm run build`". This describes **shipped** state — do not resend, do not act, do not re-verify.
 - Also still replayed: the "Done — the full fix is implemented and validated (uncommitted)…" A+B+C report — stale ("uncommitted" is false; it is pushed as `6ab968aa`; its test delta "was 662, +10" is stale — prior full run 668/94, now 672/95; "Deferred (per your call)" listed defaults the user never confirmed).
 - Older copies of the landing summary say the diverged checkout is 4 ahead / 1 behind — stale; it is **42 ahead / 2 behind**, HEAD `cc8f3d96`.
 - The transcript-loading "Done — implemented … want me to commit and push?" report replayed over ~200 copies; its plan replayed hundreds of times before approval. Now shipped as `3d531b3f` — stale ask.
