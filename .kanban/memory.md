@@ -17,7 +17,7 @@
 - Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate reporting, not new work. Never report `committed`/`pushed` for a turn that only planned or investigated.
 
 ## Session state — READ THIS FIRST
-- **No implementation in flight; one plan awaiting approval, and the user has been silent through many turns.** Do not start coding the transcript loader until the user answers.
+- **No implementation in flight; one plan awaiting approval, and the user has been silent through many turns (no message at all in the latest batch — only replays).** Do not start coding the transcript loader until the user answers.
 - Shipped: the worktree-preparing indicator feature — **implemented, verified, committed and pushed.**
   - Commit `a182b079a3b453f13a796f6550456709f7a6b69e` — `[FEAT] show a card preparing its worktree while restore, start or resume runs` (12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`. Pre-commit hook passed (biome, `tsc`, `test:fast` 995 tests).
 - **New, unapproved plan:** transcript loading state while persisted Cline history loads. No files changed.
@@ -58,7 +58,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 
 ## Replayed noise — do not re-derive or re-litigate
 - Replayed verbatim many times: (a) the "Implemented and verified, nothing committed" report (7×) — **stale, it is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality, no need to repeat; (c) the restore-feedback **plan** (5×) — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
-- **The transcript-loading plan has replayed many dozens of times verbatim (~75× as of this batch: another 8 identical copies, still no user message).** It is a pending proposal only — not implemented. Do not re-send, do not re-derive, do not touch files; the spec above is complete. Wait for the user's answers to the wording/timing questions.
+- **The transcript-loading plan has replayed many dozens of times verbatim (~82× as of this batch: another ~7 identical copies, still no user message).** It is a pending proposal only — not implemented. Do not re-send, do not re-derive, do not touch files; the spec above is complete. Wait for the user's answers to the wording/timing questions.
 
 ## Architecture notes / gotchas
 - **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added.
