@@ -720,61 +720,51 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					body.images,
 				);
 				if (!summary) {
+					// No live session could take the input (a runtime restart, a card restored from
+					// Done, a worktree cleaned up). Reopen the task's persisted session and run this
+					// text as its next turn, exactly as an in-place resume does. Prepare the worktree
+					// first for a task: a restart into a deleted or half-built directory makes every
+					// tool call fail until something else re-creates it, which reads to the agent like
+					// a transient sandbox error.
+					let cwd = workspaceScope.workspacePath;
+					let baseRef = "";
+					let worktreeWarning: string | null = null;
 					if (!isHomeAgentSessionId(body.taskId)) {
-						// A task whose session is gone (runtime restart, a card restored from Done, a
-						// worktree cleaned up) restarts from its persisted config — i.e. at the worktree
-						// path it used before. Prepare that worktree first: a restart into a deleted or
-						// half-built directory makes every tool call fail until something else
-						// re-creates it, which reads to the agent like a transient sandbox error.
+						baseRef = await resolveTaskBaseRef(workspaceScope.workspacePath, body.taskId);
 						const worktree = await resolveTaskSessionWorktree({
 							cwd: workspaceScope.workspacePath,
 							taskId: body.taskId,
-							baseRef: await resolveTaskBaseRef(workspaceScope.workspacePath, body.taskId),
+							baseRef,
 						});
-						const reboundSummary = await clineTaskSessionService.rebindPersistedTaskSession(body.taskId);
-						if (reboundSummary) {
-							summary = await clineTaskSessionService.sendTaskSessionInput(
-								body.taskId,
-								body.text,
-								requestedMode,
-								body.images,
-							);
-							// Noted after the send: dispatching a turn clears the previous warning.
-							if (summary && worktree.warning) {
-								summary =
-									clineTaskSessionService.noteTaskSessionWarning(body.taskId, worktree.warning) ?? summary;
-							}
-						}
-						if (!summary) {
-							return {
-								ok: false,
-								summary: null,
-								error: "Task chat session is not running.",
-							};
-						}
-					} else {
-						const clineLaunchConfig = await clineProviderService.resolveLaunchConfig();
-						const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
-						const compaction = await resolveKanbanCompactionConfig({
-							runtimeConfig: scopedRuntimeConfig,
-							providerId: clineLaunchConfig.providerId,
-							modelId: clineLaunchConfig.modelId,
-						});
-						summary = await clineTaskSessionService.startTaskSession({
-							taskId: body.taskId,
-							cwd: workspaceScope.workspacePath,
-							workspacePath: workspaceScope.workspacePath,
-							prompt: body.text,
-							images: body.images,
-							resumeFromPersistence: true,
-							providerId: clineLaunchConfig.providerId,
-							modelId: clineLaunchConfig.modelId,
-							mode: requestedMode,
-							apiKey: clineLaunchConfig.apiKey,
-							baseUrl: clineLaunchConfig.baseUrl,
-							reasoningEffort: clineLaunchConfig.reasoningEffort,
-							compaction,
-						});
+						cwd = worktree.path;
+						worktreeWarning = worktree.warning ?? null;
+					}
+					const clineLaunchConfig = await clineProviderService.resolveLaunchConfig();
+					const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
+					const compaction = await resolveKanbanCompactionConfig({
+						runtimeConfig: scopedRuntimeConfig,
+						providerId: clineLaunchConfig.providerId,
+						modelId: clineLaunchConfig.modelId,
+					});
+					summary = await clineTaskSessionService.startTaskSession({
+						taskId: body.taskId,
+						cwd,
+						workspacePath: workspaceScope.workspacePath,
+						...(baseRef ? { baseRef } : {}),
+						prompt: body.text,
+						images: body.images,
+						resumeFromPersistence: true,
+						providerId: clineLaunchConfig.providerId,
+						modelId: clineLaunchConfig.modelId,
+						mode: requestedMode,
+						apiKey: clineLaunchConfig.apiKey,
+						baseUrl: clineLaunchConfig.baseUrl,
+						reasoningEffort: clineLaunchConfig.reasoningEffort,
+						compaction,
+					});
+					// Noted after the start: dispatching a turn clears the previous warning.
+					if (summary && worktreeWarning) {
+						summary = clineTaskSessionService.noteTaskSessionWarning(body.taskId, worktreeWarning) ?? summary;
 					}
 				}
 				const latestMessage = clineTaskSessionService.listMessages(body.taskId).at(-1) ?? null;

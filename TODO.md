@@ -1,4 +1,35 @@
 # TODO
+## Shipped — a restored task can be continued after a runtime restart
+
+Restoring a card from Done and sending a message failed with
+`Cline SDK send failed: No previous Cline session config is available for task …` and kept failing
+on retry, even though the transcript was visible.
+
+- [x] Root cause: `sendTaskSessionInput` returned a truthy `running` summary for a **normal** task
+      with no live session and no cached start config, then the background dispatch hit
+      `restartTaskSession` (which needs an in-memory config only a `startTaskSession` in this process
+      sets) and threw. Only home sessions returned `null` up front, so the caller's recovery branch
+      never ran. The transcript showed because persisted history is readable on its own
+- [x] `cline-task-session-service.ts`: `sendTaskSessionInput` returns `null` for **any** task with no
+      live session and no restart config (after waiting out a start already in flight,
+      `awaitInFlightStart`), so the caller can reopen the task instead of dead-ending
+- [x] `cline-task-session-service.ts`: a scheduled start is tracked per task (`taskStartInFlight`,
+      cleared in `finally` and on `dispose`), so a reply typed before it binds waits for it rather
+      than starting a second session
+- [x] `runtime-api.ts` `sendTaskChatMessage`: the no-session path cold-starts the persisted session
+      with the current launch config in the prepared worktree (`startTaskSession` with
+      `resumeFromPersistence`) for tasks and home sessions alike, replacing the dead
+      rebind-then-retry-the-same-send recovery
+- [x] Tests: normal-task send returns null without cached config; an in-flight start is awaited and
+      not double-started; the chat handler cold-starts (worktree prepared, warning reported);
+      `npm run typecheck`, `npm run test:fast` (996)
+- [x] Docs: `AGENTS.md`
+
+Future improvements:
+- `resolveTaskBaseRef` reads the whole board to find one card's base branch on the cold-send path; a
+  task index would make it cheaper.
+
+
 
 <<<<<<< HEAD
 ## Shipped — the transcript shows a loader while its history loads
