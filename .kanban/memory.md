@@ -17,13 +17,11 @@
 - Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate reporting, not new work. Never report `committed`/`pushed` for a turn that only planned, investigated, or implemented locally.
 
 ## Session state — READ THIS FIRST
-- **No new work in flight, no plan awaiting approval.** The transcript-loading feature is implemented, validated, and sitting **uncommitted** in the worktree. Commit/push go-ahead was requested and still not given.
+- **One plan now awaiting approval: chat draft + transcript durability (Fixes A/B/C).** Delivered once, no user reply yet, **no files changed**. Do not re-send it; wait for the user's answers to its 4 numbered questions (scope A-only vs A+B+C; text-only draft vs images; "Reconnecting…" grace overlay OK?; leave the aborted-turn/runtime-restart gap as a documented follow-up or build client-side pending-message persistence now).
+- **Still uncommitted in the worktree: the transcript-loading change** (implemented, typechecked, tested, linted). Commit/push go-ahead was requested and still not given; ask again only when the user speaks.
 - Shipped earlier: the worktree-preparing indicator — commit `a182b079a3b453f13a796f6550456709f7a6b69e` (`[FEAT] show a card preparing its worktree while restore, start or resume runs`, 12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`. Pre-commit hook passed (biome, `tsc`, `test:fast` 995 tests).
 - **Local `rkc-custom` checkout needs the user's reconcile.** `/Users/rob/dev/projects/kanban` is clean but diverged: 4 local `chore(memory)` commits ahead (`a42d162e`, `5bd4dc67`, `03fd8ede`, `e2b0a14c`), 1 behind (`a182b079`). HEAD still `a42d162e`; `merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅`), then root `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload. It will also need the transcript commit once that is pushed.
-- **Outstanding, awaiting a user message:**
-  1. Whether to commit + push the transcript-loading change (ask again only when the user speaks; do not repeat the report).
-  2. `npm install` in `/Users/rob/dev/projects/kanban` — lockfiles changed twice and `node_modules` is symlinked from that checkout (outside this task). Use `npm install`, **not `npm ci`**: the merged lockfile came from the upstream branch's tree. Typecheck/fast tests currently pass.
-  3. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
+- **Other outstanding items:** `npm install` in `/Users/rob/dev/projects/kanban` (lockfiles changed twice; `node_modules` symlinked from that checkout, outside this task). Use `npm install`, **not `npm ci`** — the merged lockfile came from the upstream branch's tree. Typecheck/fast tests currently pass. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
 
 ## Implemented (uncommitted): transcript loading state
 Durable behaviour and invariants — the current in-worktree shape:
@@ -37,6 +35,13 @@ Durable behaviour and invariants — the current in-worktree shape:
 - Both hosting surfaces (task detail view, home sidebar chat) get it automatically — they share the panel/controller. First-open and restore-from-Done both covered.
 - Docs updated: `AGENTS.md` and the chat data-flow invariants in `STRUCTURE.md` (~lines 843–861). `IMPLEMENT.md` reset to idle; `TODO.md` marks it shipped.
 - Validation: `npm --prefix web-ui run typecheck` clean; full web suite **668 tests / 94 files** (was 662/93, +6); biome clean on touched files. New tests: `use-stable-loading` timing (no flash on fast load, shows after delay, min-visible), panel two-line loader, message-list placeholder, `isLoadingHistory` on the session hook.
+
+## Awaiting approval: chat draft + transcript durability (investigated only)
+Root causes traced (line refs are from this investigation; re-verify before editing):
+- **Symptom 1 — unsent draft lost after sleep.** `App.tsx:834` returns `<RuntimeDisconnectedFallback />` whenever `isRuntimeDisconnected`, hard-unmounting the whole workspace. `runtime-state-stream-reducer.ts:205-211` flips that on the *first* `socket.onclose`; reconnect backs off 500 ms→5 s. The draft lives only in React state (`use-cline-chat-panel-controller.ts:62`), cleared only on successful send, never persisted — so any unmount (fallback, tab discard, reload) loses it. Also: the panel isn't keyed by `taskId`, so drafts **bleed across cards**.
+- **Symptom 2 — abort before the model answers drops the sent bubble.** `use-cline-chat-session.ts:153-156` *replaces* messages from server history after send when the server returned no chat message. `use-runtime-state-stream.ts:113` calls `resetChatMessageStore()` on **every** reconnect `snapshot`. A canceled turn's user message is only pushed to the runtime's in-memory entry (`cline-task-session-service.ts:784-786`), while the authoritative transcript is the persisted SDK session (`cline-message-repository.ts:126-145`) — often with no trailing user turn. So the optimistic bubble vanishes on rebuild.
+- Proposed shape: (A) new `web-ui/src/storage/composer-draft-store.ts` on the existing `local-storage-store.ts` helpers + a `LocalStorageKey.ComposerDraft` key, `draftKey = ${workspaceId ?? "global"}:${taskId}`, debounced writes, restore on task switch, clear on success / keep on failure; (B) reset the chat buffer only on real `currentProjectId` change and union (not replace) the send fallback; (C) `useConnectionGrace` delayed-obstruction hook so short blips show a "Reconnecting…" overlay over the last snapshot instead of the full-screen fallback.
+- Known residual gap to document rather than build unless asked: after a runtime-process restart, a turn aborted before it reached the persisted SDK session exists in no durable source.
 
 ## Shipped feature: "Preparing worktree…" card indicator
 Durable behaviour and invariants (also recorded in `AGENTS.md`):
@@ -52,16 +57,17 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 - Deliberately left alone: drag still works on a card mid-restore (harmless); the label is a single generic string — per-phase progress would need streaming progress out of `ensureTaskWorktreeIfDoesntExist` (logged as a future improvement in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch was ~12 more verbatim copies of the "Done — implemented, typechecked, tested, and linted … want me to commit and push?" transcript-loading report, with no user message.** It matches reality exactly: implemented, uncommitted, awaiting go-ahead. Do not send it again; wait for the user.
-- Same report has now replayed across many batches (well over 190 copies total). Any appearance is stale repetition, not new work — never treat it as fresh output to relay.
-- **Minor inaccuracy inside that replayed report:** it tells the reader to use `npm run web:build` + reload to see the change, and offers `npm run web:build`. The linked CLI in `/Users/rob/dev/projects/kanban` serves `dist/web-ui`, so the correct command there is root `npm run build`; `web:dev` is the option for this worktree. Use the memory version, not the replay's.
-- **The transcript-loading plan replayed hundreds of times before approval** (same 3 behaviour questions each time). It is **implemented**, so any further copy is stale — do not re-send or re-plan it.
+- **This batch:** the draft/transcript durability plan arrived ~3 more verbatim times, and the transcript-loading "Done — implemented … want me to commit and push?" report ~7 more times. **No user message in the batch.** Both match reality: plan unapproved/untouched, transcript change uncommitted. Do not resend either.
+- The transcript-loading report has replayed across many batches (well over 190 copies). Any appearance is stale repetition, not new work.
+- **Minor inaccuracy inside that replayed report:** it suggests `npm run web:build` + reload. The linked CLI in `/Users/rob/dev/projects/kanban` serves `dist/web-ui`, so the correct command there is root `npm run build`; `web:dev` is the option for this worktree. Use the memory version, not the replay's.
+- The transcript-loading plan replayed hundreds of times before approval (same 3 behaviour questions each time). It is **implemented**, so any further copy is stale.
 - Other replayed verbatim noise: (a) the "Implemented and verified, nothing committed" report for the worktree indicator — **stale, that one is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality; (c) the restore-feedback plan — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
 
 ## Architecture notes / gotchas
 - **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added.
 - Runtime work is async `runGit`; only `detectGitRepositoryInfo`/`resolveWorkspacePath` use cached `spawnSync` — slowness is not an event-loop stall.
 - Chat transcript hydration (`getTaskChatMessages`) is a separate, also-slow seam; loading affordances must not fake `sessionSummary.state`.
+- **Disconnect handling is coarse:** any socket close hard-unmounts the app tree, so all client-only state (composer draft, optimistic bubbles) dies with it. Assume anything held only in React state is lost on sleep/Wi-Fi hand-off/reconnect.
 - `IMPLEMENT.md` holds GOAL/ANALYSIS/IMPLEMENTATION during a task and is cleared to idle at completion; shipped items go in `TODO.md`; `STRUCTURE.md` only changes when files are added (or invariants genuinely change).
 - Dogfood/visual checks: this worktree has no `web-ui/dist`, so use `npm run web:dev` (vite on 4173, proxied to `KANBAN_RUNTIME_PORT`, default 3484). The linked CLI needs root `npm run build`. A `web-ui/src` change is invisible until the built bundle is rebuilt or web:dev is used.
 
