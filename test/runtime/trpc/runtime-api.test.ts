@@ -1782,17 +1782,23 @@ describe("createRuntimeApi startTaskSession", () => {
 		});
 	});
 
-	it("rebinds persisted non-home chat sessions before retrying the first send after restart", async () => {
+	it("cold-starts a persisted non-home chat session when the first send finds no live session", async () => {
 		const summary = createSummary({ agentId: "cline", pid: null });
 		const latestMessage = {
-			id: "message-rebound-1",
+			id: "message-coldstart-1",
 			role: "user" as const,
 			content: "continue",
 			createdAt: Date.now(),
 		};
+		taskWorktreeMocks.resolveTaskCwd.mockResolvedValue("/tmp/existing-worktree");
+		setSelectedProviderSettings({
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			apiKey: "anthropic-api-key",
+		});
 		const clineTaskSessionService = createClineTaskSessionServiceMock();
-		clineTaskSessionService.sendTaskSessionInput.mockResolvedValueOnce(null).mockResolvedValueOnce(summary);
-		clineTaskSessionService.rebindPersistedTaskSession.mockResolvedValue(summary);
+		clineTaskSessionService.sendTaskSessionInput.mockResolvedValue(null);
+		clineTaskSessionService.startTaskSession.mockResolvedValue(summary);
 		clineTaskSessionService.listMessages.mockReturnValue([latestMessage]);
 
 		const api = createTestRuntimeApi({
@@ -1811,34 +1817,39 @@ describe("createRuntimeApi startTaskSession", () => {
 		);
 
 		expect(response.ok).toBe(true);
-		expect(clineTaskSessionService.rebindPersistedTaskSession).toHaveBeenCalledWith("task-1");
-		expect(clineTaskSessionService.sendTaskSessionInput).toHaveBeenNthCalledWith(
-			1,
-			"task-1",
-			"continue",
-			undefined,
-			undefined,
-		);
-		expect(clineTaskSessionService.sendTaskSessionInput).toHaveBeenNthCalledWith(
-			2,
-			"task-1",
-			"continue",
-			undefined,
-			undefined,
+		// The dead "rebind then retry the same send" recovery is gone: the handler reopens the
+		// persisted session itself, with the current launch config, in the prepared worktree.
+		expect(clineTaskSessionService.sendTaskSessionInput).toHaveBeenCalledTimes(1);
+		expect(clineTaskSessionService.rebindPersistedTaskSession).not.toHaveBeenCalled();
+		expect(clineTaskSessionService.startTaskSession).toHaveBeenCalledWith(
+			expect.objectContaining({
+				taskId: "task-1",
+				cwd: "/tmp/existing-worktree",
+				baseRef: "main",
+				prompt: "continue",
+				resumeFromPersistence: true,
+				providerId: "anthropic",
+				apiKey: "anthropic-api-key",
+			}),
 		);
 		expect(response.message).toEqual(latestMessage);
 	});
 
-	it("prepares the task worktree before restarting a rebound session, then reports the rebuild", async () => {
+	it("prepares the task worktree before cold-starting the session, then reports the rebuild", async () => {
 		const summary = createSummary({ agentId: "cline", pid: null });
 		const warnedSummary = createSummary({
 			agentId: "cline",
 			pid: null,
 			warningMessage: "Restored the task worktree at its last saved commit 1111111.",
 		});
+		setSelectedProviderSettings({
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			apiKey: "anthropic-api-key",
+		});
 		const clineTaskSessionService = createClineTaskSessionServiceMock();
-		clineTaskSessionService.sendTaskSessionInput.mockResolvedValueOnce(null).mockResolvedValueOnce(summary);
-		clineTaskSessionService.rebindPersistedTaskSession.mockResolvedValue(summary);
+		clineTaskSessionService.sendTaskSessionInput.mockResolvedValue(null);
+		clineTaskSessionService.startTaskSession.mockResolvedValue(summary);
 		clineTaskSessionService.noteTaskSessionWarning.mockReturnValue(warnedSummary);
 		taskWorktreeMocks.resolveTaskSessionWorktree.mockResolvedValue({
 			path: "/tmp/rebuilt-worktree",
@@ -1862,14 +1873,17 @@ describe("createRuntimeApi startTaskSession", () => {
 
 		expect(response.ok).toBe(true);
 		// The base branch comes from the board card, and the worktree is prepared *before* the
-		// persisted session is rebound (that restart reuses the worktree path from before).
+		// session is cold-started inside it.
 		expect(taskWorktreeMocks.resolveTaskSessionWorktree).toHaveBeenCalledWith({
 			cwd: "/tmp/repo",
 			taskId: "task-1",
 			baseRef: "main",
 		});
 		expect(taskWorktreeMocks.resolveTaskSessionWorktree.mock.invocationCallOrder[0]).toBeLessThan(
-			clineTaskSessionService.rebindPersistedTaskSession.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+			clineTaskSessionService.startTaskSession.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+		);
+		expect(clineTaskSessionService.startTaskSession).toHaveBeenCalledWith(
+			expect.objectContaining({ cwd: "/tmp/rebuilt-worktree", resumeFromPersistence: true }),
 		);
 		expect(clineTaskSessionService.noteTaskSessionWarning).toHaveBeenCalledWith(
 			"task-1",

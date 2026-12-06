@@ -1461,7 +1461,7 @@ describe("InMemoryClineTaskSessionService", () => {
 		});
 	});
 
-	it("rebinds a persisted session after restart and resumes chat on the next message", async () => {
+	it("returns null for a restored task without cached start config so the caller can start fresh", async () => {
 		const { service, runtime } = createTrackedService();
 		runtime.readPersistedTaskSessionMock.mockResolvedValue({
 			record: {
@@ -1502,16 +1502,51 @@ describe("InMemoryClineTaskSessionService", () => {
 			"Recovered answer",
 		]);
 
+		// No live session and no cached start config: the service cannot deliver, so it hands the
+		// reply back to the caller (the chat handler cold-starts the persisted session) instead of
+		// falling into restartTaskSession with nothing to restart.
 		const nextSummary = await service.sendTaskSessionInput("task-1", "Continue");
+		expect(nextSummary).toBeNull();
+		expect(runtime.startTaskSessionMock).not.toHaveBeenCalled();
+		expect(service.listMessages("task-1").map((message) => message.content)).not.toContain("Continue");
+	});
 
-		expect(nextSummary?.state).toBe("running");
-		await vi.waitFor(() => {
-			expect(service.listMessages("task-1").map((message) => message.content)).toEqual([
-				"Recovered prompt",
-				"Recovered answer",
-				"Continue",
-			]);
+	it("waits for an in-flight start so a quick reply continues on the new session instead of restarting", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
+		const startDeferred = createDeferred<StartClineSessionRuntimeResult>();
+		runtime.startTaskSessionMock.mockImplementationOnce(async () => await startDeferred.promise);
+
+		// A restore-like start returns synchronously and binds its session in the background.
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
 		});
+
+		// A reply typed before the background start binds must not start a second session.
+		const sendPromise = service.sendTaskSessionInput("task-1", "Continue");
+		// Wait until the background start actually reaches the SDK start (the deferred, still pending).
+		await vi.waitFor(
+			() => {
+				expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+			},
+			{ timeout: 2000 },
+		);
+
+		// Let the deferred start bind its session; the reply then delivers on it.
+		startDeferred.resolve({ sessionId: "task-1-runtime", result: {} });
+		await vi.waitFor(() => {
+			expect(runtime.getTaskSessionId("task-1")).toBe("task-1-runtime");
+		});
+
+		const nextSummary = await sendPromise;
+		expect(nextSummary?.state).toBe("running");
+		expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith("task-1", "resolved:Continue", "act", undefined);
+		});
+		expect(service.listMessages("task-1").map((message) => message.content)).toContain("Continue");
 	});
 
 	it("resolves workflow prompts for follow-up input before sending to the SDK runtime", async () => {

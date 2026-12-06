@@ -222,6 +222,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private readonly runtimeSetupLeaseByWorkspacePath = new Map<string, Promise<ClineRuntimeSetupLease>>();
 	private readonly turnSettleTracker: ClineTurnSettleTracker = createClineTurnSettleTracker();
 	private readonly turnInterruptSettleTimeoutMs: number;
+	/**
+	 * Per-task promise for a session start that has been scheduled but has not yet bound a live
+	 * session. A reply typed in that window (a card just restored from Done) waits for it instead
+	 * of starting a second session for the same task.
+	 */
+	private readonly taskStartInFlight = new Map<string, Promise<void>>();
 
 	constructor(options: CreateInMemoryClineTaskSessionServiceOptions = {}) {
 		const createSessionRuntime = options.createSessionRuntime ?? createInMemoryClineSessionRuntime;
@@ -362,6 +368,31 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			this.turnEndCountAtCancelByTaskId.get(taskId) ?? 0,
 			this.turnInterruptSettleTimeoutMs,
 		);
+	}
+
+	/**
+	 * Waits for a start already scheduled for this task (but not yet bound) to settle, so a reply
+	 * typed right after a card is reopened lands on that session instead of starting a second one.
+	 * The wait is bounded by the settle timeout so a stuck start cannot hang the send.
+	 */
+	private async awaitInFlightStart(taskId: string): Promise<void> {
+		const pending = this.taskStartInFlight.get(taskId);
+		if (!pending) {
+			return;
+		}
+		let timer: ReturnType<typeof setTimeout> | null = null;
+		try {
+			await Promise.race([
+				pending,
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, this.turnInterruptSettleTimeoutMs);
+				}),
+			]);
+		} finally {
+			if (timer) {
+				clearTimeout(timer);
+			}
+		}
 	}
 
 	/**
@@ -563,7 +594,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 		this.emitSummary(entry.summary);
 
-		void (async () => {
+		const startCompletion = (async () => {
 			const assistantCountBeforeStart = entry.messages.filter((message) => message.role === "assistant").length;
 			try {
 				const runtimeSetup = await this.ensureRuntimeSetup(request.cwd);
@@ -649,6 +680,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				this.emitTaskFailure(request.taskId, entry, "start", error);
 			}
 		})();
+		// Track the background start so a reply typed before it binds does not spawn a second
+		// session for the same task (see `awaitInFlightStart`).
+		this.taskStartInFlight.set(request.taskId, startCompletion);
+		void startCompletion.finally(() => {
+			if (this.taskStartInFlight.get(request.taskId) === startCompletion) {
+				this.taskStartInFlight.delete(request.taskId);
+			}
+		});
 
 		return cloneSummary(entry.summary);
 	}
@@ -760,7 +799,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			return null;
 		}
 		if (!this.sessionRuntime.getTaskSessionId(taskId)) {
-			if (isHomeAgentSessionId(taskId) && !this.sessionRuntime.canRestartTaskSession(taskId)) {
+			// A start scheduled moments ago (a card just restored from Done, a fresh kickoff) may
+			// still be binding its session. Wait for it so a quick reply continues on that session
+			// instead of starting a second one for the same task.
+			await this.awaitInFlightStart(taskId);
+			if (!this.sessionRuntime.getTaskSessionId(taskId) && !this.sessionRuntime.canRestartTaskSession(taskId)) {
+				// Nothing live and nothing to restart from: the caller has to (re)start the session.
 				return null;
 			}
 		}
@@ -1058,6 +1102,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.turnEndCountAtCancelByTaskId.clear();
 		this.modelIdByTaskId.clear();
 		this.providerErrorDetailByTaskId.clear();
+		this.taskStartInFlight.clear();
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
 			try {
 				const lease = await leasePromise;
