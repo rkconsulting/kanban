@@ -25,6 +25,8 @@ interface UseClineChatSessionResult {
 	messages: ClineChatMessage[];
 	isSending: boolean;
 	isCanceling: boolean;
+	/** True while the persisted history for this task is being loaded. */
+	isLoadingHistory: boolean;
 	error: string | null;
 	sendMessage: (
 		text: string,
@@ -44,7 +46,9 @@ export function useClineChatSession({
 	const [messages, setMessages] = useState<ClineChatMessage[]>([]);
 	const [isSending, setIsSending] = useState(false);
 	const [isCanceling, setIsCanceling] = useState(false);
-	const [isLoading, setIsLoading] = useState(false);
+	// Start in the loading state when history will be fetched, so the transcript can show its
+	// loading placeholder on the very first paint instead of flashing an empty pane.
+	const [isLoading, setIsLoading] = useState(() => Boolean(onLoadMessages));
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -170,6 +174,7 @@ export function useClineChatSession({
 		messages,
 		isSending: isSending || isLoading,
 		isCanceling,
+		isLoadingHistory: isLoading,
 		error,
 		sendMessage,
 		cancelTurn,

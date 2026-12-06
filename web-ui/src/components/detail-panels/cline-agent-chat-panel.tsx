@@ -147,6 +147,7 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			isSending,
 			canSend,
 			canCancel,
+			isLoadingTranscript,
 			showActionRow: shouldShowActionRow,
 			showAgentProgressIndicator,
 			showCancelAutomaticAction,
@@ -402,10 +403,11 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<ClineChatMessageList
 					messages={messages}
-					scrollKey={`${showAgentProgressIndicator}:${shouldShowActionRow}:${showCancelAutomaticAction}:${isCreditLimitNoticeVisible}`}
+					loading={isLoadingTranscript}
+					scrollKey={`${isLoadingTranscript}:${showAgentProgressIndicator}:${shouldShowActionRow}:${showCancelAutomaticAction}:${isCreditLimitNoticeVisible}`}
 					footer={
 						<>
-							{showAgentProgressIndicator ? <ClineThinkingIndicator /> : null}
+							{showAgentProgressIndicator && !isLoadingTranscript ? <ClineThinkingIndicator /> : null}
 							{isCreditLimitNoticeVisible ? <ClineCreditLimitNotice /> : null}
 						</>
 					}

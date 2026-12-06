@@ -5,6 +5,7 @@ import { type ReactElement, type ReactNode, useCallback, useLayoutEffect, useRef
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 
 import { ClineChatMessageItem } from "@/components/detail-panels/cline-chat-message-item";
+import { ClineTranscriptLoading } from "@/components/detail-panels/cline-transcript-loading";
 import { BOTTOM_STICK_THRESHOLD_PX, useBottomStick } from "@/hooks/use-bottom-stick";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 
@@ -12,6 +13,8 @@ interface ClineChatMessageListProps {
 	messages: ClineChatMessage[];
 	footer?: ReactNode;
 	scrollKey?: string;
+	/** Render the loading placeholder in place of the transcript (history is being fetched). */
+	loading?: boolean;
 }
 
 type ScrollerRef = (element: HTMLElement | Window | null) => void;
@@ -51,7 +54,7 @@ function useStickToNewestContent(
 	return scrollerRef;
 }
 
-function ScrollableMessageList({ messages, footer, scrollKey }: ClineChatMessageListProps): ReactElement {
+function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineChatMessageListProps): ReactElement {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const scrollToBottom = useCallback(() => {
 		const container = containerRef.current;
@@ -71,20 +74,24 @@ function ScrollableMessageList({ messages, footer, scrollKey }: ClineChatMessage
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			<div
-				ref={attachScroller}
-				className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-2 py-3"
-			>
-				{messages.map((message) => (
-					<ClineChatMessageItem key={message.id} message={message} />
-				))}
-			</div>
+			{loading ? (
+				<ClineTranscriptLoading />
+			) : (
+				<div
+					ref={attachScroller}
+					className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-2 py-3"
+				>
+					{messages.map((message) => (
+						<ClineChatMessageItem key={message.id} message={message} />
+					))}
+				</div>
+			)}
 			<div className="shrink-0 px-2 pb-3">{footer}</div>
 		</div>
 	);
 }
 
-function VirtualizedMessageList({ messages, footer, scrollKey }: ClineChatMessageListProps): ReactElement {
+function VirtualizedMessageList({ messages, footer, scrollKey, loading }: ClineChatMessageListProps): ReactElement {
 	const virtuosoRef = useRef<VirtuosoHandle | null>(null);
 	const scrollToBottom = useCallback(() => {
 		// `scrollTo` clamps to the scroller's true end, whereas `scrollToIndex` stops at the
@@ -95,24 +102,28 @@ function VirtualizedMessageList({ messages, footer, scrollKey }: ClineChatMessag
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-			<div className="min-h-0 flex-1 overflow-hidden">
-				<Virtuoso
-					ref={virtuosoRef}
-					scrollerRef={scrollerRef}
-					style={{ height: "100%" }}
-					className="overflow-x-hidden px-2 py-3"
-					data={messages}
-					computeItemKey={(_, message) => message.id}
-					alignToBottom
-					atBottomThreshold={BOTTOM_STICK_THRESHOLD_PX}
-					followOutput="auto"
-					itemContent={(_, message) => (
-						<div className="pb-2">
-							<ClineChatMessageItem message={message} />
-						</div>
-					)}
-				/>
-			</div>
+			{loading ? (
+				<ClineTranscriptLoading />
+			) : (
+				<div className="min-h-0 flex-1 overflow-hidden">
+					<Virtuoso
+						ref={virtuosoRef}
+						scrollerRef={scrollerRef}
+						style={{ height: "100%" }}
+						className="overflow-x-hidden px-2 py-3"
+						data={messages}
+						computeItemKey={(_, message) => message.id}
+						alignToBottom
+						atBottomThreshold={BOTTOM_STICK_THRESHOLD_PX}
+						followOutput="auto"
+						itemContent={(_, message) => (
+							<div className="pb-2">
+								<ClineChatMessageItem message={message} />
+							</div>
+						)}
+					/>
+				</div>
+			)}
 			<div className="shrink-0 px-2 pb-3">{footer}</div>
 		</div>
 	);

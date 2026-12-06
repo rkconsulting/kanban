@@ -1,5 +1,31 @@
 # TODO
 
+## Shipped — the transcript shows a loader while its history loads
+
+Clicking a task for the first time (especially a long, existing one) left the transcript pane blank
+while `getTaskChatMessages` hydrated the SDK history — it looked frozen. Restoring from Done hit the
+same gap. A delayed, min-visible two-line loader now sits where the transcript renders.
+
+- [x] `use-cline-chat-session.ts`: lazy-init `isLoading` to `Boolean(onLoadMessages)`; return
+      `isLoadingHistory` (keep `isSending` including it so `canSend` still blocks mid-load)
+- [x] `hooks/use-stable-loading.ts`: delayed-show (~150 ms) + min-visible (~300 ms) so a fast load
+      never flashes a spinner
+- [x] `use-cline-chat-panel-controller.ts`: `isLoadingTranscript` =
+      `useStableLoading(isLoadingHistory && messages.length === 0)` (only an empty transcript, so a
+      streamed message is never hidden)
+- [x] `cline-transcript-loading.tsx`: two-line centered placeholder (header `Loading transcript…`
+      + muted subline)
+- [x] `cline-chat-message-list.tsx`: `loading` prop renders the placeholder in both list branches
+- [x] `cline-agent-chat-panel.tsx`: pass `loading`, drop the "Thinking..." footer while loading
+- [x] Tests: `use-stable-loading` timing, panel two-line loader, message-list placeholder,
+      `isLoadingHistory` on the session hook (web suite 668 green)
+- [x] Docs: `AGENTS.md`, `STRUCTURE.md`
+
+Future improvements:
+- The label is generic for both first open and restore-from-Done. Per-phase wording would need the
+  panel to know whether the worktree rebuild or the history fetch is in flight
+
+
 ## Shipped — restoring a card shows that it is working
 
 A Done -> Review restore (button or drag) and a Backlog -> In Progress start both wait seconds on

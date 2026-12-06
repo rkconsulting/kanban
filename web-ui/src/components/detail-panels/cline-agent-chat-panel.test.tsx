@@ -278,6 +278,25 @@ describe("ClineAgentChatPanel", () => {
 		expect(container.textContent).not.toContain("Cline chat");
 	});
 
+	it("shows a two-line loading panel while the transcript history is loading", async () => {
+		const neverResolving = new Promise<ClineChatMessage[] | null>(() => {});
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel taskId="task-1" summary={null} onLoadMessages={() => neverResolving} />,
+			);
+			await Promise.resolve();
+		});
+
+		// The loader is debounced (useStableLoading), so it appears after a short delay rather
+		// than flickering on every task open.
+		await vi.waitFor(() => {
+			expect(container.textContent).toContain("Loading transcript…");
+		});
+		expect(container.textContent).toContain("Fetching this task's conversation history");
+	});
+
 	it("shows a compact warning below the composer when the session has a warning", async () => {
 		await act(async () => {
 			renderPanel(

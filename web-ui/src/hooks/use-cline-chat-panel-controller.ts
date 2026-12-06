@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
 import { type ClineChatMessage, useClineChatSession } from "@/hooks/use-cline-chat-session";
+import { useStableLoading } from "@/hooks/use-stable-loading";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode, RuntimeTaskSessionSummary } from "@/runtime/types";
 
 interface UseClineChatPanelControllerInput {
@@ -36,6 +37,8 @@ interface UseClineChatPanelControllerResult {
 	isCanceling: boolean;
 	canSend: boolean;
 	canCancel: boolean;
+	/** True while the empty transcript should render its loading placeholder (debounced). */
+	isLoadingTranscript: boolean;
 	showAgentProgressIndicator: boolean;
 	showActionRow: boolean;
 	showCancelAutomaticAction: boolean;
@@ -60,7 +63,7 @@ export function useClineChatPanelController({
 	showActionRow: showActionRowRequested = false,
 }: UseClineChatPanelControllerInput): UseClineChatPanelControllerResult {
 	const [draft, setDraft] = useState("");
-	const { messages, isSending, isCanceling, error, sendMessage, cancelTurn } = useClineChatSession({
+	const { messages, isSending, isCanceling, isLoadingHistory, error, sendMessage, cancelTurn } = useClineChatSession({
 		taskId,
 		onSendMessage,
 		onCancelTurn,
@@ -68,6 +71,10 @@ export function useClineChatPanelController({
 		incomingMessages,
 		incomingMessage,
 	});
+	// Only cover an empty transcript: an early streamed message can arrive before history, and the
+	// real message content should never hide behind the loader. Debounced so a fast load never
+	// flashes it (see useStableLoading).
+	const isLoadingTranscript = useStableLoading(isLoadingHistory && messages.length === 0);
 	const canSend = Boolean(onSendMessage) && !isSending && !isCanceling;
 	const canCancel = Boolean(onCancelTurn) && summary?.state === "running" && !isCanceling;
 	const showAgentProgressIndicator = summary?.state === "running";
@@ -115,6 +122,7 @@ export function useClineChatPanelController({
 		isCanceling,
 		canSend,
 		canCancel,
+		isLoadingTranscript,
 		showAgentProgressIndicator,
 		showActionRow,
 		showCancelAutomaticAction,

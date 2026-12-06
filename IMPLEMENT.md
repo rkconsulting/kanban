@@ -2,7 +2,8 @@
 
 No active implementation task.
 
-Opening a card's session is slow — a restore from Done rebuilds the whole worktree — so the wait is
-now visible: `use-board-interactions.ts` owns one `pendingTaskSessionById` map for restore, start and
-resume, and `BoardCard` renders it as a spinner plus "Preparing worktree…" while disabling that
-card's own actions. `AGENTS.md` carries the invariant and `TODO.md` the shipped entry.
+The chat transcript now shows a debounced, two-line loading placeholder while a task's persisted
+history loads, so a first click on an old task (or a restore from Done) no longer renders a blank
+pane that looks frozen. `useClineChatSession` exposes `isLoadingHistory`, `useStableLoading` keeps
+it from flickering, and `ClineChatMessageList` renders `cline-transcript-loading.tsx` in place of an
+empty transcript. `AGENTS.md` carries the invariant and `TODO.md` the shipped entry.

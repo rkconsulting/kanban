@@ -859,6 +859,12 @@ Key invariants:
   `SIZE_INCREASED` and would latch auto-scroll off mid-turn. The list's `footer` (thinking
   indicator, credit-limit notice) renders **below** the scroller, so the scroller's end is the
   transcript's true end.
+- The transcript shows a debounced loading placeholder while its persisted history loads
+  (`useClineChatSession` → `isLoadingHistory`; `useStableLoading` for the delay + minimum visible),
+  so a first click on an old task or a restore from Done no longer renders a blank pane. It only
+  covers an **empty** transcript (an early streamed message is never hidden), and
+  `cline-transcript-loading.tsx` is a two-line placeholder (header + subline) rendered in place of
+  the scroller in both list branches.
 
 ### Large boards (performance-sensitive)
 

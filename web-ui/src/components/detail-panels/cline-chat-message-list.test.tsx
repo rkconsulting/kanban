@@ -99,6 +99,17 @@ describe("ClineChatMessageList (virtualized)", () => {
 		expect(container.textContent).toContain("Thinking...");
 	});
 
+	it("renders the loading placeholder instead of the transcript while loading", async () => {
+		await act(async () => {
+			root.render(<ClineChatMessageList messages={[]} scrollKey="progress:false" loading />);
+			await Promise.resolve();
+		});
+
+		expect(container.textContent).toContain("Loading transcript…");
+		expect(container.textContent).toContain("Fetching this task's conversation history");
+		expect(container.querySelector('[data-testid="virtuoso-scroller"]')).toBeNull();
+	});
+
 	it("scrolls the scroller to its true end when streamed content arrives", async () => {
 		await renderList(MESSAGES);
 		// Just above the bottom, i.e. still pinned within the stick threshold.
