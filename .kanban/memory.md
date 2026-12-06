@@ -2,7 +2,7 @@
 
 ## Working with the user
 - **Plan first on feature work:** inspect the codebase, present a concrete plan naming exact files/line refs/invariants, then stop for explicit approval before any write tool or file edit. The user says when to implement.
-- **Send a plan once, then wait.** A repeated identical plan adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan or an already-delivered report, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
+- **Send a plan once, then wait.** A repeated identical plan adds nothing; silence is not approval. If a batch contains only replays of an already-delivered plan or report, do not re-derive, re-plan, re-report, or touch files — stay quiet and keep memory current.
 - Expect design input beyond the literal ask: sketch what else belongs, then converge; do not implement extras unasked.
 - End plans with the behaviour changes needing an explicit yes/no, plus numbered questions when there are real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Answers arrive as short directives — once the user has spoken, implement rather than re-plan.
@@ -53,7 +53,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 
 ## Replayed noise — do not re-derive or re-litigate
 - **This batch was ~13 more verbatim copies of the "Done — implemented, typechecked, tested, and linted … want me to commit and push?" transcript-loading report, with no user message.** It matches reality exactly: implemented, uncommitted, awaiting go-ahead. Do not send it again; wait for the user.
-- Same report has now replayed across many batches (well over 100 copies total). Any appearance is stale repetition, not new work — never treat it as fresh output to relay.
+- Same report has now replayed across many batches (well over 150 copies total). Any appearance is stale repetition, not new work — never treat it as fresh output to relay.
 - **Minor inaccuracy inside that replayed report:** it tells the reader to use `npm run web:build` + reload to see the change, and offers `npm run web:build`. The linked CLI in `/Users/rob/dev/projects/kanban` serves `dist/web-ui`, so the correct command there is root `npm run build`; `web:dev` is the option for this worktree. Use the memory version, not the replay's.
 - **The transcript-loading plan replayed hundreds of times before approval** (same 3 behaviour questions each time). It is **implemented**, so any further copy is stale — do not re-send or re-plan it.
 - Other replayed verbatim noise: (a) the "Implemented and verified, nothing committed" report for the worktree indicator — **stale, that one is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality; (c) the restore-feedback plan — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
