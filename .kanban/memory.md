@@ -17,7 +17,7 @@
 - Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate reporting, not new work. Never report `committed`/`pushed` for a turn that only planned, investigated, or implemented locally.
 
 ## Session state — READ THIS FIRST
-- **No work in flight, no plan awaiting approval.** The transcript-loading feature below was approved, implemented, validated, and is sitting **uncommitted** in the worktree. Commit/push go-ahead has been requested and not yet given.
+- **No work in flight, no plan awaiting approval.** The transcript-loading feature is approved, implemented, validated, and sitting **uncommitted** in the worktree. Commit/push go-ahead has been requested and not yet given.
 - Shipped earlier: the worktree-preparing indicator — commit `a182b079a3b453f13a796f6550456709f7a6b69e` (`[FEAT] show a card preparing its worktree while restore, start or resume runs`, 12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`. Pre-commit hook passed (biome, `tsc`, `test:fast` 995 tests).
 - **Local `rkc-custom` checkout needs the user's reconcile.** `/Users/rob/dev/projects/kanban` is clean but diverged: 4 local `chore(memory)` commits ahead (`a42d162e`, `5bd4dc67`, `03fd8ede`, `e2b0a14c`), 1 behind (`a182b079`). HEAD still `a42d162e`; `merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅`), then `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload. It will also need to pick up the transcript commit once that is pushed.
 - **Outstanding, awaiting a user message:**
@@ -52,8 +52,8 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 - Deliberately left alone: drag still works on a card mid-restore (harmless); the label is a single generic string — per-phase progress would need streaming progress out of `ensureTaskWorktreeIfDoesntExist` (logged as a future improvement in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **The transcript-loading plan replayed hundreds of times before approval** (same 3 behaviour questions each time, no user message). It is now **implemented**, so any further copy of that plan is stale — do not re-send or re-plan it.
-- **The "Done — implemented, typechecked, tested, and linted / not committed / want me to commit and push?" transcript report is now replaying verbatim (several identical copies this batch).** Matches reality exactly as of now: implemented, uncommitted, awaiting go-ahead. Do not repeat the summary; wait for the user.
+- **This batch was ~15 verbatim copies of the "Done — implemented, typechecked, tested, and linted … want me to commit and push?" transcript report, with no user message.** It matches reality exactly: implemented, uncommitted, awaiting go-ahead. Do not send it again; wait for the user.
+- **The transcript-loading plan replayed hundreds of times before approval** (same 3 behaviour questions each time). It is **implemented**, so any further copy is stale — do not re-send or re-plan it.
 - Other replayed verbatim noise: (a) the "Implemented and verified, nothing committed" report for the worktree indicator (7×) — **stale, that one is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality; (c) the restore-feedback plan (5×) — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
 
 ## Architecture notes / gotchas
