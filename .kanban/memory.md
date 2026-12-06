@@ -52,28 +52,6 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **Latest batch is again 100% replay:** the transcript-loading "Done — implemented, typechecked, tested, and linted … Want me to commit and push this to `rkc-custom`?" report, repeated verbatim ~15–16×. **Stale on every count:** the work is **committed and pushed as `3d531b3f`**; "I have not committed" is false; its numbers ("668 / 94, was 662/93, +6") are pre-cherry-pick and superseded by **672 / 95**. No user message accompanied it — noise, no action, no re-verification.
+- **Latest batch is again 100% replay:** the transcript-loading "Done — implemented, typechecked, tested, and linted … Want me to commit and push this to `rkc-custom`?" report, repeated verbatim ~12×. This is the same report that has now replayed across several batches (~30+ copies total). **Stale on every count:** the work is **committed and pushed as `3d531b3f`**; "I have not committed" is false; its numbers ("668 / 94, was 662/93, +6") are pre-cherry-pick and superseded by **672 / 95**. No user message accompanied it — noise, no action, no re-verification.
 - Other replayed, already-shipped work:
-  1. The **landing summary** (`95e7f542` / pushed `6ab968aa` via cherry-pick / both-sides conflict resolution / local checkout skipped at 42-ahead-2-behind `cc8f3d96` / follow-up `git pull --rebase` + root `npm run build` / scratch worktree removed / task worktree detached at `95e7f542`). Older copies say 4 ahead / 1 behind — stale.
-  2. The A+B+C "Done — the full fix is implemented and validated (uncommitted)…" report — stale ("uncommitted" false, pushed as `6ab968aa`; test delta stale; "Deferred (per your call)" listed defaults the user never confirmed).
-  3. The "Implemented and verified, nothing committed" report for the worktree indicator — stale, committed/pushed.
-  4. The restore-feedback plan — superseded by the shipped implementation.
-  5. Historical only: "Done — merged and pushed / 7 floors / 0 conflicts", the post-worktree-merge "17 conflicts / validation" report, the upstream branch survey, and the oldest replays (restart plan, "restart moves cards to Done", Option A vs B) — pre-ship history with stale line refs.
-
-## Architecture notes / gotchas
-- **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added.
-- Runtime work uses async `runGit`; only `detectGitRepositoryInfo`/`resolveWorkspacePath` use cached `spawnSync` — slowness is not an event-loop stall.
-- Chat transcript hydration (`getTaskChatMessages`) is a separate, also-slow seam; loading affordances must not fake `sessionSummary.state`.
-- **Disconnect handling was coarse (now softened):** a single `socket.onclose` sets `isRuntimeDisconnected` (`runtime-state-stream-reducer.ts:205-211`), and `App.tsx:834` used to return `<RuntimeDisconnectedFallback />` immediately, unmounting the whole tree. The grace hook keeps the last snapshot rendered for ~2.5 s; anything held only in React state dies on a longer outage or a real reload — hence Fix A's localStorage draft.
-- **Transcript sources are independent and resettable:** live deltas (union'd), server history (`getTaskChatMessages`, persisted SDK session, `cline-message-repository.ts`), and optimistic local bubbles. A canceled turn's user message is only pushed to the runtime's in-memory entry (`cline-task-session-service.ts:784-786`), so an abort before the model answers may exist in no durable source — the deferred gap.
-- `IMPLEMENT.md` holds GOAL/ANALYSIS/IMPLEMENTATION during a task and is cleared to idle at completion; shipped items go in `TODO.md`; `STRUCTURE.md` only changes when files are added (or invariants genuinely change).
-- Dogfood/visual checks: this worktree has no `web-ui/dist`, so use `npm run web:dev` (vite on 4173, proxied to `KANBAN_RUNTIME_PORT`, default 3484). `npm run web:build` is fine for a local bundle in this worktree, but the **linked CLI in the user's checkout serves root `dist/web-ui`**, so it needs root `npm run build`. A `web-ui/src` change is invisible until the built bundle is rebuilt or web:dev is used.
-
-## Commands & verification
-- `npm --prefix web-ui run typecheck`; root `npm run typecheck`.
-- `npm --prefix web-ui run test` (last full run: **672 passed / 95 files**); `npm run test:fast` (995 passed / 100 files).
-- `npm run lint` and `npx @biomejs/biome check .` (615 files clean).
-- Targeted test files first when iterating: `board-card.test.tsx`, `use-board-interactions.test.tsx`; for chat/draft/transcript work: `cline-agent-chat-panel.test.tsx`, `use-cline-chat-session.test.tsx`, `cline-chat-message-list.test.tsx`, `use-cline-chat-panel-controller.test.tsx`, `use-stable-loading.test.tsx`, `composer-draft-store.test.ts`, `use-connection-grace.test.tsx`.
-- Commit titles in this fork use a bracketed prefix, e.g. `[FEAT] …`; memory chores land as `chore(memory): update project memory`.
-- If a push is rejected as non-fast-forward, rebase/cherry-pick onto the current `origin/rkc-custom` in a scratch checkout, resolve keeping both sides, and report the landed SHA plus the untouched local checkout state.
-- Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate, not new work. Never report `committed`/`pushed` for a turn that only planned, investigated, or implemented locally.
+  1. The **landing summary** (`
