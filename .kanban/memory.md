@@ -4,6 +4,7 @@
 - **Plan first on feature work:** inspect the codebase, present a concrete plan naming exact files/line refs/invariants, then stop for explicit approval before any write tool or file edit. The user says when to implement.
 - Expect design input beyond the literal ask: sketch what else belongs, then converge; do not implement extras unasked.
 - End plans with the behaviour changes needing an explicit yes/no, plus numbered questions when there are real design forks.
+- **Never re-send an already-delivered plan.** If the user has been silent, wait — repeating the same plan adds nothing.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Answers arrive as short directives — once the user has spoken, implement rather than re-plan.
 - **Never commit or push without an explicit go-ahead.** Ask; leave the branch untouched if the user wants to verify visually first.
 - Never rewrite/rebase the user's own commits in their main checkout; if diverged, report the exact state and the fix command. In this task worktree: forward-only (`git merge --ff-only`), never checkout/switch/reset/stash/clean.
@@ -26,8 +27,8 @@
   2. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
 
 ## Proposed feature (unapproved): transcript loading state
-This plan is fully specified below — **do not re-derive or re-send it**; just wait for answers.
-- **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body renders nothing, so the pane looks frozen.
+Fully specified below — **do not re-derive or re-send it**; wait for answers.
+- **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks and the transcript body renders nothing, so the pane looks frozen.
 - `web-ui/src/hooks/use-cline-chat-session.ts` keeps an internal `isLoading` for that load (~line 47) but **does not return it**; it is folded into `isSending` (`isSending || isLoading`, ~line 171), which only disables the composer send button. No loader is rendered anywhere.
 - `cline-agent-chat-panel.tsx` (~line 408) renders `ClineThinkingIndicator` ("Thinking...") only when `summary.state === "running"` — idle/old tasks and restores never show it. The user's "spinner I saw before" is that indicator, not a history loader.
 - **Plan if approved:**
@@ -57,7 +58,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 
 ## Replayed noise — do not re-derive or re-litigate
 - Replayed verbatim many times: (a) the "Implemented and verified, nothing committed" report (7×) — **stale, it is committed/pushed**; (b) the "Commit and push done / local checkout skipped / `git pull --rebase` follow-up" report — matches reality, no need to repeat; (c) the restore-feedback **plan** (5×) — superseded by the shipped implementation; (d) the earlier "Done — merged and pushed / 7 floors / 0 conflicts" report, the post-worktree-merge "17 conflicts / validation" report, and the upstream branch survey. Oldest replays (restart plan, "restart moves cards to Done", Option A vs B) are pre-ship history with stale line refs.
-- **The transcript-loading plan has now replayed ~61× verbatim** (latest batch: 6 more identical copies, no user message in between). It is a pending proposal only — do not re-derive it, do not treat it as implemented, and wait for the user's answers before touching files. Re-sending the same plan again adds nothing; the spec above is complete.
+- **The transcript-loading plan has replayed many dozens of times verbatim (~67× as of this batch: another 8 identical copies, still no user message).** It is a pending proposal only — not implemented. Do not re-send, do not re-derive, do not touch files; the spec above is complete. Wait for the user's answers to the wording/timing questions.
 
 ## Architecture notes / gotchas
 - **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added.
@@ -69,4 +70,4 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 - `npm --prefix web-ui run typecheck`; root `npm run typecheck`.
 - `npm --prefix web-ui run test` (last full run: 662 passed / 93 files); `npm run test:fast` (995 passed / 100 files).
 - `npm run lint` and `npx @biomejs/biome check .` (615 files clean).
-- Run targeted test files first when iterating: `board-card.test.tsx`, `use-board-interactions.test.tsx`; for the proposed transcript work: `cline-agent-chat-panel.test.tsx`, `use-cline-chat-session.test.tsx`, `cline-chat-message-list.test.tsx`, `use-cline-chat-panel-controller.test.tsx`.
+- Targeted test files first when iterating: `board-card.test.tsx`, `use-board-interactions.test.tsx`; for the proposed transcript work: `cline-agent-chat-panel.test.tsx`, `use-cline-chat-session.test.tsx`, `cline-chat-message-list.test.tsx`, `use-cline-chat-panel-controller.test.tsx`.
