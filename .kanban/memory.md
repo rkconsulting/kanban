@@ -15,10 +15,10 @@
 - Ask before running validation suites (biome/typecheck/tests).
 
 ## Session state — READ THIS FIRST
-- **No uncommitted work remains in this task worktree.** Both pending changes are shipped to `origin/rkc-custom`:
+- **No uncommitted work remains in this task worktree.** All recent work is shipped to `origin/rkc-custom`:
   1. Cline chat **transcript-loading state** → origin commit `3d531b3f`.
   2. **chat draft durability + transcript resilience + connection grace** → worktree commit `95e7f5426ed5597da0b213f76660c6d9e989800e`, pushed as **`6ab968aaefdac5146a7bffaacfcf33bd991501f4`** (`3d531b3f..6ab968aa`). Direct push was rejected as non-fast-forward, so it landed **via cherry-pick from a scratch checkout**; two conflicts (`use-cline-chat-panel-controller.ts`, `use-cline-chat-session.test.tsx`) resolved keeping **both** sides — transcript loading (`isLoadingHistory`/`isLoadingTranscript`) *and* the draft/union changes, plus both test files. Scratch worktree removed.
-- Shipped earlier: worktree-preparing indicator — `a182b079a3b453f13a796f6550456709f7a6b69e`, pushed as fast-forward `43dd700c..a182b079` (12 files; pre-commit biome, `tsc`, `test:fast` 995 tests).
+  3. Worktree-preparing indicator — `a182b079a3b453f13a796f6550456709f7a6b69e`, pushed as fast-forward `43dd700c..a182b079` (12 files; pre-commit biome, `tsc`, `test:fast` 995 tests).
 - Task worktree is **detached at `95e7f542`** (never moved onto a branch; no destructive commands run). Don't act on it further without a user request.
 - **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` needs the user's reconcile.** Clean but diverged: **42 local commits ahead, 2 behind `origin/rkc-custom`**; HEAD `cc8f3d96`; `git merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅`), then root `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload.
 - **Other outstanding items:** `npm install` in that checkout (lockfiles changed). Use `npm install`, **not `npm ci`** — the merged lockfile came from the upstream branch's tree. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
@@ -52,6 +52,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch is again 100% replay** (≈14 consecutive batches now): the transcript-loading "Done — implemented, typechecked, tested, and linted … Want me to commit and push this to `rkc-custom`?" report, verbatim, many times. No user message accompanied it — noise, no action, no re-verification, no re-report. Memory unchanged.
-- That report is **stale on every count:** the work is **committed and pushed as `3d531b3f`**; "I have not committed" is false; its numbers ("668 / 94, was 662/93, +6") are pre-cherry-pick and superseded by **672 / 95**; its "use `npm run web:build`" advice is wrong for the linked-CLI dogfood app — use root `npm run build`.
+- **This batch is again 100% replay** (~15 consecutive batches now): the transcript-loading "Done — implemented, typechecked, tested, and linted … Want me to commit and push this to `rkc-custom`?" report, verbatim, many times over. No user message accompanied it — noise, no action, no re-verification, no re-report. Memory unchanged apart from this counter.
+- That report is **stale on every count:** the work is **committed and pushed as `3d531b3f`**; "I have not committed" is false; its numbers ("668 / 94, was 662/93, +6") are pre-cherry-pick and superseded by **672 / 95**; its "use `npm run web:build`" advice is wrong for the linked-CLI dogfood app — use root `npm run build`. (Worktree dev server: `npm run web:dev` is still fine for local preview.)
 - Other already-shipped work that keeps replaying: the **landing summary** (draft durability / reconnect-grace / FIX A–C) — shipped as `6ab968aa`; the **worktree-preparing indicator** — shipped as `a182b079`. Do not re-plan or re-implement any of them.
+- The commit-and-push question in that report was **already answered by the shipped commits** — do not treat its "Want me to commit and push?" as a live ask.
