@@ -18,13 +18,13 @@
 
 ## Session state — READ THIS FIRST
 - **Two uncommitted changes sit in this worktree**, both implemented, typechecked, tested, linted; nothing committed or pushed:
-  1. Cline chat **transcript-loading state** (below),
-  2. **chat draft durability + transcript resilience + connection grace** — Fixes A/B/C (below, 5 new files + 12 modified).
+  1. Cline chat **transcript-loading state**,
+  2. **chat draft durability + transcript resilience + connection grace** — Fixes A/B/C (5 new files + 12 modified).
   Commit/push go-ahead was requested for each and never given. Ask once, when the user next speaks; do not re-send the "want me to commit and push?" reports.
-- **The Fix A/B/C plan is implemented, not awaiting approval.** Its 4 numbered questions were never answered; recommended defaults were taken (full A+B+C, text-only drafts, "Reconnecting…" grace overlay OK, residual runtime-restart/aborted-turn gap deferred). Any replay of the plan is stale.
+- **Fixes A/B/C are implemented, not awaiting approval.** Their 4 numbered questions were never answered; recommended defaults were taken (full A+B+C, text-only drafts, "Reconnecting…" grace overlay OK). Any replay of that plan/report is stale.
 - Shipped earlier: the worktree-preparing indicator — commit `a182b079a3b453f13a796f6550456709f7a6b69e` (`[FEAT] show a card preparing its worktree while restore, start or resume runs`, 12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`. Pre-commit hook passed (biome, `tsc`, `test:fast` 995 tests).
-- **Local `rkc-custom` checkout needs the user's reconcile.** `/Users/rob/dev/projects/kanban` is clean but diverged: 4 local `chore(memory)` commits ahead (`a42d162e`, `5bd4dc67`, `03fd8ede`, `e2b0a14c`), 1 behind (`a182b079`). HEAD still `a42d162e`; `merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅`), then root `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload. It will also need both uncommitted changes once those are pushed.
-- **Other outstanding items:** `npm install` in `/Users/rob/dev/projects/kanban` (lockfiles changed twice; `node_modules` symlinked from that checkout, outside this task). Use `npm install`, **not `npm ci`** — the merged lockfile came from the upstream branch's tree. Typecheck/fast tests currently pass. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
+- **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` needs the user's reconcile.** Clean but diverged: 4 local `chore(memory)` commits ahead (`a42d162e`, `5bd4dc67`, `03fd8ede`, `e2b0a14c`), 1 behind (`a182b079`). HEAD still `a42d162e`; `merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅`), then root `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload. It will also need both uncommitted changes once pushed.
+- **Other outstanding items:** `npm install` in that checkout (lockfiles changed twice; `node_modules` symlinked from there, outside this task). Use `npm install`, **not `npm ci`** — the merged lockfile came from the upstream branch's tree. Typecheck/fast tests currently pass. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
 
 ## Implemented (uncommitted): chat draft durability + transcript resilience + connection grace
 Root cause of both user symptoms: **in-memory state destroyed by a hard unmount**, plus a reconnect wiping the live chat buffer.
