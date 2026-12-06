@@ -156,6 +156,7 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			handleCancelTurn,
 		} = useClineChatPanelController({
 			taskId,
+			draftScope: `${workspaceId ?? "global"}:${taskId}`,
 			summary,
 			onSendMessage,
 			onCancelTurn,

@@ -554,4 +554,36 @@ describe("useClineChatSession", () => {
 
 		expect(snapshots.at(-1)?.isLoadingHistory).toBe(false);
 	});
+
+	it("keeps a locally-known message when a send returns no chat message and reloads history", async () => {
+		const onLoadMessages = vi.fn(async () => [
+			{ id: "loaded-1", role: "assistant" as const, content: "Earlier turn", createdAt: 1 },
+		]);
+		// A send that races an abort can come back ok with no echoed message; the hook then reloads
+		// history. That reload must be a union so the optimistic bubble is not wiped.
+		const onSendMessage = vi.fn(async () => ({ ok: true }));
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onSendMessage={onSendMessage}
+					onLoadMessages={onLoadMessages}
+					incomingMessage={{ id: "local-1", role: "user", content: "My message", createdAt: 2 }}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(snapshots.at(-1)?.messageIds).toEqual(["loaded-1", "local-1"]);
+
+		await act(async () => {
+			await snapshots.at(-1)?.sendMessage("My message");
+		});
+
+		expect(snapshots.at(-1)?.messageIds).toEqual(["loaded-1", "local-1"]);
+	});
 });

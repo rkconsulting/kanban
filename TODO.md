@@ -1,5 +1,6 @@
 # TODO
 
+<<<<<<< HEAD
 ## Shipped — the transcript shows a loader while its history loads
 
 Clicking a task for the first time (especially a long, existing one) left the transcript pane blank
@@ -25,6 +26,31 @@ Future improvements:
 - The label is generic for both first open and restore-from-Done. Per-phase wording would need the
   panel to know whether the worktree rebuild or the history fetch is in flight
 
+=======
+## Shipped — the composer keeps your draft and the transcript across a reconnect
+
+A laptop sleep drops the WebSocket; `App.tsx` used to unmount the whole tree behind
+`RuntimeDisconnectedFallback`, and the composer draft + live transcript, both in-memory only, were
+lost. A send-then-stop could also revert the transcript because the optimistic bubble was not durable.
+
+- [x] A. `storage/composer-draft-store.ts` + `LocalStorageKey.ComposerDrafts`: per-task text draft,
+      debounced writes, cleared on successful send, flushed on unmount, restored on task switch —
+      it also fixes the draft bleeding across cards, which the controller never reset per task
+- [x] B. `use-runtime-state-stream`: reset the chat store only on a workspace change, not on a
+      same-workspace reconnect; `use-cline-chat-session`: the send fallback unions history with the
+      local list instead of replacing it
+- [x] C. `hooks/use-connection-grace.ts` + `components/reconnecting-banner.tsx`: keep the workspace
+      mounted behind a non-blocking "Reconnecting…" pill for a short window; only a sustained outage
+      swaps in the blocking fallback (and the draft still flushes on that unmount)
+- [x] Tests: draft store, connection grace, controller restore/clear-on-send, chat-session union;
+      `npm --prefix web-ui run test` (672) + typecheck + biome green
+- [x] Docs: `STRUCTURE.md`, `AGENTS.md`
+
+Future improvements:
+- Persist attached images with the draft (base64 blobs — deliberately out of scope)
+- Durable "pending outgoing" message so a turn aborted before it is committed to the persisted SDK
+  session can be restored after a runtime *process* restart (deliberately skipped — risk/overkill)
+>>>>>>> 95e7f542 ([FEAT] keep the composer draft and live transcript across a reconnect)
 
 ## Shipped — restoring a card shows that it is working
 

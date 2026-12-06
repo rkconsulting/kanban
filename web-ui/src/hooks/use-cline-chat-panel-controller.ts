@@ -1,15 +1,24 @@
 // Builds the view model for the native Cline chat panel.
 // Keep panel-specific UI state here so the panel component can stay mostly
 // declarative and shared across detail and sidebar surfaces.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
 import { type ClineChatMessage, useClineChatSession } from "@/hooks/use-cline-chat-session";
 import { useStableLoading } from "@/hooks/use-stable-loading";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode, RuntimeTaskSessionSummary } from "@/runtime/types";
+import { clearComposerDraft, readComposerDraft, writeComposerDraft } from "@/storage/composer-draft-store";
+import { useDebouncedEffect, useUnmount } from "@/utils/react-use";
+
+const COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS = 250;
 
 interface UseClineChatPanelControllerInput {
 	taskId: string;
+	/**
+	 * Storage scope for the unsent draft, e.g. `${workspaceId}:${taskId}`. Defaults to the taskId.
+	 * Scoping per task stops a draft bleeding into the next card and lets it survive a reload.
+	 */
+	draftScope?: string;
 	summary: RuntimeTaskSessionSummary | null;
 	onSendMessage?: (
 		taskId: string,
@@ -49,6 +58,7 @@ interface UseClineChatPanelControllerResult {
 
 export function useClineChatPanelController({
 	taskId,
+	draftScope: draftScopeInput,
 	summary,
 	onSendMessage,
 	onCancelTurn,
@@ -62,7 +72,39 @@ export function useClineChatPanelController({
 	cancelAutomaticActionLabel,
 	showActionRow: showActionRowRequested = false,
 }: UseClineChatPanelControllerInput): UseClineChatPanelControllerResult {
-	const [draft, setDraft] = useState("");
+	const draftScope = draftScopeInput ?? taskId;
+	// The draft is restored from storage on mount and whenever the scope (task) changes, so a
+	// reconnect that unmounts the app, a tab discard, or a reload cannot lose it.
+	const [draft, setDraft] = useState(() => readComposerDraft(draftScope));
+	const draftScopeRef = useRef(draftScope);
+	const latestDraftRef = useRef(draft);
+	latestDraftRef.current = draft;
+
+	useEffect(() => {
+		const previousScope = draftScopeRef.current;
+		if (previousScope === draftScope) {
+			return;
+		}
+		// Persist the outgoing scope before swapping, then load the new scope's draft — the debounced
+		// write may not have flushed before the switch.
+		writeComposerDraft(previousScope, latestDraftRef.current);
+		draftScopeRef.current = draftScope;
+		setDraft(readComposerDraft(draftScope));
+	}, [draftScope]);
+
+	useDebouncedEffect(
+		() => {
+			writeComposerDraft(draftScope, draft);
+		},
+		COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS,
+		[draft, draftScope],
+	);
+
+	// A disconnect unmounts the tree, so flush the last (<debounce) keystrokes on the way out.
+	useUnmount(() => {
+		writeComposerDraft(draftScopeRef.current, latestDraftRef.current);
+	});
+
 	const { messages, isSending, isCanceling, isLoadingHistory, error, sendMessage, cancelTurn } = useClineChatSession({
 		taskId,
 		onSendMessage,
@@ -103,10 +145,11 @@ export function useClineChatPanelController({
 			const sent = await handleSendText(draft, mode, images);
 			if (sent) {
 				setDraft("");
+				clearComposerDraft(draftScope);
 			}
 			return sent;
 		},
-		[draft, handleSendText],
+		[draft, draftScope, handleSendText],
 	);
 
 	const handleCancelTurn = useCallback(() => {

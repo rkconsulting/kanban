@@ -859,12 +859,33 @@ Key invariants:
   `SIZE_INCREASED` and would latch auto-scroll off mid-turn. The list's `footer` (thinking
   indicator, credit-limit notice) renders **below** the scroller, so the scroller's end is the
   transcript's true end.
+<<<<<<< HEAD
 - The transcript shows a debounced loading placeholder while its persisted history loads
   (`useClineChatSession` → `isLoadingHistory`; `useStableLoading` for the delay + minimum visible),
   so a first click on an old task or a restore from Done no longer renders a blank pane. It only
   covers an **empty** transcript (an early streamed message is never hidden), and
   `cline-transcript-loading.tsx` is a two-line placeholder (header + subline) rendered in place of
   the scroller in both list branches.
+=======
+- `use-runtime-state-stream` resets the chat store only on a **workspace change**, never on a
+  same-workspace reconnect `snapshot`: a reconnect does not remount the chat panel, so it never
+  re-loads history, and wiping the buffer there would drop the just-sent bubble until a new delta
+  arrived.
+- The send fallback in `useClineChatSession` **unions** freshly loaded history with the local list
+  (`mergeTaskChatMessages`), never replaces it — a send that races an abort can come back with no
+  echoed message, and a history reload that predates the turn would otherwise erase the optimistic
+  bubble.
+- The unsent composer draft is persisted per task in `localStorage`
+  (`storage/composer-draft-store.ts`, `LocalStorageKey.ComposerDrafts`, keyed
+  `${workspaceId}:${taskId}`). `useClineChatPanelController` restores it on mount / scope change,
+  debounces writes, flushes on unmount, and clears it on a successful send — so a draft survives a
+  reload and no longer bleeds into the next card the way a plain `useState("")` did.
+- A transient runtime-stream disconnect (sleep/wake, Wi-Fi hand-off) does **not** unmount the app:
+  `hooks/use-connection-grace.ts` keeps the whole tree mounted behind a non-blocking
+  `components/reconnecting-banner.tsx` pill for a short window, and `App` only swaps in
+  `RuntimeDisconnectedFallback` after a sustained outage (~2.5 s). Never map `isRuntimeDisconnected`
+  straight to an early return — that unmount throws away the in-memory draft and transcript.
+>>>>>>> 95e7f542 ([FEAT] keep the composer draft and live transcript across a reconnect)
 
 ### Large boards (performance-sensitive)
 

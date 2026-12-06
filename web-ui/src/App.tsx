@@ -16,6 +16,7 @@ import { KanbanBoard } from "@/components/kanban-board";
 import { ProjectMemoryDialog } from "@/components/project-memory-dialog";
 import { ProjectNavigationPanel } from "@/components/project-navigation-panel";
 import { ProjectSwitchingOverlay } from "@/components/project-switching-overlay";
+import { ReconnectingBanner } from "@/components/reconnecting-banner";
 import { RuntimeSettingsDialog, type RuntimeSettingsSection } from "@/components/runtime-settings-dialog";
 import { StartupOnboardingDialog } from "@/components/startup-onboarding-dialog";
 import { TaskCreateDialog } from "@/components/task-create-dialog";
@@ -39,6 +40,7 @@ import { RuntimeDisconnectedFallback } from "@/hooks/runtime-disconnected-fallba
 import { useAppHotkeys } from "@/hooks/use-app-hotkeys";
 import { useAutoContinueSettings } from "@/hooks/use-auto-continue-settings";
 import { useBoardInteractions } from "@/hooks/use-board-interactions";
+import { useConnectionGrace } from "@/hooks/use-connection-grace";
 import { useDebugTools } from "@/hooks/use-debug-tools";
 import { useDetailTaskNavigation } from "@/hooks/use-detail-task-navigation";
 import { useDocumentVisibility } from "@/hooks/use-document-visibility";
@@ -126,6 +128,10 @@ export default function App(): ReactElement {
 	} = useProjectNavigation({
 		onProjectSwitchStart: handleProjectSwitchStart,
 	});
+	// A socket blip (sleep/wake, Wi-Fi hand-off) used to unmount the whole app on the first close,
+	// which threw away the in-memory composer draft and live transcript. Keep the workspace mounted
+	// behind a "Reconnecting…" banner and only fall back to the blocking screen after a sustained outage.
+	const { showReconnecting, showBlockingFallback } = useConnectionGrace(isRuntimeDisconnected);
 	const activeNotificationWorkspaceId = navigationCurrentProjectId;
 	const isDocumentVisible = useDocumentVisibility();
 	const isInitialRuntimeLoad =
@@ -831,7 +837,10 @@ export default function App(): ReactElement {
 		/>
 	) : undefined;
 
-	if (isRuntimeDisconnected) {
+	// A transient disconnect is handled by `useConnectionGrace`, which keeps this whole tree mounted
+	// behind a "Reconnecting…" banner so the composer draft and live transcript survive the blip.
+	// Only a sustained outage swaps in the blocking fallback.
+	if (showBlockingFallback) {
 		return <RuntimeDisconnectedFallback />;
 	}
 	if (isKanbanAccessBlocked) {
@@ -841,6 +850,7 @@ export default function App(): ReactElement {
 	return (
 		<LayoutCustomizationsProvider onResetBottomTerminalLayoutCustomizations={resetBottomTerminalLayoutCustomizations}>
 			<div className="flex h-[100svh] min-w-0 overflow-hidden">
+				{showReconnecting ? <ReconnectingBanner /> : null}
 				{!selectedCard ? (
 					<ProjectNavigationPanel
 						projects={displayedProjects}

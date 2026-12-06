@@ -109,8 +109,15 @@ export function useRuntimeStateStream(requestedWorkspaceId: string | null): UseR
 				try {
 					const payload = JSON.parse(String(event.data)) as RuntimeStateStreamMessage;
 					if (payload.type === "snapshot") {
+						const previousWorkspaceId = activeWorkspaceId;
 						activeWorkspaceId = payload.currentProjectId;
-						resetChatMessageStore();
+						// Keep the live chat buffers across a same-workspace reconnect. A reconnect does
+						// not remount the chat panel, so it never re-loads history — wiping the buffer
+						// here would drop the just-sent bubble until a brand-new delta arrived. Only a
+						// real workspace change (handled below and on mount) should reset it.
+						if (activeWorkspaceId !== previousWorkspaceId) {
+							resetChatMessageStore();
+						}
 						dispatch({ type: "snapshot", payload });
 						return;
 					}

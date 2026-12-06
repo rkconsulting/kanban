@@ -9,6 +9,8 @@ import type {
 	RuntimeTaskSessionMode,
 	RuntimeTaskSessionSummary,
 } from "@/runtime/types";
+import { readComposerDraft, writeComposerDraft } from "@/storage/composer-draft-store";
+import { LocalStorageKey } from "@/storage/local-storage-store";
 import { resetWorkspaceMetadataStore, setTaskWorkspaceSnapshot } from "@/stores/workspace-metadata-store";
 
 interface HookSnapshot {
@@ -72,10 +74,12 @@ function HookHarness({
 	onSendMessage,
 	incomingMessages,
 	incomingMessage,
+	draftScope,
 	onSnapshot,
 }: {
 	summary: RuntimeTaskSessionSummary | null;
 	showActionRow?: boolean;
+	draftScope?: string;
 	onSendMessage?: (
 		taskId: string,
 		text: string,
@@ -125,6 +129,7 @@ function HookHarness({
 	const handleCancelAutomaticAction = useCallback(() => {}, []);
 	const state = useClineChatPanelController({
 		taskId: "task-1",
+		draftScope,
 		summary,
 		onSendMessage,
 		onLoadMessages: loadMessages,
@@ -167,6 +172,7 @@ describe("useClineChatPanelController", () => {
 			.IS_REACT_ACT_ENVIRONMENT;
 		(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 		resetWorkspaceMetadataStore();
+		window.localStorage.removeItem(LocalStorageKey.ComposerDrafts);
 		container = document.createElement("div");
 		document.body.appendChild(container);
 		root = createRoot(container);
@@ -514,5 +520,57 @@ describe("useClineChatPanelController", () => {
 		});
 
 		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+	});
+
+	it("restores a persisted draft when the panel mounts for its task scope", async () => {
+		writeComposerDraft("ws-1:task-1", "survived the reconnect");
+		let latestSnapshot: HookSnapshot | null = null;
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={null}
+					draftScope="ws-1:task-1"
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).draft).toBe("survived the reconnect");
+	});
+
+	it("clears the persisted draft once a send succeeds", async () => {
+		writeComposerDraft("ws-1:task-1", "send me");
+		const onSendMessage = vi.fn(async () => ({
+			ok: true,
+			chatMessage: { id: "sent-1", role: "user" as const, content: "send me", createdAt: 2 },
+		}));
+		let latestSnapshot: HookSnapshot | null = null;
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={null}
+					draftScope="ws-1:task-1"
+					onSendMessage={onSendMessage}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).draft).toBe("send me");
+
+		await act(async () => {
+			await requireSnapshot(latestSnapshot).handleSendDraft();
+		});
+
+		expect(requireSnapshot(latestSnapshot).draft).toBe("");
+		expect(readComposerDraft("ws-1:task-1")).toBe("");
 	});
 });

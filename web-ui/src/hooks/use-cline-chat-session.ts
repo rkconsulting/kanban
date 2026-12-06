@@ -155,8 +155,11 @@ export function useClineChatSession({
 				if (sentMessage) {
 					setMessages((currentMessages) => upsertTaskChatMessage(currentMessages, sentMessage));
 				} else if (onLoadMessages) {
+					// Union the freshly loaded history with what we already show. Replacing here is
+					// what made a send that raced an abort drop the optimistic bubble that was only in
+					// this list (a history reload that predates the turn would not contain it).
 					const loadedMessages = await onLoadMessages(taskId);
-					setMessages(loadedMessages ?? []);
+					setMessages((currentMessages) => mergeTaskChatMessages(loadedMessages ?? [], currentMessages));
 				}
 				return true;
 			} catch (sendError) {
