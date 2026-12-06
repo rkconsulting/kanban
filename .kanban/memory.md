@@ -19,7 +19,7 @@
 ## Session state — READ THIS FIRST
 - **Two uncommitted changes sit in this worktree**, both implemented, typechecked, tested, linted; nothing committed or pushed:
   1. Cline chat **transcript-loading state** (below),
-  2. **chat draft durability + transcript resilience + connection grace** — Fixes A/B/C (below).
+  2. **chat draft durability + transcript resilience + connection grace** — Fixes A/B/C (below, 5 new files + 12 modified).
   Commit/push go-ahead was requested for each and never given. Ask once, when the user next speaks; do not re-send the "want me to commit and push?" reports.
 - **The Fix A/B/C plan is implemented, not awaiting approval.** Its 4 numbered questions were never answered; recommended defaults were taken (full A+B+C, text-only drafts, "Reconnecting…" grace overlay OK, residual runtime-restart/aborted-turn gap deferred). Any replay of the plan is stale.
 - Shipped earlier: the worktree-preparing indicator — commit `a182b079a3b453f13a796f6550456709f7a6b69e` (`[FEAT] show a card preparing its worktree while restore, start or resume runs`, 12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`. Pre-commit hook passed (biome, `tsc`, `test:fast` 995 tests).
@@ -34,7 +34,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Docs updated: `STRUCTURE.md` (chat-streaming invariants), `AGENTS.md` (why not to map `isRuntimeDisconnected` straight to an early return), `TODO.md` (shipped), `IMPLEMENT.md` reset to idle.
 - Validation: `npm --prefix web-ui run typecheck` clean; `npm --prefix web-ui run test` **672 passed / 95 files**; biome clean on touched files. New tests: `composer-draft-store.test.ts`, `use-connection-grace.test.tsx`, controller restore/isolation/clear-on-send, chat-session union.
 - **Deferred deliberately:** attached-image draft persistence (base64 blobs, much bigger job), and a durable client-side "pending outgoing" message for a turn aborted before it reached the persisted SDK session after a runtime *process* restart.
-- **Report inaccuracy:** the replay says "Deferred (per your call)" — the user never answered. Treat as defaults taken. Its test delta ("was 662, +10") is also stale; the prior full run was 668/94.
+- **Report inaccuracies in the replay:** "Deferred (per your call)" — the user never answered; treat as defaults taken. Its test delta ("was 662, +10") is stale; the prior full run was 668/94.
 
 ## Implemented (uncommitted): transcript loading state
 - **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body rendered nothing, so the pane looked frozen. The "spinner seen before" is `ClineThinkingIndicator` ("Thinking..."), only rendered when `summary.state === "running"`. `useClineChatSession` already tracked an internal `isLoading` but folded it into `isSending`, so it only disabled the send button.
@@ -57,7 +57,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch: ~11 more verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report. No user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask.
+- **This batch: dozens more verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report. No user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask.
 - That A+B+C report has now replayed across many batches; a draft/transcript durability **plan** also replayed ~3 times. The plan is stale — the fix shipped to the worktree.
 - The transcript-loading "Done — implemented … want me to commit and push?" report has replayed over ~200 copies. Stale repetition, not new work.
 - **Minor inaccuracy inside that report:** it suggests `npm run web:build` + reload. The linked CLI in `/Users/rob/dev/projects/kanban` serves `dist/web-ui`, so the correct command there is root `npm run build`; `web:dev` is the option for this worktree. Use the memory version.
