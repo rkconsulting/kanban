@@ -56,7 +56,7 @@ Root cause of both user symptoms: **in-memory state destroyed by a hard unmount*
 - Left alone on purpose: drag still works on a card mid-restore; the label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch: again verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report. No user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask. Replay count is in the dozens per batch; ignore all of them.
+- **This batch: again verbatim copies of the "Done — the full fix is implemented and validated (A+B+C)" report, dozens of them, no user message.** It matches reality (implemented, uncommitted) — do not resend it or its "want me to commit + push?" ask. Replay count is in the dozens per batch; ignore all of them.
 - That report's known inaccuracies (repeat only if ever re-quoted, don't act): "Deferred (per your call)" for defaults the user never confirmed; test delta ("was 662, +10") stale — prior full run before it was 668/94, now 672/95.
 - Its "see it in the app" command is partly wrong: this worktree has no `web-ui/dist`, so use `npm run web:dev` here; the linked CLI in `/Users/rob/dev/projects/kanban` needs root `npm run build` + reload (not `web:build`).
 - The transcript-loading "Done — implemented … want me to commit and push?" report has replayed over ~200 copies; its plan replayed hundreds of times before approval. Both are **implemented** — stale, not new work.
