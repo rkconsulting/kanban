@@ -28,10 +28,10 @@
 
 ## Proposed feature (unapproved): transcript loading state
 - **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body renders nothing, so the pane looks frozen.
-- `web-ui/src/hooks/use-cline-chat-session.ts` keeps an internal `isLoading` for that load but **does not return it**; it is folded into `isSending` (`isSending || isLoading`), which only disables the composer send button. No loader is rendered anywhere.
-- `cline-agent-chat-panel.tsx` renders `ClineThinkingIndicator` (“Thinking...”) only when `summary.state === "running"` — idle/old tasks and restores never show it. The user’s “spinner I saw before” is that indicator, not a history loader.
+- `web-ui/src/hooks/use-cline-chat-session.ts` keeps an internal `isLoading` for that load (state declared ~line 47) but **does not return it**; it is folded into `isSending` (`isSending || isLoading`, ~line 171), which only disables the composer send button. No loader is rendered anywhere.
+- `cline-agent-chat-panel.tsx` (~line 408) renders `ClineThinkingIndicator` (“Thinking...”) only when `summary.state === "running"` — idle/old tasks and restores never show it. The user’s “spinner I saw before” is that indicator, not a history loader.
 - **Plan if approved:**
-  1. `use-cline-chat-session.ts`: add `isLoadingHistory: boolean`; lazy-init `isLoading` as `Boolean(onLoadMessages)` so it shows on first paint; leave `isSending: isSending || isLoading` unchanged.
+  1. `use-cline-chat-session.ts`: add `isLoadingHistory: boolean` to the result; lazy-init `useState(() => Boolean(onLoadMessages))` so it shows on first paint; leave `isSending: isSending || isLoading` unchanged.
   2. `use-cline-chat-panel-controller.ts`: expose `isLoadingTranscript = isLoadingHistory && messages.length === 0` (does not cover streaming content arriving before history).
   3. New `web-ui/src/components/detail-panels/cline-transcript-loading.tsx`: centered `Spinner` from `@/components/ui/spinner` + muted label, `role="status"`, `aria-live="polite"`, ~15 lines.
   4. `cline-chat-message-list.tsx`: add `loading?: boolean`; both `ScrollableMessageList` and `VirtualizedMessageList` render the loader in the flex body when `loading && messages.length === 0`; virtualized wrapper becomes a flex column. No change when false/undefined.
@@ -57,7 +57,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 
 ## Replayed noise — do not re-derive or re-litigate
 - Replayed verbatim many times: (a) the “Implemented and verified, nothing committed” report (7×) — **stale, it is committed/pushed**; (b) the “Commit and push done / local checkout skipped / `git pull --rebase` follow-up” report (many×) — matches reality, no need to repeat it; (c) the restore-feedback **plan** (5×) — superseded by the shipped implementation; (d) the earlier “Done — merged and pushed / 7 floors / 0 conflicts” report, the post-worktree-merge “17 conflicts / validation” report, and the upstream branch survey. Oldest replays (restart plan, “restart moves cards to Done”, Option A vs B) are pre-ship history with stale line refs.
-- **The transcript-loading plan has now replayed ~21× verbatim** (last batch: 8 identical copies, no user message in between). It is a pending proposal only — do not re-derive it, do not treat it as implemented, and wait for the user’s answers before touching files. Re-sending the same plan again adds nothing.
+- **The transcript-loading plan has now replayed ~27× verbatim** (latest batch: 6 identical copies, no user message in between). It is a pending proposal only — do not re-derive it, do not treat it as implemented, and wait for the user’s answers before touching files. Re-sending the same plan again adds nothing.
 
 ## Architecture notes / gotchas
 - **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added around it.
