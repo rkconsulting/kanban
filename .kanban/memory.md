@@ -16,10 +16,11 @@
 - Harness appends `GIT_STATUS:` / `KANBAN_STATUS:` to some turns — boilerplate reporting, not new work. Never report `committed`/`pushed` for a turn that only planned or investigated.
 
 ## Session state — READ THIS FIRST
-- **No implementation in flight; one plan awaiting approval.** The worktree-preparing indicator feature is **implemented, verified, committed and pushed**.
-  - Commit `a182b079a3b453f13a796f6550456709f7a6b69e` — `[FEAT] show a card preparing its worktree while restore, start or resume runs` (12 files), pushed to `origin/rkc-custom` as a fast-forward `43dd700c..a182b079`.
-  - Pre-commit hook ran and passed (biome on staged files, `tsc` typecheck, `test:fast` 995 tests).
-- **New, unapproved plan:** show a loading state in the Cline chat transcript while persisted history loads. No files changed. Awaiting answers to wording / immediate-vs-delayed / thinking-footer questions.
+- **No implementation in flight; one plan awaiting approval, and the user has been silent through many turns.** Do not start coding the transcript loader until the user answers.
+- Shipped: the worktree-preparing indicator feature — **implemented, verified, committed and pushed.**
+  - Commit `a182b079a3b453f13a796f6550456709f7a6b69e` — `[FEAT] show a card preparing its worktree while restore, start or resume runs` (12 files), pushed to `origin/rkc-custom` as fast-forward `43dd700c..a182b079`.
+  - Pre-commit hook passed (biome on staged files, `tsc` typecheck, `test:fast` 995 tests).
+- **New, unapproved plan:** transcript loading state while persisted Cline history loads. No files changed.
 - **Local `rkc-custom` checkout needs the user's reconcile.** `/Users/rob/dev/projects/kanban` is clean but diverged: 4 local `chore(memory)` commits ahead (`a42d162e`, `5bd4dc67`, `03fd8ede`, `e2b0a14c`) and 1 behind (`a182b079`). HEAD is still `a42d162e`; `merge --ff-only` refused and wrote nothing. Fix is theirs: `git pull --rebase` (or the top bar's `⇅` control), then `npm run build` (not `web:build` — the linked CLI serves `dist/web-ui`) and a browser reload.
 - **Outstanding, awaiting a user message:**
   1. `npm install` in `/Users/rob/dev/projects/kanban` — lockfiles changed twice and `node_modules` is symlinked from that checkout (outside this task). Use `npm install`, **not `npm ci`**: the merged lockfile came from the upstream branch's tree. Typecheck/fast tests pass on the current install.
@@ -27,7 +28,7 @@
 
 ## Proposed feature (unapproved): transcript loading state
 - **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body renders nothing, so the pane looks frozen.
-- `web-ui/src/hooks/use-cline-chat-session.ts` keeps an internal `isLoading` for that load but **does not return it**; it is folded into `isSending` (`isSending || isLoading`), which only disables the composer's send button. No loader is rendered anywhere.
+- `web-ui/src/hooks/use-cline-chat-session.ts` keeps an internal `isLoading` for that load but **does not return it**; it is folded into `isSending` (`isSending || isLoading`), which only disables the composer send button. No loader is rendered anywhere.
 - `cline-agent-chat-panel.tsx` renders `ClineThinkingIndicator` (“Thinking...”) only when `summary.state === "running"` — idle/old tasks and restores never show it. The user’s “spinner I saw before” is that indicator, not a history loader.
 - **Plan if approved:**
   1. `use-cline-chat-session.ts`: add `isLoadingHistory: boolean`; lazy-init `isLoading` as `Boolean(onLoadMessages)` so it shows on first paint; leave `isSending: isSending || isLoading` unchanged.
@@ -56,7 +57,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 
 ## Replayed noise — do not re-derive or re-litigate
 - Replayed verbatim many times: (a) the “Implemented and verified, nothing committed” report (7×) — **stale, it is committed/pushed**; (b) the “Commit and push done / local checkout skipped / `git pull --rebase` follow-up” report (many×) — matches reality, no need to repeat it; (c) the restore-feedback **plan** (5×) — superseded by the shipped implementation; (d) the earlier “Done — merged and pushed / 7 floors / 0 conflicts” report, the post-worktree-merge “17 conflicts / validation” report, and the upstream branch survey. Oldest replays (restart plan, “restart moves cards to Done”, Option A vs B) are pre-ship history with stale line refs.
-- **The transcript-loading plan has now replayed ~13× verbatim** (last batch: 7 identical copies). It is a pending proposal only — do not re-derive it, do not treat it as implemented, and wait for the user’s answers before touching files.
+- **The transcript-loading plan has now replayed ~21× verbatim** (last batch: 8 identical copies, no user message in between). It is a pending proposal only — do not re-derive it, do not treat it as implemented, and wait for the user’s answers before touching files. Re-sending the same plan again adds nothing.
 
 ## Architecture notes / gotchas
 - **Restore is slow by design, not blocked:** restoring a Done card rebuilds the worktree in `ensureTaskWorktreeIfDoesntExist` (`src/workspace/task-worktree.ts:434`) — staging dir + rename swap, `git worktree add`, patch/HEAD replay, ignored-path mirror (`node_modules` symlinks), linked-checkout restore, `git worktree repair` + readiness probe — then boots the agent session in `startTaskSession(task, { resumeFromTrash: true })`. Restore stays optimistic-move-then-revert; only feedback was added around it.
