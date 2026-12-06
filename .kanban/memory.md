@@ -26,7 +26,7 @@
   3. Offered, unconfirmed: bump the `js-yaml` override floor (was `>=4.3.1 <5`).
 
 ## Implemented (uncommitted): transcript loading state
-Durable behaviour and invariants — the shipped-in-worktree shape:
+Durable behaviour and invariants — the current in-worktree shape:
 - **Root cause:** opening a task (or restoring from Done) mounts the Cline chat panel → `onLoadMessages` → `runtime.getTaskChatMessages` hydrates persisted SDK history. Slow on long tasks; the transcript body rendered nothing, so the pane looked frozen. The "spinner seen before" is `ClineThinkingIndicator` ("Thinking..."), which only renders when `summary.state === "running"`. `useClineChatSession` already tracked an internal `isLoading` but folded it into `isSending`, so it only disabled the composer send button.
 - **`web-ui/src/hooks/use-cline-chat-session.ts`** — internal `isLoading` lazy-initialised from `Boolean(onLoadMessages)` and exposed as `isLoadingHistory` (added to `UseClineChatSessionResult`). `isSending: isSending || isLoading` left unchanged, so `canSend` still blocks sending mid-load.
 - **`web-ui/src/hooks/use-stable-loading.ts`** *(new)* — anti-flicker hook: indicator appears only if loading outlasts **150 ms** and, once shown, stays at least **300 ms**. Fast loads show nothing. Defaults live here and are easy to tune; the user chose delayed-show over immediate.
@@ -52,7 +52,7 @@ Durable behaviour and invariants (also recorded in `AGENTS.md`):
 - Deliberately left alone: drag still works on a card mid-restore (harmless); the label is a single generic string — per-phase progress would need streaming progress out of `ensureTaskWorktreeIfDoesntExist` (logged as a future improvement in `TODO.md`).
 
 ## Replayed noise — do not re-derive or re-litigate
-- **This batch was ~14 more verbatim copies of the "Done — implemented, typechecked, tested, and linted … want me to commit and push?" transcript-loading report, with no user message.** It matches reality exactly: implemented, uncommitted, awaiting go-ahead. Do not send it again; wait for the user.
+- **This batch was ~13 more verbatim copies of the "Done — implemented, typechecked, tested, and linted … want me to commit and push?" transcript-loading report, with no user message.** It matches reality exactly: implemented, uncommitted, awaiting go-ahead. Do not send it again; wait for the user.
 - Same report has now replayed across many batches (well over 100 copies total). Any appearance is stale repetition, not new work — never treat it as fresh output to relay.
 - **Minor inaccuracy inside that replayed report:** it tells the reader to use `npm run web:build` + reload to see the change, and offers `npm run web:build`. The linked CLI in `/Users/rob/dev/projects/kanban` serves `dist/web-ui`, so the correct command there is root `npm run build`; `web:dev` is the option for this worktree. Use the memory version, not the replay's.
 - **The transcript-loading plan replayed hundreds of times before approval** (same 3 behaviour questions each time). It is **implemented**, so any further copy is stale — do not re-send or re-plan it.
