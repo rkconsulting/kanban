@@ -2,7 +2,7 @@
 
 ## Working with the user
 - **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. User says when to implement.
-- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current.
+- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current. (The memory-commit-hygiene plan has now been replayed repeatedly with no answers: stay silent on it.)
 - Expect design input beyond the literal ask: sketch what else belongs, converge, but do not implement extras unasked.
 - End plans with behaviour changes needing explicit yes/no, plus numbered questions for real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. User answers arrive as short directives — once spoken, implement rather than re-plan.
@@ -25,7 +25,7 @@
   4. **Reopen a task's session instead of failing a restored send** → `fed246c0`.
 
 ## Pending plan — memory commit hygiene (awaiting answers, nothing implemented)
-Plan delivered; **no files changed, no approval yet.** Don't re-derive; if batch only replays it, stay silent. Re-verify line refs before acting.
+Plan delivered; **no files changed, no approval yet.** Don't re-derive or re-send; if a batch only replays it, stay silent. Re-verify line refs before acting.
 - **Problem:** memory consolidation scheduler auto-commits `chore(memory): update project memory` up to once per project per 5 minutes, producing “10 commits in a row over an hour” that muddle history.
 - **Proposed change 1:** `PROJECT_MEMORY_COMMIT_MESSAGE` in `src/memory/project-memory-commit.ts:25` → an `[UPD] …` message (wording TBD by user).
 - **Proposed change 2 (squash):** in `commitMemoryFile`, when HEAD is exactly a memory commit (detect via `git show --name-only --pretty=format: HEAD` == `{.kanban/memory.md}`, message-agnostic) **and** safe (`@{upstream}` missing ⇒ safe; else `git merge-base --is-ancestor HEAD @{upstream}` must fail; plus `HEAD~1` exists), **amend** with `git commit --amend --no-verify -m MSG -- .kanban/memory.md` (partial amend keeps other staged work staged). Otherwise fall back to today's path-limited `git commit`. Share existing `index.lock` one-shot retry.
@@ -84,4 +84,4 @@ Root cause: **in-memory state destroyed by hard unmount**, plus reconnect wiping
 - Left alone on purpose: drag still works on card mid-restore; label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
 
 ## Invariants
-- A task with **no live Cline session must be reopened, never failed**: `sendTaskSessionInput` returns `null` when there is no live session… *(recorded invariant list truncated in source memory; preserve the rule above.)*
+- A task with **no live Cline session must be reopened, never failed**: `sendTaskSessionInput` returns `null` when there is no live session and the task cannot be restarted; `runtime.sendTaskChatMessage` then cold-starts a session with `resumeFromPersistence: true` rather than surfacing a send failure.
