@@ -3,7 +3,7 @@
 ## Working with the user
 - **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. User says when to implement. Short directives mean implement, not re-plan.
 - **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current.
-  - The lock-compromise plan (below) has now been replayed **verbatim many times** (multiple times in this batch). Treat further identical replays as no-op: no files touched, no new analysis. Only a genuine new answer/decision moves it forward.
+  - The lock-compromise plan (below) has been replayed **verbatim many times**, including a whole batch of six identical copies. Treat further identical replays as no-op: no files touched, no new analysis, no re-reporting. Only a genuine new answer/decision moves it forward.
 - Expect design input beyond the literal ask: sketch what else belongs, converge, but do not implement extras unasked.
 - End plans with behaviour changes needing explicit yes/no, plus numbered questions for real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement.
