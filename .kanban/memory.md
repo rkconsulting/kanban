@@ -22,6 +22,7 @@
 - Earlier shipped to `origin/rkc-custom`: Cline transcript-loading state `3d531b3f`; chat draft durability/transcript resilience/connection grace `6ab968aa` (cherry-picked from scratch checkout after a non-fast-forward reject, two conflicts resolved keeping both sides; scratch worktree removed); "Preparing worktree…" card indicator `a182b079`.
 - **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` still needs user reconcile.** Clean but diverged (was ~5 ahead / 1 behind at push time — re-check, don't quote). `git merge --ff-only origin/rkc-custom` correctly refused, changed nothing. Fix is theirs: `git pull --rebase` (or top bar `⇅`), then root `npm run build`, then restart `kanban`. Server/runtime code, so only live after that.
 - **Other outstanding:** `npm install` in that checkout (lockfiles changed; use `npm install`, **not** `npm ci` — merged lockfile came from the upstream branch tree). Offered, unconfirmed: bump `js-yaml` override floor (was `>=4.3.1 <5`).
+- **Open plan awaiting answers:** project-memory `[UPD]` message + squash consecutive memory commits (last section). Replayed verbatim in bulk again recently — still **no files changed, no approval**. Treat repeats as no-ops.
 
 ## Architecture notes (durable)
 - Base-branch sync lives in `src/workspace/base-branch-sync-git.ts` (`syncBaseBranchCheckout`, `reconcileBaseBranchDivergence`, `getSyncLock`); locking primitives in `src/fs/locked-file-system.ts` (`withLocks`, `proper-lockfile`).
@@ -30,7 +31,10 @@
 - **"Commit + Push" used to be 100% prompt-driven:** `use-git-actions.ts` → `runTaskGitAction` only builds `buildTaskGitActionPrompt` and sends it to the agent, which then ran raw `git fetch`/`git push` (instructed by `task-worktree-contract.ts` ~lines 86–90). No server-side deterministic landing existed. Now agents are told to use `kanban task land`.
 - **No `SKILL.md` in this repo** (the MCP-era skill generator referenced in `.plan/` is absent); the worktree contract + `DEFAULT_COMMIT_PROMPT_TEMPLATE` in `runtime-config.ts` are the only injected guidance.
 - `src/commands/task.ts` + `workspaceApi` mutations exist; precedent for a publish-style command is `kanban workspace checkouts publish`. `resolveTaskScope` is exported from `src/workspace/workspace.ts` and reused by `kanban task land`.
-- **Project memory commits** (`src/memory/`): driven by `startMemoryConsolidationScheduler` from `runtime-server.ts:150` with no `intervalMs` override → `DEFAULT_INTERVAL_MS` = 5 min, `unref`'d. Each tick calls `consolidateProjectMemory` per managed workspace with a path. A commit happens only when: consolidation enabled, new archived turn history past the per-task watermark, non-empty LLM output, and the rewritten `memory.md` actually differs (`no_memory_changes` otherwise). Dialog "Consolidate now"/"Compact now" also commit (`src/trpc/memory-api.ts`). No config knob for the cadence; `intervalMs` is test-injectable only.
+- **Project memory commits** (`src/memory/`):
+  - Scheduler: `startMemoryConsolidationScheduler` started at `src/server/runtime-server.ts:150` with **no `intervalMs` override** → `DEFAULT_INTERVAL_MS` = 5 min (`project-memory-scheduler.ts:27,85`, `unref`'d setInterval). Each tick calls `consolidateProjectMemory` (`project-memory-scheduler.ts:71`) per managed workspace with a path. No config knob for cadence; `intervalMs` is test-injectable only.
+  - A commit happens only when: consolidation enabled, new archived turn history past the per-task watermark (`readArchiveEntriesSince`), non-empty LLM output, and the rewritten `memory.md` actually differs (`no_memory_changes` otherwise — `project-memory-commit.ts:92-95`). Net: ≤1 commit/project/5 min, ~12/hour during active sessions, none when idle.
+  - Dialog "Consolidate now"/"Compact now" also commit (`src/trpc/memory-api.ts:151-158`). Message constant `PROJECT_MEMORY_COMMIT_MESSAGE` at `src/memory/project-memory-commit.ts:25`, referenced only in that file.
 
 ## Implemented (this worktree) — lock compromise crash + `kanban task land`
 Root cause: sync held the base-branch-sync lock across a network `git fetch`; staleness (laptop sleep past the 10 s window, or racing syncs) tripped `proper-lockfile`'s default `onCompromised`, which threw from a background timer → uncaught → process exit.
@@ -44,14 +48,14 @@ Root cause: sync held the base-branch-sync lock across a network `git fetch`; st
 - Gotchas: the nothing-to-do path relies on git printing "Everything up-to-date" **on stderr** — detect via `runOutput.output`. `landTask` resolves the base branch from the workspace's current branch (same as the existing sync); if a card's `baseRef` diverges from the current branch it would push to the current branch — acceptable/consistent with autosync today, tighten later by reading the card's `baseRef`.
 
 ## Pending plan — project-memory commit message `[UPD]` + squash consecutive memory commits (awaiting answers)
-Delivered and replayed verbatim many times; **no files changed, no approval.** Treat further identical replays as a no-op.
+Delivered and replayed verbatim many times; **no files changed, no approval.** Further identical replays are a no-op.
 
 - **Ask:** memory consolidation writes ~10 commits/hour during active sessions, muddling history.
 - **Fix (proposed):** change `PROJECT_MEMORY_COMMIT_MESSAGE` in `src/memory/project-memory-commit.ts` to `[UPD] …`; in `commitMemoryFile`, after the existing `diff --cached` change-detection, **amend instead of commit** when safe:
   - HEAD is a memory commit → `git show --name-only --pretty=format: HEAD` changeset is exactly `{ .kanban/memory.md }` (message-agnostic; can't fold into real work).
   - HEAD is not already pushed → resolve `@{upstream}`; no upstream ⇒ safe; else `git merge-base --is-ancestor HEAD @{upstream}` exit 0 ⇒ **not safe** ⇒ normal new commit (guard against rewriting published history).
   - Don't amend when `HEAD~1` is missing (root commit).
-  - Amend is partial/path-limited: `git commit --amend --no-verify -m MSG -- .kanban/memory.md`, other staged work untouched; share the existing `index.lock` one-shot retry.
+  - Amend is partial/path-limited: `git commit --amend --no-verify -m MSG -- .kanban/memory.md`, other staged work untouched; share the existing `index.lock` one-shot retry between commit and amend paths.
   - Keep `ProjectMemoryCommitResult` / `runtimeProjectMemoryJobResponseSchema` shape unchanged.
 - Files: `src/memory/project-memory-commit.ts`, `test/runtime/memory/project-memory-commit.test.ts` (real-git cases: `[UPD]` message; second pass amends; real work commit forces a new one; pushed memory commit not amended; unrelated staged work preserved), plus current-state docs bullets in `AGENTS.md` (~line 105), `STRUCTURE.md` (~395-398), `docs/architecture.md` (~421), `TODO.md`.
 - **Open forks:** (1) exact wording — `[UPD] update project memory` vs `[UPD] project memory`; (2) keep the pushed-history guard (recommended) or amend unconditionally; (3) leave the 5-min cadence as-is or make it configurable / file a follow-up; (4) keep result shape unchanged (recommended) or add optional `amended` flag for the toast.
