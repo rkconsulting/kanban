@@ -2,7 +2,8 @@
 
 ## Working with the user
 - **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. User says when to implement. Short directives mean implement, not re-plan.
-- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current. (This has now happened many times: the lock-compromise plan was replayed verbatim, including several more times in the latest batch; no new input, no files touched.)
+- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current.
+  - The lock-compromise plan (below) has now been replayed **verbatim many times** (multiple times in this batch). Treat further identical replays as no-op: no files touched, no new analysis. Only a genuine new answer/decision moves it forward.
 - Expect design input beyond the literal ask: sketch what else belongs, converge, but do not implement extras unasked.
 - End plans with behaviour changes needing explicit yes/no, plus numbered questions for real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement.
@@ -33,12 +34,12 @@
 - `src/commands/task.ts` + `workspaceApi` mutations exist; precedent for a publish-style command is `kanban workspace checkouts publish`.
 
 ## Pending plan — lock compromise crash + base-ref landing (awaiting answers, nothing implemented)
-Diagnosed only; **no files changed, no approval.** Plan already delivered — stay silent if a batch only replays it.
+Diagnosed only; **no files changed, no approval.** Plan delivered many times — stay silent if a batch only replays it.
 
 ### Root cause (verified)
-- `kanban` process dies outright during a restore-from-Done (seen on project `casabot-manager`): `code: 'ECOMPROMISED'`, `syscall: 'stat'`, `path: <commondir>/kanban-base-branch-sync.lock`.
-- Classic compromise: while the sync held the lock across a network `git fetch`, the lock was judged stale/lost (laptop sleep past the 10 s window, or two overlapping syncs stealing it) → default `onCompromised` throws → uncaught exception → Node exits.
-- Separate real problem: every base-ref interaction is manual agent git (see Architecture notes), exactly the "conflicts can arise" concern.
+- `kanban` dies outright during a restore-from-Done (seen on project `casabot-manager`): `code: 'ECOMPROMISED'`, `syscall: 'stat'`, `path: <commondir>/kanban-base-branch-sync.lock`.
+- Classic compromise: sync held the lock across a network `git fetch`; lock judged stale/lost (laptop sleep past the 10 s window, or two overlapping syncs stealing it) → default `onCompromised` throws → uncaught → Node exits.
+- Separate real problem: every base-ref interaction is manual agent git, exactly the "conflicts can arise" concern.
 
 ### Workstream A — crash fix + self-healing (must-ship)
 1. `src/fs/locked-file-system.ts`: non-throwing default `onCompromised` for every lock — warn `"[kanban] lock compromised on <path>: <reason>"` via `reportRuntimeWarning`, record it, **never throw / never reject**. In `withLocks` `finally`, wrap each `release()` in try/catch swallowing `ERELEASED`/errors so a compromised lock can't mask the result. Self-healing is sound: sync is idempotent — `merge --ff-only` refuses cleanly, stash ladder is re-entrant (apply-by-SHA, never `pop`), git's own `index.lock` serialises accidental concurrency.
