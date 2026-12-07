@@ -1,25 +1,25 @@
 # Kanban project memory
 
 ## Working with the user
-- **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. User says when to implement. Short directives mean implement, not re-plan.
+- **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. The user says when to implement. Short directives mean implement, not re-plan.
 - **Send a plan once, then wait.** Silence is not approval. Batches that verbatim-repeat an already-delivered plan/report/completion summary are no-ops: do not re-derive, re-plan, re-report, or touch files — just keep memory current. Only a genuine new answer/decision moves work forward.
 - Expect design input beyond the literal ask: sketch what else belongs, converge, but do not implement extras unasked.
 - End plans with behaviour changes needing explicit yes/no, plus numbered questions for real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement.
-- **Never commit or push without explicit go-ahead.** Ask; leave branch untouched if the user wants visual verification first.
-- Never rewrite/rebase the user's own commits in their main checkout; if diverged, report exact state and fix command. In this task worktree: forward-only (`git merge --ff-only`); never checkout/switch/reset/stash/clean.
+- **Never commit or push without explicit go-ahead.** Ask; leave the branch untouched if the user wants visual verification first.
+- Never rewrite/rebase the user's own commits in their main checkout; if diverged, report exact state and the fix command. In this task worktree: forward-only (`git merge --ff-only`); never checkout/switch/reset/stash/clean.
 - Before pushing, confirm what the commit lands on top of `origin`, not just that it applied — a stale-base commit can silently revert newer changes.
-- When a fix appears to do nothing, verify the running process and asset path before theorising; user expects evidence from real seams.
-- Do not touch dependency tree/lockfile unasked — offer options and a recommendation.
+- When a fix appears to do nothing, verify the running process and asset path before theorising; the user expects evidence from real seams.
+- Do not touch the dependency tree/lockfile unasked — offer options and a recommendation.
 - **Author filter:** only our-author commits count in "what's missing from the branch" sweeps.
 - Ask before validation suites (biome/typecheck/tests), except where the user's plan answers already authorised them.
 
 ## Session state — read first
-- **This task worktree is a detached HEAD from `rkc-custom`.** All work below is implemented + validated, **nothing committed**. Do not re-summarise it; the summary has been sent repeatedly.
+- **This task worktree is a detached HEAD from `rkc-custom`.** All work below is implemented + validated, **nothing committed**. The completion summary has already been delivered and then repeated verbatim many times — it is settled; do not re-summarise it or re-open the questions.
 - **Workstream 1 — lock-compromise crash fix + `kanban task land`** (see Implemented sections). Docs updated. Validation clean: `npx tsc --noEmit`, `npm run test:fast` (1003 passed, 102 files), biome on changed files.
 - **Workstream 2 — project-memory `[UPD]` message + consecutive-memory-commit squash.** Docs updated (`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, `TODO.md`, `IMPLEMENT.md`). Validation: `tsc -p tsconfig.json --noEmit` exit 0, `vitest run test/runtime/memory/project-memory-commit.test.ts` 10/10, biome clean on the two TS files. Full `test:fast` not re-run for this workstream.
 - Intended landing when approved: commit and push to `HEAD:refs/heads/rkc-custom`, then clear `IMPLEMENT.md`.
-- **Awaiting user answers (same three, still unanswered):** (a) confirm landing branch/target, (b) whether to resolve the pre-existing merge-conflict markers (below), (c) whether to clear `IMPLEMENT.md` on commit.
+- **Awaiting user answers (same three, still unanswered — ask once, don't repeat):** (a) confirm landing branch/target, (b) whether to resolve the pre-existing merge-conflict markers (below), (c) whether to clear `IMPLEMENT.md` on commit.
 - **Last shipped:** reopen a task's Cline session instead of failing a restored send — `fed246c07052133f8e804816c5d9711bfc6516ec` (direct FF `6ab968aa..fed246c0` on `origin/rkc-custom`). Nothing force-pushed.
 - Earlier shipped to `origin/rkc-custom`: Cline transcript-loading state `3d531b3f`; chat draft durability/transcript resilience/connection grace `6ab968aa` (cherry-picked from a scratch checkout after a non-fast-forward reject, two conflicts resolved keeping both sides; scratch worktree removed); "Preparing worktree…" card indicator `a182b079`.
 - **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` still needs user reconcile.** Clean but diverged (don't quote counts — re-check). `git merge --ff-only origin/rkc-custom` correctly refused, changed nothing. Fix is theirs: `git pull --rebase` (or top bar `⇅`), then root `npm run build`, then restart `kanban`. Server/runtime code, so only live after that.
