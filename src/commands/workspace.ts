@@ -48,7 +48,7 @@ function resolveTaskIdFromPath(candidatePath: string): string | null {
 	return segments[0] ?? null;
 }
 
-async function resolveTaskScope(
+export async function resolveTaskScope(
 	options: { task?: string; projectPath?: string },
 	cwd: string,
 ): Promise<{ taskId: string; workspaceId: string }> {

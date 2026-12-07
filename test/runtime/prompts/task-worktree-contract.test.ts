@@ -30,15 +30,16 @@ describe("buildTaskWorktreeContract", () => {
 		expect(contract).toContain("Never work around that by changing directory");
 	});
 
-	it("puts the push-to-origin commands in the prompt", () => {
+	it("prefers the kanban task land tool over hand-run git against a base checkout", () => {
 		const contract = buildTaskWorktreeContract({
 			worktreePath: WORKTREE,
 			repoPath: REPO,
 			baseRef: "main",
 		});
 
-		expect(contract).toContain("git fetch origin");
-		expect(contract).toContain("git push origin HEAD:refs/heads/main");
+		expect(contract).toContain("kanban task land");
+		// No hand-run push into a base checkout: Kanban owns the base ref.
+		expect(contract).not.toContain("git push origin HEAD:refs/heads/main");
 		// Moving a live worktree's HEAD is what destroyed task work before.
 		expect(contract).not.toContain("git rebase origin/main");
 		expect(contract).toContain("Never run git checkout, git switch, git reset, git stash or git clean");
@@ -51,8 +52,8 @@ describe("buildTaskWorktreeContract", () => {
 			baseRef: "main",
 		});
 
-		expect(contract).toContain("Commit in this worktree, then push that commit");
-		// The agent mirrors this wording in its own reports, so it says commit / push here.
+		// The tool commits and pushes; the wording still says commit / push, never "publish".
+		expect(contract).toContain("pushes the commit to");
 		expect(contract?.toLowerCase()).not.toContain("publish");
 	});
 
