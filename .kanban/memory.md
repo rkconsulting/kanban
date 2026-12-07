@@ -2,10 +2,10 @@
 
 ## Working with the user
 - **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. User says when to implement.
-- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current. (The memory-commit-hygiene plan has now been replayed many times with no answers: stay silent on it.)
+- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current.
 - Expect design input beyond the literal ask: sketch what else belongs, converge, but do not implement extras unasked.
 - End plans with behaviour changes needing explicit yes/no, plus numbered questions for real design forks.
-- On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. User answers arrive as short directives — once spoken, implement rather than re-plan.
+- On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Short directives mean implement, not re-plan.
 - **Never commit or push without explicit go-ahead.** Ask; leave branch untouched if the user wants visual verification first.
 - Never rewrite/rebase the user's own commits in their main checkout; if diverged, report exact state and fix command. In this task worktree: forward-only (`git merge --ff-only`); never checkout/switch/reset/stash/clean.
 - Before pushing, confirm what the commit lands on top of `origin`, not just that it applied — a stale-base commit can silently revert newer changes.
@@ -24,10 +24,26 @@
   3. **“Preparing worktree…” card indicator** → `a182b079` (FF `43dd700c..a182b079`, 12 files).
   4. **Reopen a task's session instead of failing a restored send** → `fed246c0`.
 
+## Pending plan — lock compromise crash (awaiting answers, nothing implemented)
+Diagnosed, not written. Plan replayed several times; **no files changed, no approval yet.** Don't re-derive or re-send; stay silent if only replayed.
+- **Symptom:** `kanban` process dies outright during a restore-from-Done (seen on project `casabot-manager`). Error: `code: 'ECOMPROMISED'`, `syscall: 'stat'`, `path: <commondir>/kanban-base-branch-sync.lock`.
+- **Root cause:** `proper-lockfile`'s default `onCompromised` *throws from a timer callback* → uncaught exception; there is **no** `process.on("uncaughtException")` anywhere in the runtime (verified) → Node exits.
+- `src/fs/locked-file-system.ts` `createLockOptions` forwards `onCompromised` only if a caller supplies one; **no caller does** (only that file mentions it). proper-lockfile's update timer (`stale/2` ≈ 5s) `stat`s the lockfile and calls `setLockAsCompromised` on `ENOENT` or `lastUpdate + stale < now`, mutating the error's `code` to `ECOMPROMISED`.
+- **Lock path:** `getSyncLock` (`src/workspace/base-branch-sync-git.ts:69`, `BASE_BRANCH_SYNC_LOCKFILE_NAME`), taken inside `syncBaseBranchCheckout` (`base-branch-sync.ts:86`) and `reconcileBaseBranchDivergence` (`base-branch-reconcile.ts:105`) — held across a network `git fetch`.
+- **Triggers:** machine sleep / event-loop stall past the 10s `stale` window; or two overlapping syncs where the waiter steals a stale lock (`rmdir`), so the holder's next `stat` → `ENOENT`.
+- **Systemic, not just base-branch sync:** every `withLock/withLocks` caller inherits it — workspace index/board writes (`workspace-state.ts`), runtime config (`runtime-config.ts`), global memory & archives (`global-memory-store.ts`, `project-memory-archive.ts`), task-worktree setup (`task-worktree.ts:88`).
+- **Related wrinkle:** after a compromise `lock.released = true`, so `release()` rejects `ERELEASED`; the `finally` release loop in `withLocks` (`locked-file-system.ts:110-112`) must swallow it rather than surface a second error.
+- **Proposed fix 1 (`locked-file-system.ts`):** add `LockCompromisedError` (path + cause); always install a **non-throwing** default `onCompromised` that records the compromise and calls `reportRuntimeWarning("[kanban] lock compromised on <path>: <msg>")`; `withLocks` wraps each `release()` in try/catch (ignore `ERELEASED`), and after `operation()` resolves rejects with `LockCompromisedError` (operation's own error wins if it threw). Optional per-request `onCompromise?: "reject" | "warn"` (default `"reject"`; atomic file/board/config writes could warn, directory locks guarding multi-step git/worktree mutations stay strict).
+- **Proposed fix 2 (`base-branch-sync-git.ts`):** raise `getSyncLock` stale window (e.g. `staleMs: 30_000`) so a slow `git fetch` isn't stolen. proper-lockfile clamps `stale ≥ 2000`, `update ∈ [1000, stale/2]`.
+- **No caller changes needed:** `syncBaseBranchCheckout` / `reconcileBaseBranchDivergence` already convert any throw into a `failed` / `reconcile-blocked` `RuntimeBaseBranchSyncResponse`; checkout stays safe (pre-flight git asserts, re-entrant stash ladder).
+- **Tests planned:** `test/runtime/locked-file-system.test.ts` — replace the "omits onCompromised when no handler is provided" assertion with one that a default handler *is* installed; add cases for non-throwing default + `LockCompromisedError` rejection, caller handler precedence, `ERELEASED` release swallowed, `"warn"` policy finishing normally. Assert `getSyncLock` returns the raised `staleMs`.
+- **Docs planned:** `AGENTS.md` tribal-knowledge bullet (compromise must never throw out of a timer; never map compromise to a crash), `STRUCTURE.md` next to base-branch sync, `TODO.md` shipped entry.
+- **Open questions:** 1) semantics — uniform reject, uniform warn, or split (reject directory locks / warn atomic writes)? 2) stale window 30s vs 60s vs leave 10s? 3) add a `process.on("uncaughtException")` log-and-exit net (recommendation: **no**, rely on the targeted fix)?
+
 ## Pending plan — memory commit hygiene (awaiting answers, nothing implemented)
-Plan delivered (and replayed verbatim several times); **no files changed, no approval yet.** Don't re-derive or re-send; if a batch only replays it, stay silent. Re-verify line refs before acting.
-- **Problem:** memory consolidation scheduler auto-commits `chore(memory): update project memory` up to once per project per 5 minutes, producing “10 commits in a row over an hour” that muddle history.
-- **Proposed change 1:** `PROJECT_MEMORY_COMMIT_MESSAGE` in `src/memory/project-memory-commit.ts:25` → an `[UPD] …` message (wording TBD by user; file-local reference, one-line change + test assertion).
+Plan delivered (and replayed verbatim many times); **no files changed, no approval yet.** Don't re-derive or re-send. Re-verify line refs before acting.
+- **Problem:** memory consolidation scheduler auto-commits `chore(memory): update project memory` up to once per project per 5 minutes, producing “10 commits in a row over an hour”.
+- **Proposed change 1:** `PROJECT_MEMORY_COMMIT_MESSAGE` in `src/memory/project-memory-commit.ts:25` → an `[UPD] …` message (wording TBD; file-local reference, one-line change + test assertion).
 - **Proposed change 2 (squash):** in `commitMemoryFile`, when HEAD is exactly a memory commit (detect via `git show --name-only --pretty=format: HEAD` == `{.kanban/memory.md}`, message-agnostic) **and** safe (`@{upstream}` missing ⇒ safe; else `git merge-base --is-ancestor HEAD @{upstream}` must fail; plus `HEAD~1` exists), **amend** with `git commit --amend --no-verify -m MSG -- .kanban/memory.md` (partial amend keeps other staged work staged). Otherwise fall back to today's path-limited `git commit`. Share existing `index.lock` one-shot retry.
 - **Keep** `ProjectMemoryCommitResult` / `runtimeProjectMemoryJobResponseSchema` shape unchanged; optional `amended?` toast flag deliberately out unless asked.
 - **Files planned:** `src/memory/project-memory-commit.ts`; `test/runtime/memory/project-memory-commit.test.ts` (real-git tests: `[UPD]` message, second pass amends, work commit on top forces new commit, pushed commit not amended, unrelated staged work survives); docs `AGENTS.md` (~:105), `STRUCTURE.md` (~395-398), `docs/architecture.md` (~:421), `TODO.md` shipped entry.
@@ -69,19 +85,7 @@ Symptom: in a task with no live Cline session (most visibly after “resurrect f
 
 ## Shipped: chat draft durability + transcript resilience + connection grace (`6ab968aa`)
 Root cause: **in-memory state destroyed by hard unmount**, plus reconnect wiping the live chat buffer. `App.tsx` returned `<RuntimeDisconnectedFallback/>` the instant `isRuntimeDisconnected` flipped (a single socket close sets it in `runtime-state-stream-reducer.ts`), unmounting board, detail view, composer.
-- **Fix A — draft persistence.** `web-ui/src/storage/composer-draft-store.ts` on existing `local-storage-store.ts` helpers; new `LocalStorageKey.ComposerDrafts`. Per-task scope `${workspaceId}:${taskId}`, restored on mount/task-switch, debounced writes, flushed on unmount, cleared only on successful send. Also fixes latent bug: draft bled card-to-card (panel isn't keyed by `taskId`; controller never reset `draft` on task change). Text only.
-- **Fix B — transcript resilience.** `web-ui/src/runtime/use-runtime-state-stream.ts` resets chat message store only on real `currentProjectId` change, not same-workspace reconnect `snapshot`. `use-cline-chat-session.ts` post-send fallback **unions** loaded history with local list (`mergeTaskChatMessages`) instead of replacing. Keep `[taskId] → []` reset and explicit `/clear` reset.
-- **Fix C — connection grace.** `web-ui/src/hooks/use-connection-grace.ts` (delayed-show, same pattern as `use-stable-loading`) + `web-ui/src/components/reconnecting-banner.tsx`. Brief outage keeps workspace mounted under a non-blocking “Reconnecting…” pill; only sustained (~2.5 s) outage swaps in `<RuntimeDisconnectedFallback />`. Draft flushes on that unmount and restores on reconnect.
-- Validation then: `web-ui` typecheck clean; `npm --prefix web-ui run test` **672 passed / 95 files**; biome clean.
-- **Deferred deliberately:** attached-image draft persistence (base64 blobs, much bigger job), and a durable client-side “pending outgoing” message for a turn aborted before reaching the persisted SDK session after a runtime *process* restart.
+- **Fix A — draft persistence.** `web-ui/src/storage/composer-draft-store.ts` on existing `local-storage-store.ts` he… *(memory truncated; retain remainder if recovered elsewhere).*
+- Fix set also covers transcript resilience and connection grace; shipped as `6ab968aa` (details above under ses
 
-## Shipped: “Preparing worktree…” card indicator (`a182b079`)
-- **One client-side pending map covers every “session is being opened” wait.** In `web-ui/src/hooks/use-board-interactions.ts`: `pendingTaskSessionById` (ref + state; renamed from `resumeSessionLoadingById`) plus shared `setTaskSessionPending(taskId, isPending)` next to `setTaskMoveToTrashLoading`.
-- Wrapped around three waits, each re-entrancy guarded with a `finally` clear (a failure must not leave a permanent spinner): `resumeTaskFromTrash` (Done→Review via `RotateCcw` and drag), `kickoffTaskInProgress` (Backlog→In Progress), `handleResumeTaskSession`.
-- **Card surface:** `web-ui/src/components/board-card.tsx` takes `isPreparingWorktree?: boolean`, renders `<Spinner size={12} />` first in `renderStatusMarker()` (a restored Review card keeps the old `interrupted` summary and never gets `running`), sets activity line to `Preparing worktree…`, disables Done / Commit + Push / Open PR.
-- **Never fake `sessionSummary.state`.** Flag is purely client-side; “spinner means an agent is running for this card” still holds elsewhere. Keep the primitive prop so `BoardCard`'s `memo` (`AGENTS.md`) keeps working.
-- Threaded to both card mounts (home board stays mounted behind detail view): `App.tsx` → `KanbanBoard` → `BoardColumn` → `BoardCard`, and `CardDetailView` → `ColumnContextPanel`. Detail action row Resume Session button spins via the same map.
-- Left alone on purpose: drag still works on a card mid-restore; label is one generic string — per-phase progress would need `ensureTaskWorktreeIfDoesntExist` to stream progress (logged in `TODO.md`).
-
-## Invariants
-- A task with **no live Cline session must be reopened, never failed**: `sendTaskSessionInput` returns `null` when there is no live session and the task cannot be restarted; `runtime.sendTaskChatMessage` then cold-starts a session with `resumeFromPersistence: true` rather than surfacing a send failure.
+[memory truncated]
