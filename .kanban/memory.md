@@ -13,10 +13,10 @@
 - Do not touch the dependency tree/lockfile unasked — offer options and a recommendation.
 - **Author filter:** only our-author commits count in "what's missing from the branch" sweeps.
 - Ask before validation suites (biome/typecheck/tests), except where the user's plan answers already authorised them.
-- Pre-commit hook runs typecheck + `test:fast` on every commit (~1001 tests at last count), so a landed commit is validated by definition.
+- Pre-commit hook runs typecheck + `test:fast` on every commit (~1003 tests at last count), so a landed commit is validated by definition.
 
 ## Session state — read first
-- **Both prior workstreams are now committed and pushed to `origin/rkc-custom` as `e21186e59c4f34843b545ad36553fd74f8ef0b01`** (direct fast-forward `fed246c0..e21186e5`, no cherry-pick). This worktree has **no uncommitted work**. Nothing force-pushed.
+- **Both prior workstreams are committed and pushed to `origin/rkc-custom` as `e21186e59c4f34843b545ad36553fd74f8ef0b01`** (direct fast-forward `fed246c0..e21186e5`, no cherry-pick). This worktree has **no uncommitted work**. Nothing force-pushed.
 - The final report for that push has been repeated verbatim many times — those batches are **no-ops**; do not re-report, re-summarise, or re-land.
 - **Last shipped, in order on `origin/rkc-custom`:** `e21186e5` lock-compromise crash fix + `kanban task land` + memory `[UPD]` squash → `fed246c0` reopen a task's Cline session instead of failing a restored send → `3d531b3f` Cline transcript-loading state → `6ab968aa` chat draft durability/transcript resilience/connection grace → `a182b079` "Preparing worktree…" card indicator.
 - **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` still needs user reconcile.** Clean but diverged from `origin/rkc-custom` (re-check counts, don't quote stale ones). `git merge --ff-only` correctly refused and changed nothing. Fix is theirs: `git pull --rebase` (or top bar `⇅` → `workspace.reconcileBaseBranch`), then root `npm run build`, then restart `kanban` — server/runtime code, so only live after that.
