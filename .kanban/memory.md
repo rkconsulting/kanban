@@ -2,7 +2,7 @@
 
 ## Working with the user
 - **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. User says when to implement. Short directives mean implement, not re-plan.
-- **Send a plan once, then wait.** Silence is not approval. Batches that verbatim-repeat an already-delivered plan/report (or an already-delivered completion summary) are no-ops: do not re-derive, re-plan, re-report, or touch files — just keep memory current. Only a genuine new answer/decision moves work forward.
+- **Send a plan once, then wait.** Silence is not approval. Batches that verbatim-repeat an already-delivered plan/report/completion summary are no-ops: do not re-derive, re-plan, re-report, or touch files — just keep memory current. Only a genuine new answer/decision moves work forward.
 - Expect design input beyond the literal ask: sketch what else belongs, converge, but do not implement extras unasked.
 - End plans with behaviour changes needing explicit yes/no, plus numbered questions for real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement.
@@ -17,18 +17,18 @@
 ## Session state — read first
 - **This task worktree is a detached HEAD from `rkc-custom`.** Uncommitted work awaiting commit go-ahead, two workstreams:
   1. **Lock-compromise crash fix + `kanban task land`** (Workstreams A/B below) — implemented, docs updated, not committed.
-  2. **Project-memory `[UPD]` message + consecutive-memory-commit squash** (now implemented, see below) — implemented, docs updated (`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, `TODO.md`, `IMPLEMENT.md`), not committed.
+  2. **Project-memory `[UPD]` message + consecutive-memory-commit squash** — implemented, docs updated (`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, `TODO.md`, `IMPLEMENT.md`), not committed. *Completion summary already delivered (repeated verbatim in later batches — no-op, do not re-send).*
 - Validation status: workstream 1 — `npx tsc --noEmit`, `npm run test:fast` (1003 passed, 102 files), biome on changed files, all clean. Workstream 2 — `tsc -p tsconfig.json --noEmit` exit 0, `vitest run test/runtime/memory/project-memory-commit.test.ts` 10/10, biome clean on the two TS files. Full `test:fast` not re-run for workstream 2.
 - Intended landing when approved: commit and push to `HEAD:refs/heads/rkc-custom`, then clear `IMPLEMENT.md`.
-- **Awaiting user answers:** (a) confirm landing branch/target, (b) whether to resolve the pre-existing merge-conflict markers (below), (c) whether to clear `IMPLEMENT.md` on commit.
+- **Awaiting user answers (same three, still unanswered):** (a) confirm landing branch/target, (b) whether to resolve the pre-existing merge-conflict markers (below), (c) whether to clear `IMPLEMENT.md` on commit.
 - **Last shipped:** reopen a task's Cline session instead of failing a restored send — `fed246c07052133f8e804816c5d9711bfc6516ec` (direct FF `6ab968aa..fed246c0` on `origin/rkc-custom`). Nothing force-pushed.
 - Earlier shipped to `origin/rkc-custom`: Cline transcript-loading state `3d531b3f`; chat draft durability/transcript resilience/connection grace `6ab968aa` (cherry-picked from a scratch checkout after a non-fast-forward reject, two conflicts resolved keeping both sides; scratch worktree removed); "Preparing worktree…" card indicator `a182b079`.
-- **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` still needs user reconcile.** Clean but diverged (was ~5 ahead / 1 behind at push time — re-check, don't quote). `git merge --ff-only origin/rkc-custom` correctly refused, changed nothing. Fix is theirs: `git pull --rebase` (or top bar `⇅`), then root `npm run build`, then restart `kanban`. Server/runtime code, so only live after that.
+- **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` still needs user reconcile.** Clean but diverged (don't quote counts — re-check). `git merge --ff-only origin/rkc-custom` correctly refused, changed nothing. Fix is theirs: `git pull --rebase` (or top bar `⇅`), then root `npm run build`, then restart `kanban`. Server/runtime code, so only live after that.
 - **Other outstanding:** `npm install` in that checkout (lockfiles changed; use `npm install`, **not** `npm ci`). Offered, unconfirmed: bump `js-yaml` override floor (was `>=4.3.1 <5`).
 
 ## Known repo gotcha — committed conflict markers
 - `AGENTS.md` (~112-117), `STRUCTURE.md` (~867-893), `TODO.md` (~52-102) contain **literal unresolved merge-conflict markers** (`<<<<<<< HEAD` / `=======` / `>>>>>>> 95e7f542`) already present **at HEAD**, left by the earlier cherry-pick. Not introduced by current edits (different regions), and committing will not remove them. Line numbers approximate.
-- Especially worth fixing in `AGENTS.md` since agents read it. User was asked whether to resolve separately or fold in — unanswered; do not touch unasked.
+- Especially worth fixing in `AGENTS.md` since agents read it. Offered separately or folded in — unanswered; do not touch unasked.
 
 ## Architecture notes (durable)
 - Base-branch sync lives in `src/workspace/base-branch-sync-git.ts` (`syncBaseBranchCheckout`, `reconcileBaseBranchDivergence`, `getSyncLock`); locking primitives in `src/fs/locked-file-system.ts` (`withLocks`, `proper-lockfile`).
