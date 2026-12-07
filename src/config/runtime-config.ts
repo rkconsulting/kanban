@@ -110,36 +110,23 @@ const COMPACT_AGGRESSIVENESS_VALUES: readonly RuntimeCompactAggressiveness[] = [
 	"aggressive",
 ];
 const COMPACTION_STRATEGY_VALUES: readonly RuntimeCompactionStrategy[] = ["basic", "agentic"];
-const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Commit the task work here, then push that commit to {{base_ref}}.
+const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Land the task work with Kanban's own tool, then report the result.
 
 Hard rules:
-- Never run git checkout, git switch, git reset, git stash, or git clean in this worktree. This directory is the live working copy of a running Kanban task: moving its HEAD silently rewinds files and destroys in-progress work.
-- Do not run destructive commands anywhere: no git reset --hard, no git clean -fdx, no git worktree remove on other worktrees, no rm/mv of repository paths.
+- Land with 'kanban task land', run from this worktree. It commits the pending changes, pushes the commit to {{base_ref}}, and fast-forwards the user's local checkout for you.
+- Never run git checkout, git switch, git reset, git stash, git clean, git push or git merge against a base-branch checkout by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
 - Never force-push and never rewrite history that is already pushed.
-- Never leave this worktree on a branch, and never cherry-pick into another worktree's working copy.
 
 Steps:
-1. In this worktree, stage and create a commit for the pending task changes, then read the commit id with \`git rev-parse HEAD\`. Use that hash directly; never rename it into a variable of your own.
-   - If git refuses because index.lock already exists (.git/index.lock, or .git/worktrees/<id>/index.lock in a worktree), Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
-2. Push the commit to {{base_ref}}:
-   - git fetch origin
-   - git push origin <commit id>:refs/heads/{{base_ref}}
-   - If the push is rejected as non-fast-forward, land it from a scratch checkout instead of re-pointing this worktree:
-     - git worktree add --detach ../kanban-commit-<unique> origin/{{base_ref}}
-     - git -C ../kanban-commit-<unique> cherry-pick <commit id>
-     - git -C ../kanban-commit-<unique> push origin HEAD:refs/heads/{{base_ref}}
-     - git worktree remove --force ../kanban-commit-<unique>
-     - Resolve any conflicts in that scratch checkout, never in this worktree.
-3. If the local {{base_ref}} branch is behind origin, fast-forward it only where it is already checked out and clean:
-   - git worktree list --porcelain to find the checkout path P of {{base_ref}} (never this worktree)
-   - git -C P status --porcelain
-   - If that output is empty: git -C P merge --ff-only origin/{{base_ref}}
-   - If it is not empty, leave P alone and report that it still needs git pull --ff-only.
-4. Report, one short line each:
-   - Commit: the commit id you created, as the bare hash
-   - Pushed: the final commit id on {{base_ref}}, and whether it went in directly or via cherry-pick
+1. Run 'kanban task land' in this worktree.
+   - If it reports an index.lock error, Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
+   - If it reports that the push was rejected because {{base_ref}} moved, run it once more; Kanban pushes the current worktree HEAD.
+2. Report, one short line each:
+   - Commit: the commit id you created, as the bare hash that 'kanban task land' printed as commitId
+   - Pushed: the final commit id on {{base_ref}}
    - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
-   - Follow-up: anything a human still has to do, or "none"`;
+   - Follow-up: anything a human still has to do, or "none"
+`;
 const DEFAULT_OPEN_PR_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Open a pull request for the task work against {{base_ref}}.
 
 Hard rules:

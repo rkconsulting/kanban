@@ -93,6 +93,36 @@ Steps:
    - Final commit hash on {{base_ref}} and whether it was pushed directly or cherry-picked
    - Whether the local {{base_ref}} checkout was fast-forwarded, skipped, or absent
    - Any remaining manual follow-up needed`,
+	`You are in a task worktree on a detached HEAD. Commit the task work here, then push that commit to {{base_ref}}.
+
+Hard rules:
+- Never run git checkout, git switch, git reset, git stash, or git clean in this worktree. This directory is the live working copy of a running Kanban task: moving its HEAD silently rewinds files and destroys in-progress work.
+- Do not run destructive commands anywhere: no git reset --hard, no git clean -fdx, no git worktree remove on other worktrees, no rm/mv of repository paths.
+- Never force-push and never rewrite history that is already pushed.
+- Never leave this worktree on a branch, and never cherry-pick into another worktree's working copy.
+
+Steps:
+1. In this worktree, stage and create a commit for the pending task changes, then read the commit id with \`git rev-parse HEAD\`. Use that hash directly; never rename it into a variable of your own.
+   - If git refuses because index.lock already exists (.git/index.lock, or .git/worktrees/<id>/index.lock in a worktree), Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
+2. Push the commit to {{base_ref}}:
+   - git fetch origin
+   - git push origin <commit id>:refs/heads/{{base_ref}}
+   - If the push is rejected as non-fast-forward, land it from a scratch checkout instead of re-pointing this worktree:
+     - git worktree add --detach ../kanban-commit-<unique> origin/{{base_ref}}
+     - git -C ../kanban-commit-<unique> cherry-pick <commit id>
+     - git -C ../kanban-commit-<unique> push origin HEAD:refs/heads/{{base_ref}}
+     - git worktree remove --force ../kanban-commit-<unique>
+     - Resolve any conflicts in that scratch checkout, never in this worktree.
+3. If the local {{base_ref}} branch is behind origin, fast-forward it only where it is already checked out and clean:
+   - git worktree list --porcelain to find the checkout path P of {{base_ref}} (never this worktree)
+   - git -C P status --porcelain
+   - If that output is empty: git -C P merge --ff-only origin/{{base_ref}}
+   - If it is not empty, leave P alone and report that it still needs git pull --ff-only.
+4. Report, one short line each:
+   - Commit: the commit id you created, as the bare hash
+   - Pushed: the final commit id on {{base_ref}}, and whether it went in directly or via cherry-pick
+   - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
+   - Follow-up: anything a human still has to do, or "none"`,
 ];
 
 export const LEGACY_DEFAULT_OPEN_PR_PROMPT_TEMPLATES: readonly string[] = [

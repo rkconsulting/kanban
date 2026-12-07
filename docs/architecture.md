@@ -282,6 +282,18 @@ a manual fetch. "Up to date", "not checked out" and "diverged" stay silent: the 
 two because nothing happened, the last because a divergence is a state that lasts until
 somebody acts, and a toast that re-appears on every load is not how you report a state.
 
+This sync holds a `proper-lockfile` lock across its network `git fetch`. A compromise — the
+machine sleeping past the stale window, or two syncs racing — must never crash the runtime, so
+`src/fs/locked-file-system.ts` always installs a non-throwing `onCompromised` (log + finish, which
+self-heals because every locked operation is idempotent or atomic) and the sync lock uses a 30 s
+stale window. `src/core/process-safety-net.ts` keeps the whole process alive against any stray
+`uncaughtException` / `unhandledRejection`, escalating to a graceful shutdown only on a crash loop.
+
+Landing a task's work is also Kanban's job: `kanban task land` (`workspace.landTask` →
+`src/workspace/task-land.ts`) commits the task worktree, pushes to the base branch, and runs the
+sync above — never rebasing. The worktree contract and the commit prompt default point agents at it
+and forbid hand-run git against a base checkout, so base-ref changes stay conflict-free.
+
 A diverged checkout is the one case where local commits have to move, so it gets its own
 explicit entry point: `src/workspace/base-branch-reconcile.ts`, reachable only through
 `workspace.reconcileBaseBranch`. Rebase is the default (a merge commit is available but

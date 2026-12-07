@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import type { LockOptions } from "proper-lockfile";
 import * as lockfile from "proper-lockfile";
 
+import { reportRuntimeWarning } from "../core/runtime-logger";
+
 const DEFAULT_LOCK_STALE_MS = 10_000;
 const DEFAULT_LOCK_RETRIES: NonNullable<LockOptions["retries"]> = {
 	retries: 200,
@@ -44,17 +46,32 @@ export interface AtomicTextWriteOptions {
 	executable?: boolean;
 }
 
+/**
+ * A compromised lock means exclusivity was lost - the machine slept past the stale
+ * window, or another process stole a stale lock. `proper-lockfile`'s default handler
+ * throws from a background timer, which is an uncaught exception that crashes the whole
+ * runtime. That must never happen: log it and let the in-flight operation finish. Every
+ * locked operation here is idempotent or atomic (git refuses cleanly, file writes are
+ * temp + rename), so completing after a compromise is safe and self-heals on the next
+ * attempt. Callers that want stricter behaviour can still pass their own handler.
+ */
+function defaultOnCompromised(lockfilePath: string): LockOptions["onCompromised"] {
+	return (error: Error) => {
+		const message = error instanceof Error ? error.message : String(error);
+		reportRuntimeWarning(`lock compromised on ${lockfilePath}: ${message}`);
+	};
+}
+
 function createLockOptions(request: LockRequest, lockfilePath: string): LockOptions {
-	const options: LockOptions = {
+	const onCompromised =
+		typeof request.onCompromised === "function" ? request.onCompromised : defaultOnCompromised(lockfilePath);
+	return {
 		stale: request.staleMs ?? DEFAULT_LOCK_STALE_MS,
 		retries: request.retries ?? DEFAULT_LOCK_RETRIES,
 		realpath: false,
 		lockfilePath,
+		onCompromised,
 	};
-	if (typeof request.onCompromised === "function") {
-		options.onCompromised = request.onCompromised;
-	}
-	return options;
 }
 
 async function readFileIfExists(path: string): Promise<string | null> {
@@ -108,7 +125,12 @@ export class LockedFileSystem {
 			return await operation();
 		} finally {
 			for (const release of releases.reverse()) {
-				await release();
+				try {
+					await release();
+				} catch {
+					// A compromised or already-released lock cannot be released cleanly
+					// (`ERELEASED`). Swallow it so it never masks the operation result.
+				}
 			}
 		}
 	}

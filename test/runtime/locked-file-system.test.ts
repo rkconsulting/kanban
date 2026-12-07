@@ -23,7 +23,7 @@ describe("LockedFileSystem", () => {
 		lockfileMocks.lock.mockResolvedValue(lockfileMocks.release);
 	});
 
-	it("omits onCompromised when no handler is provided", async () => {
+	it("installs a non-throwing default onCompromised so a compromise never crashes", async () => {
 		const tempDir = createTempDir("kanban-locked-fs-");
 		try {
 			const filePath = join(tempDir.path, "state.json");
@@ -33,8 +33,31 @@ describe("LockedFileSystem", () => {
 
 			expect(lockfileMocks.lock).toHaveBeenCalledTimes(1);
 			const options = lockfileMocks.lock.mock.calls[0]?.[1] as Record<string, unknown>;
-			expect(options).not.toHaveProperty("onCompromised");
+			expect(typeof options.onCompromised).toBe("function");
+			// Invoking the default handler must not throw (the old default rethrew from a timer).
+			expect(() =>
+				(options.onCompromised as (error: Error) => void)(
+					Object.assign(new Error("gone"), { code: "ECOMPROMISED" }),
+				),
+			).not.toThrow();
 			expect(lockfileMocks.release).toHaveBeenCalledTimes(1);
+		} finally {
+			tempDir.cleanup();
+		}
+	});
+
+	it("swallows a release that rejects (e.g. ERELEASED after a compromise)", async () => {
+		const tempDir = createTempDir("kanban-locked-fs-");
+		try {
+			const filePath = join(tempDir.path, "state.json");
+			const lockedFileSystem = new LockedFileSystem();
+			lockfileMocks.release.mockRejectedValueOnce(
+				Object.assign(new Error("Lock is already released"), { code: "ERELEASED" }),
+			);
+
+			const result = await lockedFileSystem.withLock({ path: filePath, type: "file" }, async () => "ok");
+
+			expect(result).toBe("ok");
 		} finally {
 			tempDir.cleanup();
 		}

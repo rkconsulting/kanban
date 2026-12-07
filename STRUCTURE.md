@@ -1050,6 +1050,18 @@ Key invariants:
   keeps the stash and reports its ref instead of losing user work. Its git plumbing and
   response shaping live in `base-branch-sync-git.ts`, and the stash ladder lives in
   `base-branch-sync-stash.ts` (apply-by-SHA, never `pop`).
+- A compromised `proper-lockfile` lock must never crash the runtime. `src/fs/locked-file-system.ts`
+  always installs a non-throwing `onCompromised` (logs via `reportRuntimeWarning`) and its release
+  loop swallows `ERELEASED`, so a sleep/stall-induced compromise self-heals instead of throwing from
+  a background timer; the base-branch-sync lock uses a 30 s stale window
+  (`BASE_BRANCH_SYNC_LOCK_STALE_MS`). `src/core/process-safety-net.ts` is the last-resort net,
+  installed in `cli.ts`: it logs stray `uncaughtException` / `unhandledRejection` and keeps the
+  process alive, escalating to a graceful shutdown only on a crash loop.
+- `kanban task land` (`workspace.landTask` → `src/workspace/task-land.ts`) is the task analogue of
+  `linked-checkout-publish`: it commits the task worktree, pushes `HEAD:refs/heads/<base>`, and
+  fast-forwards the user's checkout through `base-branch-sync` — never rebasing. Retries the commit
+  on a busy `index.lock`. The worktree contract and the commit prompt default point agents at it and
+  forbid hand-run git against a base checkout, so Kanban owns every base-ref change.
 - A diverged branch is **the only state that needs local commits moved**, so it is
   reconciled by `workspace.reconcileBaseBranch` → `base-branch-reconcile.ts`, never by
   the automatic sync. Rebase is the default and merge is an explicit alternative;

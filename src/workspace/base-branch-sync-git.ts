@@ -11,6 +11,11 @@ import { listGitWorktrees, resolveGitCommonDir, runGit } from "./git-utils";
 
 export const BASE_BRANCH_SYNC_LOCKFILE_NAME = "kanban-base-branch-sync.lock";
 export const STASH_MESSAGE_PREFIX = "kanban-base-branch-sync";
+// The sync holds its lock across `git fetch` (network). The default 10s window is too
+// short: a slow fetch - or the laptop sleeping mid-sync - makes the lock look stale, so
+// another attempt steals it. 30s gives a real operation room without leaving a dead lock
+// around for long.
+export const BASE_BRANCH_SYNC_LOCK_STALE_MS = 30_000;
 
 // Git refuses with these before it writes anything when local edits are in the way.
 export const MERGE_OVERWRITE_ERROR_PATTERNS = [
@@ -71,6 +76,7 @@ export async function getSyncLock(repoPath: string): Promise<LockRequest> {
 		path: await resolveGitCommonDir(repoPath),
 		type: "directory",
 		lockfileName: BASE_BRANCH_SYNC_LOCKFILE_NAME,
+		staleMs: BASE_BRANCH_SYNC_LOCK_STALE_MS,
 	};
 }
 

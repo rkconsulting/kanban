@@ -25,6 +25,7 @@ import {
 	type RuntimeTaskChatMessagesRequest,
 	type RuntimeTaskChatReloadRequest,
 	type RuntimeTaskChatSendRequest,
+	type RuntimeTaskLandRequest,
 	type RuntimeTaskSessionInputRequest,
 	type RuntimeTaskSessionStartRequest,
 	type RuntimeTaskSessionStopRequest,
@@ -59,6 +60,7 @@ import {
 	runtimeTaskChatMessagesRequestSchema,
 	runtimeTaskChatReloadRequestSchema,
 	runtimeTaskChatSendRequestSchema,
+	runtimeTaskLandRequestSchema,
 	runtimeTaskSessionInputRequestSchema,
 	runtimeTaskSessionStartRequestSchema,
 	runtimeTaskSessionStopRequestSchema,
@@ -156,6 +158,15 @@ export function parseBaseBranchSyncRequest(value: unknown): RuntimeBaseBranchSyn
 	const baseRef = parsed.baseRef?.trim();
 	// Absent baseRef means "whatever branch the workspace is on right now".
 	return baseRef ? { baseRef } : {};
+}
+
+export function parseTaskLandRequest(value: unknown): RuntimeTaskLandRequest {
+	const parsed = parseWithSchema(runtimeTaskLandRequestSchema, value);
+	const taskId = parsed.taskId.trim();
+	if (!taskId) {
+		throw new Error("A task id is required to land work.");
+	}
+	return { taskId };
 }
 
 export function parseBaseBranchReconcileRequest(value: unknown): RuntimeBaseBranchReconcileRequest {

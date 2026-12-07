@@ -110,6 +110,8 @@ import type {
 	RuntimeTaskChatReloadResponse,
 	RuntimeTaskChatSendRequest,
 	RuntimeTaskChatSendResponse,
+	RuntimeTaskLandRequest,
+	RuntimeTaskLandResponse,
 	RuntimeTaskSessionInputRequest,
 	RuntimeTaskSessionInputResponse,
 	RuntimeTaskSessionStartRequest,
@@ -241,6 +243,8 @@ import {
 	runtimeTaskChatReloadResponseSchema,
 	runtimeTaskChatSendRequestSchema,
 	runtimeTaskChatSendResponseSchema,
+	runtimeTaskLandRequestSchema,
+	runtimeTaskLandResponseSchema,
 	runtimeTaskSessionInputRequestSchema,
 	runtimeTaskSessionInputResponseSchema,
 	runtimeTaskSessionStartRequestSchema,
@@ -398,6 +402,7 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeBaseBranchSyncRequest,
 		) => Promise<RuntimeBaseBranchSyncResponse>;
+		landTask: (scope: RuntimeTrpcWorkspaceScope, input: RuntimeTaskLandRequest) => Promise<RuntimeTaskLandResponse>;
 		reconcileBaseBranch: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeBaseBranchReconcileRequest,
@@ -800,6 +805,12 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeBaseBranchSyncResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.syncBaseBranch(ctx.workspaceScope, input);
+			}),
+		landTask: workspaceProcedure
+			.input(runtimeTaskLandRequestSchema)
+			.output(runtimeTaskLandResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.landTask(ctx.workspaceScope, input);
 			}),
 		// Explicit user action only: this is the one path allowed to move local commits.
 		reconcileBaseBranch: workspaceProcedure

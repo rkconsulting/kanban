@@ -26,6 +26,7 @@ import {
 import { resolveProjectInputPath } from "../projects/project-path";
 import { loadWorkspaceContext, mutateWorkspaceState } from "../state/workspace-state";
 import type { RuntimeAppRouter } from "../trpc/app-router";
+import { resolveTaskScope } from "./workspace";
 
 const LIST_TASK_COLUMNS = ["backlog", "in_progress", "review", "trash"] as const;
 type ListTaskColumn = (typeof LIST_TASK_COLUMNS)[number];
@@ -1092,6 +1093,16 @@ async function runTaskCommand(handler: () => Promise<JsonRecord>): Promise<void>
 	}
 }
 
+async function landTaskCommand(input: { cwd: string; taskId?: string; projectPath?: string }): Promise<JsonRecord> {
+	const { taskId, workspaceId } = await resolveTaskScope(
+		{ task: input.taskId, projectPath: input.projectPath },
+		input.cwd,
+	);
+	const runtimeClient = createRuntimeTrpcClient(workspaceId);
+	const response = await runtimeClient.workspace.landTask.mutate({ taskId });
+	return { ...response };
+}
+
 export function registerTaskCommand(program: Command): void {
 	const task = program.command("task").alias("tasks").description("Manage Kanban board tasks from the CLI.");
 
@@ -1340,6 +1351,24 @@ export function registerTaskCommand(program: Command): void {
 					await startTask({
 						cwd: process.cwd(),
 						taskId: options.taskId,
+						projectPath: options.projectPath,
+					}),
+			);
+		});
+
+	task
+		.command("land")
+		.description(
+			"Commit this task's work, push it to its base branch, and fast-forward your local checkout. Run it from the task worktree.",
+		)
+		.option("--task <id>", "Task id. Defaults to the task worktree this runs in.")
+		.option("--project-path <path>", "Workspace path. Defaults to the current directory.")
+		.action(async (options: { task?: string; projectPath?: string }) => {
+			await runTaskCommand(
+				async () =>
+					await landTaskCommand({
+						cwd: process.cwd(),
+						taskId: options.task,
 						projectPath: options.projectPath,
 					}),
 			);

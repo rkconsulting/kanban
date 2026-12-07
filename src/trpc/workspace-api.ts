@@ -13,6 +13,7 @@ import type {
 	RuntimeLinkedCheckoutPublishResponse,
 	RuntimeLinkedCheckoutPublishResult,
 	RuntimeLinkedCheckoutsResponse,
+	RuntimeTaskLandResponse,
 	RuntimeTaskSessionSummary,
 	RuntimeWorkspaceChangesMode,
 	RuntimeWorkspaceFileSearchResponse,
@@ -22,6 +23,7 @@ import {
 	parseBaseBranchReconcileRequest,
 	parseBaseBranchSyncRequest,
 	parseGitCheckoutRequest,
+	parseTaskLandRequest,
 	parseWorktreeDeleteRequest,
 	parseWorktreeEnsureRequest,
 } from "../core/api-validation";
@@ -50,6 +52,7 @@ import { materializeLinkedCheckout } from "../workspace/linked-checkout-provisio
 import { publishLinkedCheckout } from "../workspace/linked-checkout-publish";
 import { getLinkedCheckoutStatuses, resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { searchWorkspaceFiles } from "../workspace/search-workspace-files";
+import { landTaskWork } from "../workspace/task-land";
 import {
 	deleteTaskWorktree,
 	ensureTaskWorktreeIfDoesntExist,
@@ -364,6 +367,23 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				...response,
 				summary,
 			};
+		},
+		landTask: async (workspaceScope, input): Promise<RuntimeTaskLandResponse> => {
+			const body = parseTaskLandRequest(input);
+			const context = await loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null);
+			const baseRef = context?.git.currentBranch ?? "";
+			const worktreePath = getTaskWorktreePath(workspaceScope.workspacePath, body.taskId);
+			const response = await landTaskWork({
+				taskId: body.taskId,
+				worktreePath,
+				repoPath: workspaceScope.workspacePath,
+				baseRef,
+				message: `Kanban task ${body.taskId}: land work`,
+			});
+			if (response.ok && response.outcome === "landed") {
+				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
+			}
+			return response;
 		},
 		reconcileBaseBranch: async (workspaceScope, input): Promise<RuntimeBaseBranchSyncResponse> => {
 			const body = parseBaseBranchReconcileRequest(input);

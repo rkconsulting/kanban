@@ -317,6 +317,37 @@ export const runtimeBaseBranchSyncResponseSchema = z.object({
 export type RuntimeBaseBranchSyncResponse = z.infer<typeof runtimeBaseBranchSyncResponseSchema>;
 
 /**
+ * `kanban task land`: commit a task worktree, push the commit to its base branch, then
+ * fast-forward the user's checkout. Kanban does all base-ref work so an agent never runs
+ * raw git against a checkout it does not own. Never rebases - a diverged checkout is
+ * reported, not rewritten.
+ */
+export const runtimeTaskLandRequestSchema = z.object({
+	taskId: z.string(),
+});
+export type RuntimeTaskLandRequest = z.infer<typeof runtimeTaskLandRequestSchema>;
+
+export const runtimeTaskLandOutcomeSchema = z.enum(["landed", "nothing-to-do", "no-worktree", "failed"]);
+export type RuntimeTaskLandOutcome = z.infer<typeof runtimeTaskLandOutcomeSchema>;
+
+export const runtimeTaskLandResponseSchema = z.object({
+	ok: z.boolean(),
+	outcome: runtimeTaskLandOutcomeSchema,
+	taskId: z.string(),
+	baseRef: z.string().nullable(),
+	/** True when this run created a commit from dirty working-tree changes. */
+	committed: z.boolean(),
+	pushed: z.boolean(),
+	/** The commit on the base branch after the push, when it could be resolved. */
+	commitId: z.string().nullable(),
+	/** The GIT_STATUS the agent should report for this turn, or null when nothing applied. */
+	gitStatus: z.enum(["uncommitted", "committed", "pushed"]).nullable(),
+	message: z.string(),
+	error: z.string().optional(),
+});
+export type RuntimeTaskLandResponse = z.infer<typeof runtimeTaskLandResponseSchema>;
+
+/**
  * Agent-assisted conflict resolution. Kanban starts the rebase in a throwaway worktree,
  * an agent resolves the conflicts there, and Kanban lands the verified result on the
  * branch. The agent never touches the user's checkout.

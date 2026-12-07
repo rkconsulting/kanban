@@ -18,6 +18,7 @@ import {
 	installGracefulShutdownHandlers,
 	shouldSuppressImmediateDuplicateShutdownSignals,
 } from "./core/graceful-shutdown";
+import { installProcessSafetyNet } from "./core/process-safety-net";
 import { terminateProcessForTimeout } from "./core/process-termination";
 import {
 	buildKanbanRuntimeUrl,
@@ -678,6 +679,15 @@ async function runMainCommand(options: CliOptions, shouldAutoOpenBrowser: boolea
 			console.error(`Forced exit on second signal: ${signal}`);
 		},
 		suppressImmediateDuplicateSignals: shouldSuppressImmediateDuplicateShutdownSignals(),
+	});
+
+	// Never let a stray rejection or a timer-thrown exception kill the runtime. A crash
+	// loop still escalates to a graceful shutdown via `shutdown`.
+	installProcessSafetyNet({
+		onFatal: (error) => {
+			captureNodeException(error, { area: "uncaught" });
+			void shutdown().finally(() => process.exit(1));
+		},
 	});
 }
 
