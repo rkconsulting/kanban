@@ -393,12 +393,17 @@ Key invariants:
   `~/.cline/kanban/memory-defaults.json` holds the **global** prompts. A project can never pin a prompt.
 - The consolidation scheduler is unref'd and best-effort; it never blocks task startup.
 - Automatic memory is **committed, not just written**. `project-memory-commit` runs once per
-  automatic pass and commits only `<repo>/.kanban/memory.md` (`git commit -- <path>`), so the
-  user's staged and unstaged work stays exactly as they left it. It skips when git is mid
-  operation (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-*`), when git ignores
-  `.kanban/`, and when the file did not change; `--no-verify` keeps project hooks (test suites,
-  linters) out of a background pass. Hand-edited memory (dialog, `kanban memory …`) stays a
-  normal working-tree change.
+  automatic pass and commits only `<repo>/.kanban/memory.md` (`git commit -- <path>`), tagged
+  `[UPD] update project memory`, so the user's staged and unstaged work stays exactly as they
+  left it. Because the scheduler fires every few minutes, a run of passes would otherwise stack
+  many commits, so consecutive memory commits are folded into one: when HEAD is itself an unpushed
+  memory commit, the new memory is amended into it (`git commit --amend -- <path>`, a partial amend
+  that leaves any other staged work staged), and only one memory commit ever sits between real work
+  commits. An already-pushed memory commit is never amended, so published history is not rewritten.
+  It skips when git is mid operation (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-*`),
+  when git ignores `.kanban/`, and when the file did not change; `--no-verify` keeps project hooks
+  (test suites, linters) out of a background pass. Hand-edited memory (dialog, `kanban memory …`)
+  stays a normal working-tree change.
 - The archive has **two feeds**, and it needs both. `onTurnFinished` appends one short entry per
   finished turn (`hookEventName: "agent_end"`, deduped against the SDK's double `run-finished` /
   `done` report) with the status-protocol trailer stripped, which is what a normal task actually

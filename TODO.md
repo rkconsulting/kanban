@@ -1,4 +1,22 @@
 # TODO
+## Shipped — tamed auto-memory commit churn
+
+The memory scheduler committed `chore(memory): …` every ~5 minutes during active work, leaving runs
+of 10 memory commits between real work commits.
+
+- [x] `PROJECT_MEMORY_COMMIT_MESSAGE` → `"[UPD] update project memory"` per repo commit conventions
+- [x] `project-memory-commit.ts`: when HEAD is itself a memory commit (only `.kanban/memory.md`
+      changed) that is unpushed, fold the new memory in with a partial `git commit --amend -- <path>`
+      instead of a new commit; other staged work stays staged; already-pushed commits are never amended
+- [x] Shared `index.lock` one-shot retry across commit and amend paths
+- [x] Tests: `[UPD]` message, amend-in-place (count unchanged, only memory.md, latest content),
+      work-commit boundary forces a new commit, pushed commit not amended, staged work survives amend
+- [x] Docs: `AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`
+
+Future improvements:
+- Scheduler cadence is fixed at 5 minutes (`DEFAULT_INTERVAL_MS`, injectable only in tests); a config
+  knob could let a user slow it down.
+
 ## Shipped — a restored task can be continued after a runtime restart
 
 Restoring a card from Done and sending a message failed with
