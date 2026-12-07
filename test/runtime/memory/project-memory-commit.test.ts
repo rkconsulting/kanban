@@ -116,4 +116,84 @@ describe("commitProjectMemory", () => {
 			plainDir.cleanup();
 		}
 	});
+
+	it("tags the memory commit with the [UPD] convention", async () => {
+		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n");
+
+		const result = await commitProjectMemory(repoDir.path);
+
+		expect(result.committed).toBe(true);
+		expect(git(repoDir.path, ["log", "-1", "--format=%s"])).toBe("[UPD] update project memory");
+	});
+
+	it("folds a run of memory passes into a single commit", async () => {
+		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n");
+		await commitProjectMemory(repoDir.path);
+
+		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n- two\n");
+		const second = await commitProjectMemory(repoDir.path);
+
+		expect(second.committed).toBe(true);
+		// Amended in place: init + one memory commit, not two memory commits.
+		expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("2");
+		expect(
+			git(repoDir.path, ["show", "--name-only", "--pretty=format:", "HEAD"]).split("\n").filter(Boolean),
+		).toEqual([".kanban/memory.md"]);
+		expect(git(repoDir.path, ["show", "HEAD:.kanban/memory.md"])).toContain("- two");
+	});
+
+	it("keeps unrelated staged work staged while folding memory", async () => {
+		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n");
+		await commitProjectMemory(repoDir.path);
+		writeFileSync(join(repoDir.path, "README.md"), "# repo (edited)\n");
+		git(repoDir.path, ["add", "README.md"]);
+
+		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n- two\n");
+		await commitProjectMemory(repoDir.path);
+
+		expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("2");
+		expect(
+			git(repoDir.path, ["show", "--name-only", "--pretty=format:", "HEAD"]).split("\n").filter(Boolean),
+		).toEqual([".kanban/memory.md"]);
+		const status = git(repoDir.path, ["status", "--porcelain"]);
+		expect(status).toContain("README.md");
+		expect(status).not.toContain("memory.md");
+	});
+
+	it("starts a new memory commit once real work sits on top", async () => {
+		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n");
+		await commitProjectMemory(repoDir.path);
+		writeFileSync(join(repoDir.path, "README.md"), "# repo (work)\n");
+		git(repoDir.path, ["add", "README.md"]);
+		git(repoDir.path, ["commit", "-m", "work"]);
+
+		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n- two\n");
+		const result = await commitProjectMemory(repoDir.path);
+
+		expect(result.committed).toBe(true);
+		// init + memory + work + a fresh memory commit.
+		expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("4");
+		expect(git(repoDir.path, ["log", "-1", "--format=%s"])).toBe("[UPD] update project memory");
+	});
+
+	it("does not amend a memory commit that is already pushed", async () => {
+		const remoteDir = createTempDir("kanban-memory-remote-");
+		try {
+			git(remoteDir.path, ["init", "--bare", "-b", "main"]);
+			git(repoDir.path, ["remote", "add", "origin", remoteDir.path]);
+			await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n");
+			await commitProjectMemory(repoDir.path);
+			git(repoDir.path, ["push", "-u", "origin", "main"]);
+
+			await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n- two\n");
+			const result = await commitProjectMemory(repoDir.path);
+
+			expect(result.committed).toBe(true);
+			// A new commit on top, not a rewrite of the published one.
+			expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("3");
+			expect(git(repoDir.path, ["rev-list", "--count", "origin/main..HEAD"])).toBe("1");
+		} finally {
+			remoteDir.cleanup();
+		}
+	});
 });
