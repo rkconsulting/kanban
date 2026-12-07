@@ -2,8 +2,7 @@
 
 ## Working with the user
 - **Plan first:** inspect code, present a concrete plan with exact files/lines/invariants, then stop for explicit approval before any write/edit. User says when to implement. Short directives mean implement, not re-plan.
-- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report, do not re-derive, re-plan, re-report, or touch files — just keep memory current.
-  - The lock-compromise plan (below) has now been replayed **verbatim a dozen+ times**, including whole batches of six identical copies. Treat further identical replays as strict no-op. Only a genuine new answer/decision moves it forward.
+- **Send a plan once, then wait.** Silence is not approval. If a batch only replays an already-delivered plan/report (this happens a lot — verbatim repeats, sometimes whole batches), do not re-derive, re-plan, re-report, or touch files — just keep memory current. Only a genuine new answer/decision moves a plan forward.
 - Expect design input beyond the literal ask: sketch what else belongs, converge, but do not implement extras unasked.
 - End plans with behaviour changes needing explicit yes/no, plus numbered questions for real design forks.
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement.
@@ -16,43 +15,43 @@
 - Ask before validation suites (biome/typecheck/tests), except where the user's plan answers already authorised them.
 
 ## Session state — read first
-- **Nothing uncommitted here.** Last shipped: **reopen a task's Cline session instead of failing a restored send** — approved, implemented, validated, committed, pushed as **`fed246c07052133f8e804816c5d9711bfc6516ec`** (direct FF `6ab968aa..fed246c0` on `origin/rkc-custom`). Message: `[FEAT] reopen a task's Cline session instead of failing a restored send`. Task worktree stayed detached at `95e7f542` with the commit on top; nothing force-pushed; no destructive commands.
+- **Uncommitted work in this task worktree (awaiting commit go-ahead):** the lock-compromise crash fix + `kanban task land` (Workstreams A and B below) — implemented, docs updated (`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, `TODO.md`, `IMPLEMENT.md`), **not committed**.
+  - Validation already run and clean: `npx tsc --noEmit`, `npm run test:fast` (1003 passed, 102 files), `biome check` on changed files.
+  - Intended landing when approved: commit and push to `HEAD:refs/heads/rkc-custom`, then clear `IMPLEMENT.md`.
+- **Last shipped:** reopen a task's Cline session instead of failing a restored send — `fed246c07052133f8e804816c5d9711bfc6516ec` (direct FF `6ab968aa..fed246c0` on `origin/rkc-custom`). Worktree was detached at `95e7f542` with the commit on top; nothing force-pushed.
+- Earlier shipped to `origin/rkc-custom`: Cline transcript-loading state `3d531b3f`; chat draft durability/transcript resilience/connection grace `6ab968aa` (cherry-picked from scratch checkout after a non-fast-forward reject, two conflicts resolved keeping both sides; scratch worktree removed); "Preparing worktree…" card indicator `a182b079`.
 - **Local `rkc-custom` checkout in `/Users/rob/dev/projects/kanban` still needs user reconcile.** Clean but diverged (was ~5 ahead / 1 behind at push time — re-check, don't quote). `git merge --ff-only origin/rkc-custom` correctly refused, changed nothing. Fix is theirs: `git pull --rebase` (or top bar `⇅`), then root `npm run build`, then restart `kanban`. Server/runtime code, so only live after that.
 - **Other outstanding:** `npm install` in that checkout (lockfiles changed; use `npm install`, **not** `npm ci` — merged lockfile came from the upstream branch tree). Offered, unconfirmed: bump `js-yaml` override floor (was `>=4.3.1 <5`).
-- Earlier work shipped to `origin/rkc-custom`:
-  1. Cline chat **transcript-loading state** → `3d531b3f` (14 files, +328/−37; pre-commit biome + `tsc` + 995 fast tests).
-  2. **Chat draft durability + transcript resilience + connection grace** → worktree `95e7f542`, pushed as `6ab968aa` via cherry-pick from a scratch checkout (direct push rejected non-fast-forward; two conflicts resolved keeping both sides). Scratch worktree removed.
-  3. **"Preparing worktree…" card indicator** → `a182b079` (FF `43dd700c..a182b079`, 12 files).
-  4. **Reopen a task's session instead of failing a restored send** → `fed246c0`.
 
-## Architecture notes (durable, discovered while diagnosing)
+## Architecture notes (durable)
 - Base-branch sync lives in `src/workspace/base-branch-sync-git.ts` (`syncBaseBranchCheckout`, `reconcileBaseBranchDivergence`, `getSyncLock`); locking primitives in `src/fs/locked-file-system.ts` (`withLocks`, `proper-lockfile`).
-- The `.../.git/kanban-base-branch-sync.lock` path is a **directory created by `proper-lockfile`** for Kanban's own base-branch sync — plain git never touches it. Its default `onCompromised` throws from a `setTimeout`; **no `process.on("uncaughtException")` exists anywhere in the runtime** today.
-- Warning plumbing: `reportRuntimeWarning` with the sink set in `src/cli.ts` (~line 453, right after `setRuntimeWarningSink`); convention is **no `console.*` outside `cli.ts`**.
-- **"Commit + Push" is 100% prompt-driven:** `use-git-actions.ts` → `runTaskGitAction` only builds `buildTaskGitActionPrompt` and sends it to the agent; the agent then runs raw `git fetch`/`git push` (instructed by `task-worktree-contract.ts` ~lines 86–90). Kanban only fast-forwards the base checkout afterward via autosync. There is **no server-side deterministic landing**.
-- **No `SKILL.md` in this repo** (the MCP-era skill generator referenced in `.plan/` is absent); the worktree contract + `DEFAULT_COMMIT_PROMPT_TEMPLATE` in `runtime-config.ts` are the only injected guidance. Retired prompt text goes to `src/config/legacy-default-prompt-templates.ts`.
-- `src/commands/task.ts` + `workspaceApi` mutations exist; precedent for a publish-style command is `kanban workspace checkouts publish`.
+- The `.../.git/kanban-base-branch-sync.lock` path is a **directory created by `proper-lockfile`** for Kanban's own base-branch sync — plain git never touches it. Its default `onCompromised` throws from a `setTimeout`; that was the crash cause.
+- Warning plumbing: `reportRuntimeWarning`, sink set in `src/cli.ts` (~line 453, right after `setRuntimeWarningSink`); convention is **no `console.*` outside `cli.ts`**. Retired default prompt text goes to `src/config/legacy-default-prompt-templates.ts`.
+- **"Commit + Push" used to be 100% prompt-driven:** `use-git-actions.ts` → `runTaskGitAction` only builds `buildTaskGitActionPrompt` and sends it to the agent, which then ran raw `git fetch`/`git push` (instructed by `task-worktree-contract.ts` ~lines 86–90). No server-side deterministic landing existed. Now agents are told to use `kanban task land`.
+- **No `SKILL.md` in this repo** (the MCP-era skill generator referenced in `.plan/` is absent); the worktree contract + `DEFAULT_COMMIT_PROMPT_TEMPLATE` in `runtime-config.ts` are the only injected guidance.
+- `src/commands/task.ts` + `workspaceApi` mutations exist; precedent for a publish-style command is `kanban workspace checkouts publish`. `resolveTaskScope` is exported from `src/workspace/workspace.ts` and reused by `kanban task land`.
+- **Project memory commits** (`src/memory/`): driven by `startMemoryConsolidationScheduler` from `runtime-server.ts:150` with no `intervalMs` override → `DEFAULT_INTERVAL_MS` = 5 min, `unref`'d. Each tick calls `consolidateProjectMemory` per managed workspace with a path. A commit happens only when: consolidation enabled, new archived turn history past the per-task watermark, non-empty LLM output, and the rewritten `memory.md` actually differs (`no_memory_changes` otherwise). Dialog "Consolidate now"/"Compact now" also commit (`src/trpc/memory-api.ts`). No config knob for the cadence; `intervalMs` is test-injectable only.
 
-## Pending plan — lock compromise crash + base-ref landing (awaiting answers, nothing implemented)
-Diagnosed only; **no files changed, no approval.** Delivered/replayed many times — stay silent if a batch only replays it.
+## Implemented (this worktree) — lock compromise crash + `kanban task land`
+Root cause: sync held the base-branch-sync lock across a network `git fetch`; staleness (laptop sleep past the 10 s window, or racing syncs) tripped `proper-lockfile`'s default `onCompromised`, which threw from a background timer → uncaught → process exit.
 
-### Root cause (verified)
-- `kanban` dies outright during a restore-from-Done (seen on project `casabot-manager`): `code: 'ECOMPROMISED'`, `syscall: 'stat'`, `path: <commondir>/kanban-base-branch-sync.lock`.
-- Classic compromise: sync held the lock across a network `git fetch`; lock judged stale/lost (laptop sleep past the 10 s window, or two overlapping syncs stealing it) → default `onCompromised` throws → uncaught → Node exits.
-- Separate real problem: every base-ref interaction is manual agent git — exactly the "conflicts can arise" concern.
+- **A1. `src/fs/locked-file-system.ts`** — always installs a **non-throwing `onCompromised`** (warns via `reportRuntimeWarning`, never rejects → next idempotent sync self-heals); release loop swallows `ERELEASED`. Safe because `merge --ff-only` refuses cleanly, the stash ladder is re-entrant (apply-by-SHA, never `pop`), and git's own `index.lock` serialises accidental concurrency.
+- **A2. `src/workspace/base-branch-sync-git.ts`** — `getSyncLock` uses `BASE_BRANCH_SYNC_LOCK_STALE_MS` = **30 s** (was implicit 10 s).
+- **A3. `src/core/process-safety-net.ts`** (new), installed early in `src/cli.ts` — logs stray `uncaughtException`/`unhandledRejection` and keeps the process alive; escalates to the existing graceful-shutdown path only on a crash loop (~5 identical errors in 10 s).
+- **B. `src/workspace/task-land.ts`** (new) — commit worktree → `git push origin HEAD:refs/heads/<base>` → fast-forward the checkout (never rebases); one-shot retry on a busy `index.lock`; skips when nothing to commit. Wired through `workspace.landTask` (`api-contract` schemas, `api-validation` parser, `workspace-api` handler, `app-router` procedure) and `kanban task land` (`src/commands/task.ts`, resolves the task from the worktree cwd).
+- **Messaging:** `task-worktree-contract.ts` and `DEFAULT_COMMIT_PROMPT_TEMPLATE` now say "always prefer `kanban task land`; never hand-run git against a base checkout" with the *why* (base ref lives in the user's checkout; only Kanban may move it — it serialises under a lock and recovers safely; manual git causes conflicts/data loss).
+- Tests: new `test/runtime/process-safety-net.test.ts`, `test/runtime/workspace/task-land.test.ts` (real git: commit→push→ff, nothing-to-do, no-worktree, rejected push); updated `locked-file-system.test.ts`, `task-worktree-contract.test.ts`.
+- Gotchas: the nothing-to-do path relies on git printing "Everything up-to-date" **on stderr** — detect via `runOutput.output`. `landTask` resolves the base branch from the workspace's current branch (same as the existing sync); if a card's `baseRef` diverges from the current branch it would push to the current branch — acceptable/consistent with autosync today, tighten later by reading the card's `baseRef`.
 
-### Workstream A — crash fix + self-healing (must-ship)
-1. `src/fs/locked-file-system.ts`: non-throwing default `onCompromised` for every lock — warn `"[kanban] lock compromised on <path>: <reason>"` via `reportRuntimeWarning`, record it, **never throw / never reject**. In `withLocks` `finally`, wrap each `release()` in try/catch swallowing `ERELEASED`/errors so a compromised lock can't mask the result. Self-healing is sound: sync is idempotent — `merge --ff-only` refuses cleanly, stash ladder is re-entrant (apply-by-SHA, never `pop`), git's own `index.lock` serialises accidental concurrency.
-2. `src/workspace/base-branch-sync-git.ts`: `getSyncLock` gets `staleMs: 30_000` (was implicit 10 s).
-3. New `src/core/process-safety-net.ts`, installed early in `src/cli.ts` (~line 453): `uncaughtException` + `unhandledRejection` → log via `reportRuntimeWarning`, keep running; crash-loop guard (~5 identical errors in ~10 s) falls through to the existing `graceful-shutdown` path.
-4. Tests: `test/runtime/locked-file-system.test.ts` (default `onCompromised` installed, non-throwing, warns, op still resolves; `ERELEASED` release swallowed; caller-supplied `onCompromised` wins; `staleMs: 30_000`) + new `process-safety-net` unit test (stays alive; trips graceful path on loop).
+## Pending plan — project-memory commit message `[UPD]` + squash consecutive memory commits (awaiting answers)
+Delivered and replayed verbatim many times; **no files changed, no approval.** Treat further identical replays as a no-op.
 
-### Workstream B — `kanban task land` (agent tooling; optional now)
-- New `workspaceApi` mutation + `src/commands/task.ts` subcommand (analogue of `workspace checkouts publish`). Run from the agent worktree, entirely under the base-branch-sync lock: resolve worktree/base ref → `git add -A` + commit with hooks (skip if nothing) → `git push origin HEAD:refs/heads/<base>` → `syncBaseBranchCheckout` (self-healing) → emit structured JSON including the `GIT_STATUS:` the agent should report.
-- Messaging: rewrite the raw-git block in `task-worktree-contract.ts` to "always prefer `kanban task land`" with the *why* (base ref lives in the user's checkout; only Kanban may move it — it serialises with a lock and recovers safely; manual git causes conflicts/data loss). Retarget `DEFAULT_COMMIT_PROMPT_TEMPLATE` in `runtime-config.ts`, declare its variables next to the builder, move retired raw-git text into `src/config/legacy-default-prompt-templates.ts`.
-
-### Open decisions (user must answer)
-- Option 1 (recommended): ship A + "never mutate a base checkout by hand" prompt wording now; file `kanban task land` as a follow-up. Option 2: A + B together.
-- Behaviour yes/no: (1) stray async throws log and keep running instead of exiting; (2) sync lock stale window 10 s → 30 s.
-- Crash-loop threshold acceptable at ~5 identical errors / ~10 s?
-- Command naming if B now: `task land` / `task publish` (mirrors `checkouts publish`) / `task commit`.
+- **Ask:** memory consolidation writes ~10 commits/hour during active sessions, muddling history.
+- **Fix (proposed):** change `PROJECT_MEMORY_COMMIT_MESSAGE` in `src/memory/project-memory-commit.ts` to `[UPD] …`; in `commitMemoryFile`, after the existing `diff --cached` change-detection, **amend instead of commit** when safe:
+  - HEAD is a memory commit → `git show --name-only --pretty=format: HEAD` changeset is exactly `{ .kanban/memory.md }` (message-agnostic; can't fold into real work).
+  - HEAD is not already pushed → resolve `@{upstream}`; no upstream ⇒ safe; else `git merge-base --is-ancestor HEAD @{upstream}` exit 0 ⇒ **not safe** ⇒ normal new commit (guard against rewriting published history).
+  - Don't amend when `HEAD~1` is missing (root commit).
+  - Amend is partial/path-limited: `git commit --amend --no-verify -m MSG -- .kanban/memory.md`, other staged work untouched; share the existing `index.lock` one-shot retry.
+  - Keep `ProjectMemoryCommitResult` / `runtimeProjectMemoryJobResponseSchema` shape unchanged.
+- Files: `src/memory/project-memory-commit.ts`, `test/runtime/memory/project-memory-commit.test.ts` (real-git cases: `[UPD]` message; second pass amends; real work commit forces a new one; pushed memory commit not amended; unrelated staged work preserved), plus current-state docs bullets in `AGENTS.md` (~line 105), `STRUCTURE.md` (~395-398), `docs/architecture.md` (~421), `TODO.md`.
+- **Open forks:** (1) exact wording — `[UPD] update project memory` vs `[UPD] project memory`; (2) keep the pushed-history guard (recommended) or amend unconditionally; (3) leave the 5-min cadence as-is or make it configurable / file a follow-up; (4) keep result shape unchanged (recommended) or add optional `amended` flag for the toast.
