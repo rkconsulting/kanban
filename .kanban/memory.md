@@ -15,8 +15,8 @@
 - Ask before validation suites (biome/typecheck/tests), except where the user's plan answers already authorised them.
 
 ## Session state — read first
-- **This task worktree is a detached HEAD from `rkc-custom`.** All work below is implemented + validated, **nothing committed**. The completion summary has already been delivered and then repeated verbatim many times — it is settled; do not re-summarise it or re-open the questions.
-- **Workstream 1 — lock-compromise crash fix + `kanban task land`** (see Implemented sections). Docs updated. Validation clean: `npx tsc --noEmit`, `npm run test:fast` (1003 passed, 102 files), biome on changed files.
+- **This task worktree is a detached HEAD from `rkc-custom`.** Both workstreams below are implemented + validated, **nothing committed**. The completion summary has been delivered and then repeated verbatim many times (latest batches contained *only* such repeats — no new answer/decision, so they are no-ops; do not re-summarise, re-plan, or re-open the questions).
+- **Workstream 1 — lock-compromise crash fix + `kanban task land`** (see Implemented). Docs updated. Validation clean: `npx tsc --noEmit`, `npm run test:fast` (1003 passed, 102 files), biome on changed files.
 - **Workstream 2 — project-memory `[UPD]` message + consecutive-memory-commit squash.** Docs updated (`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, `TODO.md`, `IMPLEMENT.md`). Validation: `tsc -p tsconfig.json --noEmit` exit 0, `vitest run test/runtime/memory/project-memory-commit.test.ts` 10/10, biome clean on the two TS files. Full `test:fast` not re-run for this workstream.
 - Intended landing when approved: commit and push to `HEAD:refs/heads/rkc-custom`, then clear `IMPLEMENT.md`.
 - **Awaiting user answers (same three, still unanswered — ask once, don't repeat):** (a) confirm landing branch/target, (b) whether to resolve the pre-existing merge-conflict markers (below), (c) whether to clear `IMPLEMENT.md` on commit.
