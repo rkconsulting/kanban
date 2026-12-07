@@ -15,10 +15,9 @@
 - Ask before validation suites (biome/typecheck/tests), except where the user's plan answers already authorised them.
 
 ## Session state — read first
-- **This task worktree is a detached HEAD from `rkc-custom`.** Uncommitted work awaiting commit go-ahead, two workstreams:
-  1. **Lock-compromise crash fix + `kanban task land`** (Workstreams A/B below) — implemented, docs updated, not committed.
-  2. **Project-memory `[UPD]` message + consecutive-memory-commit squash** — implemented, docs updated (`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, `TODO.md`, `IMPLEMENT.md`), not committed. *Completion summary already delivered (repeated verbatim in later batches — no-op, do not re-send).*
-- Validation status: workstream 1 — `npx tsc --noEmit`, `npm run test:fast` (1003 passed, 102 files), biome on changed files, all clean. Workstream 2 — `tsc -p tsconfig.json --noEmit` exit 0, `vitest run test/runtime/memory/project-memory-commit.test.ts` 10/10, biome clean on the two TS files. Full `test:fast` not re-run for workstream 2.
+- **This task worktree is a detached HEAD from `rkc-custom`.** All work below is implemented + validated, **nothing committed**. Do not re-summarise it; the summary has been sent repeatedly.
+- **Workstream 1 — lock-compromise crash fix + `kanban task land`** (see Implemented sections). Docs updated. Validation clean: `npx tsc --noEmit`, `npm run test:fast` (1003 passed, 102 files), biome on changed files.
+- **Workstream 2 — project-memory `[UPD]` message + consecutive-memory-commit squash.** Docs updated (`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`, `TODO.md`, `IMPLEMENT.md`). Validation: `tsc -p tsconfig.json --noEmit` exit 0, `vitest run test/runtime/memory/project-memory-commit.test.ts` 10/10, biome clean on the two TS files. Full `test:fast` not re-run for this workstream.
 - Intended landing when approved: commit and push to `HEAD:refs/heads/rkc-custom`, then clear `IMPLEMENT.md`.
 - **Awaiting user answers (same three, still unanswered):** (a) confirm landing branch/target, (b) whether to resolve the pre-existing merge-conflict markers (below), (c) whether to clear `IMPLEMENT.md` on commit.
 - **Last shipped:** reopen a task's Cline session instead of failing a restored send — `fed246c07052133f8e804816c5d9711bfc6516ec` (direct FF `6ab968aa..fed246c0` on `origin/rkc-custom`). Nothing force-pushed.
