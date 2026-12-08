@@ -57,7 +57,11 @@ import {
 	type ProjectMemoryJobResult,
 } from "../memory/project-memory-consolidation";
 import { getProjectMemoryPath } from "../memory/project-memory-paths";
-import { DEFAULT_MEMORY_COMPACTION_PROMPT, DEFAULT_MEMORY_CREATION_PROMPT } from "../memory/project-memory-settings";
+import {
+	DEFAULT_MEMORY_COMPACTION_PROMPT,
+	DEFAULT_MEMORY_CREATION_PROMPT,
+	DEFAULT_MEMORY_MERGE_PROMPT,
+} from "../memory/project-memory-settings";
 import {
 	getProjectMemorySize,
 	loadGlobalMemoryPrompts,
@@ -140,6 +144,7 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 				...existing,
 				...(input.creationPrompt !== undefined ? { creationPrompt: input.creationPrompt } : {}),
 				...(input.compactionPrompt !== undefined ? { compactionPrompt: input.compactionPrompt } : {}),
+				...(input.mergePrompt !== undefined ? { mergePrompt: input.mergePrompt } : {}),
 				...(input.globalCreationPrompt !== undefined ? { globalCreationPrompt: input.globalCreationPrompt } : {}),
 				...(input.globalCompactionPrompt !== undefined
 					? { globalCompactionPrompt: input.globalCompactionPrompt }
@@ -300,8 +305,10 @@ async function buildPromptsResponse(): Promise<RuntimeProjectMemoryPrompts> {
 	return {
 		creationPrompt: prompts.creationPrompt ?? DEFAULT_MEMORY_CREATION_PROMPT,
 		compactionPrompt: prompts.compactionPrompt ?? DEFAULT_MEMORY_COMPACTION_PROMPT,
+		mergePrompt: prompts.mergePrompt ?? DEFAULT_MEMORY_MERGE_PROMPT,
 		creationPromptDefault: DEFAULT_MEMORY_CREATION_PROMPT,
 		compactionPromptDefault: DEFAULT_MEMORY_COMPACTION_PROMPT,
+		mergePromptDefault: DEFAULT_MEMORY_MERGE_PROMPT,
 		globalCreationPrompt: prompts.globalCreationPrompt ?? DEFAULT_GLOBAL_MEMORY_CREATION_PROMPT,
 		globalCompactionPrompt: prompts.globalCompactionPrompt ?? DEFAULT_GLOBAL_MEMORY_COMPACTION_PROMPT,
 		globalCreationPromptDefault: DEFAULT_GLOBAL_MEMORY_CREATION_PROMPT,

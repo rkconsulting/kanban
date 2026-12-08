@@ -4,6 +4,7 @@
 import type { ResolvedClineLaunchConfig } from "../cline-sdk/cline-provider-service";
 import { runSdkOneShotCompletion } from "../cline-sdk/sdk-provider-boundary";
 import type { RuntimeProjectMemoryJobSkipReason } from "../core/api-contract";
+import { type MemoryOnlyPushResult, pushMemoryOnlyCommits } from "./memory-only-push";
 import {
 	type ArchiveWatermark,
 	listArchiveTaskIds,
@@ -34,6 +35,8 @@ export interface ProjectMemoryJobResult {
 	skipped?: RuntimeProjectMemoryJobSkipReason;
 	/** What happened to the git commit of the rewritten memory file. */
 	commit?: ProjectMemoryCommitResult;
+	/** What happened when Kanban tried to push its own memory commits. */
+	push?: MemoryOnlyPushResult;
 }
 
 export interface ProjectMemoryJobDeps {
@@ -41,6 +44,8 @@ export interface ProjectMemoryJobDeps {
 	runCompletion?: typeof runSdkOneShotCompletion;
 	/** Auto-generated memory is committed for the user; injectable for tests. */
 	commitMemory?: typeof commitProjectMemory;
+	/** Memory-only commits are pushed so they never become a local divergence. */
+	pushMemory?: typeof pushMemoryOnlyCommits;
 }
 
 export interface ProjectMemoryJobOptions {
@@ -99,6 +104,29 @@ function estimateMaxOutputTokens(maxBytes: number): number {
 	return Math.min(8192, Math.max(512, Math.ceil(maxBytes / 3)));
 }
 
+/**
+ * Commit the memory file and push Kanban's own commits.
+ *
+ * Both steps are best effort and never fail a memory pass: the memory is already saved, and
+ * a checkout that cannot take the commit (or a push that loses a race) reports on the job
+ * response for the dialog to show. Pushing here is what stops the checkout from carrying an
+ * unpushed memory commit, which is the state that turns every later remote push into a
+ * divergence the user has to resolve.
+ */
+async function settleMemory(
+	deps: ProjectMemoryJobDeps,
+	input: { repoRoot: string },
+	result: ProjectMemoryJobResult,
+): Promise<ProjectMemoryJobResult> {
+	const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
+	const next: ProjectMemoryJobResult = { ...result, commit };
+	if (!commit.committed) {
+		return next;
+	}
+	const push = await (deps.pushMemory ?? pushMemoryOnlyCommits)({ path: input.repoRoot });
+	return { ...next, push };
+}
+
 export async function consolidateProjectMemory(
 	deps: ProjectMemoryJobDeps,
 	input: { workspaceId: string; repoRoot: string },
@@ -113,7 +141,10 @@ export async function consolidateProjectMemory(
 			}
 			const archiveTaskIds = (await listArchiveTaskIds(input.workspaceId)).slice(0, MAX_TASKS_PER_CONSOLIDATION);
 			if (archiveTaskIds.length === 0) {
-				return { ok: true, processed: 0, skipped: "no_archived_history" };
+				// Nothing new to distill, but an earlier pass may have left memory dirty because a
+				// git operation was in progress. Settling it costs no model call and is what keeps
+				// memory from sitting in the way of the next fast-forward.
+				return await settleMemory(deps, input, { ok: true, processed: 0, skipped: "no_archived_history" });
 			}
 
 			const consumption = await loadArchiveConsumption(input.workspaceId);
@@ -150,7 +181,7 @@ export async function consolidateProjectMemory(
 				consumedTasks += 1;
 			}
 			if (historyParts.length === 0) {
-				return { ok: true, processed: 0, skipped: "no_archived_history" };
+				return await settleMemory(deps, input, { ok: true, processed: 0, skipped: "no_archived_history" });
 			}
 
 			const launchConfig = await deps.resolveLaunchConfig();
@@ -190,8 +221,7 @@ export async function consolidateProjectMemory(
 			}
 			// One commit per pass: consolidation may be followed by a compaction
 			// rewrite a moment later, and both land in the same memory file.
-			const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
-			return { ok: true, processed: consumedTasks, commit };
+			return await settleMemory(deps, input, { ok: true, processed: consumedTasks });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			lastErrorByWorkspaceId.set(input.workspaceId, message);
@@ -219,8 +249,7 @@ export async function compactProjectMemory(
 			if (outcome.processed === 0) {
 				return { ok: true, processed: 0, skipped: outcome.skipped };
 			}
-			const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
-			return { ok: true, processed: outcome.processed, commit };
+			return await settleMemory(deps, input, { ok: true, processed: outcome.processed });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			lastErrorByWorkspaceId.set(input.workspaceId, message);

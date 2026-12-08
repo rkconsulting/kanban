@@ -29,11 +29,13 @@ const COMMITTED: ProjectMemoryCommitResult = {
 interface Harness {
 	deps: ProjectMemoryJobDeps;
 	committedPaths: string[];
+	pushedPaths: string[];
 	completionPrompts: string[];
 }
 
 function createHarness(completion: string): Harness {
 	const committedPaths: string[] = [];
+	const pushedPaths: string[] = [];
 	const completionPrompts: string[] = [];
 	const runCompletion = async (input: SdkOneShotCompletionInput): Promise<string> => {
 		completionPrompts.push(input.userPrompt);
@@ -47,8 +49,15 @@ function createHarness(completion: string): Harness {
 				committedPaths.push(repoRoot);
 				return COMMITTED;
 			},
+			// Kanban pushes its own memory commits, so the pass would otherwise talk to a remote
+			// that the test repository does not have.
+			pushMemory: async ({ path }) => {
+				pushedPaths.push(path);
+				return { pushed: true, squashed: false, baseRef: "main", commit: "abc1234", error: null };
+			},
 		},
 		committedPaths,
+		pushedPaths,
 		completionPrompts,
 	};
 }
@@ -115,14 +124,16 @@ describe("automatic memory passes commit the memory file", () => {
 
 		const second = await consolidateProjectMemory(harness.deps, { workspaceId, repoRoot: repoDir.path });
 
-		expect(second).toEqual({ ok: true, processed: 0, skipped: "no_archived_history" });
-		// Nothing new to distil means no second model call.
+		// Nothing new to distil means no second model call, but the pass still settles memory:
+		// an earlier commit skipped by a busy git operation is retried here, so the file cannot
+		// sit dirty in front of the next fast-forward.
+		expect(second).toMatchObject({ ok: true, processed: 0, skipped: "no_archived_history", commit: COMMITTED });
 		expect(harness.completionPrompts).toHaveLength(1);
 	});
 
 	// A pass that did no work is still `ok`, so the reason travels with it —
 	// otherwise the dialog has nothing to tell the user who just clicked.
-	it("explains an empty archive instead of committing", async () => {
+	it("explains an empty archive while still settling the memory file", async () => {
 		const harness = createHarness("# Memory\n");
 
 		const result = await consolidateProjectMemory(harness.deps, {
@@ -130,8 +141,10 @@ describe("automatic memory passes commit the memory file", () => {
 			repoRoot: repoDir.path,
 		});
 
-		expect(result).toEqual({ ok: true, processed: 0, skipped: "no_archived_history" });
-		expect(harness.committedPaths).toEqual([]);
+		expect(result).toMatchObject({ ok: true, processed: 0, skipped: "no_archived_history" });
+		// No model call, but the commit is cheap housekeeping: it is what stops a memory file
+		// from sitting dirty in the user's checkout after a busy git operation.
+		expect(harness.committedPaths).toEqual([repoDir.path]);
 	});
 
 	it("explains a pass the project turned off", async () => {

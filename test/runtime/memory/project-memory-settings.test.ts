@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	DEFAULT_MEMORY_COMPACTION_PROMPT,
 	DEFAULT_MEMORY_CREATION_PROMPT,
+	DEFAULT_MEMORY_MERGE_PROMPT,
 	DEFAULT_PROJECT_MEMORY_MAX_BYTES,
 	normalizeProjectMemoryOverrides,
 	normalizeProjectMemoryPromptOverrides,
@@ -32,6 +33,7 @@ describe("project memory settings resolution", () => {
 			maxBytes: DEFAULT_PROJECT_MEMORY_MAX_BYTES,
 			creationPrompt: DEFAULT_MEMORY_CREATION_PROMPT,
 			compactionPrompt: DEFAULT_MEMORY_COMPACTION_PROMPT,
+			mergePrompt: DEFAULT_MEMORY_MERGE_PROMPT,
 		});
 	});
 

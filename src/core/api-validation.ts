@@ -196,7 +196,11 @@ export function parseTaskLandRequest(value: unknown): RuntimeTaskLandRequest {
 		throw new Error("A task id is required to land work.");
 	}
 	const branch = normalizeFeatureBranch(parsed.branch);
-	return branch ? { taskId, branch } : { taskId };
+	return {
+		taskId,
+		...(branch ? { branch } : {}),
+		...(parsed.abort === true ? { abort: true } : {}),
+	};
 }
 
 export function parseTaskSessionLivenessRequest(value: unknown): RuntimeTaskSessionLivenessRequest {

@@ -416,6 +416,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
 					autoRebaseDivergedBranch: false,
 					agentAssistedBranchReconcile: false,
+					landAutoRebase: true,
+					autoRebaseMemoryOnlyDivergence: true,
+					memorySquashOnOrigin: true,
 				});
 
 				const globalPayload = JSON.parse(
@@ -470,6 +473,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
 					autoRebaseDivergedBranch: false,
 					agentAssistedBranchReconcile: false,
+					landAutoRebase: true,
+					autoRebaseMemoryOnlyDivergence: true,
+					memorySquashOnOrigin: true,
 				};
 				const readGlobalPayload = () =>
 					JSON.parse(readFileSync(join(tempHome, ".cline", "kanban", "config.json"), "utf8")) as {
@@ -556,6 +562,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
 					autoRebaseDivergedBranch: false,
 					agentAssistedBranchReconcile: false,
+					landAutoRebase: true,
+					autoRebaseMemoryOnlyDivergence: true,
+					memorySquashOnOrigin: true,
 				});
 
 				expect(existsSync(join(tempProject, ".cline", "kanban", "config.json"))).toBe(false);
@@ -594,6 +603,9 @@ describe.sequential("runtime-config auto agent selection", () => {
 					resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplateDefault,
 					autoRebaseDivergedBranch: false,
 					agentAssistedBranchReconcile: false,
+					landAutoRebase: true,
+					autoRebaseMemoryOnlyDivergence: true,
+					memorySquashOnOrigin: true,
 				});
 				expect(existsSync(join(tempProject, ".cline", "kanban", "config.json"))).toBe(true);
 

@@ -10,6 +10,7 @@ import { useTrpcQuery } from "@/runtime/use-trpc-query";
 export type ProjectMemoryPromptField =
 	| "creationPrompt"
 	| "compactionPrompt"
+	| "mergePrompt"
 	| "globalCreationPrompt"
 	| "globalCompactionPrompt"
 	| "archiveDigestPrompt";
@@ -17,6 +18,7 @@ export type ProjectMemoryPromptField =
 const PROMPT_FIELDS: readonly ProjectMemoryPromptField[] = [
 	"creationPrompt",
 	"compactionPrompt",
+	"mergePrompt",
 	"globalCreationPrompt",
 	"globalCompactionPrompt",
 	"archiveDigestPrompt",
@@ -28,6 +30,7 @@ function toDrafts(prompts: RuntimeProjectMemoryPrompts): PromptDrafts {
 	return {
 		creationPrompt: prompts.creationPrompt,
 		compactionPrompt: prompts.compactionPrompt,
+		mergePrompt: prompts.mergePrompt,
 		globalCreationPrompt: prompts.globalCreationPrompt,
 		globalCompactionPrompt: prompts.globalCompactionPrompt,
 		archiveDigestPrompt: prompts.archiveDigestPrompt,
@@ -38,6 +41,7 @@ export function promptDefaults(prompts: RuntimeProjectMemoryPrompts): PromptDraf
 	return {
 		creationPrompt: prompts.creationPromptDefault,
 		compactionPrompt: prompts.compactionPromptDefault,
+		mergePrompt: prompts.mergePromptDefault,
 		globalCreationPrompt: prompts.globalCreationPromptDefault,
 		globalCompactionPrompt: prompts.globalCompactionPromptDefault,
 		archiveDigestPrompt: prompts.archiveDigestPromptDefault,
@@ -60,6 +64,7 @@ export interface UseProjectMemoryPromptsResult {
 const EMPTY_DRAFTS: PromptDrafts = {
 	creationPrompt: "",
 	compactionPrompt: "",
+	mergePrompt: "",
 	globalCreationPrompt: "",
 	globalCompactionPrompt: "",
 	archiveDigestPrompt: "",
@@ -99,6 +104,7 @@ export function useProjectMemoryPrompts(workspaceId: string | null, enabled: boo
 				await saveProjectMemoryPrompts(workspaceId, {
 					creationPrompt: drafts.creationPrompt,
 					compactionPrompt: drafts.compactionPrompt,
+					mergePrompt: drafts.mergePrompt,
 					globalCreationPrompt: drafts.globalCreationPrompt,
 					globalCompactionPrompt: drafts.globalCompactionPrompt,
 					archiveDigestPrompt: drafts.archiveDigestPrompt,

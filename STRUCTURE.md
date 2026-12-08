@@ -919,14 +919,12 @@ Key invariants:
   `SIZE_INCREASED` and would latch auto-scroll off mid-turn. The list's `footer` (thinking
   indicator, credit-limit notice) renders **below** the scroller, so the scroller's end is the
   transcript's true end.
-<<<<<<< HEAD
 - The transcript shows a debounced loading placeholder while its persisted history loads
   (`useClineChatSession` → `isLoadingHistory`; `useStableLoading` for the delay + minimum visible),
   so a first click on an old task or a restore from Done no longer renders a blank pane. It only
   covers an **empty** transcript (an early streamed message is never hidden), and
   `cline-transcript-loading.tsx` is a two-line placeholder (header + subline) rendered in place of
   the scroller in both list branches.
-=======
 - `use-runtime-state-stream` resets the chat store only on a **workspace change**, never on a
   same-workspace reconnect `snapshot`: a reconnect does not remount the chat panel, so it never
   re-loads history, and wiping the buffer there would drop the just-sent bubble until a new delta
@@ -945,7 +943,6 @@ Key invariants:
   `components/reconnecting-banner.tsx` pill for a short window, and `App` only swaps in
   `RuntimeDisconnectedFallback` after a sustained outage (~2.5 s). Never map `isRuntimeDisconnected`
   straight to an early return — that unmount throws away the in-memory draft and transcript.
->>>>>>> 95e7f542 ([FEAT] keep the composer draft and live transcript across a reconnect)
 
 ### Large boards (performance-sensitive)
 
@@ -1124,16 +1121,32 @@ Key invariants:
   reported once and never counted: `core/expected-background-errors.ts` recognises the aborted
   provider stream (`Run aborted`, thrown by undici inside the AI SDK on every Pause with a request in
   flight), so pausing and resuming repeatedly cannot read as a crash loop and shut the runtime down.
-- `kanban task land` (`workspace.landTask` → `src/workspace/task-land.ts`) is the task analogue of
-  `linked-checkout-publish`: it commits the task worktree, pushes `HEAD:refs/heads/<base>`, and
-  fast-forwards the user's checkout through `base-branch-sync` — never rebasing. Retries the commit
-  on a busy `index.lock`. The worktree contract and the commit prompt default point agents at it and
+- `kanban task land` (`workspace.landTask` → `src/workspace/task-land.ts`, with `task-land-commit.ts`
+  for the `index.lock`-retrying commit) is the task analogue of `linked-checkout-publish`: it commits
+  the task worktree, integrates `origin/<branch>` into it (`src/workspace/task-land-integration.ts`),
+  pushes, and fast-forwards the user's checkout through `base-branch-sync`. The task worktree is
+  Kanban's own disposable checkout and *is* rebased; the user's checkout never is. A rebase that
+  conflicts is left paused in the worktree (`outcome: "conflicted"` + `conflictFiles`) for the next
+  land to resume, or unwound by `kanban task land --abort`; conflicts confined to `.kanban/**` are
+  merged with `mergeProjectMemoryContent` instead of being handed back, and `landAutoRebase` turns
+  the integration off. The worktree contract and the commit prompt default point agents at it and
   forbid hand-run git against a base checkout, so Kanban owns every base-ref change.
 - `kanban task land --branch <name>` lands the same work **without touching the base ref**: it commits
-  the worktree and pushes `HEAD:refs/heads/<name>`, then skips `base-branch-sync` because the user's
-  checkout does not sit on that branch. `parseTaskLandRequest` refuses the ref shapes git rejects (a
-  leading dash, whitespace, `..`, a trailing slash, a `.lock` suffix) and strips a `refs/heads/`
-  prefix. This is what the `Open Feature Branch` action prompt uses.
+  the worktree, integrates `origin/<name>` when that branch already exists, and pushes
+  `HEAD:refs/heads/<name>`, then skips `base-branch-sync` because the user's checkout does not sit on
+  that branch. `parseTaskLandRequest` refuses the ref shapes git rejects (a leading dash, whitespace,
+  `..`, a trailing slash, a `.lock` suffix) and strips a `refs/heads/` prefix. This is what the
+  `Open Feature Branch` action prompt uses.
+- Project memory is kept out of git's way by four modules that only make sense together:
+  `src/memory/memory-path-scope.ts` (`isMemoryPath` / `isMemoryOnlyAhead` — which changes and which
+  commits are Kanban's own), `src/memory/project-memory-merge.ts` (model-backed 3-way merge of two
+  memory versions, deterministic union as the no-model fallback, compaction when the merge exceeds
+  the size budget), `src/memory/memory-only-push.ts` (push Kanban's own commits, squashing into a
+  memory-only origin tip with `--force-with-lease`), and `src/workspace/memory-safe-checkout.ts`
+  (carry a pending `.kanban/memory.md` through a branch move instead of stashing it into a conflict).
+  `autoRebaseMemoryOnlyDivergence` lets the autosync rebase a divergence whose local commits are all
+  Kanban's, and `memorySquashOnOrigin` controls the squash. The merge prompt is editable in
+  Settings -> Memory (`mergePrompt`).
 - A diverged branch is **the only state that needs local commits moved**, so it is
   reconciled by `workspace.reconcileBaseBranch` → `base-branch-reconcile.ts`, never by
   the automatic sync. Rebase is the default and merge is an explicit alternative;

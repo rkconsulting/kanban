@@ -7,9 +7,13 @@
 // reports instead of guessing when uncommitted work conflicts.
 //
 // A diverged branch is deliberately NOT a toast: it is a state that lasts until
-// somebody acts, and the top bar shows a one-glyph control for it instead. Only an
-// opt-in setting lets this hook reconcile on its own, and even then it only ever
-// rebases.
+// somebody acts, and the top bar shows a one-glyph control for it instead. Only a setting
+// lets this hook reconcile on its own, and even then it only ever rebases.
+//
+// The one divergence Kanban may reconcile by default is its own: when every local commit
+// origin does not have is a project-memory commit, the branch is only "diverged" because a
+// background pass committed memory. That is not the user's work, and leaving it as a
+// standing warning is what made the control look broken.
 //
 // It fires on project load with no branch known, because the home git summary only
 // exists after a manual fetch. The runtime fills in the current branch itself.
@@ -25,6 +29,8 @@ export interface UseBaseBranchAutosyncInput {
 	refreshGitHistory: () => void;
 	/** Opt-in: rebase a diverged checkout instead of leaving it to the user. */
 	autoRebaseDivergedBranch?: boolean;
+	/** Rebase a divergence whose only local commits are Kanban's own. On by default. */
+	autoRebaseMemoryOnlyDivergence?: boolean;
 }
 
 /**
@@ -46,6 +52,7 @@ export function useBaseBranchAutosync({
 	homeGitSummary,
 	refreshGitHistory,
 	autoRebaseDivergedBranch = false,
+	autoRebaseMemoryOnlyDivergence = true,
 }: UseBaseBranchAutosyncInput): void {
 	const attemptedSignaturesRef = useRef<Set<string>>(new Set());
 	const inFlightRef = useRef(false);
@@ -78,7 +85,8 @@ export function useBaseBranchAutosync({
 				if (result.summary) {
 					setHomeGitSummary(result.summary);
 				}
-				if (result.outcome === "diverged" && autoRebaseDivergedBranch) {
+				const shouldReconcile = autoRebaseDivergedBranch || (autoRebaseMemoryOnlyDivergence && result.memoryOnly);
+				if (result.outcome === "diverged" && shouldReconcile) {
 					// Opt-in only: rebase, never merge, and let the reconcile report conflicts.
 					const reconciled = await trpcClient.workspace.reconcileBaseBranch.mutate({
 						...(currentBranch ? { baseRef: currentBranch } : {}),
@@ -121,5 +129,12 @@ export function useBaseBranchAutosync({
 			cancelled = true;
 			inFlightRef.current = false;
 		};
-	}, [autoRebaseDivergedBranch, behindCount, currentBranch, currentProjectId, refreshGitHistory]);
+	}, [
+		autoRebaseDivergedBranch,
+		autoRebaseMemoryOnlyDivergence,
+		behindCount,
+		currentBranch,
+		currentProjectId,
+		refreshGitHistory,
+	]);
 }

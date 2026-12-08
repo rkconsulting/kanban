@@ -1,6 +1,7 @@
-// Settings -> Memory: the two global LLM prompts used by the background memory
-// passes. They are app-wide defaults; per-project memory state lives in the
-// project view (Project memory dialog in the top bar).
+// Settings -> Memory: the global LLM prompts used by the background memory passes
+// (create, compact, and merge two versions git could not reconcile). They are app-wide
+// defaults; per-project memory state lives in the project view (Project memory dialog in
+// the top bar).
 import { Button } from "@/components/ui/button";
 import { type ProjectMemoryPromptField, useProjectMemoryPrompts } from "@/hooks/use-project-memory-prompts";
 
@@ -29,6 +30,18 @@ const PROMPT_EDITORS: readonly PromptEditorConfig[] = [
 		description: "Used when a project's memory file grows past its size limit and has to be condensed.",
 		variables: [
 			{ token: "{{memory}}", description: "current memory contents to condense" },
+			{ token: "{{max_bytes}}", description: "configured memory size limit" },
+		],
+	},
+	{
+		field: "mergePrompt",
+		label: "Memory merge prompt",
+		description:
+			"Used when a branch move or a task landing has to reconcile two versions of the project memory file. Keep every durable fact from both sides.",
+		variables: [
+			{ token: "{{base}}", description: "the memory both sides started from" },
+			{ token: "{{ours}}", description: "this checkout's memory" },
+			{ token: "{{theirs}}", description: "the incoming memory from origin" },
 			{ token: "{{max_bytes}}", description: "configured memory size limit" },
 		],
 	},

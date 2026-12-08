@@ -307,6 +307,11 @@ export const runtimeBaseBranchSyncResponseSchema = z.object({
 	behindCount: z.number(),
 	/** True when uncommitted work in the checkout survived the fast-forward. */
 	preservedLocalEdits: z.boolean(),
+	/**
+	 * True when the local commits origin does not have all belong to Kanban (project memory),
+	 * so a rebase moves nothing the user wrote.
+	 */
+	memoryOnly: z.boolean(),
 	/** Stash entry holding the user's uncommitted work when it could not be re-applied. */
 	stashRef: z.string().nullable(),
 	/** Fresh home-checkout git summary, so the caller can refresh its state. */
@@ -317,10 +322,14 @@ export const runtimeBaseBranchSyncResponseSchema = z.object({
 export type RuntimeBaseBranchSyncResponse = z.infer<typeof runtimeBaseBranchSyncResponseSchema>;
 
 /**
- * `kanban task land`: commit a task worktree, push the commit to its base branch, then
- * fast-forward the user's checkout. Kanban does all base-ref work so an agent never runs
- * raw git against a checkout it does not own. Never rebases - a diverged checkout is
- * reported, not rewritten.
+ * `kanban task land`: commit a task worktree, integrate `origin/<base>` into it, push, then
+ * fast-forward the user's checkout. Kanban does all base-ref work so an agent never runs raw
+ * git against a checkout it does not own. The task worktree is Kanban's own disposable
+ * checkout, so it is rebased; the user's checkout never is.
+ *
+ * `conflicted` means the integration stopped on files that are not Kanban's own and was left
+ * paused in the worktree: resolving them there and running land again resumes and pushes.
+ * `aborted` means a paused integration was unwound instead of landing anything.
  */
 export const runtimeTaskLandRequestSchema = z.object({
 	taskId: z.string(),
@@ -329,10 +338,19 @@ export const runtimeTaskLandRequestSchema = z.object({
 	 * is fast-forwarded, because the branch is not the branch the user's checkout sits on.
 	 */
 	branch: z.string().optional(),
+	/** Unwind a paused integration instead of landing. */
+	abort: z.boolean().optional(),
 });
 export type RuntimeTaskLandRequest = z.infer<typeof runtimeTaskLandRequestSchema>;
 
-export const runtimeTaskLandOutcomeSchema = z.enum(["landed", "nothing-to-do", "no-worktree", "failed"]);
+export const runtimeTaskLandOutcomeSchema = z.enum([
+	"landed",
+	"nothing-to-do",
+	"no-worktree",
+	"conflicted",
+	"aborted",
+	"failed",
+]);
 export type RuntimeTaskLandOutcome = z.infer<typeof runtimeTaskLandOutcomeSchema>;
 
 export const runtimeTaskLandResponseSchema = z.object({
@@ -343,6 +361,10 @@ export const runtimeTaskLandResponseSchema = z.object({
 	/** True when this run created a commit from dirty working-tree changes. */
 	committed: z.boolean(),
 	pushed: z.boolean(),
+	/** True when the task worktree was rebased onto `origin/<target>` before the push. */
+	rebased: z.boolean(),
+	/** Files that still conflict, when the outcome is `conflicted`. */
+	conflictFiles: z.array(z.string()),
 	/** The commit on the branch that received the work, when it could be resolved. */
 	commitId: z.string().nullable(),
 	/** The branch that received the work: `baseRef` for a normal land, the feature branch otherwise. */
@@ -1320,8 +1342,18 @@ export const runtimeConfigResponseSchema = z.object({
 	autoCompactEnabled: z.boolean(),
 	/** Rebase a diverged local checkout onto origin automatically. Off by default. */
 	autoRebaseDivergedBranch: z.boolean(),
-	/** Offer the agent-assisted conflict-resolution hand-off. Off by default. */
+	/**
+	 * Resolve a conflicting rebase with an agent instead of leaving the branch diverged.
+	 * On by default: a conflicting rebase is exactly the case a human should not have to
+	 * resolve by hand.
+	 */
 	agentAssistedBranchReconcile: z.boolean(),
+	/** Rebase a task worktree onto its base branch before `kanban task land` pushes. */
+	landAutoRebase: z.boolean(),
+	/** Rebase a checkout whose only local commits are Kanban's own memory commits. */
+	autoRebaseMemoryOnlyDivergence: z.boolean(),
+	/** Squash memory into a memory-only origin tip instead of adding a second memory commit. */
+	memorySquashOnOrigin: z.boolean(),
 	compactAggressiveness: runtimeCompactAggressivenessSchema,
 	contextWindowOverride: z.number().int().positive().nullable(),
 	compactionStrategy: runtimeCompactionStrategySchema.nullable(),
@@ -1355,6 +1387,9 @@ export const runtimeConfigSaveRequestSchema = z.object({
 	autoCompactEnabled: z.boolean().optional(),
 	autoRebaseDivergedBranch: z.boolean().optional(),
 	agentAssistedBranchReconcile: z.boolean().optional(),
+	landAutoRebase: z.boolean().optional(),
+	autoRebaseMemoryOnlyDivergence: z.boolean().optional(),
+	memorySquashOnOrigin: z.boolean().optional(),
 	compactAggressiveness: runtimeCompactAggressivenessSchema.optional(),
 	contextWindowOverride: z.number().int().positive().nullable().optional(),
 	compactionStrategy: runtimeCompactionStrategySchema.nullable().optional(),
@@ -1815,8 +1850,11 @@ export type RuntimeProjectMemorySettingsSaveRequest = z.infer<typeof runtimeProj
 export const runtimeProjectMemoryPromptsSchema = z.object({
 	creationPrompt: z.string(),
 	compactionPrompt: z.string(),
+	/** Merges two memory versions git could not reconcile. */
+	mergePrompt: z.string(),
 	creationPromptDefault: z.string(),
 	compactionPromptDefault: z.string(),
+	mergePromptDefault: z.string(),
 	globalCreationPrompt: z.string(),
 	globalCompactionPrompt: z.string(),
 	globalCreationPromptDefault: z.string(),
@@ -1829,6 +1867,7 @@ export type RuntimeProjectMemoryPrompts = z.infer<typeof runtimeProjectMemoryPro
 export const runtimeProjectMemoryPromptsSaveRequestSchema = z.object({
 	creationPrompt: z.string().optional(),
 	compactionPrompt: z.string().optional(),
+	mergePrompt: z.string().optional(),
 	globalCreationPrompt: z.string().optional(),
 	globalCompactionPrompt: z.string().optional(),
 	archiveDigestPrompt: z.string().optional(),
@@ -1871,6 +1910,16 @@ export const runtimeProjectMemoryJobResponseSchema = z.object({
 	skipped: runtimeProjectMemoryJobSkipReasonSchema.optional(),
 	error: z.string().optional(),
 	commit: runtimeProjectMemoryCommitSchema.optional(),
+	/** What happened when Kanban pushed its own memory commits. */
+	push: z
+		.object({
+			pushed: z.boolean(),
+			squashed: z.boolean(),
+			baseRef: z.string().nullable(),
+			commit: z.string().nullable(),
+			error: z.string().nullable(),
+		})
+		.optional(),
 });
 export type RuntimeProjectMemoryJobResponse = z.infer<typeof runtimeProjectMemoryJobResponseSchema>;
 

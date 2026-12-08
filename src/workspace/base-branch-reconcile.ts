@@ -14,6 +14,7 @@ import { isAbsolute, join } from "node:path";
 
 import type { RuntimeBaseBranchReconcileStrategy, RuntimeBaseBranchSyncResponse } from "../core/api-contract";
 import { lockedFileSystem } from "../fs/locked-file-system";
+import { isMemoryOnlyAhead } from "../memory/memory-path-scope";
 import { invalidateGitRepositoryInfo } from "../state/workspace-state";
 import {
 	buildResponse,
@@ -24,6 +25,7 @@ import {
 } from "./base-branch-sync-git";
 import { runGitWithStashedWorkTree } from "./base-branch-sync-stash";
 import { runGit } from "./git-utils";
+import { describeMemoryCarry, runWithMemoryCarried } from "./memory-safe-checkout";
 
 /** Marker file -> label of the operation it proves is still running. */
 const IN_PROGRESS_MARKERS: ReadonlyArray<readonly [string, string]> = [
@@ -73,6 +75,7 @@ export async function reconcileBaseBranchDivergence(options: {
 		behindCount: 0,
 		preservedLocalEdits: false,
 		stashRef: null,
+		memoryOnly: false,
 	};
 
 	if (!repoPath) {
@@ -102,7 +105,7 @@ export async function reconcileBaseBranchDivergence(options: {
 		}
 		state.path = checkoutPath;
 
-		return await lockedFileSystem.withLock(await getSyncLock(repoPath), async () => {
+		const reconcileUnderLock = async (): Promise<RuntimeBaseBranchSyncResponse> => {
 			const inProgress = await readInProgressGitOperation(checkoutPath);
 			if (inProgress) {
 				return buildResponse(
@@ -130,6 +133,7 @@ export async function reconcileBaseBranchDivergence(options: {
 			state.aheadCount = counts.ahead;
 			state.behindCount = counts.behind;
 
+			state.memoryOnly = await isMemoryOnlyAhead(checkoutPath, remoteRef);
 			if (counts.ahead === 0) {
 				return buildResponse(
 					state,
@@ -193,6 +197,13 @@ export async function reconcileBaseBranchDivergence(options: {
 					);
 				}
 			}
+		};
+
+		return await lockedFileSystem.withLock(await getSyncLock(repoPath), async () => {
+			const carried = await runWithMemoryCarried({ checkoutPath, operation: reconcileUnderLock });
+			return carried.memory
+				? { ...carried.result, message: `${carried.result.message}${describeMemoryCarry(carried.memory)}` }
+				: carried.result;
 		});
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);

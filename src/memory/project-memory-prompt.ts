@@ -47,12 +47,33 @@ export function renderMemoryCompactionPrompt(input: { template: string; memory: 
 	});
 }
 
+/**
+ * Prompt for merging two memory versions that git could not reconcile. `base` is the
+ * common ancestor, `ours` the local copy and `theirs` the incoming one.
+ */
+export function renderMemoryMergePrompt(input: {
+	template: string;
+	base: string;
+	ours: string;
+	theirs: string;
+	maxBytes: number;
+}): string {
+	return applyTemplate(input.template, {
+		base: input.base.trim() || "(empty)",
+		ours: input.ours.trim() || "(empty)",
+		theirs: input.theirs.trim() || "(empty)",
+		max_bytes: String(input.maxBytes),
+	});
+}
+
 export function resolveProjectMemoryPromptSettings(settings: ProjectMemorySettings): {
 	creationPrompt: string;
 	compactionPrompt: string;
+	mergePrompt: string;
 } {
 	return {
 		creationPrompt: settings.creationPrompt,
 		compactionPrompt: settings.compactionPrompt,
+		mergePrompt: settings.mergePrompt,
 	};
 }

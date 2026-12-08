@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -155,6 +155,149 @@ describe("landTaskWork", () => {
 
 		expect(result.ok).toBe(false);
 		expect(result.pushed).toBe(false);
+		expect(result.gitStatus).toBe("committed");
+	});
+
+	it("integrates a base branch that moved before pushing", async () => {
+		writeFileSync(join(worktreePath, "feature.txt"), "task work\n", "utf8");
+		// Another landing reaches origin first, which is what makes a plain push impossible.
+		writeFileSync(join(repoPath, "other.txt"), "other work\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "other task"]);
+		git(repoPath, ["push", "origin", "main"]);
+
+		const result = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: add feature",
+		});
+
+		expect(result).toMatchObject({ ok: true, outcome: "landed", rebased: true, pushed: true, gitStatus: "pushed" });
+		// Both commits are on origin: the task work did not overwrite the newer base.
+		const subjects = git(origin, ["log", "--format=%s", "main"]).split("\n");
+		expect(subjects).toContain("other task");
+		expect(subjects).toContain("task: add feature");
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(git(origin, ["rev-parse", "main"]));
+	});
+
+	it("leaves a conflicting integration paused, then resumes it once resolved", async () => {
+		writeFileSync(join(repoPath, "app.txt"), "checkout change\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "checkout edit"]);
+		git(repoPath, ["push", "origin", "main"]);
+		writeFileSync(join(worktreePath, "app.txt"), "task change\n", "utf8");
+
+		const conflicted = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: edit app",
+		});
+
+		expect(conflicted).toMatchObject({ ok: false, outcome: "conflicted", pushed: false });
+		expect(conflicted.conflictFiles).toContain("app.txt");
+		// Nothing reached origin while the integration is paused.
+		expect(git(origin, ["log", "--format=%s", "-1", "main"])).toBe("checkout edit");
+
+		// The agent's whole recovery is: edit the file here, stage it, land again.
+		writeFileSync(join(worktreePath, "app.txt"), "both changes\n", "utf8");
+		git(worktreePath, ["add", "app.txt"]);
+		const resumed = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: edit app",
+		});
+
+		expect(resumed).toMatchObject({ ok: true, outcome: "landed", pushed: true, gitStatus: "pushed" });
+		expect(git(origin, ["show", "main:app.txt"])).toBe("both changes");
+	});
+
+	it("resolves a conflict that only touches project memory without asking", async () => {
+		mkdirSync(join(repoPath, ".kanban"), { recursive: true });
+		writeFileSync(join(repoPath, ".kanban", "memory.md"), "- base fact\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "memory seed"]);
+		git(repoPath, ["push", "origin", "main"]);
+		git(worktreePath, ["pull", "--ff-only", "origin", "main"]).length;
+
+		// Origin gets a memory commit from another checkout; this worktree gets its own.
+		writeFileSync(join(repoPath, ".kanban", "memory.md"), "- base fact\n- origin fact\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "[UPD] update project memory"]);
+		git(repoPath, ["push", "origin", "main"]);
+		writeFileSync(join(worktreePath, ".kanban", "memory.md"), "- base fact\n- task fact\n", "utf8");
+
+		const result = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: add memory",
+			deps: {
+				mergeMemory: async ({ ours, theirs }) => ({
+					content: `${ours.trimEnd()}\n${theirs.trim()}\n`,
+					source: "llm" as const,
+					compacted: false,
+					error: null,
+				}),
+			},
+		});
+
+		expect(result).toMatchObject({ ok: true, outcome: "landed", pushed: true });
+		// Both sides' facts survive, so a memory conflict never reaches the agent.
+		const landedMemory = git(origin, ["show", "main:.kanban/memory.md"]);
+		expect(landedMemory).toContain("task fact");
+	});
+
+	it("unwinds a paused integration on abort and keeps the task's own commits", async () => {
+		writeFileSync(join(repoPath, "app.txt"), "checkout change\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "checkout edit"]);
+		git(repoPath, ["push", "origin", "main"]);
+		writeFileSync(join(worktreePath, "app.txt"), "task change\n", "utf8");
+
+		await landTaskWork({ worktreePath, repoPath, baseRef: "main", taskId: TASK_ID, message: "task: edit app" });
+
+		const aborted = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: edit app",
+			abort: true,
+		});
+
+		expect(aborted.outcome).toBe("aborted");
+		// The task's own commit is back, with its own content and no rebase left behind.
+		expect(git(worktreePath, ["show", "HEAD:app.txt"])).toBe("task change");
+		expect(readFileSync(join(worktreePath, "app.txt"), "utf8")).toBe("task change\n");
+		expect(git(worktreePath, ["status", "--porcelain"])).toBe("");
+	});
+
+	it("reports a committed task when auto-rebase is off and origin moved", async () => {
+		writeFileSync(join(repoPath, "other.txt"), "other work\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "other task"]);
+		git(repoPath, ["push", "origin", "main"]);
+		writeFileSync(join(worktreePath, "feature.txt"), "task work\n", "utf8");
+
+		const result = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: add feature",
+			autoRebase: false,
+		});
+
+		expect(result.ok).toBe(false);
+		expect(result.pushed).toBe(false);
+		// The work *is* committed, so the report says so instead of claiming uncommitted.
 		expect(result.gitStatus).toBe("committed");
 	});
 });

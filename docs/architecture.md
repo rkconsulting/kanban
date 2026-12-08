@@ -290,9 +290,21 @@ stale window. `src/core/process-safety-net.ts` keeps the whole process alive aga
 `uncaughtException` / `unhandledRejection`, escalating to a graceful shutdown only on a crash loop.
 
 Landing a task's work is also Kanban's job: `kanban task land` (`workspace.landTask` →
-`src/workspace/task-land.ts`) commits the task worktree, pushes to the base branch, and runs the
-sync above — never rebasing. The worktree contract and the commit prompt default point agents at it
-and forbid hand-run git against a base checkout, so base-ref changes stay conflict-free.
+`src/workspace/task-land.ts`) commits the task worktree, integrates `origin/<base>` into it, pushes,
+and runs the sync above. The task worktree *is* rebased (`task-land-integration.ts`) because a
+worktree created detached from the base branch cannot push once that branch has moved; the user's
+checkout never is. A rebase that conflicts is left paused in the worktree and resumed by the next
+land, and conflicts confined to Kanban's own `.kanban/` files are merged rather than handed back.
+The worktree contract and the commit prompt default point agents at it and forbid hand-run git
+against a base checkout, so base-ref changes stay conflict-free.
+
+Project memory is the one file that reliably lands on a branch twice, so it has its own layer:
+`src/memory/memory-path-scope.ts` (which changes are Kanban's), `project-memory-merge.ts` (a
+model-backed merge of two memory versions, union as fallback, compaction past the budget),
+`memory-only-push.ts` (push Kanban's own commits, squash into a memory-only origin tip under a
+lease) and `src/workspace/memory-safe-checkout.ts` (carry a pending memory file through a branch
+move). Without that layer the checkout's own unpushed memory commit turned every later remote push
+into a divergence whose rebase conflicted in the same file.
 
 `kanban task land --branch <name>` is the same commit-and-push aimed at a **new branch instead of
 the base ref**: the work goes to `refs/heads/<name>` and the base-branch sync is skipped, so the
