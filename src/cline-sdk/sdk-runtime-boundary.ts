@@ -18,6 +18,7 @@ import {
 	type RuleConfig,
 	resolveClineDataDir,
 	type SessionHistoryRecord,
+	type SessionPendingPrompt,
 	type ToolApprovalRequest,
 	type ToolApprovalResult,
 	type UserInstructionConfigService,
@@ -41,6 +42,8 @@ export type ClineSdkStartSessionInput = ClineCoreStartInput;
  */
 export type ClineSdkPromptDelivery = NonNullable<NonNullable<Parameters<ClineSdkSessionHost["send"]>[0]>["delivery"]>;
 export type ClineSdkSessionRecord = SessionHistoryRecord;
+/** A prompt the SDK is still holding for a session (not yet folded into a turn). */
+export type ClineSdkPendingPrompt = SessionPendingPrompt;
 export type ClineSdkPersistedMessage = MessageWithMetadata;
 export type ClineSdkUserInstructionService = UserInstructionConfigService;
 export interface ClineSdkSlashCommand {

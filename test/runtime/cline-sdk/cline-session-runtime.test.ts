@@ -1026,4 +1026,52 @@ describe("InMemoryClineSessionRuntime", () => {
 
 		expect(reported).toEqual([]);
 	});
+
+	it("reports the prompts the SDK still holds for a bound task session", async () => {
+		const fakeHost = {
+			start: vi.fn(async (input: { config?: { sessionId?: string } }) => ({
+				sessionId: input.config?.sessionId ?? "session-1",
+				result: {},
+			})),
+			send: vi.fn(async () => ({})),
+			stop: vi.fn(async () => {}),
+			abort: vi.fn(async () => {}),
+			delete: vi.fn(async () => true),
+			dispose: vi.fn(async () => {}),
+			get: vi.fn(async () => undefined),
+			list: vi.fn(async () => []),
+			readMessages: vi.fn(async () => []),
+			subscribe: vi.fn(() => () => {}),
+			pendingPrompts: {
+				list: vi.fn(async () => [
+					{ id: "pending_1", prompt: "One more thing", delivery: "steer" as const, attachmentCount: 0 },
+				]),
+			},
+		};
+
+		const runtime = createInMemoryClineSessionRuntime({
+			createSessionHost: async () => fakeHost,
+			createMcpRuntimeService: createNoopMcpRuntimeService,
+		});
+
+		// Nothing is bound yet, so there is nothing to ask the SDK about.
+		expect(await runtime.listSessionPendingPrompts("task-1")).toEqual([]);
+		expect(fakeHost.pendingPrompts.list).not.toHaveBeenCalled();
+
+		await runtime.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			providerId: "cline",
+			modelId: "claude-sonnet-4-6",
+			systemPrompt: "You are a helpful coding assistant.",
+		});
+
+		expect(await runtime.listSessionPendingPrompts("task-1")).toEqual([
+			{ id: "pending_1", prompt: "One more thing", delivery: "steer", attachmentCount: 0 },
+		]);
+		expect(fakeHost.pendingPrompts.list).toHaveBeenCalledWith({
+			sessionId: runtime.getTaskSessionId("task-1"),
+		});
+	});
 });

@@ -292,6 +292,7 @@ runtime.sendTaskChatMessage (trpc)
    -> cline-task-session-service.sendTaskSessionInput
         prepareInputDelivery
           pending Pause marker          -> awaitCanceledTurn   (wait for the session to settle)
+          recoverDroppedSteerInputs     -> re-send a steer the canceled turn threw away
           summary.state === "running"
             no images                   -> delivery "steer"    (no abort, streaming state kept)
             images                      -> interruptInFlightTurn
@@ -299,7 +300,17 @@ runtime.sendTaskChatMessage (trpc)
                                              cline-session-runtime.abortTaskSession
                                              cline-turn-settle.waitForSettle  (onTurnSettled, 5s)
         -> push user message + emit summary
+        -> steerReceiptsByTaskId: { prompt, settled }        only for delivery "steer"
         -> cline-session-runtime.sendTaskSessionInput -> ClineCore.send({ delivery })
+
+session `ended` (a turn boundary)
+   -> onTurnSettled -> recoverDroppedSteerInputs
+        await every steer receipt's dispatch (the queue state is final for that prompt)
+        session gone / summary interrupted   -> deliberate loss, drop the receipts
+        turn still live                      -> verify at the next boundary instead
+        cline-session-runtime.listSessionPendingPrompts
+             receipt still queued as "steer" -> the SDK will run it as its own turn
+             receipt missing                 -> dropped, dispatch it again as its own turn
 ```
 
 Key invariants:
@@ -312,6 +323,17 @@ Key invariants:
   cannot start a run yet, `runTurn` defaults to `queue`, and `PendingPromptsController.enqueue`
   returns silently while the session is `aborting`. That combination is what made a typed reply
   look sent and never run.
+- **A resolved `send` proves nothing about a steer.** `PendingPromptsController.enqueue` refuses a
+  prompt that arrives while the session is aborting without reporting it, and `abort()` calls
+  `clearAborted`, which empties the whole pending queue. So a Pause taken right after a send used to
+  stop the turn *and* swallow the reply while every call reported success. Only
+  `listSessionPendingPrompts` (`ClineCore.pendingPrompts.list`) can say whether the SDK still holds
+  a prompt — and it is decisive in both directions, because `completeInteractiveTurn` drains whatever
+  is still queued as its own turn. `src/cline-sdk/cline-steer-recovery.ts` matches the receipts
+  against that queue (one pending entry per receipt, so two identical replies are not collapsed).
+- The recovery adds **no transcript line**: the user's bubble was already recorded when the send was
+  accepted, and the reply is simply dispatched again. Receipts are dropped for a session that is
+  stopped, cleared or aborted (`interrupted`), because that is a deliberate end, not a lost message.
 - Steer only carries prompt text, so images still take the interrupt path.
 - `ended` is a **turn** boundary for interactive sessions, not session death, and it is the only
   report that the SDK has cleared `aborting` (`completeInteractiveTurn` emits it, then clears the
@@ -1098,7 +1120,10 @@ Key invariants:
   a background timer; the base-branch-sync lock uses a 30 s stale window
   (`BASE_BRANCH_SYNC_LOCK_STALE_MS`). `src/core/process-safety-net.ts` is the last-resort net,
   installed in `cli.ts`: it logs stray `uncaughtException` / `unhandledRejection` and keeps the
-  process alive, escalating to a graceful shutdown only on a crash loop.
+  process alive, escalating to a graceful shutdown only on a crash loop. An **expected** rejection is
+  reported once and never counted: `core/expected-background-errors.ts` recognises the aborted
+  provider stream (`Run aborted`, thrown by undici inside the AI SDK on every Pause with a request in
+  flight), so pausing and resuming repeatedly cannot read as a crash loop and shut the runtime down.
 - `kanban task land` (`workspace.landTask` → `src/workspace/task-land.ts`) is the task analogue of
   `linked-checkout-publish`: it commits the task worktree, pushes `HEAD:refs/heads/<base>`, and
   fast-forwards the user's checkout through `base-branch-sync` — never rebasing. Retries the commit

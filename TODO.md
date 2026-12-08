@@ -26,6 +26,40 @@ Future improvements:
 - Show the commit the worktree was actually created from (needs the base commit persisted in
   `task-worktree-state.json` and a runtime change)
 
+
+## Shipped — a mid-turn reply survives a fast Pause
+
+A reply typed while the agent owned the turn was dispatched as a `steer`, and a Pause taken right
+after it stopped the turn **and** dropped the message: the send reported success and the reply never
+reached the model, while the transcript still showed the bubble.
+
+- [x] Root cause found in `@clinebot/core`: `PendingPromptsController.enqueue` returns silently while
+      the session is `aborting`, and `abort()` calls `clearAborted`, which empties the whole pending
+      queue — so both orderings of send-vs-Pause lose the reply without an error
+- [x] `sdk-runtime-boundary.ts` / `cline-session-runtime.ts`: `ClineSdkPendingPrompt` plus
+      `listSessionPendingPrompts(taskId)` (`ClineCore.pendingPrompts.list`); the host member is
+      optional so no fake has to model it
+- [x] `cline-steer-recovery.ts`: `SteerReceipt` + `selectDroppedSteerReceipts`, matching one pending
+      entry per receipt so two identical replies are not collapsed
+- [x] `cline-task-session-service.ts`: a receipt (`prompt` + dispatch promise) for every steer, and
+      `recoverDroppedSteerInputs` at the turn boundary (`onTurnSettled`) and before the next input —
+      wait out the in-flight dispatch, ask the SDK what it still holds, re-dispatch only what is gone.
+      No extra transcript line (the bubble exists), receipts dropped for a stopped/cleared/aborted
+      session, and a still-live turn defers verification to its boundary
+- [x] `process-safety-net.ts` + `expected-background-errors.ts`: `Run aborted` (the aborted provider
+      stream rejecting inside the AI SDK) is reported once and never counted by the crash-loop guard,
+      so repeated pauses cannot shut the runtime down
+- [x] Tests: `cline-steer-recovery.test.ts` (pure matching), `listSessionPendingPrompts` in the
+      runtime suite, "re-sends a steered reply the paused turn threw away" / "leaves a steered reply
+      alone when the SDK still holds it" / "does not re-send … into an aborted-away session", and the
+      expected-error cases; `npm run typecheck` + `test:fast` green
+- [x] Docs: `AGENTS.md` (two entries), `STRUCTURE.md` (mid-turn flow + safety net)
+
+Future improvements:
+- Recovery deliberately treats "absent from the pending queue" as dropped, so a steer the killed
+  turn had already consumed is re-sent once (a visible duplicate rather than a silent loss). Tracking
+  `pending_prompt_submitted` would remove the duplicate at the cost of still returning nothing for a
+  consumed-then-killed reply.
 ## Shipped — resurrect on select, and an `Open Feature Branch` action
 
 `Resume Session` only existed because a task whose agent process died could not be revived

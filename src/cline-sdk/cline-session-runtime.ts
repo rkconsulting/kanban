@@ -14,6 +14,7 @@ import { createKanbanClineLogger } from "./cline-runtime-logger";
 import { buildSessionIdPrefix, createSessionId } from "./cline-session-state";
 import { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
 import {
+	type ClineSdkPendingPrompt,
 	type ClineSdkPersistedMessage,
 	type ClineSdkPromptDelivery,
 	type ClineSdkSessionHost,
@@ -47,6 +48,12 @@ interface ClineSessionHostBoundary {
 		},
 	): Promise<{ updated: boolean }>;
 	readMessages(sessionId: string): Promise<ClineSdkPersistedMessage[]>;
+	/**
+	 * Prompts the SDK is still holding for the session. This is how Kanban tells a delivered
+	 * prompt from one the SDK threw away: `abort()` clears the whole queue without reporting it,
+	 * and `enqueue` silently drops a prompt that arrives while the session is aborting.
+	 */
+	pendingPrompts?: { list(input: { sessionId: string }): Promise<ClineSdkPendingPrompt[]> };
 	subscribe(listener: (event: unknown) => void): () => void;
 }
 
@@ -124,6 +131,8 @@ export interface ClineSessionRuntime {
 	getTaskProviderId(taskId: string): string | null;
 	canRestartTaskSession(taskId: string): boolean;
 	readPersistedTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null>;
+	/** Prompts the SDK still holds for this task's session; empty when it holds none (or is gone). */
+	listSessionPendingPrompts(taskId: string): Promise<ClineSdkPendingPrompt[]>;
 	dispose(): Promise<void>;
 }
 
@@ -442,6 +451,23 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			record,
 			messages,
 		};
+	}
+
+	/**
+	 * The prompts the SDK is still holding for this task's session. An empty list is meaningful:
+	 * a prompt Kanban dispatched and cannot find here was thrown away (`abort()` clears the queue,
+	 * and a prompt that arrives while the session is aborting is dropped on the floor).
+	 */
+	async listSessionPendingPrompts(taskId: string): Promise<ClineSdkPendingPrompt[]> {
+		const sessionId = this.sessionIdByTaskId.get(taskId);
+		if (!sessionId) {
+			return [];
+		}
+		const sessionHost = await this.ensureSessionHost();
+		if (!sessionHost.pendingPrompts) {
+			return [];
+		}
+		return await sessionHost.pendingPrompts.list({ sessionId }).catch(() => []);
 	}
 
 	async dispose(): Promise<void> {

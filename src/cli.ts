@@ -13,6 +13,7 @@ import { registerTaskCommand } from "./commands/task";
 import { registerWorkspaceCommand } from "./commands/workspace";
 import { loadGlobalRuntimeConfig, loadRuntimeConfig } from "./config/runtime-config";
 import type { RuntimeCommandRunResponse } from "./core/api-contract";
+import { isExpectedBackgroundError } from "./core/expected-background-errors";
 import { createGitProcessEnv } from "./core/git-process-env";
 import {
 	installGracefulShutdownHandlers,
@@ -682,8 +683,10 @@ async function runMainCommand(options: CliOptions, shouldAutoOpenBrowser: boolea
 	});
 
 	// Never let a stray rejection or a timer-thrown exception kill the runtime. A crash
-	// loop still escalates to a graceful shutdown via `shutdown`.
+	// loop still escalates to a graceful shutdown via `shutdown`, but an aborted provider
+	// stream (every Pause of a turn with a request in flight) is expected and never counts.
 	installProcessSafetyNet({
+		isExpectedError: isExpectedBackgroundError,
 		onFatal: (error) => {
 			captureNodeException(error, { area: "uncaught" });
 			void shutdown().finally(() => process.exit(1));
