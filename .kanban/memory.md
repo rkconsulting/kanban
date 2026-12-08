@@ -1,75 +1,86 @@
 # Kanban project memory
 
-## Working agreements
-- **Plan first:** inspect code, give a concrete plan with exact files/lines/invariants, then stop for explicit approval before writes. Short directives mean *implement, not re-plan*.
-- **Report once, then wait.** Silence ≠ approval; treat silence as "waiting", not as a new task. Verbatim re-sends are no-ops: don't re-derive, re-plan, re-report, or touch files.
-- **Duplicated reports are the biggest noise source.** The same long report/plan is routinely re-sent many times per batch (typically ~10–14 identical copies across consecutive batches). Known payloads, all fully distilled below; no copy adds a new fact:
-  - **(a) Phantom "Thinking…" completion report:** "Done and validated / Root cause (two layers, both fixed)" — empty-prompt resume, status-event promotion, `session-summary-carry.ts`, resurrect gating, 1060/108 + 700/98 validation.
+## Working agreements & protocols
+- **Plan first:** inspect code; give a concrete plan naming exact files/lines/invariants; stop for explicit approval. Short directives mean **implement, don't re-plan**.
+- **"Inspect only, no write tools" is absolute:** leave the worktree clean; state "no files have been modified" even on plan turns.
+- **Report once, then wait.** Silence ≠ approval — treat it as waiting, not a new task. Verbatim re-sends are no-ops: don't re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, touch files, or tally copy counts.
+- **Never re-emit a delivered plan or report.** A turn with no new instruction = awaiting approval. Plans live in project memory. If a nudge is needed: one short line — "Still waiting on approval / go-ahead." Never the body.
+- **Duplicated reports are the biggest noise source.** Any copy is a pure no-op — no re-validation, re-edit, re-report, or tally. Assume "another batch of the same" unless content actually differs. Never repost these fully distilled payloads:
+  - **(a) Phantom "Thinking…" completion report:** "Done and validated / Root cause (two layers, both fixed)" — empty-prompt resume, status-event promotion, `session-summary-carry.ts`, resurrect gating, 1060/108 + 700/98 validation. See *Phantom "Thinking…"* below.
   - **(b) Land/⇅ memory-divergence diagnosis:** the `land`/`⇅` diagnosis + P1–P10 / B1–B10 / 7-questions plan.
   - **(c) Base-ref display completion report:** "base ref was never rendered" + files, Radix tooltip gotcha, 689/97 validation, land offer.
   - **(d) "Locked in — what your seven answers change" plan:** 3-way LLM memory merge, memory-only push + `--force-with-lease` squash, four settings, revised P0–P10, two closing asks.
   - **(e) Land/memory completion report:** "three separate faults, one root cause" + per-area changes + validation + "landing state — needs one action from you" + TODO.md-overwrite and uncommitted-memory flags.
-  - **Do not tally exact copy counts** — the number drifts and adds no information.
-  - Treat every further copy as a **pure no-op**: no re-validation, re-edit, re-report, or re-tally. Assume "another batch of the same" unless content actually differs.
-- Expect design input beyond the literal ask: sketch what else belongs, converge; don't implement unasked extras. End plans with behaviour changes needing explicit yes/no and numbered questions for real design forks.
-- On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Clear `IMPLEMENT.md` when the work ships; move items to Shipped in `TODO.md`.
-- **Never commit/push without explicit go-ahead.** Landing is the user's call; leave the branch untouched for visual verification if asked. Land from this worktree with `kanban task land` (`--branch <name>` for a feature branch).
-- Never rewrite/rebase user commits in their main checkout. If diverged, report exact state + fix command. In this worktree: forward-only (`git merge --ff-only`); never checkout/switch/reset/stash/clean.
-- **Never run git in `/Users/rob/dev/projects/kanban`** (the user's checkout). Base-branch sync fast-forwards it, or the user runs `git -C … pull --ff-only` / the top-bar `⇅`. We only report state and the command.
-- Before pushing, confirm the commit lands on top of `origin`, not merely that it applied — stale-base commits silently revert newer changes. Since the land rewrite, `land` itself fetches/rebases; don't hand-roll it.
+  - **(f) Land rewrite landed (`6fd0ab37`, 59 files), push rejected;** plus the "Actual reason" non-fast-forward report (base `a9edb5af`; ours `7c2af7fb` memory + `660ca7be`; theirs `b8533467` + `2e4e5453` = 2 ahead / 2 behind), the three `non-fast-forward` rejections as origin moved `2e4e5453`→`0b062f0a`, and the cherry-pick ask.
+  - **(g) Blocked-landing for task commit `660ca7be` on `rkc-custom` and its resolution:** diagnosed, approved, executed — do not re-diagnose, re-draw the graph, or re-offer.
+  - **(h) Landed report:** "cherry-pick onto the live tip worked" — `660ca7be` → `25ec2d26`, fast-forward `0b062f0a..25ec2d26`, checkout skipped at `51ed6794`, plan-file conflicts, rebuild+restart follow-up.
+  - **(i) Dangling-`tool_use` diagnosis + repair plan** ("## Diagnosis (verified in the code, no files modified)" … "No files have been modified. Please approve the plan"). **Re-sent verbatim many times — a hard no-op.** Two variants exist and neither is re-emitted: the original 4-part plan, and a 5-part update that only adds Part 5 (warning composition). Full details live in *Cline session history & dangling tool calls* below. **Awaiting user approval + answers 1–5 (recommendations offered).**
+  - **(j) The "missing half of the picture" follow-up:** the single most re-sent payload — explains `WORKTREE_REBUILD_RETRY_HINT`, the Done→restore causal chain, Part 5, revised tests, the rejected Done-time-cleanup alternative, and open questions 1–5. Delivered once, then re-sent verbatim in bulk (≈6+ copies per batch; many times overall) — **hard no-op, never restate.** Part 5 is folded into memory below so the plan never needs re-reading from chat.
+  - **(k) Accent-button completion report:** "`Open Feature Branch` is now a muted primary" + 4 changes, tsc/vitest/biome validation, `web:build` reload note, land offer.
+  - Blocked-landing and completion reports generally follow the same rule: commit hash, push status, next-step list delivered once, never re-pasted.
+- **Do not tally exact copy counts** — the number drifts and adds no information.
+- Expect design input beyond the literal ask: sketch what else belongs and converge; don't implement unasked extras. End **new** plans with an explicit yes/no behaviour-change list + numbered open questions for real design forks.
+- On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Clear `IMPLEMENT.md` when work ships; move items to Shipped in `TODO.md`.
+- Ask before validation suites, except where an approved plan already authorised them.
+- **Small-file rule:** split rather than grow a file past ~hundreds of lines; extract a shared helper rather than copying a block a third time.
+- Mutation-check new tests: confirm each fails without its fix.
 - When a fix appears to do nothing, verify the running process + asset path before theorising; get evidence from real seams. Small throwaway runs that write no files are fine.
 - Don't touch dependency tree/lockfile unasked — offer options + a recommendation.
 - **Author filter:** only our-author commits count in "what's missing from branch" sweeps.
-- Ask before validation suites, except where an approved plan already authorised them.
-- Small-file rule: split rather than grow a file past ~hundreds of lines.
-- Mutation-check new tests: confirm each fails without its fix.
+- **Never commit/push/land without explicit go-ahead.** Landing is the user's call; leave the branch untouched for visual verification if asked. When approved, agents commit in the worktree and stop.
+- Hand-run `fetch` / `rebase` / `cherry-pick` / `push` is forbidden unless the user explicitly authorises that specific operation (e.g. "go ahead with the cherry-pick"). No force-push, ever.
+- **Land from this worktree with `kanban task land`** (`--branch <name>` for a feature branch): commits/squashes, integrates, pushes to base, and fast-forwards the user checkout.
+- **Never move/run git in the user's checkout** at `/Users/rob/dev/projects/kanban` (no pull, fast-forward, reset, or git there). Base sync fast-forwards it, or the user runs `git -C … pull --ff-only` / the top-bar `⇅`. We only report state and the command.
+- Before pushing, confirm the commit lands on top of `origin`, not merely that it applied — stale-base commits silently revert newer changes. Since the land rewrite, `land` itself fetches/rebases; don't hand-roll it.
+- Active branch here is **`rkc-custom`** (not `main`); `--branch` reflects that.
+
+## Hard rules (`AGENTS.md`)
+- **No monkey-patching `node_modules`.**
+- **No retry loop around SDK `send`.**
+- **No silent no-ops** — surface anything dropped/skipped (e.g. system note in transcript).
+- A resolved send is **not delivered** until the pending queue proves it.
+- **Never bypass the pre-commit hook** — no `--no-verify`, never delete the `.git` lock file. Fix the underlying issue.
+
+## Architecture & conventions
+- Kanban is a server + web app; runtime changes are server-side unless explicitly UI-only.
+- Task-scoped work happens in a git worktree (`git worktree add --detach`, so `branch` is `null`); the user's main checkout is separate and read-only to agents.
+- In this worktree: forward-only (`git merge --ff-only`); never checkout/switch/reset/stash/clean. Never rewrite/rebase user commits in their main checkout; if diverged, report exact state + fix command.
+- `IMPLEMENT.md` = in-flight plan state (cleared on ship, often landed as an intentionally emptied file); `TODO.md` = backlog with a Shipped section.
+- **Known deferred item:** `TODO.md` on `rkc-custom` contains a committed region of conflict markers from an earlier merge. Treat it as pre-existing; when resolving a `TODO.md` conflict, preserve that region **byte-for-byte** (marker count unchanged) — do not "helpfully" clean it up. Fixing it is a separate task.
+- **Build/restart:** runtime code needs `npm run build` + a `kanban` restart before it is live; a stale `web-ui/dist` alone only needs `npm run web:build` (or `npm run web:dev` from a worktree against the live runtime on `KANBAN_RUNTIME_PORT`).
+
+## Web UI conventions
+- `web-ui/src/components/ui/button.tsx` owns `ButtonVariant`. Variants include `primary` (solid), **`accent`** (muted primary: `bg-accent/10 text-accent border border-accent/30 hover:bg-accent/20 active:bg-accent/30`), `default`, `danger`.
+- `accent` is built on `--color-accent` (not `--color-status-blue`) so it follows the active theme exactly as `primary` does. Documented in `AGENTS.md`'s variant list.
+- Action-row grouping (`task-action-row.tsx`, invariants in `STRUCTURE.md`): the three git landings read as one group — Commit + Push / Open PR solid `primary`, **Open Feature Branch `accent`**; knowledge buttons (`Create Project Memory`, `Add to .clinerules`) stay `default`; Done stays `danger`. `task-action-row.test.tsx` pins the accent classes and the knowledge-button non-accent (mutation-checked).
+- web-ui test baseline after this change: `npx vitest run` **711 passed / 100 files**; `npx tsc --noEmit` clean; `biome check` clean on touched files.
+- **Accent-button change is implemented and uncommitted** (web-UI only; `AGENTS.md`/`STRUCTURE.md`/`TODO.md` updated, `IMPLEMENT.md` reset to empty). Needs `npm run web:build` + reload to see. Awaiting go-ahead for `kanban task land`.
+
+## Cline session history & dangling tool calls
+- **`AI_MissingToolResultsError` is a Vercel `ai` package error, not a provider/transport error.** `convertToLanguageModelPrompt` collects every `tool-call` part from assistant messages and throws (`Tool result … missing for tool call …`) when it reaches the next `user`/`system` message — or the end of the list — with an id still unresolved.
+- Cause: a turn interrupted while a tool is running — Pause, image-reply interrupt (`interruptInFlightTurn`), runtime restart, provider failure mid-turn, or **dragging the card to Done** (`use-linked-backlog-task-actions.ts:169-170` runs `stopTaskSession` then `cleanupTaskWorkspace`). The assistant `tool_use` message is persisted; the result never is.
+- **Causal chain on restored cards:** Done → mid-tool-call stop → unpaired `tool_use` persisted → restore rebuilds the worktree (emits the rebuild notice) → session rehydrated from the same history → first turn throws the missing-tool-results error. So the two card messages always appear together, and the "retry the tool" advice in the rebuild notice misleads — the **conversation** is broken before any tool runs.
+- Entry points (persisted snapshot handed to the SDK untouched):
+  - `src/cline-sdk/cline-session-runtime.ts:250` — `initialMessages: request.initialMessages` (single hand-off seam).
+  - `src/cline-sdk/cline-task-session-service.ts:609` (cold start on send), `:640` (context-overflow retry), `:810` (`startTaskSession` resume/restore).
+- **Upstream limitation:** `@clinebot/core` converts `tool_use → tool-call` / `tool_result → tool-result` for `streamText`, exposes `readMessages`, but has **no write/repair API** (`ClineCore.d.ts`) — Kanban cannot rewrite stored SDK history, only sanitize at the hand-off. Repair-at-read is therefore the right seam for every interruption source.
+- Surfaces: `agent_error` in `src/cline-sdk/cline-event-adapter.ts:461-549` (`error` / `run-failed`), or `emitTaskFailure` (`cline-task-session-service.ts:295-338`) when the send rejects; both show the raw AI-SDK string.
+- **Poisoned live session:** `dispatchResolvedTaskInput:587` sends the next reply into the same bound session, which fails identically — the card is a dead end until the runtime restarts.
+- Secondary symptom: `src/cline-sdk/cline-message-repository.ts:373-390` hydrates an unmatched `tool_use` as `tool_call_start`, and `web-ui/src/components/detail-panels/cline-chat-message-item.tsx:20` renders that as **running** — a restored transcript shows a tool spinning forever.
+- **Related, expected warning:** the worktree-rebuild notice `WORKTREE_REBUILD_RETRY_HINT` (`src/workspace/task-worktree.ts:356`; used at `:601`/`:604`) is Kanban's own text, not an error. Restore paths in `src/trpc/runtime-api.ts:355-358` (restore) and `:777-780` (cold start on send) push it onto `summary.warningMessage` via `noteTaskSessionWarning`. It typically precedes the dangling-tool-call error on restored cards. Documented in `AGENTS.md:198`, `STRUCTURE.md:151-155`; `runtime-api.test.ts` pins the text.
+- **Invariant (from the pending plan):** retire a poisoned session with the **runtime-level** `sessionRuntime.stopTaskSession(taskId)` (`cline-session-runtime.ts:372-391`, clears binding, no summary write) — **never** the service's `stopTaskSession` (`:859-889`), which writes `interrupted` and moves the card to Done.
+- **Pending plan (awaiting approval), parts 1–5:**
+  1. Pure `src/cline-sdk/cline-tool-history-repair.ts` (`repairDanglingToolCalls`, `isMissingToolResultsErrorMessage`, notice formatters) applied once at the `cline-session-runtime.ts:250` hand-off before `sessionHost.start(...)`; dropped-call count pushed through `startWarnings`/`formatStartWarnings` → `summary.warningMessage`.
+  2. Per-task in-flight retirement guard so a racing send awaits it and cold-starts; `recoverDroppedSteerInputs` drops receipts instead of re-dispatching.
+  3. Hydration closes dangling tool calls via `finishToolCallMessage` with an interrupted error.
+  4. Docs in `AGENTS.md`/`STRUCTURE.md`/`docs/dangling-tool-call-upstream.md`/`TODO.md`.
+  5. **Warning composition:** `noteTaskSessionWarning` (`cline-task-session-service.ts:1239-1248`) *sets* `warningMessage`, and `startTaskSession` returns at `:856` while its background start (`:761-846`) emits start warnings afterwards — so the worktree warning and repair notice overwrite each other (order depends on timing) and the "why was the conversation repaired" explanation can vanish. Fix: `joinSessionWarningMessages(existing, next)` (dedupe identical, join with a space) in `src/cline-sdk/cline-session-state.ts`, used at `startTaskSession:823-829`, `sendTaskSessionInput:1035-1041`, and both `runtime-api` call sites. Only exact-string assertion affected: `cline-task-session-service.test.ts:536`.
+- Plan tests: the original four, plus `runtime-api.test.ts` (restore carrying both a repair warning and a worktree warning keeps both, either arrival order) and `cline-task-session-service.test.ts` (warnings arriving after `noteTaskSessionWarning` compose). Existing exact-string assertions stay green.
+- **Rejected alternative (do not re-propose):** cleaning persisted history at Done time by cold-starting a repaired session and immediately stopping it. Rejected — extra session per Done move, races the worktree delete, and repair-at-read is idempotent and side-effect free.
+- Plan's recommendations if the user defers/answers: user-triggered retry (no auto re-dispatch), warning only (no extra logging), show a synthetic interrupted tool result, scope repair to native Cline sessions only (not PTY agents), and keep `WORKTREE_REBUILD_RETRY_HINT` text as-is (`runtime-api.test.ts` pins it).
+- **Open questions 1–5 (awaiting answers):** (1) auto re-dispatch vs user retry; (2) warning vs `reportRuntimeWarning` only; (3) synthetic interrupted result vs hide; (4) scope to native Cline sessions; (5) keep or reword `WORKTREE_REBUILD_RETRY_HINT`.
 
 ## Phantom "Thinking…" / resurrect fix — implemented, uncommitted
 Selecting an `in_progress`/`review` card after a runtime restart ran resurrect → `startTaskSession({ resume: true })`. For the native Cline agent that resume was broken at two layers:
-1. **Empty prompt** (`resolveTaskSessionPrompt` leaves empty prompts untouched) → `shouldSendInitialTurn` false → no turn, no model call; the summary was rebuilt from `createDefaultSummary`, dropping `GIT_STATUS`/`KANBAN_STATUS`, final-message line, warning, context figures and turn checkpoints.
-2. The SDK still created a real session; `@clinebot/core` upserts every new session row as `status: "running"` and emits `{type:"status"}`, which `cline-event-adapter` promoted to `running` — nothing ever settled it. `showAgentProgressIndicator = state === "running"` left the spinner/"Thinking…" forever, the composer offered Pause, and a reply was **steered** into a nonexistent turn.
-- `runtime.sendTaskChatMessage` already cold-starts a persisted session on first send, so the eager resume bought nothing.
-- **Fix 1:** `src/cline-sdk/cline-event-adapter.ts` — a session-status event no longer promotes a settled summary to `running`; only real turn activity does. (Alone kills the phantom spinner and phantom steer.)
-- **Fix 2:** `web-ui/src/components/card-detail-view.tsx` — `useTaskSessionResurrect` skipped when the native chat owns the card, so a review card waits for the user. A **CLI terminal is still resumed** on selection, because a PTY can't be typed into without a live process.
-- **Fix 3:** new `src/cline-sdk/session-summary-carry.ts` + `startTaskSession` — a rebuilt summary keeps the agent's last report, activity line, warning, context figures and turn checkpoints on **both** rebuild paths. Spend travels separately as `carriedCostUsd` (no double counting).
-- Docs: `AGENTS.md` (two entries, corrected resurrect rule), `STRUCTURE.md` (detail-view invariants + module list), `TODO.md` (Shipped + two future improvements), `IMPLEMENT.md` cleared.
-- **Runtime code → needs `npm run build` + `kanban` restart** before live; a stale `web-ui/dist` alone only needs `npm run web:build`.
-
-## Land & memory sync — implemented, committed (`6fd0ab37`, 59 files); push rejected
-Root cause: three faults, one theme — project memory was a second writer on a shared branch with no memory-aware handling anywhere.
-- **Failure A — `land` could never succeed twice:** `src/workspace/task-land.ts:117` pushed `HEAD:refs/heads/<base>` with no fetch/integration. The worktree is `--detach`ed from base at time *T*; once anything pushes to `origin/<base>`, HEAD is a non-ancestor → deterministic rejection. `runtime-config.ts:123` then said "run it once more" (can't change HEAD) while the contract forbade manual remedies. `task-land.ts:122` also reported `gitStatus: "uncommitted"` for committed work.
-- **Failure B — `⇅` failed because of memory commits:** `project-memory-commit.ts` amended the previous memory commit while unpushed (`isHeadCommitPushed` → `isHeadProjectMemoryCommit`), so the checkout permanently carried one unpushed `.kanban/memory.md` commit → `ahead=1, behind=1` → diverged (`base-branch-divergence-control.tsx:30-33`); rebase conflicted on `.kanban/memory.md` every time → `reconcile-conflicted`.
-- **Second half:** `project-memory-consolidation.ts:180/193` writes then commits, but `commitProjectMemory` **skipped** on `git_operation_in_progress` or `memory_ignored_by_git`, leaving memory dirty/untracked, which blocks the fast-forward. `git stash push --include-untracked` does not cover ignored files, so the stash ladder couldn't help — circular: memory blocked sync, sync blocked the memory commit.
-
-### Implemented pieces
-- **`land` rewrite:** `src/workspace/task-land.ts` (orchestration) + `task-land-commit.ts` (`index.lock`-retrying commit) + `task-land-integration.ts` (fetch → ancestor check → rebase → push, resume, abort, Kanban-file conflict resolution, conflict-marker guard). Non-Kanban conflicts are left **paused** in the worktree with `conflictFiles`; the next `land` resumes; `kanban task land --abort` unwinds. Only the disposable task worktree is rebased — the user checkout never.
-- `workspace.landTask` targets the **card's `baseRef`**, reports honest `gitStatus`, retries integration once on concurrent landings; contract gained `conflicted`/`aborted`/`conflictFiles`/`rebased` + `--abort` (`api-contract.ts`, `api-validation.ts`, `workspace-api.ts`, `commands/task.ts` + help).
-- **Memory merge:** `src/memory/project-memory-merge.ts` — model 3-way merge via `sdk-provider-boundary.ts` (`runSdkOneShotCompletion`); `src/memory/*` never imports `@clinebot/*`. Deterministic union only when no model is configured; over the byte budget uses existing `compactCurrentMemory`. Prompt editable in Settings → Memory via `memory.getPrompts`/`memory.savePrompts`; implemented key `mergePrompt` in `~/.cline/kanban/memory-defaults.json`. The `.git/info/attributes` `merge=union` idea is rejected.
-- **Memory-only push:** `src/memory/memory-only-push.ts` — fetch; `git rev-list origin/<base>..HEAD --name-only` ⊆ `.kanban/**`; nothing else between origin and HEAD; fast-forward push. If origin's tip is itself memory-only, squash via amend + `--force-with-lease <exact fetched sha>`, gated on `memorySquashOnOrigin` and on every ahead commit being Kanban's. Caveat: another checkout that already pulled it will diverge — harmless because memory-only divergence auto-rebases.
-- **Memory-aware sync:** `memory-path-scope.ts` classifies `.kanban/**` for push *and* divergence; `memory-safe-checkout.ts` carries pending memory through a branch move (wired into `syncBaseBranchCheckout`, `reconcileBaseBranchDivergence`, `landTaskWork`); `project-memory-commit.ts` force-adds ignored-but-tracked memory and still commits a leftover dirty file with no model call. Memory conflicts resolve inside `land`; `⇅` auto-hands conflicting rebases to the agent.
-- **Settings, default on and switchable:** `landAutoRebase`; `autoRebaseMemoryOnlyDivergence` (separate from `autoRebaseDivergedBranch`, default off); `memorySquashOnOrigin`; `agentAssistedBranchReconcile` flipped on and widened to "resolve a conflicting rebase with an agent" (replaces a separate `landAgentResolve` knob). UI/schema/defaults in `branch-sync-settings-section.tsx`, `runtime-settings-dialog.tsx`, web-ui fixtures.
-- **Instructions:** new default commit prompt (conflict loop, no "run it once more", landing is not a perimeter violation), old default registered in `legacy-default-prompt-templates.ts` for migration, `task-worktree-contract.ts` updated, "task branch" → "task worktree" in `task-status-marker.ts` and `git-status-pill.tsx`.
-- **Acceptance criterion:** `land` must never fail or stall on `.kanban/**`; memory conflicts resolve inside `land`; sync carries local memory through a branch move instead of stashing it into a conflict. Keep `consolidationEnabled` on and fix it.
-- **Gotcha that bit us:** the always-on Kanban process runs the *old* land code, so it rejects the very commit that fixes it. A land rewrite only takes effect after the running app is rebuilt/restarted.
-
-## Worktree base ref display — implemented, uncommitted
-- **Root cause:** the base ref was never *missing*, it was **never rendered**. Task worktrees are `git worktree add --detach`, so `branch` is `null` and surfaces degrade to a bare hash (`reviewRefLabel = branch ?? headCommit.slice(0,8) ?? "HEAD"`; top bar fell back to `headCommit.slice(0,8) ?? "initializing"`). `card.baseRef` (and its workspace-metadata copy) was already in the browser.
-- **New `web-ui/src/components/shared/base-ref-label.tsx`** — `BaseRefLabel`: ref as plain selectable text (optional branch glyph, optional `on` prefix, nothing for empty ref), one shared explanation.
-- `board-card.tsx` (covers home board *and* detail sidebar): worktree line keeps base ref + head hash, e.g. `…/worktrees/5c807/kanban ⑂ rkc-custom @3f9ab21c (2 files +4 -1)`; cards without a worktree line (backlog, Done with unknown project path) get a compact muted `⑂ <baseRef>` row. Static string, no fetch — cards stay O(1).
-- `top-bar.tsx`: `on <baseRef>` beside the selected task's ref; label also falls back to `taskWorkspaceInfo.headCommit`, not only the snapshot, so an open task no longer renders "initializing".
-- `card-detail-view.tsx`: a `shrink-0` "Worktree base ref" band above the card list; `ColumnContextPanel` keeps owning scroll/height.
-- **Gotcha:** Radix `ui/tooltip` **throws without a `TooltipProvider`** (failed 26 card tests). `BaseRefLabel` uses a native `title`, matching `git-status-pill.tsx`, so it renders in any row and stays copy-friendly.
-- Tests: `base-ref-label.test.tsx` (6) + base-ref cases in `board-card`, `top-bar` (store-mocked metadata), `card-detail-view`.
-- Docs: `STRUCTURE.md` → "Worktree base ref" section with invariants; `AGENTS.md` → detached-worktree note. No runtime code → no restart; UI appears after `npm run web:build` (or `npm run web:dev` from this worktree against the live runtime).
-
-## Commands & validation
-- `npm run typecheck`, `npm run lint`, `npm run test:fast`, `npx vitest run test/runtime`, `npm --prefix web-ui run typecheck`, web-ui vitest, `biome check` on touched files.
-- Latest green: runtime **1060 passed / 108 files** (`test:fast`); web-ui **700 passed / 98 files** + typecheck clean; biome clean on all touched files. (Older counts: 1027 runtime, 689/97 and 678 pre-base-ref — superseded.)
-- Landing a task from this worktree: `kanban task land` (commits, integrates, pushes to base, fast-forwards the user checkout).
-
-## Session state / open items
-- Land/memory rewrite committed as `6fd0ab37` (59 files) but **push rejected** — the running Kanban still has the old land code. After the user reconciles/rebuilds and restarts Kanban, re-running `kanban task land` should integrate `origin/rkc-custom` and push for real.
-- Phantom-"Thinking…" fix (9 touched files incl. new `session-summary-carry.ts`) is **not committed or landed**; land offer outstanding. Requires `npm run build` + `kanban` restart to be live.
-- Base-ref display work (10 modified + 2 new files) is **not committed**; land offer outstanding, user may prefer `npm run web:dev` first.
-- **`TODO.md` was overwritten** (was ~74 KB of backlog, now this task's phase checklist); recoverable via `git show 8c597b15:TODO.md` — restore only on request.
-- `.kanban/memory.md` in the user's checkout has an uncommitted memory change deliberately left for the user.
+1. **Empty prompt** (`resolveTaskSessionPrompt` leaves empty prompts untouched) → `shouldSendInitialTurn` false → no turn, no model call.
+2. Remaining fix surface: `session-summary-carry.ts`, status-event promotion, resurrect gating (details in report (a); memory record is partial — re-read the code rather than assume).
