@@ -1,10 +1,41 @@
 # IMPLEMENT
 
 ## GOAL
-Tame the auto-memory commit churn: (1) document how often it runs, (2) give every
-project-memory commit an `[UPD]` prefix per repo commit conventions, and (3) stop a
-run of consecutive memory commits piling up by squashing them into a single commit
-while the last commit is also a project-memory update.
+Keep a task's worktree base ref visible after the task starts. The base ref is chosen
+from a dropdown when the task is created, but a running task shows nothing about that
+selection anywhere in the UI, so the only ref on screen is a bare commit hash.
+
+## ANALYSIS
+- `baseRef` is a persisted card field and already reaches the browser twice: on the card
+  (`runtimeBoardCardSchema` -> `types/board.ts`) and per active task in the workspace
+  metadata stream (`workspace-metadata-monitor.ts` -> `runtimeTaskWorkspaceMetadataSchema`
+  -> `stores/workspace-metadata-store.ts`). Nothing new is needed from the runtime.
+- Task worktrees are `git worktree add --detach`, so a running task's worktree has
+  `branch: null`. Both places that show a task's ref therefore fall back to a short HEAD
+  commit: the card (`reviewRefLabel`) and the top bar's selected-task branch label.
+  That fallback is exactly why the selection looks lost.
+- Surfaces to cover: board card (backlog / in progress / review / done, and the detail
+  sidebar mounts the same card), the top bar for the open task, and the detail sidebar.
+- Card cost must stay O(1): `card.baseRef` is a static string on the card object, so the
+  badge needs no fetch and no per-card subscription.
+
+## IMPLEMENTATION
+- `web-ui/src/components/shared/base-ref-label.tsx` — `BaseRefLabel` renders the ref as
+  plain selectable text (optional branch glyph, optional prefix, `null` for an empty
+  ref) with the one tooltip wording that explains it. Three call sites.
+- `web-ui/src/components/board-card.tsx` — the worktree line reads
+  `path  <glyph> <baseRef>  @<head>  (n files +a -d)`; the base ref replaces nothing, the
+  head hash and change counts stay. Cards without a worktree line (backlog, or a Done
+  card with no known workspace path) get a compact muted base-ref row.
+- `web-ui/src/components/top-bar.tsx` — `on <baseRef>` beside the selected task's branch
+  chip (desktop only; mobile is covered by the card).
+- `web-ui/src/components/card-detail-view.tsx` — a `shrink-0` band above the card list in
+  the detail sidebar naming the worktree base ref.
+- Tests: `base-ref-label.test.tsx`, plus assertions in `board-card.test.tsx`,
+  `top-bar.test.tsx`, `card-detail-view.test.tsx`.
+- Docs: `STRUCTURE.md` (new file), `AGENTS.md` (detached worktrees have no branch name).
+- Not in scope: verifying `baseRef` against `origin/<baseRef>`, showing the commit the
+  worktree was created from, or changing worktree creation / landing.
 
 ## ANALYSIS
 - The only production trigger is `startMemoryConsolidationScheduler` in

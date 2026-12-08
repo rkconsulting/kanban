@@ -769,6 +769,39 @@ Key invariants:
 - The accent lives on the card's inner div (`gitAccentClass`), and hover no longer rewrites the
   border, otherwise the state colour would disappear on mouse-over.
 
+### Worktree base ref
+
+A task's worktree is `git worktree add --detach`, so the checkout itself has no branch name: without
+a separate label every surface would report a bare commit hash and the branch picked in the new-task
+dialog would vanish the moment the task starts. `components/shared/base-ref-label.tsx`
+(`BaseRefLabel`) renders that branch from `card.baseRef`, which is the stored creation/landing target
+and already reaches the browser on the card and in the workspace metadata stream.
+
+```text
+card.baseRef
+  -> board card        path  <glyph> <baseRef>  @<head>  (n files +a -d)
+                       (a card with no worktree line — backlog, or a Done card whose project path
+                        is unknown — gets a compact muted base-ref row instead)
+  -> top bar           <branch or short head> (n files +a -d)  on <baseRef>
+                       (desktop only; the card covers mobile)
+  -> detail sidebar    "Worktree base ref  <baseRef>" band above the card list
+```
+
+Key invariants:
+
+- The base ref is **added to** the worktree's own ref, never a replacement for it: the detached head
+  is what the worktree sits at, the base ref is where its work is meant to land.
+- It is a static string on the card, so the badge needs no fetch and no per-card subscription. Do not
+  turn it into a query — cards must stay O(1) in card count.
+- It is the *stored selection*, not a verified git fact: editing `baseRef` does not rebuild the
+  worktree, and `kanban task land` pushes to the workspace's current branch. Resolving it against
+  `origin/<baseRef>` is a separate, still-open item.
+- The label explains itself with a native `title`, not the Radix tooltip, so it renders in any row
+  (card body, top-bar cluster, sidebar band) without a `TooltipProvider`. Keep the ref as plain,
+  selectable text: people copy branch names out of it.
+- New siblings in the detail sidebar column are `shrink-0` chrome; `ColumnContextPanel` below them
+  keeps owning the shrinking and scrolling.
+
 ### Project sidebar
 
 `components/project-navigation-panel.tsx` is the sidebar shell (width drag, collapse, sections).

@@ -1,4 +1,31 @@
 # TODO
+## Shipped — the worktree base ref stays visible after the task starts
+
+The base ref is picked from a dropdown when the task is created and then disappeared: task worktrees
+are created detached, so the only ref any surface showed was a bare commit hash.
+
+- [x] `components/shared/base-ref-label.tsx` — `BaseRefLabel` renders the ref as plain selectable
+      text (optional glyph, optional prefix, nothing for an empty ref) with one tooltip wording;
+      it explains itself with a native `title`, not the Radix tooltip, so a card row needs no
+      `TooltipProvider` (that coupling alone failed 26 existing card tests)
+- [x] `board-card.tsx` — the worktree line reads `path ⑂ <baseRef> @<head> (n files +a -d)`, i.e. the
+      base ref is added next to the detached head and the change counts; a card with no worktree line
+      (backlog, or a Done card whose project path is unknown) gets a compact muted base-ref row
+- [x] `top-bar.tsx` — `on <baseRef>` beside the selected task's ref. Its label also falls back to
+      `taskWorkspaceInfo.headCommit`, not only the snapshot, so a selected task never renders
+      "initializing" while its info record already has the head
+- [x] `card-detail-view.tsx` — a `shrink-0` "Worktree base ref" band above the card list
+- [x] Tests: `base-ref-label` (6), plus base-ref cases in `board-card` (in-progress worktree line +
+      backlog row), `top-bar` (store-mocked metadata) and `card-detail-view` (band present/absent)
+- [x] Docs: `STRUCTURE.md` ("Worktree base ref"), `AGENTS.md` (a detached worktree has no branch name)
+- [x] `npm --prefix web-ui run typecheck`, web suite (689 tests), `biome check` on the touched files
+
+Future improvements:
+- Resolve the base ref against `origin/<baseRef>` and warn when the local branch is behind, so a
+  stale local branch cannot silently create worktrees on old commits
+- Show the commit the worktree was actually created from (needs the base commit persisted in
+  `task-worktree-state.json` and a runtime change)
+
 ## Shipped — tamed auto-memory commit churn
 
 The memory scheduler committed `chore(memory): …` every ~5 minutes during active work, leaving runs
