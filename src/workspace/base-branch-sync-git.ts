@@ -33,6 +33,8 @@ export interface SyncState {
 	behindCount: number;
 	preservedLocalEdits: boolean;
 	stashRef: string | null;
+	/** Set when the local-only commits are all Kanban's own files. */
+	memoryOnly: boolean;
 }
 
 export function buildResponse(
@@ -57,6 +59,7 @@ export function buildResponse(
 		aheadCount: state.aheadCount,
 		behindCount: state.behindCount,
 		preservedLocalEdits: state.preservedLocalEdits,
+		memoryOnly: state.memoryOnly,
 		stashRef: state.stashRef,
 		// The caller fills this in from the workspace checkout; the sync itself
 		// only knows about the base-ref worktree.

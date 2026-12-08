@@ -36,6 +36,7 @@ export function BaseBranchDivergenceControl({
 	const { isRunning, handoff, reconcile, prepareAgentHandoff, landHandoff, discardHandoff } = useBaseBranchReconcile({
 		currentProjectId,
 		refreshGitHistory,
+		agentAssistedBranchReconcile: config?.agentAssistedBranchReconcile ?? true,
 	});
 
 	const branchLabel = homeGitSummary?.currentBranch ?? null;

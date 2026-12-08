@@ -16,6 +16,7 @@
 
 import type { RuntimeBaseBranchSyncResponse } from "../core/api-contract";
 import { lockedFileSystem } from "../fs/locked-file-system";
+import { isMemoryOnlyAhead } from "../memory/memory-path-scope";
 import { invalidateGitRepositoryInfo } from "../state/workspace-state";
 import {
 	buildResponse,
@@ -30,6 +31,7 @@ import {
 } from "./base-branch-sync-git";
 import { fastForwardWithStash } from "./base-branch-sync-stash";
 import { runGit } from "./git-utils";
+import { describeMemoryCarry, runWithMemoryCarried } from "./memory-safe-checkout";
 
 /**
  * Fast-forward the local checkout of `baseRef` to `origin/<baseRef>`.
@@ -53,6 +55,7 @@ export async function syncBaseBranchCheckout(options: {
 		behindCount: 0,
 		preservedLocalEdits: false,
 		stashRef: null,
+		memoryOnly: false,
 	};
 
 	if (!repoPath) {
@@ -83,7 +86,7 @@ export async function syncBaseBranchCheckout(options: {
 		}
 		state.path = checkoutPath;
 
-		return await lockedFileSystem.withLock(await getSyncLock(repoPath), async () => {
+		const syncUnderLock = async (): Promise<RuntimeBaseBranchSyncResponse> => {
 			const remoteRef = `origin/${baseRef}`;
 			const fetchResult = await runGit(checkoutPath, ["fetch", "origin", baseRef]);
 			if (!fetchResult.ok) {
@@ -116,6 +119,9 @@ export async function syncBaseBranchCheckout(options: {
 			}
 
 			if (counts.ahead > 0) {
+				// A divergence made only of Kanban's own memory commits can be rebased without
+				// asking, so the answer travels with the report.
+				state.memoryOnly = await isMemoryOnlyAhead(checkoutPath, remoteRef);
 				return buildResponse(
 					state,
 					"diverged",
@@ -164,6 +170,13 @@ export async function syncBaseBranchCheckout(options: {
 				remoteRef,
 				state,
 			});
+		};
+
+		return await lockedFileSystem.withLock(await getSyncLock(repoPath), async () => {
+			const carried = await runWithMemoryCarried({ checkoutPath, operation: syncUnderLock });
+			return carried.memory
+				? { ...carried.result, message: `${carried.result.message}${describeMemoryCarry(carried.memory)}` }
+				: carried.result;
 		});
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);

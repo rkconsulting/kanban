@@ -10,6 +10,26 @@
  * prompt the user edited is left alone.
  */
 export const LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES: readonly string[] = [
+	// Told the agent to re-run `kanban task land` when the push was rejected because the base
+	// branch had moved. Nothing about a retry changes HEAD, so that advice could only ever
+	// fail again; land now integrates the base branch itself.
+	`You are in a task worktree on a detached HEAD. Land the task work with Kanban's own tool, then report the result.
+
+Hard rules:
+- Land with 'kanban task land', run from this worktree. It commits the pending changes, pushes the commit to {{base_ref}}, and fast-forwards the user's local checkout for you.
+- Never run git checkout, git switch, git reset, git stash, git clean, git push or git merge against a base-branch checkout by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
+- Never force-push and never rewrite history that is already pushed.
+
+Steps:
+1. Run 'kanban task land' in this worktree.
+   - If it reports an index.lock error, Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
+   - If it reports that the push was rejected because {{base_ref}} moved, run it once more; Kanban pushes the current worktree HEAD.
+2. Report, one short line each:
+   - Commit: the commit id you created, as the bare hash that 'kanban task land' printed as commitId
+   - Pushed: the final commit id on {{base_ref}}
+   - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
+   - Follow-up: anything a human still has to do, or "none"
+`,
 	`You are in a worktree on a detached HEAD. When you are finished with the task, commit the working changes onto {{base_ref}}.
 
 - Do not run destructive commands: git reset --hard, git clean -fdx, git worktree remove, rm/mv on repository paths.

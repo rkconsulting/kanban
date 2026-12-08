@@ -170,6 +170,7 @@ export function useGitActions({
 		homeGitSummary,
 		refreshGitHistory,
 		autoRebaseDivergedBranch: runtimeProjectConfig?.autoRebaseDivergedBranch ?? false,
+		autoRebaseMemoryOnlyDivergence: runtimeProjectConfig?.autoRebaseMemoryOnlyDivergence ?? true,
 	});
 
 	const setTaskGitActionLoading = useCallback(

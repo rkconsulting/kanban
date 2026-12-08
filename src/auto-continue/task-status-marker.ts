@@ -59,7 +59,7 @@ export function renderTaskStatusProtocol(): string {
 		"",
 		`Use exactly one ${GIT_STATUS_MARKER} word — is the work committed, and is it pushed?`,
 		"- `uncommitted` — the task worktree still holds changes you have not committed.",
-		"- `committed` — your work is committed on the task branch, but not pushed yet.",
+		"- `committed` — your work is committed in the task worktree, but not pushed yet.",
 		"- `pushed` — your work is committed and pushed to `origin`.",
 		"",
 		`Use exactly one ${KANBAN_STATUS_MARKER} word — is anything left for you to do?`,

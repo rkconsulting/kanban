@@ -478,7 +478,10 @@ export function RuntimeSettingsDialog({
 	const [readyForReviewNotificationsEnabled, setReadyForReviewNotificationsEnabled] = useState(true);
 	const [autoCompactEnabled, setAutoCompactEnabled] = useState(true);
 	const [autoRebaseDivergedBranch, setAutoRebaseDivergedBranch] = useState(false);
-	const [agentAssistedBranchReconcile, setAgentAssistedBranchReconcile] = useState(false);
+	const [agentAssistedBranchReconcile, setAgentAssistedBranchReconcile] = useState(true);
+	const [landAutoRebase, setLandAutoRebase] = useState(true);
+	const [autoRebaseMemoryOnlyDivergence, setAutoRebaseMemoryOnlyDivergence] = useState(true);
+	const [memorySquashOnOrigin, setMemorySquashOnOrigin] = useState(true);
 	const [compactAggressiveness, setCompactAggressiveness] = useState<RuntimeCompactAggressiveness>("balanced");
 	const [compactionStrategy, setCompactionStrategy] = useState<RuntimeCompactionStrategy | null>(null);
 	const [contextWindowOverride, setContextWindowOverride] = useState<number | null>(null);
@@ -594,7 +597,10 @@ export function RuntimeSettingsDialog({
 	const initialReadyForReviewNotificationsEnabled = config?.readyForReviewNotificationsEnabled ?? true;
 	const initialAutoCompactEnabled = config?.autoCompactEnabled ?? true;
 	const initialAutoRebaseDivergedBranch = config?.autoRebaseDivergedBranch ?? false;
-	const initialAgentAssistedBranchReconcile = config?.agentAssistedBranchReconcile ?? false;
+	const initialAgentAssistedBranchReconcile = config?.agentAssistedBranchReconcile ?? true;
+	const initialLandAutoRebase = config?.landAutoRebase ?? true;
+	const initialAutoRebaseMemoryOnlyDivergence = config?.autoRebaseMemoryOnlyDivergence ?? true;
+	const initialMemorySquashOnOrigin = config?.memorySquashOnOrigin ?? true;
 	const initialCompactAggressiveness = config?.compactAggressiveness ?? "balanced";
 	const initialCompactionStrategy = config?.compactionStrategy ?? null;
 	const initialContextWindowOverride = config?.contextWindowOverride ?? null;
@@ -629,6 +635,9 @@ export function RuntimeSettingsDialog({
 			autoCompactEnabled !== initialAutoCompactEnabled ||
 			autoRebaseDivergedBranch !== initialAutoRebaseDivergedBranch ||
 			agentAssistedBranchReconcile !== initialAgentAssistedBranchReconcile ||
+			landAutoRebase !== initialLandAutoRebase ||
+			autoRebaseMemoryOnlyDivergence !== initialAutoRebaseMemoryOnlyDivergence ||
+			memorySquashOnOrigin !== initialMemorySquashOnOrigin ||
 			compactAggressiveness !== initialCompactAggressiveness ||
 			compactionStrategy !== initialCompactionStrategy ||
 			contextWindowOverride !== initialContextWindowOverride
@@ -668,6 +677,12 @@ export function RuntimeSettingsDialog({
 		initialAgentAssistedBranchReconcile,
 		autoRebaseDivergedBranch,
 		agentAssistedBranchReconcile,
+		landAutoRebase,
+		autoRebaseMemoryOnlyDivergence,
+		memorySquashOnOrigin,
+		initialLandAutoRebase,
+		initialAutoRebaseMemoryOnlyDivergence,
+		initialMemorySquashOnOrigin,
 		initialCompactAggressiveness,
 		initialCompactionStrategy,
 		initialContextWindowOverride,
@@ -691,7 +706,10 @@ export function RuntimeSettingsDialog({
 		setReadyForReviewNotificationsEnabled(config?.readyForReviewNotificationsEnabled ?? true);
 		setAutoCompactEnabled(config?.autoCompactEnabled ?? true);
 		setAutoRebaseDivergedBranch(config?.autoRebaseDivergedBranch ?? false);
-		setAgentAssistedBranchReconcile(config?.agentAssistedBranchReconcile ?? false);
+		setAgentAssistedBranchReconcile(config?.agentAssistedBranchReconcile ?? true);
+		setLandAutoRebase(config?.landAutoRebase ?? true);
+		setAutoRebaseMemoryOnlyDivergence(config?.autoRebaseMemoryOnlyDivergence ?? true);
+		setMemorySquashOnOrigin(config?.memorySquashOnOrigin ?? true);
 		setCompactAggressiveness(config?.compactAggressiveness ?? "balanced");
 		setCompactionStrategy(config?.compactionStrategy ?? null);
 		setContextWindowOverride(config?.contextWindowOverride ?? null);
@@ -886,6 +904,9 @@ export function RuntimeSettingsDialog({
 			autoCompactEnabled,
 			autoRebaseDivergedBranch,
 			agentAssistedBranchReconcile,
+			landAutoRebase,
+			autoRebaseMemoryOnlyDivergence,
+			memorySquashOnOrigin,
 			compactAggressiveness,
 			compactionStrategy,
 			contextWindowOverride,
@@ -1004,9 +1025,15 @@ export function RuntimeSettingsDialog({
 					<BranchSyncSettingsSection
 						autoRebaseDivergedBranch={autoRebaseDivergedBranch}
 						agentAssistedBranchReconcile={agentAssistedBranchReconcile}
+						landAutoRebase={landAutoRebase}
+						autoRebaseMemoryOnlyDivergence={autoRebaseMemoryOnlyDivergence}
+						memorySquashOnOrigin={memorySquashOnOrigin}
 						disabled={controlsDisabled}
 						onAutoRebaseChange={setAutoRebaseDivergedBranch}
 						onAgentAssistedChange={setAgentAssistedBranchReconcile}
+						onLandAutoRebaseChange={setLandAutoRebase}
+						onAutoRebaseMemoryOnlyChange={setAutoRebaseMemoryOnlyDivergence}
+						onMemorySquashChange={setMemorySquashOnOrigin}
 					/>
 
 					{/* ---- Cline ---- */}

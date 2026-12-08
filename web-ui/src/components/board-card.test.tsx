@@ -341,6 +341,45 @@ describe("BoardCard", () => {
 		expect(container.textContent).toContain("~/.cline/worktrees/trash-task-1/kanban");
 	});
 
+	it("shows the worktree base ref next to the worktree ref it does not replace", async () => {
+		mockWorkspaceSnapshot = {
+			taskId: "task-1",
+			path: "/tmp/worktrees/task-1",
+			branch: null,
+			isDetached: true,
+			headCommit: "1234567890abcdef",
+			changedFiles: 2,
+			additions: 5,
+			deletions: 1,
+		};
+
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<BoardCard card={createCard({ baseRef: "rkc-custom" })} index={0} columnId="in_progress" />
+				</TooltipProvider>,
+			);
+		});
+
+		// A detached task worktree has no branch name, so the picked base ref and the short head
+		// hash are two different facts and both stay on the line.
+		expect(container.textContent).toContain("rkc-custom");
+		expect(container.textContent).toContain("12345678");
+		expect(container.textContent).toContain("2 files");
+	});
+
+	it("shows the base ref on a backlog card that has no worktree yet", async () => {
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<BoardCard card={createCard({ baseRef: "release/2.0" })} index={0} columnId="backlog" />
+				</TooltipProvider>,
+			);
+		});
+
+		expect(container.textContent).toContain("release/2.0");
+	});
+
 	it("keeps the done card title readable instead of striking it through", async () => {
 		await act(async () => {
 			root.render(

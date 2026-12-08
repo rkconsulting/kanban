@@ -10,6 +10,8 @@ export interface ProjectMemorySettings {
 	maxBytes: number;
 	creationPrompt: string;
 	compactionPrompt: string;
+	/** Three-way merge of two memory versions that git could not reconcile. */
+	mergePrompt: string;
 }
 
 /** Per-project overrides stored in `<repo>/.kanban/config.json`. */
@@ -32,6 +34,8 @@ export interface ProjectMemoryPromptOverrides {
 	globalCompactionPrompt?: string;
 	/** Prompt for collapsing an old archive range into one digest entry. */
 	archiveDigestPrompt?: string;
+	/** Prompt for merging two memory versions that git could not reconcile. */
+	mergePrompt?: string;
 }
 
 export const DEFAULT_PROJECT_MEMORY_MAX_BYTES = 16 * 1024;
@@ -65,6 +69,26 @@ Rules:
 Memory:
 {{memory}}`;
 
+export const DEFAULT_MEMORY_MERGE_PROMPT = `Merge two diverged versions of a project memory. They were written from the same earlier memory and both deserve to survive. Output ONLY markdown.
+
+Rules:
+- Output one merged memory, not a diff and not a commentary.
+- Keep every durable fact from BOTH sides: architecture, conventions, commands, gotchas, decisions, file locations, preferences.
+- Where the sides disagree, prefer the more specific and more recent-sounding fact; when that is unclear keep both statements.
+- Merge duplicates instead of listing them twice.
+- Do not invent facts that appear on neither side.
+- Use concise bullets grouped under short headings.
+- Keep the result under approximately {{max_bytes}} bytes.
+
+Common ancestor:
+{{base}}
+
+Ours (local):
+{{ours}}
+
+Theirs (from origin):
+{{theirs}}`;
+
 export const DEFAULT_PROJECT_MEMORY_SETTINGS: ProjectMemorySettings = {
 	enabled: true,
 	consolidationEnabled: true,
@@ -72,6 +96,7 @@ export const DEFAULT_PROJECT_MEMORY_SETTINGS: ProjectMemorySettings = {
 	maxBytes: DEFAULT_PROJECT_MEMORY_MAX_BYTES,
 	creationPrompt: DEFAULT_MEMORY_CREATION_PROMPT,
 	compactionPrompt: DEFAULT_MEMORY_COMPACTION_PROMPT,
+	mergePrompt: DEFAULT_MEMORY_MERGE_PROMPT,
 };
 
 function normalizeBoolean(value: unknown, fallback: boolean): boolean {
@@ -141,6 +166,10 @@ export function normalizeProjectMemoryPromptOverrides(raw: unknown): ProjectMemo
 	if (archiveDigestPrompt) {
 		overrides.archiveDigestPrompt = archiveDigestPrompt;
 	}
+	const mergePrompt = normalizePrompt(record.mergePrompt);
+	if (mergePrompt) {
+		overrides.mergePrompt = mergePrompt;
+	}
 	return overrides;
 }
 
@@ -165,5 +194,6 @@ export function resolveProjectMemorySettings(
 		maxBytes: normalizeMaxBytes(projectOverrides.maxBytes, DEFAULT_PROJECT_MEMORY_SETTINGS.maxBytes),
 		creationPrompt: globalPrompts.creationPrompt ?? DEFAULT_MEMORY_CREATION_PROMPT,
 		compactionPrompt: globalPrompts.compactionPrompt ?? DEFAULT_MEMORY_COMPACTION_PROMPT,
+		mergePrompt: globalPrompts.mergePrompt ?? DEFAULT_MEMORY_MERGE_PROMPT,
 	};
 }

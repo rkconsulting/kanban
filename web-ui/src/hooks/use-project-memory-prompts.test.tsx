@@ -16,6 +16,7 @@ vi.mock("@/runtime/project-memory-query", () => ({
 const STORED_PROMPTS: RuntimeProjectMemoryPrompts = {
 	creationPrompt: "stored creation",
 	compactionPrompt: "stored compaction",
+	mergePrompt: "merge",
 	globalCreationPrompt: "global creation",
 	globalCompactionPrompt: "global compaction",
 	globalCreationPromptDefault: "global creation default",
@@ -24,6 +25,7 @@ const STORED_PROMPTS: RuntimeProjectMemoryPrompts = {
 	archiveDigestPromptDefault: "default digest",
 	creationPromptDefault: "default creation",
 	compactionPromptDefault: "default compaction",
+	mergePromptDefault: "default merge",
 };
 
 type HookSnapshot = UseProjectMemoryPromptsResult;
@@ -102,6 +104,7 @@ describe("useProjectMemoryPrompts", () => {
 		expect(snapshot?.drafts.creationPrompt).toBe("stored creation");
 		expect(snapshot?.drafts.compactionPrompt).toBe("stored compaction");
 		expect(snapshot?.defaults).toEqual({
+			mergePrompt: "default merge",
 			archiveDigestPrompt: "default digest",
 			creationPrompt: "default creation",
 			globalCreationPrompt: "global creation default",
@@ -144,6 +147,7 @@ describe("useProjectMemoryPrompts", () => {
 		expect(saveProjectMemoryPromptsMock).toHaveBeenCalledWith("project-a", {
 			creationPrompt: "edited creation",
 			compactionPrompt: "stored compaction",
+			mergePrompt: "merge",
 			globalCreationPrompt: "global creation",
 			globalCompactionPrompt: "global compaction",
 			archiveDigestPrompt: "stored digest",

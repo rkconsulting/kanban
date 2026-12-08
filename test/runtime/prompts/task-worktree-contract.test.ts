@@ -40,8 +40,10 @@ describe("buildTaskWorktreeContract", () => {
 		expect(contract).toContain("kanban task land");
 		// No hand-run push into a base checkout: Kanban owns the base ref.
 		expect(contract).not.toContain("git push origin HEAD:refs/heads/main");
-		// Moving a live worktree's HEAD is what destroyed task work before.
+		// Moving a live worktree's HEAD is what destroyed task work before, so no hand-run
+		// rebase command is ever shipped - Kanban does the integration itself.
 		expect(contract).not.toContain("git rebase origin/main");
+		expect(contract).toContain("Never run git rebase, git merge or git push yourself");
 		expect(contract).toContain("Never run git checkout, git switch, git reset, git stash or git clean");
 	});
 
@@ -52,8 +54,9 @@ describe("buildTaskWorktreeContract", () => {
 			baseRef: "main",
 		});
 
-		// The tool commits and pushes; the wording still says commit / push, never "publish".
-		expect(contract).toContain("pushes the commit to");
+		// The tool commits, integrates and pushes; the wording still never says "publish".
+		expect(contract).toContain("pushes the result");
+		expect(contract).toContain("integrates main from origin");
 		expect(contract?.toLowerCase()).not.toContain("publish");
 	});
 

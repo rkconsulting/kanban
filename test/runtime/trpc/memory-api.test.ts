@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { SdkOneShotCompletionInput } from "../../../src/cline-sdk/sdk-provider-boundary";
-import { runtimeGlobalMemoryResponseSchema } from "../../../src/core/api-contract";
+import {
+	runtimeGlobalMemoryResponseSchema,
+	runtimeProjectMemoryJobResponseSchema,
+} from "../../../src/core/api-contract";
 import { loadGlobalMemoryContent, loadGlobalMemorySettings } from "../../../src/memory/global-memory-store";
 import { loadProjectMemoryContent, saveProjectMemoryContent } from "../../../src/memory/project-memory-store";
 import { createMemoryApi } from "../../../src/trpc/memory-api";
@@ -59,7 +62,10 @@ describe("memoryApi job procedures", () => {
 	it("reports why a consolidation had nothing to do", async () => {
 		const result = await api().consolidateProjectMemory(scope());
 
-		expect(result).toEqual({ ok: true, processed: 0, skipped: "no_archived_history" });
+		// The reason survives the boundary; the commit report rides along because the pass
+		// still settles a memory file an earlier busy git operation left behind.
+		expect(result).toMatchObject({ ok: true, processed: 0, skipped: "no_archived_history" });
+		expect(runtimeProjectMemoryJobResponseSchema.parse(result)).toEqual(result);
 	});
 });
 

@@ -21,13 +21,15 @@ export interface BranchReconcileHandoff {
 export interface UseBaseBranchReconcileInput {
 	currentProjectId: string | null;
 	refreshGitHistory: () => void;
+	/** Resolve a conflicting rebase with an agent instead of leaving the branch diverged. */
+	agentAssistedBranchReconcile?: boolean;
 }
 
 export interface UseBaseBranchReconcileResult {
 	isRunning: boolean;
 	handoff: BranchReconcileHandoff | null;
 	reconcile: (strategy: RuntimeBaseBranchReconcileStrategy) => Promise<void>;
-	prepareAgentHandoff: () => Promise<void>;
+	prepareAgentHandoff: () => Promise<boolean>;
 	landHandoff: () => Promise<void>;
 	discardHandoff: () => Promise<void>;
 }
@@ -35,9 +37,41 @@ export interface UseBaseBranchReconcileResult {
 export function useBaseBranchReconcile({
 	currentProjectId,
 	refreshGitHistory,
+	agentAssistedBranchReconcile = true,
 }: UseBaseBranchReconcileInput): UseBaseBranchReconcileResult {
 	const [isRunning, setIsRunning] = useState(false);
 	const [handoff, setHandoff] = useState<BranchReconcileHandoff | null>(null);
+
+	const prepareAgentHandoff = useCallback(async (): Promise<boolean> => {
+		if (!currentProjectId || isRunning) {
+			return false;
+		}
+		setIsRunning(true);
+		try {
+			const trpcClient = getRuntimeTrpcClient(currentProjectId);
+			const result = await trpcClient.workspace.prepareBranchReconcileWorktree.mutate({});
+			if (result.worktreePath) {
+				setHandoff({
+					baseRef: result.baseRef,
+					worktreePath: result.worktreePath,
+					conflictFiles: result.conflictFiles,
+				});
+			}
+			if (result.ok) {
+				refreshGitHistory();
+			}
+			showAppToast({ intent: result.ok ? "success" : "warning", message: result.message });
+			return result.ok;
+		} catch (error) {
+			showAppToast({
+				intent: "danger",
+				message: error instanceof Error ? error.message : "Could not prepare the scratch worktree.",
+			});
+			return false;
+		} finally {
+			setIsRunning(false);
+		}
+	}, [currentProjectId, isRunning, refreshGitHistory]);
 
 	const reconcile = useCallback(
 		async (strategy: RuntimeBaseBranchReconcileStrategy) => {
@@ -58,6 +92,11 @@ export function useBaseBranchReconcile({
 					intent: result.ok ? "success" : result.outcome === "reconcile-conflicted" ? "warning" : "danger",
 					message: result.message,
 				});
+				// A conflicting rebase is exactly the case a human should not have to resolve by
+				// hand, so the agent hand-off is offered immediately instead of waiting for a click.
+				if (!result.ok && result.outcome === "reconcile-conflicted" && agentAssistedBranchReconcile) {
+					void prepareAgentHandoff();
+				}
 			} catch (error) {
 				showAppToast({
 					intent: "danger",
@@ -67,37 +106,8 @@ export function useBaseBranchReconcile({
 				setIsRunning(false);
 			}
 		},
-		[currentProjectId, isRunning, refreshGitHistory],
+		[agentAssistedBranchReconcile, currentProjectId, isRunning, prepareAgentHandoff, refreshGitHistory],
 	);
-
-	const prepareAgentHandoff = useCallback(async () => {
-		if (!currentProjectId || isRunning) {
-			return;
-		}
-		setIsRunning(true);
-		try {
-			const trpcClient = getRuntimeTrpcClient(currentProjectId);
-			const result = await trpcClient.workspace.prepareBranchReconcileWorktree.mutate({});
-			if (result.worktreePath) {
-				setHandoff({
-					baseRef: result.baseRef,
-					worktreePath: result.worktreePath,
-					conflictFiles: result.conflictFiles,
-				});
-			}
-			if (result.ok) {
-				refreshGitHistory();
-			}
-			showAppToast({ intent: result.ok ? "success" : "warning", message: result.message });
-		} catch (error) {
-			showAppToast({
-				intent: "danger",
-				message: error instanceof Error ? error.message : "Could not prepare the scratch worktree.",
-			});
-		} finally {
-			setIsRunning(false);
-		}
-	}, [currentProjectId, isRunning, refreshGitHistory]);
 
 	const landHandoff = useCallback(async () => {
 		if (!currentProjectId || !handoff || isRunning) {

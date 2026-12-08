@@ -61,6 +61,11 @@ async function hasGitOperationInProgress(workTree: string): Promise<boolean> {
 	return IN_PROGRESS_MARKERS.some((marker) => existsSync(join(gitDir, marker)));
 }
 
+/** Whether HEAD already tracks `memoryPath` (an ignored-but-committed memory file). */
+async function isTrackedInHead(workTree: string, memoryPath: string): Promise<boolean> {
+	return (await runGit(workTree, ["cat-file", "-e", `HEAD:${memoryPath}`])).ok;
+}
+
 /**
  * Run a commit command, retrying once on an `index.lock` race: Kanban polls
  * `git status` on this checkout, which rewrites the index, so a lock is a clash
@@ -154,11 +159,15 @@ async function commitMemoryFile(repoRoot: string): Promise<ProjectMemoryCommitRe
 	if (memoryPath.startsWith("..")) {
 		return toSkipped("not_a_git_repository");
 	}
-	if ((await runGit(workTree, ["check-ignore", "-q", "--", memoryPath])).ok) {
+	// A memory file that git ignores is normally off limits. One that is *already tracked*
+	// on HEAD is not: leaving it untracked in the working tree is exactly what makes a
+	// fast-forward refuse to overwrite it, so a tracked file stays ours to commit.
+	const ignored = (await runGit(workTree, ["check-ignore", "-q", "--", memoryPath])).ok;
+	if (ignored && !(await isTrackedInHead(workTree, memoryPath))) {
 		return toSkipped("memory_ignored_by_git");
 	}
 
-	const addResult = await runGit(workTree, ["add", "--", memoryPath]);
+	const addResult = await runGit(workTree, ignored ? ["add", "-f", "--", memoryPath] : ["add", "--", memoryPath]);
 	if (!addResult.ok) {
 		return toFailure(addResult.error ?? "Failed to stage the project memory file.");
 	}

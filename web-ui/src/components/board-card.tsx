@@ -2,7 +2,7 @@ import { Draggable } from "@hello-pangea/dnd";
 import { getRuntimeAgentCatalogEntry } from "@runtime-agent-catalog";
 import { formatClineToolCallLabel } from "@runtime-cline-tool-call-display";
 import { buildTaskWorktreeDisplayPath } from "@runtime-task-worktree-path";
-import { AlertCircle, AlertTriangle, Bot, CirclePause, GitBranch, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, Bot, CirclePause, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -12,6 +12,7 @@ import {
 	resolveClineModelDisplayName,
 } from "@/components/detail-panels/cline-model-picker-options";
 import { AutoContinuePill } from "@/components/shared/auto-continue-pill";
+import { BaseRefLabel } from "@/components/shared/base-ref-label";
 import { GitStatusPill } from "@/components/shared/git-status-pill";
 import { TaskCostPill } from "@/components/shared/task-cost-pill";
 import { Button } from "@/components/ui/button";
@@ -481,7 +482,11 @@ export const BoardCard = memo(function BoardCard({
 		: isTrashCard
 			? reconstructTaskWorktreeDisplayPath(card.id, workspacePath)
 			: null;
-	const reviewRefLabel = reviewWorkspaceSnapshot?.branch ?? reviewWorkspaceSnapshot?.headCommit?.slice(0, 8) ?? "HEAD";
+	// The worktree's own ref. A task worktree is a detached checkout, so this is usually a short
+	// commit hash — the branch the task was created from is `card.baseRef`, shown next to it.
+	const worktreeHeadLabel =
+		reviewWorkspaceSnapshot?.branch ?? reviewWorkspaceSnapshot?.headCommit?.slice(0, 8) ?? null;
+	const hasWorkspaceLine = showWorkspaceStatus && reviewWorkspacePath !== null;
 	const reviewChangeSummary = reviewWorkspaceSnapshot
 		? reviewWorkspaceSnapshot.changedFiles == null
 			? null
@@ -853,7 +858,7 @@ export const BoardCard = memo(function BoardCard({
 									</div>
 								</div>
 							) : null}
-							{showWorkspaceStatus && reviewWorkspacePath ? (
+							{hasWorkspaceLine && reviewWorkspacePath ? (
 								<p
 									className="font-mono"
 									style={{
@@ -865,43 +870,49 @@ export const BoardCard = memo(function BoardCard({
 										color: isTrashCard ? SESSION_ACTIVITY_COLOR.muted : undefined,
 									}}
 								>
-									{isTrashCard ? (
-										<span
-											style={{
-												color: SESSION_ACTIVITY_COLOR.muted,
-												textDecoration: "line-through",
-											}}
-										>
-											{reviewWorkspacePath}
-										</span>
-									) : reviewWorkspaceSnapshot ? (
+									<span
+										style={{
+											color: isTrashCard ? SESSION_ACTIVITY_COLOR.muted : SESSION_ACTIVITY_COLOR.secondary,
+											textDecoration: isTrashCard ? "line-through" : undefined,
+										}}
+									>
+										{reviewWorkspacePath}
+									</span>
+									{/* The branch the task was created from, then where its worktree actually sits. */}
+									<BaseRefLabel
+										baseRef={card.baseRef}
+										className="ml-1.5"
+										iconSize={10}
+										style={{
+											color: isTrashCard ? SESSION_ACTIVITY_COLOR.muted : SESSION_ACTIVITY_COLOR.secondary,
+										}}
+									/>
+									{isTrashCard || !worktreeHeadLabel ? null : (
+										<span style={{ color: SESSION_ACTIVITY_COLOR.muted }}>{` @${worktreeHeadLabel}`}</span>
+									)}
+									{reviewChangeSummary ? (
 										<>
-											<span style={{ color: SESSION_ACTIVITY_COLOR.secondary }}>{reviewWorkspacePath}</span>
-											<GitBranch
-												size={10}
-												style={{
-													display: "inline",
-													color: SESSION_ACTIVITY_COLOR.secondary,
-													margin: "0px 4px 2px",
-													verticalAlign: "middle",
-												}}
-											/>
-											<span style={{ color: SESSION_ACTIVITY_COLOR.secondary }}>{reviewRefLabel}</span>
-											{reviewChangeSummary ? (
-												<>
-													<span style={{ color: SESSION_ACTIVITY_COLOR.muted }}> (</span>
-													<span style={{ color: SESSION_ACTIVITY_COLOR.muted }}>
-														{reviewChangeSummary.filesLabel}
-													</span>
-													<span className="text-status-green"> +{reviewChangeSummary.additions}</span>
-													<span className="text-status-red"> -{reviewChangeSummary.deletions}</span>
-													<span style={{ color: SESSION_ACTIVITY_COLOR.muted }}>)</span>
-												</>
-											) : null}
+											<span style={{ color: SESSION_ACTIVITY_COLOR.muted }}> (</span>
+											<span style={{ color: SESSION_ACTIVITY_COLOR.muted }}>
+												{reviewChangeSummary.filesLabel}
+											</span>
+											<span className="text-status-green"> +{reviewChangeSummary.additions}</span>
+											<span className="text-status-red"> -{reviewChangeSummary.deletions}</span>
+											<span style={{ color: SESSION_ACTIVITY_COLOR.muted }}>)</span>
 										</>
 									) : null}
 								</p>
-							) : null}
+							) : (
+								// No worktree line to hang the ref on: a backlog card has no worktree yet, and a
+								// Done card whose project path is unknown cannot reconstruct one.
+								<div className="mt-1">
+									<BaseRefLabel
+										baseRef={card.baseRef}
+										iconSize={10}
+										className="text-[11px] text-text-tertiary"
+									/>
+								</div>
+							)}
 							{showReviewGitActions ? (
 								<div className={cn("flex gap-1.5 mt-1.5", cornerReserveClass)}>
 									<Button

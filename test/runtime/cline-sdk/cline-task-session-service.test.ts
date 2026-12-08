@@ -13,7 +13,7 @@ import { createSessionId } from "../../../src/cline-sdk/cline-session-state";
 import type { ClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
 import { createInMemoryClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
 import { createClineWatcherRegistry } from "../../../src/cline-sdk/cline-watcher-registry";
-import type { ClineSdkPromptDelivery } from "../../../src/cline-sdk/sdk-runtime-boundary";
+import type { ClineSdkPendingPrompt, ClineSdkPromptDelivery } from "../../../src/cline-sdk/sdk-runtime-boundary";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode } from "../../../src/core/api-contract";
 
 const originalArgv = [...process.argv];
@@ -65,6 +65,7 @@ type StopTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
 type AbortTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
 type ClearTaskSessionsMock = Mock<(taskId: string) => Promise<void>>;
 type ReadPersistedTaskSessionMock = Mock<(taskId: string) => Promise<ClinePersistedTaskSessionSnapshot | null>>;
+type ListSessionPendingPromptsMock = Mock<(taskId: string) => Promise<ClineSdkPendingPrompt[]>>;
 type DisposeMock = Mock<() => Promise<void>>;
 
 interface FakeClineSessionRuntimeController {
@@ -76,6 +77,7 @@ interface FakeClineSessionRuntimeController {
 	abortTaskSessionMock: AbortTaskSessionMock;
 	clearTaskSessionsMock: ClearTaskSessionsMock;
 	readPersistedTaskSessionMock: ReadPersistedTaskSessionMock;
+	listSessionPendingPromptsMock: ListSessionPendingPromptsMock;
 	disposeMock: DisposeMock;
 	createRuntime(options: CreateInMemoryClineSessionRuntimeOptions): ClineSessionRuntime;
 	getTaskSessionId(taskId: string): string | null;
@@ -136,6 +138,9 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 	const abortTaskSessionMock: AbortTaskSessionMock = vi.fn(async () => {});
 	const clearTaskSessionsMock: ClearTaskSessionsMock = vi.fn(async (_taskId: string) => {});
 	const readPersistedTaskSessionMock: ReadPersistedTaskSessionMock = vi.fn(async () => null);
+	// The SDK's pending-prompt queue. Empty means "the SDK threw the prompt away", which is what a
+	// canceled turn does to a steer it never consumed.
+	const listSessionPendingPromptsMock: ListSessionPendingPromptsMock = vi.fn(async () => []);
 	const disposeMock: DisposeMock = vi.fn(async () => {});
 
 	const createRuntime = (options: CreateInMemoryClineSessionRuntimeOptions): ClineSessionRuntime => {
@@ -237,6 +242,9 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 			async readPersistedTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null> {
 				return await readPersistedTaskSessionMock(taskId);
 			},
+			async listSessionPendingPrompts(taskId: string): Promise<ClineSdkPendingPrompt[]> {
+				return await listSessionPendingPromptsMock(taskId);
+			},
 			async dispose(): Promise<void> {
 				sessionIdByTaskId.clear();
 				taskIdBySessionId.clear();
@@ -302,6 +310,7 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 		abortTaskSessionMock,
 		clearTaskSessionsMock,
 		readPersistedTaskSessionMock,
+		listSessionPendingPromptsMock,
 		disposeMock,
 		createRuntime,
 		getTaskSessionId(taskId: string): string | null {
@@ -1128,6 +1137,118 @@ describe("InMemoryClineTaskSessionService", () => {
 			);
 		});
 		expect(service.listMessages("task-1").map((message) => message.content)).toContain("One more thing");
+	});
+
+	it("re-sends a steered reply the paused turn threw away", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		// The reply is typed mid-turn, so it is steered into the running turn.
+		await service.sendTaskSessionInput("task-1", "One more thing");
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
+				"task-1",
+				"resolved:One more thing",
+				"act",
+				undefined,
+				"steer",
+			);
+		});
+
+		// Pause right after: the SDK aborts the turn and clears its pending queue, so the steer is
+		// gone even though the send reported success.
+		await service.cancelTaskTurn("task-1");
+		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+		runtime.emitSessionEvent(sessionId, {
+			type: "ended",
+			payload: { sessionId, reason: "aborted", ts: Date.now() },
+		});
+
+		// The reply must be delivered again as a turn of its own, without duplicating the bubble.
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledWith(
+				"task-1",
+				"resolved:One more thing",
+				"act",
+				undefined,
+			);
+		});
+		expect(service.listMessages("task-1").filter((message) => message.content === "One more thing")).toHaveLength(1);
+		expect(service.getSummary("task-1")?.state).toBe("running");
+	});
+
+	it("leaves a steered reply alone when the SDK still holds it", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
+		runtime.listSessionPendingPromptsMock.mockResolvedValue([
+			{ id: "pending_1", prompt: "resolved:One more thing", delivery: "steer", attachmentCount: 0 },
+		]);
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		await service.sendTaskSessionInput("task-1", "One more thing");
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledTimes(1);
+		});
+
+		await service.cancelTaskTurn("task-1");
+		runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+		runtime.emitSessionEvent(sessionId, {
+			type: "ended",
+			payload: { sessionId, reason: "aborted", ts: Date.now() },
+		});
+		await vi.waitFor(() => {
+			expect(runtime.listSessionPendingPromptsMock).toHaveBeenCalled();
+		});
+
+		// The SDK will run the queued steer itself, so re-sending would duplicate the instruction.
+		expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not re-send a steered reply into an aborted-away session", async () => {
+		const { service, runtime } = createTrackedService({ turnInterruptSettleTimeoutMs: 5000 });
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		await service.sendTaskSessionInput("task-1", "One more thing");
+		await vi.waitFor(() => {
+			expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledTimes(1);
+		});
+
+		// An abort reports the session as gone (the board moves the card to Done), so the pending
+		// reply is a deliberate loss and must not resurrect the session.
+		await service.abortTaskSession("task-1");
+		runtime.emitSessionEvent(sessionId, {
+			type: "ended",
+			payload: { sessionId, reason: "aborted", ts: Date.now() },
+		});
+
+		expect(runtime.sendTaskSessionInputMock).toHaveBeenCalledTimes(1);
+		expect(service.getSummary("task-1")?.state).toBe("interrupted");
 	});
 
 	it("keeps a paused session idle when both terminal events of the turn arrive", async () => {

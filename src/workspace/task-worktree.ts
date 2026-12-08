@@ -10,6 +10,7 @@ import type {
 import { reportRuntimeWarning } from "../core/runtime-logger";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { getTaskWorktreesHomePath, loadWorkspaceContext } from "../state/workspace-state";
+import { readInProgressGitOperation } from "./base-branch-reconcile";
 import { getGitCommandErrorMessage, getGitStdout, readGitHeadInfo, resolveGitCommonDir, runGit } from "./git-utils";
 import {
 	captureLinkedCheckoutStates,
@@ -676,6 +677,12 @@ export async function deleteTaskWorktree(options: {
 		// (e.g. plain directory, no git init) should still be removed, but the head
 		// commit is always recorded when it can be resolved so a later rebuild does
 		// not rewind the worktree to the task base ref.
+		// A paused integration leaves HEAD on the commit being replayed, so recording it would
+		// rebuild the worktree on somebody else's commit and rewind the task's own work. Unwind
+		// it first: `rebase --abort` restores the HEAD the task had before the rebase started.
+		if ((await readInProgressGitOperation(worktreePath)) === "rebase") {
+			await runGit(worktreePath, ["rebase", "--abort"]);
+		}
 		await preserveTaskWorktreeState({
 			repoPath: options.repoPath,
 			taskId,

@@ -28,6 +28,9 @@ interface RuntimeGlobalConfigFileShape {
 	autoCompactEnabled?: boolean;
 	autoRebaseDivergedBranch?: boolean;
 	agentAssistedBranchReconcile?: boolean;
+	landAutoRebase?: boolean;
+	autoRebaseMemoryOnlyDivergence?: boolean;
+	memorySquashOnOrigin?: boolean;
 	compactAggressiveness?: RuntimeCompactAggressiveness;
 	contextWindowOverride?: number | null;
 	compactionStrategy?: RuntimeCompactionStrategy | null;
@@ -54,6 +57,9 @@ export interface RuntimeConfigState {
 	autoCompactEnabled: boolean;
 	autoRebaseDivergedBranch: boolean;
 	agentAssistedBranchReconcile: boolean;
+	landAutoRebase: boolean;
+	autoRebaseMemoryOnlyDivergence: boolean;
+	memorySquashOnOrigin: boolean;
 	compactAggressiveness: RuntimeCompactAggressiveness;
 	contextWindowOverride: number | null;
 	compactionStrategy: RuntimeCompactionStrategy | null;
@@ -81,6 +87,9 @@ export interface RuntimeConfigUpdateInput {
 	autoCompactEnabled?: boolean;
 	autoRebaseDivergedBranch?: boolean;
 	agentAssistedBranchReconcile?: boolean;
+	landAutoRebase?: boolean;
+	autoRebaseMemoryOnlyDivergence?: boolean;
+	memorySquashOnOrigin?: boolean;
 	compactAggressiveness?: RuntimeCompactAggressiveness;
 	contextWindowOverride?: number | null;
 	compactionStrategy?: RuntimeCompactionStrategy | null;
@@ -102,9 +111,16 @@ const AUTO_SELECT_AGENT_PRIORITY: readonly RuntimeAgentId[] = ["claude", "codex"
 const DEFAULT_AGENT_AUTONOMOUS_MODE_ENABLED = true;
 const DEFAULT_READY_FOR_REVIEW_NOTIFICATIONS_ENABLED = true;
 const DEFAULT_AUTO_COMPACT_ENABLED = true;
-// Reconciling a diverged branch moves local commits, so both switches ship off.
+// Reconciling a branch that carries the user's own commits moves them, so that switch ships
+// off and stays a deliberate choice. Kanban's own work is different: a task landing has to
+// integrate a base branch that moved, and a checkout that only holds Kanban's memory commits
+// has nothing of the user's to move, so both of those are on by default and the failure they
+// prevent is a push that can never succeed.
 const DEFAULT_AUTO_REBASE_DIVERGED_BRANCH = false;
-const DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE = false;
+const DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE = true;
+const DEFAULT_LAND_AUTO_REBASE = true;
+const DEFAULT_AUTO_REBASE_MEMORY_ONLY_DIVERGENCE = true;
+const DEFAULT_MEMORY_SQUASH_ON_ORIGIN = true;
 const DEFAULT_COMPACT_AGGRESSIVENESS: RuntimeCompactAggressiveness = "balanced";
 const DEFAULT_CONTEXT_WINDOW_OVERRIDE: number | null = null;
 const DEFAULT_COMPACTION_STRATEGY: RuntimeCompactionStrategy | null = null;
@@ -117,14 +133,16 @@ const COMPACTION_STRATEGY_VALUES: readonly RuntimeCompactionStrategy[] = ["basic
 const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Land the task work with Kanban's own tool, then report the result.
 
 Hard rules:
-- Land with 'kanban task land', run from this worktree. It commits the pending changes, pushes the commit to {{base_ref}}, and fast-forwards the user's local checkout for you.
-- Never run git checkout, git switch, git reset, git stash, git clean, git push or git merge against a base-branch checkout by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
+- Land with 'kanban task land', run from this worktree. It commits the pending changes, integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
+- Landing from this worktree is not a perimeter violation: Kanban does the base-ref work, which is exactly why you do not do it by hand.
+- Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git fetch or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
 - Never force-push and never rewrite history that is already pushed.
 
 Steps:
 1. Run 'kanban task land' in this worktree.
    - If it reports an index.lock error, Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
-   - If it reports that the push was rejected because {{base_ref}} moved, run it once more; Kanban pushes the current worktree HEAD.
+   - If it reports 'conflicted', the base branch has changes that overlap this work. Resolve every file it listed in this worktree, run 'git add <file>' for each, then run 'kanban task land' again: it resumes the integration and pushes.
+   - If it reports 'aborted', a paused integration was unwound and the worktree is back to its own commits; nothing else is needed.
 2. Report, one short line each:
    - Commit: the commit id you created, as the bare hash that 'kanban task land' printed as commitId
    - Pushed: the final commit id on {{base_ref}}
@@ -439,6 +457,12 @@ function toRuntimeConfigState({
 			globalConfig?.agentAssistedBranchReconcile,
 			DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE,
 		),
+		landAutoRebase: normalizeBoolean(globalConfig?.landAutoRebase, DEFAULT_LAND_AUTO_REBASE),
+		autoRebaseMemoryOnlyDivergence: normalizeBoolean(
+			globalConfig?.autoRebaseMemoryOnlyDivergence,
+			DEFAULT_AUTO_REBASE_MEMORY_ONLY_DIVERGENCE,
+		),
+		memorySquashOnOrigin: normalizeBoolean(globalConfig?.memorySquashOnOrigin, DEFAULT_MEMORY_SQUASH_ON_ORIGIN),
 		compactAggressiveness: normalizeCompactAggressiveness(globalConfig?.compactAggressiveness),
 		contextWindowOverride: normalizeContextWindowOverride(globalConfig?.contextWindowOverride),
 		compactionStrategy: normalizeCompactionStrategy(globalConfig?.compactionStrategy),
@@ -496,6 +520,9 @@ async function writeRuntimeGlobalConfigFile(
 		autoCompactEnabled?: boolean;
 		autoRebaseDivergedBranch?: boolean;
 		agentAssistedBranchReconcile?: boolean;
+		landAutoRebase?: boolean;
+		autoRebaseMemoryOnlyDivergence?: boolean;
+		memorySquashOnOrigin?: boolean;
 		compactAggressiveness?: RuntimeCompactAggressiveness;
 		contextWindowOverride?: number | null;
 		compactionStrategy?: RuntimeCompactionStrategy | null;
@@ -561,6 +588,24 @@ async function writeRuntimeGlobalConfigFile(
 				? normalizeBoolean(existing?.agentAssistedBranchReconcile, DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE)
 				: DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE
 			: normalizeBoolean(config.agentAssistedBranchReconcile, DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE);
+	const landAutoRebase =
+		config.landAutoRebase === undefined
+			? hasOwnKey(existing, "landAutoRebase")
+				? normalizeBoolean(existing?.landAutoRebase, DEFAULT_LAND_AUTO_REBASE)
+				: DEFAULT_LAND_AUTO_REBASE
+			: normalizeBoolean(config.landAutoRebase, DEFAULT_LAND_AUTO_REBASE);
+	const autoRebaseMemoryOnlyDivergence =
+		config.autoRebaseMemoryOnlyDivergence === undefined
+			? hasOwnKey(existing, "autoRebaseMemoryOnlyDivergence")
+				? normalizeBoolean(existing?.autoRebaseMemoryOnlyDivergence, DEFAULT_AUTO_REBASE_MEMORY_ONLY_DIVERGENCE)
+				: DEFAULT_AUTO_REBASE_MEMORY_ONLY_DIVERGENCE
+			: normalizeBoolean(config.autoRebaseMemoryOnlyDivergence, DEFAULT_AUTO_REBASE_MEMORY_ONLY_DIVERGENCE);
+	const memorySquashOnOrigin =
+		config.memorySquashOnOrigin === undefined
+			? hasOwnKey(existing, "memorySquashOnOrigin")
+				? normalizeBoolean(existing?.memorySquashOnOrigin, DEFAULT_MEMORY_SQUASH_ON_ORIGIN)
+				: DEFAULT_MEMORY_SQUASH_ON_ORIGIN
+			: normalizeBoolean(config.memorySquashOnOrigin, DEFAULT_MEMORY_SQUASH_ON_ORIGIN);
 	const autoCompactEnabled =
 		config.autoCompactEnabled === undefined
 			? hasOwnKey(existing, "autoCompactEnabled")
@@ -645,6 +690,18 @@ async function writeRuntimeGlobalConfigFile(
 		agentAssistedBranchReconcile !== DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE
 	) {
 		payload.agentAssistedBranchReconcile = agentAssistedBranchReconcile;
+	}
+	if (hasOwnKey(existing, "landAutoRebase") || landAutoRebase !== DEFAULT_LAND_AUTO_REBASE) {
+		payload.landAutoRebase = landAutoRebase;
+	}
+	if (
+		hasOwnKey(existing, "autoRebaseMemoryOnlyDivergence") ||
+		autoRebaseMemoryOnlyDivergence !== DEFAULT_AUTO_REBASE_MEMORY_ONLY_DIVERGENCE
+	) {
+		payload.autoRebaseMemoryOnlyDivergence = autoRebaseMemoryOnlyDivergence;
+	}
+	if (hasOwnKey(existing, "memorySquashOnOrigin") || memorySquashOnOrigin !== DEFAULT_MEMORY_SQUASH_ON_ORIGIN) {
+		payload.memorySquashOnOrigin = memorySquashOnOrigin;
 	}
 	if (
 		hasOwnKey(existing, "autoRebaseDivergedBranch") ||
@@ -750,6 +807,9 @@ function createRuntimeConfigStateFromValues(input: {
 	autoCompactEnabled: boolean;
 	autoRebaseDivergedBranch: boolean;
 	agentAssistedBranchReconcile: boolean;
+	landAutoRebase: boolean;
+	autoRebaseMemoryOnlyDivergence: boolean;
+	memorySquashOnOrigin: boolean;
 	compactAggressiveness: RuntimeCompactAggressiveness;
 	contextWindowOverride: number | null;
 	compactionStrategy: RuntimeCompactionStrategy | null;
@@ -781,6 +841,12 @@ function createRuntimeConfigStateFromValues(input: {
 			input.agentAssistedBranchReconcile,
 			DEFAULT_AGENT_ASSISTED_BRANCH_RECONCILE,
 		),
+		landAutoRebase: normalizeBoolean(input.landAutoRebase, DEFAULT_LAND_AUTO_REBASE),
+		autoRebaseMemoryOnlyDivergence: normalizeBoolean(
+			input.autoRebaseMemoryOnlyDivergence,
+			DEFAULT_AUTO_REBASE_MEMORY_ONLY_DIVERGENCE,
+		),
+		memorySquashOnOrigin: normalizeBoolean(input.memorySquashOnOrigin, DEFAULT_MEMORY_SQUASH_ON_ORIGIN),
 		compactAggressiveness: normalizeCompactAggressiveness(input.compactAggressiveness),
 		contextWindowOverride: normalizeContextWindowOverride(input.contextWindowOverride),
 		compactionStrategy: normalizeCompactionStrategy(input.compactionStrategy),
@@ -820,7 +886,11 @@ export function toGlobalRuntimeConfigState(current: RuntimeConfigState): Runtime
 		readyForReviewNotificationsEnabled: current.readyForReviewNotificationsEnabled,
 		autoCompactEnabled: current.autoCompactEnabled,
 		autoRebaseDivergedBranch: current.autoRebaseDivergedBranch,
+
 		agentAssistedBranchReconcile: current.agentAssistedBranchReconcile,
+		landAutoRebase: current.landAutoRebase,
+		autoRebaseMemoryOnlyDivergence: current.autoRebaseMemoryOnlyDivergence,
+		memorySquashOnOrigin: current.memorySquashOnOrigin,
 		compactAggressiveness: current.compactAggressiveness,
 		contextWindowOverride: current.contextWindowOverride,
 		compactionStrategy: current.compactionStrategy,
@@ -867,6 +937,9 @@ export async function saveRuntimeConfig(
 		autoCompactEnabled: boolean;
 		autoRebaseDivergedBranch: boolean;
 		agentAssistedBranchReconcile: boolean;
+		landAutoRebase: boolean;
+		autoRebaseMemoryOnlyDivergence: boolean;
+		memorySquashOnOrigin: boolean;
 		compactAggressiveness: RuntimeCompactAggressiveness;
 		contextWindowOverride: number | null;
 		compactionStrategy: RuntimeCompactionStrategy | null;
@@ -890,6 +963,9 @@ export async function saveRuntimeConfig(
 			autoCompactEnabled: config.autoCompactEnabled,
 			autoRebaseDivergedBranch: config.autoRebaseDivergedBranch,
 			agentAssistedBranchReconcile: config.agentAssistedBranchReconcile,
+			landAutoRebase: config.landAutoRebase,
+			autoRebaseMemoryOnlyDivergence: config.autoRebaseMemoryOnlyDivergence,
+			memorySquashOnOrigin: config.memorySquashOnOrigin,
 			compactAggressiveness: config.compactAggressiveness,
 			contextWindowOverride: config.contextWindowOverride,
 			compactionStrategy: config.compactionStrategy,
@@ -914,6 +990,9 @@ export async function saveRuntimeConfig(
 			autoCompactEnabled: config.autoCompactEnabled,
 			autoRebaseDivergedBranch: config.autoRebaseDivergedBranch,
 			agentAssistedBranchReconcile: config.agentAssistedBranchReconcile,
+			landAutoRebase: config.landAutoRebase,
+			autoRebaseMemoryOnlyDivergence: config.autoRebaseMemoryOnlyDivergence,
+			memorySquashOnOrigin: config.memorySquashOnOrigin,
 			compactAggressiveness: config.compactAggressiveness,
 			contextWindowOverride: config.contextWindowOverride,
 			compactionStrategy: config.compactionStrategy,
@@ -949,6 +1028,10 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			autoCompactEnabled: updates.autoCompactEnabled ?? current.autoCompactEnabled,
 			autoRebaseDivergedBranch: updates.autoRebaseDivergedBranch ?? current.autoRebaseDivergedBranch,
 			agentAssistedBranchReconcile: updates.agentAssistedBranchReconcile ?? current.agentAssistedBranchReconcile,
+			landAutoRebase: updates.landAutoRebase ?? current.landAutoRebase,
+			autoRebaseMemoryOnlyDivergence:
+				updates.autoRebaseMemoryOnlyDivergence ?? current.autoRebaseMemoryOnlyDivergence,
+			memorySquashOnOrigin: updates.memorySquashOnOrigin ?? current.memorySquashOnOrigin,
 			compactAggressiveness: updates.compactAggressiveness ?? current.compactAggressiveness,
 			contextWindowOverride:
 				updates.contextWindowOverride === undefined ? current.contextWindowOverride : updates.contextWindowOverride,
@@ -977,6 +1060,9 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			nextConfig.autoCompactEnabled !== current.autoCompactEnabled ||
 			nextConfig.autoRebaseDivergedBranch !== current.autoRebaseDivergedBranch ||
 			nextConfig.agentAssistedBranchReconcile !== current.agentAssistedBranchReconcile ||
+			nextConfig.landAutoRebase !== current.landAutoRebase ||
+			nextConfig.autoRebaseMemoryOnlyDivergence !== current.autoRebaseMemoryOnlyDivergence ||
+			nextConfig.memorySquashOnOrigin !== current.memorySquashOnOrigin ||
 			nextConfig.compactAggressiveness !== current.compactAggressiveness ||
 			nextConfig.contextWindowOverride !== current.contextWindowOverride ||
 			nextConfig.compactionStrategy !== current.compactionStrategy ||
@@ -1002,6 +1088,9 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			autoCompactEnabled: nextConfig.autoCompactEnabled,
 			autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
 			agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
+			landAutoRebase: nextConfig.landAutoRebase,
+			autoRebaseMemoryOnlyDivergence: nextConfig.autoRebaseMemoryOnlyDivergence,
+			memorySquashOnOrigin: nextConfig.memorySquashOnOrigin,
 			compactAggressiveness: nextConfig.compactAggressiveness,
 			contextWindowOverride: nextConfig.contextWindowOverride,
 			compactionStrategy: nextConfig.compactionStrategy,
@@ -1026,6 +1115,9 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			autoCompactEnabled: nextConfig.autoCompactEnabled,
 			autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
 			agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
+			landAutoRebase: nextConfig.landAutoRebase,
+			autoRebaseMemoryOnlyDivergence: nextConfig.autoRebaseMemoryOnlyDivergence,
+			memorySquashOnOrigin: nextConfig.memorySquashOnOrigin,
 			compactAggressiveness: nextConfig.compactAggressiveness,
 			contextWindowOverride: nextConfig.contextWindowOverride,
 			compactionStrategy: nextConfig.compactionStrategy,
@@ -1066,6 +1158,10 @@ export async function updateGlobalRuntimeConfig(
 				autoCompactEnabled: updates.autoCompactEnabled ?? current.autoCompactEnabled,
 				autoRebaseDivergedBranch: updates.autoRebaseDivergedBranch ?? current.autoRebaseDivergedBranch,
 				agentAssistedBranchReconcile: updates.agentAssistedBranchReconcile ?? current.agentAssistedBranchReconcile,
+				landAutoRebase: updates.landAutoRebase ?? current.landAutoRebase,
+				autoRebaseMemoryOnlyDivergence:
+					updates.autoRebaseMemoryOnlyDivergence ?? current.autoRebaseMemoryOnlyDivergence,
+				memorySquashOnOrigin: updates.memorySquashOnOrigin ?? current.memorySquashOnOrigin,
 				compactAggressiveness: updates.compactAggressiveness ?? current.compactAggressiveness,
 				contextWindowOverride:
 					updates.contextWindowOverride === undefined
@@ -1091,6 +1187,9 @@ export async function updateGlobalRuntimeConfig(
 				nextConfig.autoCompactEnabled !== current.autoCompactEnabled ||
 				nextConfig.autoRebaseDivergedBranch !== current.autoRebaseDivergedBranch ||
 				nextConfig.agentAssistedBranchReconcile !== current.agentAssistedBranchReconcile ||
+				nextConfig.landAutoRebase !== current.landAutoRebase ||
+				nextConfig.autoRebaseMemoryOnlyDivergence !== current.autoRebaseMemoryOnlyDivergence ||
+				nextConfig.memorySquashOnOrigin !== current.memorySquashOnOrigin ||
 				nextConfig.compactAggressiveness !== current.compactAggressiveness ||
 				nextConfig.contextWindowOverride !== current.contextWindowOverride ||
 				nextConfig.compactionStrategy !== current.compactionStrategy ||
@@ -1113,6 +1212,9 @@ export async function updateGlobalRuntimeConfig(
 				autoCompactEnabled: nextConfig.autoCompactEnabled,
 				autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
 				agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
+				landAutoRebase: nextConfig.landAutoRebase,
+				autoRebaseMemoryOnlyDivergence: nextConfig.autoRebaseMemoryOnlyDivergence,
+				memorySquashOnOrigin: nextConfig.memorySquashOnOrigin,
 				compactAggressiveness: nextConfig.compactAggressiveness,
 				contextWindowOverride: nextConfig.contextWindowOverride,
 				compactionStrategy: nextConfig.compactionStrategy,
@@ -1134,6 +1236,9 @@ export async function updateGlobalRuntimeConfig(
 				autoCompactEnabled: nextConfig.autoCompactEnabled,
 				autoRebaseDivergedBranch: nextConfig.autoRebaseDivergedBranch,
 				agentAssistedBranchReconcile: nextConfig.agentAssistedBranchReconcile,
+				landAutoRebase: nextConfig.landAutoRebase,
+				autoRebaseMemoryOnlyDivergence: nextConfig.autoRebaseMemoryOnlyDivergence,
+				memorySquashOnOrigin: nextConfig.memorySquashOnOrigin,
 				compactAggressiveness: nextConfig.compactAggressiveness,
 				contextWindowOverride: nextConfig.contextWindowOverride,
 				compactionStrategy: nextConfig.compactionStrategy,

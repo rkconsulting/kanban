@@ -4,6 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TopBar } from "@/components/top-bar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { RuntimeTaskWorkspaceInfoResponse } from "@/runtime/types";
+
+const { mockWorkspaceMetadata } = vi.hoisted(() => ({
+	mockWorkspaceMetadata: { taskInfo: null as RuntimeTaskWorkspaceInfoResponse | null },
+}));
+
+vi.mock("@/stores/workspace-metadata-store", () => ({
+	useHomeGitSummaryValue: () => null,
+	useTaskWorkspaceInfoValue: () => mockWorkspaceMetadata.taskInfo,
+	useTaskWorkspaceSnapshotValue: () => null,
+}));
 
 function findButtonByText(container: HTMLElement, text: string): HTMLButtonElement | null {
 	return (Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === text) ??
@@ -22,6 +33,7 @@ describe("TopBar script shortcut onboarding", () => {
 	let previousActEnvironment: boolean | undefined;
 
 	beforeEach(() => {
+		mockWorkspaceMetadata.taskInfo = null;
 		previousActEnvironment = (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
 			.IS_REACT_ACT_ENVIRONMENT;
 		(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -181,5 +193,40 @@ describe("TopBar script shortcut onboarding", () => {
 		});
 
 		expect(onOpenSettings).toHaveBeenCalledTimes(1);
+	});
+
+	it("names the open task's worktree base ref next to its detached ref", async () => {
+		mockWorkspaceMetadata.taskInfo = {
+			taskId: "task-1",
+			path: "/tmp/worktrees/task-1/kanban",
+			exists: true,
+			baseRef: "rkc-custom",
+			branch: null,
+			isDetached: true,
+			headCommit: "1234567890abcdef",
+		};
+
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<TopBar
+						openTargetOptions={[]}
+						selectedOpenTargetId="vscode"
+						onSelectOpenTarget={() => {}}
+						onOpenWorkspace={() => {}}
+						canOpenWorkspace={false}
+						isOpeningWorkspace={false}
+						selectedTaskId="task-1"
+						selectedTaskBaseRef="rkc-custom"
+					/>
+				</TooltipProvider>,
+			);
+		});
+
+		// The branch button falls back to a commit hash because the worktree is detached, so the
+		// base ref is the only branch name on screen.
+		expect(container.textContent).toContain("12345678");
+		expect(container.textContent).toContain("on");
+		expect(container.textContent).toContain("rkc-custom");
 	});
 });

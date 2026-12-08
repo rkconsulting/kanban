@@ -52,6 +52,7 @@ import {
 	setOrCreateAssistantMessage,
 	updateSummary,
 } from "./cline-session-state";
+import { type SteerReceipt, selectDroppedSteerReceipts } from "./cline-steer-recovery";
 import {
 	CLINE_TURN_INTERRUPT_SETTLE_TIMEOUT_MS,
 	type ClineTurnSettleTracker,
@@ -236,6 +237,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * of starting a second session for the same task.
 	 */
 	private readonly taskStartInFlight = new Map<string, Promise<void>>();
+	/**
+	 * Replies Kanban handed to the SDK as steers, per task, until the SDK proves it still holds them
+	 * or they are re-dispatched. The SDK drops a steer without reporting it, so a receipt is the only
+	 * way a Pause taken right after a send cannot swallow the message.
+	 */
+	private readonly steerReceiptsByTaskId = new Map<string, SteerReceipt[]>();
 
 	constructor(options: CreateInMemoryClineTaskSessionServiceOptions = {}) {
 		const createSessionRuntime = options.createSessionRuntime ?? createInMemoryClineSessionRuntime;
@@ -349,6 +356,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// A Pause Kanban asked for is still aborting the previous turn, and the SDK drops anything
 		// that arrives in that window, so the reply waits the canceled turn out first.
 		await this.awaitCanceledTurn(input.taskId);
+		// A steer the canceled turn threw away goes before this reply, so the user's earlier message
+		// is answered first and the two never race into the same session.
+		await this.recoverDroppedSteerInputs(input.taskId);
 		if (entry.summary.state !== "running") {
 			clearActiveTurnState(entry);
 			return undefined;
@@ -429,6 +439,138 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private clearPendingTurnCancel(taskId: string): void {
 		this.pendingTurnCancelTaskIds.delete(taskId);
 		this.turnEndCountAtCancelByTaskId.delete(taskId);
+	}
+
+	private addSteerReceipt(taskId: string, receipt: SteerReceipt): void {
+		const receipts = this.steerReceiptsByTaskId.get(taskId);
+		if (receipts) {
+			receipts.push(receipt);
+			return;
+		}
+		this.steerReceiptsByTaskId.set(taskId, [receipt]);
+	}
+
+	private clearSteerReceipts(taskId: string): void {
+		this.steerReceiptsByTaskId.delete(taskId);
+	}
+
+	/** Drops only the receipts a verification actually settled, so a reply added meanwhile survives. */
+	private removeSteerReceipts(taskId: string, verified: readonly SteerReceipt[]): void {
+		const current = this.steerReceiptsByTaskId.get(taskId);
+		if (!current) {
+			return;
+		}
+		const remaining = current.filter((receipt) => !verified.includes(receipt));
+		if (remaining.length === 0) {
+			this.steerReceiptsByTaskId.delete(taskId);
+			return;
+		}
+		this.steerReceiptsByTaskId.set(taskId, remaining);
+	}
+
+	/**
+	 * Re-sends a steered reply the SDK threw away, as a turn of its own.
+	 *
+	 * A steer is only delivered once the SDK actually holds it: `abort()` clears the pending queue
+	 * and `enqueue` silently refuses a prompt that arrives while a session is aborting, so a Pause
+	 * taken right after a send stopped the turn *and* lost the message while `send` reported
+	 * success. The transcript already shows the reply, so nothing is added to it — the prompt is
+	 * dispatched again and the turn continues.
+	 *
+	 * Runs at the turn boundary (the session `ended` event, where the SDK has stopped aborting) and
+	 * before the next input is dispatched. A stopped or cleared session is a deliberate drop: there
+	 * is nothing left to deliver onto, so those receipts are discarded instead.
+	 */
+	private async recoverDroppedSteerInputs(taskId: string): Promise<void> {
+		const receipts = this.steerReceiptsByTaskId.get(taskId);
+		if (!receipts || receipts.length === 0) {
+			return;
+		}
+		// A dispatch that is still in flight settles the queue state for its own prompt, so wait for
+		// every receipt before asking what the SDK holds.
+		await Promise.allSettled(receipts.map((receipt) => receipt.settled));
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		if (!entry || !this.sessionRuntime.getTaskSessionId(taskId) || entry.summary.state === "interrupted") {
+			// The session is gone (stopped, cleared, aborted): there is nothing to deliver onto, so
+			// these replies are a deliberate loss.
+			this.removeSteerReceipts(taskId, receipts);
+			return;
+		}
+		if (entry.summary.state !== "idle" && entry.summary.state !== "awaiting_review") {
+			// The turn is still live: verify at its boundary instead of guessing now.
+			return;
+		}
+		this.removeSteerReceipts(taskId, receipts);
+		const pendingPrompts = await this.sessionRuntime.listSessionPendingPrompts(taskId);
+		const dropped = selectDroppedSteerReceipts(receipts, pendingPrompts);
+		if (dropped.length === 0) {
+			return;
+		}
+		const mode: RuntimeTaskSessionMode = entry.summary.mode ?? "act";
+		for (const receipt of dropped) {
+			clearActiveTurnState(entry);
+			this.markTaskSessionRunning(entry, mode);
+			try {
+				await this.dispatchResolvedTaskInput({
+					taskId,
+					prompt: receipt.prompt,
+					mode,
+				});
+			} catch (error) {
+				this.emitTaskFailure(taskId, entry, "send", error);
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Puts a summary into the "the agent is working" state for a turn that is starting. The caller
+	 * decides whether the turn keeps streaming (a steer) or begins fresh.
+	 */
+	private markTaskSessionRunning(entry: ClineTaskSessionEntry, mode: RuntimeTaskSessionMode): void {
+		const summary = updateSummary(entry, {
+			state: "running",
+			mode,
+			reviewReason: null,
+			warningMessage: null,
+			lastOutputAt: now(),
+			lastHookAt: now(),
+			latestHookActivity: {
+				activityText: "Agent active",
+				toolName: null,
+				toolInputSummary: null,
+				finalMessage: null,
+				hookEventName: "turn_start",
+				notificationType: null,
+				source: "cline-sdk",
+			},
+		});
+		this.emitSummary(summary);
+	}
+
+	/** Dispatches one input, recovering from a context-overflow failure the same way for every path. */
+	private async dispatchTaskInputAfterOverflowRetry(input: {
+		taskId: string;
+		prompt: string;
+		mode: RuntimeTaskSessionMode;
+		images?: RuntimeTaskImage[];
+		delivery?: ClineSdkPromptDelivery;
+	}): Promise<{ result: unknown; warnings?: string[] }> {
+		try {
+			return await this.dispatchResolvedTaskInput(input);
+		} catch (error) {
+			const recovered = await this.retryAfterContextOverflow({
+				taskId: input.taskId,
+				prompt: input.prompt,
+				mode: input.mode,
+				images: input.images,
+				error,
+			});
+			if (recovered) {
+				return recovered;
+			}
+			throw error;
+		}
 	}
 
 	private async dispatchResolvedTaskInput(input: {
@@ -576,6 +718,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.clearPendingTurnCancel(request.taskId);
+		this.clearSteerReceipts(request.taskId);
 		// The launch turn is plan-only when the card asks for a plan first: it is told not to modify
 		// files, so it cannot commit or push anything and must not claim it did (see the adapter).
 		if (request.startInPlanMode) {
@@ -720,6 +863,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			}
 		}
 		this.clearPendingTurnCancel(taskId);
+		// A stopped session is a deliberate end: nothing may be re-sent onto it.
+		this.clearSteerReceipts(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		if (entry.summary.state === "idle") {
@@ -741,6 +886,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			return null;
 		}
 		this.clearPendingTurnCancel(taskId);
+		// An abort reports the session as gone, so there is nothing to deliver a dropped steer onto.
+		this.clearSteerReceipts(taskId);
 		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
 		const summary = updateSummary(entry, {
 			state: "interrupted",
@@ -854,52 +1001,28 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				);
 			} else {
 				clearActiveTurnState(entry);
-				const waitingSummary = updateSummary(entry, {
-					state: "running",
-					mode: effectiveMode,
-					reviewReason: null,
-					warningMessage: null,
-					lastOutputAt: now(),
-					lastHookAt: now(),
-					latestHookActivity: {
-						activityText: "Agent active",
-						toolName: null,
-						toolInputSummary: null,
-						finalMessage: null,
-						hookEventName: "turn_start",
-						notificationType: null,
-						source: "cline-sdk",
-					},
-				});
-				this.emitSummary(waitingSummary);
+				this.markTaskSessionRunning(entry, effectiveMode);
 			}
 			this.providerErrorDetailByTaskId.delete(taskId);
 			const assistantCountBeforeSend = entry.messages.filter((message) => message.role === "assistant").length;
-			void this.ensureRuntimeSetup(entry.summary.workspacePath ?? "")
-				.then(async (runtimeSetup) => {
-					const resolvedPrompt = runtimeSetup.resolvePrompt(normalized);
-					try {
-						return await this.dispatchResolvedTaskInput({
-							taskId,
-							prompt: resolvedPrompt,
-							mode: effectiveMode,
-							images,
-							delivery,
-						});
-					} catch (error) {
-						const recovered = await this.retryAfterContextOverflow({
-							taskId,
-							prompt: resolvedPrompt,
-							mode: effectiveMode,
-							images,
-							error,
-						});
-						if (recovered) {
-							return recovered;
-						}
-						throw error;
-					}
-				})
+			void (async () => {
+				const runtimeSetup = await this.ensureRuntimeSetup(entry.summary.workspacePath ?? "");
+				const resolvedPrompt = runtimeSetup.resolvePrompt(normalized);
+				const dispatch = this.dispatchTaskInputAfterOverflowRetry({
+					taskId,
+					prompt: resolvedPrompt,
+					mode: effectiveMode,
+					images,
+					delivery,
+				});
+				if (delivery === "steer") {
+					// The SDK can throw a steered reply away without telling anyone, so the receipt is
+					// what lets a Pause right after this send give the reply back (see
+					// `recoverDroppedSteerInputs`).
+					this.addSteerReceipt(taskId, { prompt: resolvedPrompt, settled: dispatch });
+				}
+				return await dispatch;
+			})()
 				.then(({ result, warnings }) => {
 					const warningMessage = formatStartWarnings(warnings);
 					if (warningMessage) {
@@ -951,6 +1074,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 
 		this.clearPendingTurnCancel(taskId);
+		this.clearSteerReceipts(taskId);
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		clearActiveTurnState(entry);
 
@@ -986,6 +1110,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	async clearTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null> {
 		const existingEntry = this.messageRepository.getTaskEntry(taskId);
 		this.clearPendingTurnCancel(taskId);
+		this.clearSteerReceipts(taskId);
 		this.planOnlyTurnTaskIds.delete(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
@@ -1119,6 +1244,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.pendingTurnCancelTaskIds.clear();
 		this.planOnlyTurnTaskIds.clear();
 		this.turnEndCountAtCancelByTaskId.clear();
+		this.steerReceiptsByTaskId.clear();
 		this.modelIdByTaskId.clear();
 		this.providerErrorDetailByTaskId.clear();
 		this.taskStartInFlight.clear();
@@ -1210,6 +1336,10 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			modelId: this.modelIdByTaskId.get(taskId) ?? null,
 			onTurnSettled: () => {
 				this.turnSettleTracker.settle(taskId);
+				// The SDK has stopped aborting, so this is the first moment a dropped steer can be
+				// handed back to it. A canceled turn clears its pending queue, and only the queue can
+				// say whether the reply survived.
+				void this.recoverDroppedSteerInputs(taskId);
 			},
 			emitSummary: (summary: RuntimeTaskSessionSummary) => {
 				latestSummary = summary;

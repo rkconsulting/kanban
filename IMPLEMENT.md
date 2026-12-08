@@ -1,4 +1,4 @@
 # IMPLEMENT
 
-Empty. The last workstream (resurrect-on-select + `Open Feature Branch`) is documented in
-`AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md` and `TODO.md`.
+Empty. The last workstream (the worktree base ref stays visible after a task starts) is
+documented in `AGENTS.md`, `STRUCTURE.md` and `TODO.md`.

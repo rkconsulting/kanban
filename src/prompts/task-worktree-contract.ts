@@ -11,6 +11,10 @@
 // The other rule that matters: the base ref is checked out somewhere else on purpose, so
 // `git checkout <base ref>` inside the worktree fails. Without that warning the agent reads
 // the failure as "the branch lives elsewhere" and walks out of its sandbox.
+//
+// Landing is named as *inside* the perimeter for the same reason. `kanban task land` runs in
+// this worktree and Kanban does the base-ref work, so an agent that reads the perimeter rule
+// literally must not conclude that pushing is somebody else's errand and stop.
 
 export interface TaskWorktreeLinkedCheckoutGrant {
 	/** Label the project declared for the linked repository. */
@@ -83,9 +87,10 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		"- Every other directory under ~/.cline/worktrees/ belongs to another task. Never read, write or run git in one of them.",
 		"- Do not clone other repositories into this worktree (no `tmp/` copies): Kanban cannot see them, they are deleted with the worktree, and their work never reaches the branch.",
 		"- If the work belongs in another project you were not granted, ask the user to grant it for this task, or file a linked task with `kanban task create --project <path>` and report that the follow-up is filed.",
-		`- Land your work with \`kanban task land\`, run from this worktree. It commits the task changes, pushes the commit to ${baseRef}, and fast-forwards the local checkout of ${baseRef} for you. Do not run the underlying git steps by hand.`,
+		`- Land your work with \`kanban task land\`, run from this worktree. It commits the task changes, integrates ${baseRef} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the local checkout of ${baseRef} for you. Landing here is part of your job, not a way out of the sandbox: Kanban does the base-ref work. Do not run the underlying git steps by hand.`,
+		`- If \`kanban task land\` reports conflicting files, that is the base branch overlapping this work: resolve every file it listed in this worktree, \`git add\` each one, and run \`kanban task land\` again. It resumes the integration and pushes. Never run git rebase, git merge or git push yourself to get past it.`,
 		`- When the user asks for the work to arrive on a feature branch instead of ${baseRef}, land it with \`kanban task land --branch <branch-name>\`. That pushes the commit to the new branch and leaves ${baseRef} and the local checkout untouched.`,
-		`- Never run git push, git merge, git fetch, git checkout, git switch, git reset, git stash or git clean against a base-branch checkout yourself. ${baseRef} is the user's checkout; only Kanban may move it, because it holds a lock, serialises base-ref changes and recovers safely. Doing it by hand causes conflicts and can lose work.`,
+		`- Never run git push, git merge, git rebase, git fetch, git checkout, git switch, git reset, git stash or git clean against a base-branch checkout yourself. ${baseRef} is the user's checkout; only Kanban may move it, because it holds a lock, serialises base-ref changes and recovers safely. Doing it by hand causes conflicts and can lose work.`,
 		"- After `kanban task land` reports success, report a pushed git status for the turn (or committed if the push did not go through).",
 		...buildLinkedCheckoutLines(linkedCheckouts),
 		"- If a step seems to require touching a directory outside this perimeter, stop and report it instead. Widening the perimeter is the user's decision, made once, in Kanban.",

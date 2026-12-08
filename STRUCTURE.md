@@ -292,6 +292,7 @@ runtime.sendTaskChatMessage (trpc)
    -> cline-task-session-service.sendTaskSessionInput
         prepareInputDelivery
           pending Pause marker          -> awaitCanceledTurn   (wait for the session to settle)
+          recoverDroppedSteerInputs     -> re-send a steer the canceled turn threw away
           summary.state === "running"
             no images                   -> delivery "steer"    (no abort, streaming state kept)
             images                      -> interruptInFlightTurn
@@ -299,7 +300,17 @@ runtime.sendTaskChatMessage (trpc)
                                              cline-session-runtime.abortTaskSession
                                              cline-turn-settle.waitForSettle  (onTurnSettled, 5s)
         -> push user message + emit summary
+        -> steerReceiptsByTaskId: { prompt, settled }        only for delivery "steer"
         -> cline-session-runtime.sendTaskSessionInput -> ClineCore.send({ delivery })
+
+session `ended` (a turn boundary)
+   -> onTurnSettled -> recoverDroppedSteerInputs
+        await every steer receipt's dispatch (the queue state is final for that prompt)
+        session gone / summary interrupted   -> deliberate loss, drop the receipts
+        turn still live                      -> verify at the next boundary instead
+        cline-session-runtime.listSessionPendingPrompts
+             receipt still queued as "steer" -> the SDK will run it as its own turn
+             receipt missing                 -> dropped, dispatch it again as its own turn
 ```
 
 Key invariants:
@@ -312,6 +323,17 @@ Key invariants:
   cannot start a run yet, `runTurn` defaults to `queue`, and `PendingPromptsController.enqueue`
   returns silently while the session is `aborting`. That combination is what made a typed reply
   look sent and never run.
+- **A resolved `send` proves nothing about a steer.** `PendingPromptsController.enqueue` refuses a
+  prompt that arrives while the session is aborting without reporting it, and `abort()` calls
+  `clearAborted`, which empties the whole pending queue. So a Pause taken right after a send used to
+  stop the turn *and* swallow the reply while every call reported success. Only
+  `listSessionPendingPrompts` (`ClineCore.pendingPrompts.list`) can say whether the SDK still holds
+  a prompt — and it is decisive in both directions, because `completeInteractiveTurn` drains whatever
+  is still queued as its own turn. `src/cline-sdk/cline-steer-recovery.ts` matches the receipts
+  against that queue (one pending entry per receipt, so two identical replies are not collapsed).
+- The recovery adds **no transcript line**: the user's bubble was already recorded when the send was
+  accepted, and the reply is simply dispatched again. Receipts are dropped for a session that is
+  stopped, cleared or aborted (`interrupted`), because that is a deliberate end, not a lost message.
 - Steer only carries prompt text, so images still take the interrupt path.
 - `ended` is a **turn** boundary for interactive sessions, not session death, and it is the only
   report that the SDK has cleared `aborting` (`completeInteractiveTurn` emits it, then clears the
@@ -769,6 +791,39 @@ Key invariants:
 - The accent lives on the card's inner div (`gitAccentClass`), and hover no longer rewrites the
   border, otherwise the state colour would disappear on mouse-over.
 
+### Worktree base ref
+
+A task's worktree is `git worktree add --detach`, so the checkout itself has no branch name: without
+a separate label every surface would report a bare commit hash and the branch picked in the new-task
+dialog would vanish the moment the task starts. `components/shared/base-ref-label.tsx`
+(`BaseRefLabel`) renders that branch from `card.baseRef`, which is the stored creation/landing target
+and already reaches the browser on the card and in the workspace metadata stream.
+
+```text
+card.baseRef
+  -> board card        path  <glyph> <baseRef>  @<head>  (n files +a -d)
+                       (a card with no worktree line — backlog, or a Done card whose project path
+                        is unknown — gets a compact muted base-ref row instead)
+  -> top bar           <branch or short head> (n files +a -d)  on <baseRef>
+                       (desktop only; the card covers mobile)
+  -> detail sidebar    "Worktree base ref  <baseRef>" band above the card list
+```
+
+Key invariants:
+
+- The base ref is **added to** the worktree's own ref, never a replacement for it: the detached head
+  is what the worktree sits at, the base ref is where its work is meant to land.
+- It is a static string on the card, so the badge needs no fetch and no per-card subscription. Do not
+  turn it into a query — cards must stay O(1) in card count.
+- It is the *stored selection*, not a verified git fact: editing `baseRef` does not rebuild the
+  worktree, and `kanban task land` pushes to the workspace's current branch. Resolving it against
+  `origin/<baseRef>` is a separate, still-open item.
+- The label explains itself with a native `title`, not the Radix tooltip, so it renders in any row
+  (card body, top-bar cluster, sidebar band) without a `TooltipProvider`. Keep the ref as plain,
+  selectable text: people copy branch names out of it.
+- New siblings in the detail sidebar column are `shrink-0` chrome; `ColumnContextPanel` below them
+  keeps owning the shrinking and scrolling.
+
 ### Project sidebar
 
 `components/project-navigation-panel.tsx` is the sidebar shell (width drag, collapse, sections).
@@ -864,14 +919,12 @@ Key invariants:
   `SIZE_INCREASED` and would latch auto-scroll off mid-turn. The list's `footer` (thinking
   indicator, credit-limit notice) renders **below** the scroller, so the scroller's end is the
   transcript's true end.
-<<<<<<< HEAD
 - The transcript shows a debounced loading placeholder while its persisted history loads
   (`useClineChatSession` → `isLoadingHistory`; `useStableLoading` for the delay + minimum visible),
   so a first click on an old task or a restore from Done no longer renders a blank pane. It only
   covers an **empty** transcript (an early streamed message is never hidden), and
   `cline-transcript-loading.tsx` is a two-line placeholder (header + subline) rendered in place of
   the scroller in both list branches.
-=======
 - `use-runtime-state-stream` resets the chat store only on a **workspace change**, never on a
   same-workspace reconnect `snapshot`: a reconnect does not remount the chat panel, so it never
   re-loads history, and wiping the buffer there would drop the just-sent bubble until a new delta
@@ -890,7 +943,6 @@ Key invariants:
   `components/reconnecting-banner.tsx` pill for a short window, and `App` only swaps in
   `RuntimeDisconnectedFallback` after a sustained outage (~2.5 s). Never map `isRuntimeDisconnected`
   straight to an early return — that unmount throws away the in-memory draft and transcript.
->>>>>>> 95e7f542 ([FEAT] keep the composer draft and live transcript across a reconnect)
 
 ### Large boards (performance-sensitive)
 
@@ -1065,17 +1117,36 @@ Key invariants:
   a background timer; the base-branch-sync lock uses a 30 s stale window
   (`BASE_BRANCH_SYNC_LOCK_STALE_MS`). `src/core/process-safety-net.ts` is the last-resort net,
   installed in `cli.ts`: it logs stray `uncaughtException` / `unhandledRejection` and keeps the
-  process alive, escalating to a graceful shutdown only on a crash loop.
-- `kanban task land` (`workspace.landTask` → `src/workspace/task-land.ts`) is the task analogue of
-  `linked-checkout-publish`: it commits the task worktree, pushes `HEAD:refs/heads/<base>`, and
-  fast-forwards the user's checkout through `base-branch-sync` — never rebasing. Retries the commit
-  on a busy `index.lock`. The worktree contract and the commit prompt default point agents at it and
+  process alive, escalating to a graceful shutdown only on a crash loop. An **expected** rejection is
+  reported once and never counted: `core/expected-background-errors.ts` recognises the aborted
+  provider stream (`Run aborted`, thrown by undici inside the AI SDK on every Pause with a request in
+  flight), so pausing and resuming repeatedly cannot read as a crash loop and shut the runtime down.
+- `kanban task land` (`workspace.landTask` → `src/workspace/task-land.ts`, with `task-land-commit.ts`
+  for the `index.lock`-retrying commit) is the task analogue of `linked-checkout-publish`: it commits
+  the task worktree, integrates `origin/<branch>` into it (`src/workspace/task-land-integration.ts`),
+  pushes, and fast-forwards the user's checkout through `base-branch-sync`. The task worktree is
+  Kanban's own disposable checkout and *is* rebased; the user's checkout never is. A rebase that
+  conflicts is left paused in the worktree (`outcome: "conflicted"` + `conflictFiles`) for the next
+  land to resume, or unwound by `kanban task land --abort`; conflicts confined to `.kanban/**` are
+  merged with `mergeProjectMemoryContent` instead of being handed back, and `landAutoRebase` turns
+  the integration off. The worktree contract and the commit prompt default point agents at it and
   forbid hand-run git against a base checkout, so Kanban owns every base-ref change.
 - `kanban task land --branch <name>` lands the same work **without touching the base ref**: it commits
-  the worktree and pushes `HEAD:refs/heads/<name>`, then skips `base-branch-sync` because the user's
-  checkout does not sit on that branch. `parseTaskLandRequest` refuses the ref shapes git rejects (a
-  leading dash, whitespace, `..`, a trailing slash, a `.lock` suffix) and strips a `refs/heads/`
-  prefix. This is what the `Open Feature Branch` action prompt uses.
+  the worktree, integrates `origin/<name>` when that branch already exists, and pushes
+  `HEAD:refs/heads/<name>`, then skips `base-branch-sync` because the user's checkout does not sit on
+  that branch. `parseTaskLandRequest` refuses the ref shapes git rejects (a leading dash, whitespace,
+  `..`, a trailing slash, a `.lock` suffix) and strips a `refs/heads/` prefix. This is what the
+  `Open Feature Branch` action prompt uses.
+- Project memory is kept out of git's way by four modules that only make sense together:
+  `src/memory/memory-path-scope.ts` (`isMemoryPath` / `isMemoryOnlyAhead` — which changes and which
+  commits are Kanban's own), `src/memory/project-memory-merge.ts` (model-backed 3-way merge of two
+  memory versions, deterministic union as the no-model fallback, compaction when the merge exceeds
+  the size budget), `src/memory/memory-only-push.ts` (push Kanban's own commits, squashing into a
+  memory-only origin tip with `--force-with-lease`), and `src/workspace/memory-safe-checkout.ts`
+  (carry a pending `.kanban/memory.md` through a branch move instead of stashing it into a conflict).
+  `autoRebaseMemoryOnlyDivergence` lets the autosync rebase a divergence whose local commits are all
+  Kanban's, and `memorySquashOnOrigin` controls the squash. The merge prompt is editable in
+  Settings -> Memory (`mergePrompt`).
 - A diverged branch is **the only state that needs local commits moved**, so it is
   reconciled by `workspace.reconcileBaseBranch` → `base-branch-reconcile.ts`, never by
   the automatic sync. Rebase is the default and merge is an explicit alternative;

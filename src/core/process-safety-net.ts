@@ -18,6 +18,12 @@ export interface ProcessSafetyNetOptions {
 	maxRepeats?: number;
 	/** Rolling window for the crash-loop guard. Default 10s. */
 	windowMs?: number;
+	/**
+	 * Errors this runtime produces on purpose (an aborted provider stream, say). They are reported
+	 * once and never counted by the crash-loop guard: pausing and resuming a turn repeatedly must
+	 * not read as a crash loop and shut the runtime down.
+	 */
+	isExpectedError?: (error: unknown) => boolean;
 	/** Injectable clock for tests. */
 	now?: () => number;
 }
@@ -44,9 +50,21 @@ export function installProcessSafetyNet(options: ProcessSafetyNetOptions): () =>
 	const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
 	const now = options.now ?? Date.now;
 	const onFatal = options.onFatal;
+	const isExpectedError = options.isExpectedError ?? (() => false);
 	const seen = new Map<string, { count: number; firstAt: number }>();
+	const reportedExpected = new Set<string>();
 
 	const handle = (kind: "uncaughtException" | "unhandledRejection", error: unknown): void => {
+		if (isExpectedError(error)) {
+			// Reported once so a real problem hiding behind a known artifact is not invisible, but
+			// never counted: an expected rejection repeating is the normal case, not a crash loop.
+			const expectedSignature = signatureOf(error);
+			if (!reportedExpected.has(expectedSignature)) {
+				reportedExpected.add(expectedSignature);
+				reportRuntimeWarning(`ignored expected ${kind}: ${error instanceof Error ? error.message : String(error)}`);
+			}
+			return;
+		}
 		reportRuntimeWarning(`unhandled ${kind}: ${describe(error)}`);
 
 		const signature = signatureOf(error);

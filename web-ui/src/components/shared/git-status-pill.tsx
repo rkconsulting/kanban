@@ -18,7 +18,7 @@ interface GitStatusDisplay {
 
 const GIT_STATUS_DISPLAY: Record<"committed" | "pushed", GitStatusDisplay> = {
 	committed: {
-		title: "The agent reports the work is committed on the task branch, but not pushed yet.",
+		title: "The agent reports the work is committed in the task worktree, but not pushed yet.",
 		checks: 1,
 	},
 	pushed: {

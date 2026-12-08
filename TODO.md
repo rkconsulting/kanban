@@ -1,4 +1,65 @@
 # TODO
+## Shipped — the worktree base ref stays visible after the task starts
+
+The base ref is picked from a dropdown when the task is created and then disappeared: task worktrees
+are created detached, so the only ref any surface showed was a bare commit hash.
+
+- [x] `components/shared/base-ref-label.tsx` — `BaseRefLabel` renders the ref as plain selectable
+      text (optional glyph, optional prefix, nothing for an empty ref) with one tooltip wording;
+      it explains itself with a native `title`, not the Radix tooltip, so a card row needs no
+      `TooltipProvider` (that coupling alone failed 26 existing card tests)
+- [x] `board-card.tsx` — the worktree line reads `path ⑂ <baseRef> @<head> (n files +a -d)`, i.e. the
+      base ref is added next to the detached head and the change counts; a card with no worktree line
+      (backlog, or a Done card whose project path is unknown) gets a compact muted base-ref row
+- [x] `top-bar.tsx` — `on <baseRef>` beside the selected task's ref. Its label also falls back to
+      `taskWorkspaceInfo.headCommit`, not only the snapshot, so a selected task never renders
+      "initializing" while its info record already has the head
+- [x] `card-detail-view.tsx` — a `shrink-0` "Worktree base ref" band above the card list
+- [x] Tests: `base-ref-label` (6), plus base-ref cases in `board-card` (in-progress worktree line +
+      backlog row), `top-bar` (store-mocked metadata) and `card-detail-view` (band present/absent)
+- [x] Docs: `STRUCTURE.md` ("Worktree base ref"), `AGENTS.md` (a detached worktree has no branch name)
+- [x] `npm --prefix web-ui run typecheck`, web suite (689 tests), `biome check` on the touched files
+
+Future improvements:
+- Resolve the base ref against `origin/<baseRef>` and warn when the local branch is behind, so a
+  stale local branch cannot silently create worktrees on old commits
+- Show the commit the worktree was actually created from (needs the base commit persisted in
+  `task-worktree-state.json` and a runtime change)
+
+
+## Shipped — a mid-turn reply survives a fast Pause
+
+A reply typed while the agent owned the turn was dispatched as a `steer`, and a Pause taken right
+after it stopped the turn **and** dropped the message: the send reported success and the reply never
+reached the model, while the transcript still showed the bubble.
+
+- [x] Root cause found in `@clinebot/core`: `PendingPromptsController.enqueue` returns silently while
+      the session is `aborting`, and `abort()` calls `clearAborted`, which empties the whole pending
+      queue — so both orderings of send-vs-Pause lose the reply without an error
+- [x] `sdk-runtime-boundary.ts` / `cline-session-runtime.ts`: `ClineSdkPendingPrompt` plus
+      `listSessionPendingPrompts(taskId)` (`ClineCore.pendingPrompts.list`); the host member is
+      optional so no fake has to model it
+- [x] `cline-steer-recovery.ts`: `SteerReceipt` + `selectDroppedSteerReceipts`, matching one pending
+      entry per receipt so two identical replies are not collapsed
+- [x] `cline-task-session-service.ts`: a receipt (`prompt` + dispatch promise) for every steer, and
+      `recoverDroppedSteerInputs` at the turn boundary (`onTurnSettled`) and before the next input —
+      wait out the in-flight dispatch, ask the SDK what it still holds, re-dispatch only what is gone.
+      No extra transcript line (the bubble exists), receipts dropped for a stopped/cleared/aborted
+      session, and a still-live turn defers verification to its boundary
+- [x] `process-safety-net.ts` + `expected-background-errors.ts`: `Run aborted` (the aborted provider
+      stream rejecting inside the AI SDK) is reported once and never counted by the crash-loop guard,
+      so repeated pauses cannot shut the runtime down
+- [x] Tests: `cline-steer-recovery.test.ts` (pure matching), `listSessionPendingPrompts` in the
+      runtime suite, "re-sends a steered reply the paused turn threw away" / "leaves a steered reply
+      alone when the SDK still holds it" / "does not re-send … into an aborted-away session", and the
+      expected-error cases; `npm run typecheck` + `test:fast` green
+- [x] Docs: `AGENTS.md` (two entries), `STRUCTURE.md` (mid-turn flow + safety net)
+
+Future improvements:
+- Recovery deliberately treats "absent from the pending queue" as dropped, so a steer the killed
+  turn had already consumed is re-sent once (a visible duplicate rather than a silent loss). Tracking
+  `pending_prompt_submitted` would remove the duplicate at the cost of still returning nothing for a
+  consumed-then-killed reply.
 ## Shipped — resurrect on select, and an `Open Feature Branch` action
 
 `Resume Session` only existed because a task whose agent process died could not be revived
@@ -80,7 +141,6 @@ Future improvements:
 
 
 
-<<<<<<< HEAD
 ## Shipped — the transcript shows a loader while its history loads
 
 Clicking a task for the first time (especially a long, existing one) left the transcript pane blank
@@ -106,7 +166,6 @@ Future improvements:
 - The label is generic for both first open and restore-from-Done. Per-phase wording would need the
   panel to know whether the worktree rebuild or the history fetch is in flight
 
-=======
 ## Shipped — the composer keeps your draft and the transcript across a reconnect
 
 A laptop sleep drops the WebSocket; `App.tsx` used to unmount the whole tree behind
@@ -130,7 +189,6 @@ Future improvements:
 - Persist attached images with the draft (base64 blobs — deliberately out of scope)
 - Durable "pending outgoing" message so a turn aborted before it is committed to the persisted SDK
   session can be restored after a runtime *process* restart (deliberately skipped — risk/overkill)
->>>>>>> 95e7f542 ([FEAT] keep the composer draft and live transcript across a reconnect)
 
 ## Shipped — restoring a card shows that it is working
 

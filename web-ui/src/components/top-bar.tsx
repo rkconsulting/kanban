@@ -19,6 +19,7 @@ import {
 import { useState } from "react";
 import { OpenWorkspaceButton } from "@/components/open-workspace-button";
 import { BaseBranchDivergenceControl } from "@/components/shared/base-branch-divergence-control";
+import { BaseRefLabel } from "@/components/shared/base-ref-label";
 import {
 	getRuntimeShortcutIconComponent,
 	getRuntimeShortcutPickerOption,
@@ -117,6 +118,7 @@ function GitBranchStatusControl({
 	changedFiles,
 	additions,
 	deletions,
+	baseRef,
 	onToggleGitHistory,
 	isGitHistoryOpen,
 }: {
@@ -124,9 +126,22 @@ function GitBranchStatusControl({
 	changedFiles: number;
 	additions: number;
 	deletions: number;
+	/** Worktree base ref of the open task, shown after the branch it is detached from. */
+	baseRef?: string | null;
 	onToggleGitHistory?: () => void;
 	isGitHistoryOpen?: boolean;
 }): React.ReactElement {
+	// A task worktree is detached, so `branchLabel` degrades to a short commit hash. Naming the
+	// base ref next to it is the only branch name the open task has.
+	const baseRefLabel = baseRef ? (
+		<BaseRefLabel
+			baseRef={baseRef}
+			showIcon={false}
+			prefix="on"
+			className="ml-2 shrink-0 text-xs text-text-tertiary"
+		/>
+	) : null;
+
 	if (onToggleGitHistory) {
 		return (
 			<div className="flex items-center min-w-0 overflow-hidden">
@@ -148,6 +163,7 @@ function GitBranchStatusControl({
 					<span className="text-status-green"> +{additions}</span>
 					<span className="text-status-red"> -{deletions}</span>)
 				</span>
+				{baseRefLabel}
 			</div>
 		);
 	}
@@ -164,6 +180,7 @@ function GitBranchStatusControl({
 				<span className="text-status-red"> -{deletions}</span>
 				<span className="text-text-tertiary">)</span>
 			</span>
+			{baseRefLabel}
 		</span>
 	);
 }
@@ -272,16 +289,18 @@ function TopBarGitStatusSection({
 	}
 
 	if (selectedTaskId && (taskWorkspaceInfo || taskWorkspaceSnapshot)) {
+		// A task worktree is detached, so `branch` is empty and the label degrades to the commit it
+		// sits at. Either source can carry it; neither is guaranteed to have arrived first.
+		const headCommit = taskWorkspaceSnapshot?.headCommit ?? taskWorkspaceInfo?.headCommit ?? null;
 		return (
 			<>
 				<div className="w-px h-5 bg-border mx-1" />
 				<GitBranchStatusControl
-					branchLabel={
-						taskWorkspaceInfo?.branch ?? taskWorkspaceSnapshot?.headCommit?.slice(0, 8) ?? "initializing"
-					}
+					branchLabel={taskWorkspaceInfo?.branch ?? headCommit?.slice(0, 8) ?? "initializing"}
 					changedFiles={taskWorkspaceSnapshot?.changedFiles ?? 0}
 					additions={taskWorkspaceSnapshot?.additions ?? 0}
 					deletions={taskWorkspaceSnapshot?.deletions ?? 0}
+					baseRef={taskWorkspaceInfo?.baseRef ?? selectedTaskBaseRef}
 					onToggleGitHistory={onToggleGitHistory}
 					isGitHistoryOpen={isGitHistoryOpen}
 				/>
