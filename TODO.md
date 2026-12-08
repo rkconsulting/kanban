@@ -1,4 +1,35 @@
 # TODO
+## Shipped — resurrect on select, and an `Open Feature Branch` action
+
+`Resume Session` only existed because a task whose agent process died could not be revived
+any other way. The native Cline chat already reopens a task on send, so the button is
+redundant there, and the honest replacement is to resurrect a retired task when it is
+selected. The freed slot becomes `Open Feature Branch`: land the work on a new feature
+branch instead of the worktree's base ref, with real documentation/versioning instructions.
+
+- [x] Remove `Resume Session` from `task-action-row.tsx`, both panels, `card-detail-view`,
+      `App`, `use-board-interactions` (keep `resumeTaskFromTrash` + `pendingTaskSessionById`)
+- [x] `runtime.getTaskSessionLiveness` (contract, validation, runtime-api handler, router) backed by
+      `ClineTaskSessionService.isTaskSessionLive` / `SessionManager.isTaskSessionLive`, because
+      `state` cannot distinguish a live `awaiting_review` session from a settled one
+- [x] Cline `startTaskSession`: a resume never rebuilds a session that is still live
+- [x] `useTaskSessions.probeTaskSessionLiveness` plus `handleResurrectTaskSession`
+      (probe -> ensure -> `startTaskSession({ resume: true })`), and a `use-task-session-resurrect`
+      effect hook that fires once per selected `in_progress`/`review` card, reporting through the
+      existing "Preparing worktree…" pending state
+- [x] `kanban task land --branch <name>`: `targetBranch` in `task-land.ts` (push the branch, do not
+      touch the base checkout), contract/validation/handler/CLI
+- [x] `Open Feature Branch`: label, `buildTaskGitActionPrompt` action, default
+      `featurePromptTemplate` (+ `{{base_ref}}`), config plumbing, Settings -> Action Prompts entry
+- [x] Row order: Commit + Push -> Open Feature Branch -> Open PR -> knowledge prompts -> Move Card To Done
+- [x] Tests: liveness probe, resurrect-once, branch landing (real git), feature prompt resolution,
+      action-row rendering, settings variant
+- [x] Docs: `STRUCTURE.md`, `AGENTS.md`, `README.md`, `docs/architecture.md`
+
+Future improvements:
+- Remember a task's feature branch so later `Commit + Push` also targets it.
+- `Open PR` currently invents its own branch (`kanban/task-<sha>`); it could reuse the feature branch.
+
 ## Shipped — tamed auto-memory commit churn
 
 The memory scheduler committed `chore(memory): …` every ~5 minutes during active work, leaving runs

@@ -324,6 +324,11 @@ export type RuntimeBaseBranchSyncResponse = z.infer<typeof runtimeBaseBranchSync
  */
 export const runtimeTaskLandRequestSchema = z.object({
 	taskId: z.string(),
+	/**
+	 * Land on this new branch instead of the base ref. The base checkout is left alone: nothing
+	 * is fast-forwarded, because the branch is not the branch the user's checkout sits on.
+	 */
+	branch: z.string().optional(),
 });
 export type RuntimeTaskLandRequest = z.infer<typeof runtimeTaskLandRequestSchema>;
 
@@ -338,8 +343,10 @@ export const runtimeTaskLandResponseSchema = z.object({
 	/** True when this run created a commit from dirty working-tree changes. */
 	committed: z.boolean(),
 	pushed: z.boolean(),
-	/** The commit on the base branch after the push, when it could be resolved. */
+	/** The commit on the branch that received the work, when it could be resolved. */
 	commitId: z.string().nullable(),
+	/** The branch that received the work: `baseRef` for a normal land, the feature branch otherwise. */
+	targetBranch: z.string().nullable(),
 	/** The GIT_STATUS the agent should report for this turn, or null when nothing applied. */
 	gitStatus: z.enum(["uncommitted", "committed", "pushed"]).nullable(),
 	message: z.string(),
@@ -1325,11 +1332,13 @@ export const runtimeConfigResponseSchema = z.object({
 	clineProviderSettings: runtimeClineProviderSettingsSchema,
 	commitPromptTemplate: z.string(),
 	openPrPromptTemplate: z.string(),
+	featurePromptTemplate: z.string(),
 	projectMemoryPromptTemplate: z.string(),
 	clineRulesPromptTemplate: z.string(),
 	resolveDivergencePromptTemplate: z.string(),
 	commitPromptTemplateDefault: z.string(),
 	openPrPromptTemplateDefault: z.string(),
+	featurePromptTemplateDefault: z.string(),
 	projectMemoryPromptTemplateDefault: z.string(),
 	clineRulesPromptTemplateDefault: z.string(),
 	resolveDivergencePromptTemplateDefault: z.string(),
@@ -1351,6 +1360,7 @@ export const runtimeConfigSaveRequestSchema = z.object({
 	compactionStrategy: runtimeCompactionStrategySchema.nullable().optional(),
 	commitPromptTemplate: z.string().optional(),
 	openPrPromptTemplate: z.string().optional(),
+	featurePromptTemplate: z.string().optional(),
 	projectMemoryPromptTemplate: z.string().optional(),
 	clineRulesPromptTemplate: z.string().optional(),
 	resolveDivergencePromptTemplate: z.string().optional(),
@@ -1458,6 +1468,26 @@ export const runtimeTaskSessionStopRequestSchema = z.object({
 	taskId: z.string(),
 });
 export type RuntimeTaskSessionStopRequest = z.infer<typeof runtimeTaskSessionStopRequestSchema>;
+
+/**
+ * Is this task's agent process still alive?
+ *
+ * A session's `state` cannot answer this: `awaiting_review` is both the resting state of a live
+ * session and the state a shutdown leaves behind. Callers that want to revive a dead session must
+ * ask the runtime, which still holds the agent process (PTY) or the SDK session binding (native
+ * Cline).
+ */
+export const runtimeTaskSessionLivenessRequestSchema = z.object({
+	taskId: z.string(),
+});
+export type RuntimeTaskSessionLivenessRequest = z.infer<typeof runtimeTaskSessionLivenessRequestSchema>;
+
+export const runtimeTaskSessionLivenessResponseSchema = z.object({
+	taskId: z.string(),
+	/** True while the agent process or SDK session for this task is still bound. */
+	live: z.boolean(),
+});
+export type RuntimeTaskSessionLivenessResponse = z.infer<typeof runtimeTaskSessionLivenessResponseSchema>;
 
 export const runtimeTaskSessionStopResponseSchema = z.object({
 	ok: z.boolean(),

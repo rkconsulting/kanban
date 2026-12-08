@@ -1,7 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { showAppToast } from "@/components/app-toaster";
 import { type UseGitHistoryDataResult, useGitHistoryData } from "@/components/git-history/use-git-history-data";
-import { buildTaskGitActionPrompt, type TaskGitAction } from "@/git-actions/build-task-git-action-prompt";
+import {
+	buildTaskGitActionPrompt,
+	type TaskGitAction,
+	type TaskLandingAction,
+} from "@/git-actions/build-task-git-action-prompt";
 import { useBaseBranchAutosync } from "@/hooks/use-base-branch-autosync";
 import { isNativeClineAgentSelected } from "@/runtime/native-agent";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
@@ -25,7 +29,14 @@ type TaskGitActionSource = "card" | "agent";
 interface TaskGitActionLoadingState {
 	commitSource: TaskGitActionSource | null;
 	prSource: TaskGitActionSource | null;
+	featureSource: TaskGitActionSource | null;
 }
+
+const TASK_ACTION_LOADING_KEYS: Record<TaskLandingAction, keyof TaskGitActionLoadingState> = {
+	commit: "commitSource",
+	pr: "prSource",
+	feature: "featureSource",
+};
 
 interface UseGitActionsInput {
 	currentProjectId: string | null;
@@ -54,6 +65,7 @@ export interface UseGitActionsResult {
 	openPrTaskLoadingById: Record<string, boolean>;
 	agentCommitTaskLoadingById: Record<string, boolean>;
 	agentOpenPrTaskLoadingById: Record<string, boolean>;
+	agentFeatureTaskLoadingById: Record<string, boolean>;
 	isSwitchingHomeBranch: boolean;
 	isDiscardingHomeWorkingChanges: boolean;
 	gitActionError: {
@@ -71,6 +83,7 @@ export interface UseGitActionsResult {
 	handleOpenPrTask: (taskId: string) => void;
 	handleAgentCommitTask: (taskId: string) => void;
 	handleAgentOpenPrTask: (taskId: string) => void;
+	handleAgentFeatureTask: (taskId: string) => void;
 	runAutoReviewGitAction: (taskId: string, action: TaskGitAction) => Promise<boolean>;
 	resetGitActionState: () => void;
 }
@@ -160,10 +173,10 @@ export function useGitActions({
 	});
 
 	const setTaskGitActionLoading = useCallback(
-		(taskId: string, action: TaskGitAction, source: TaskGitActionSource | null) => {
+		(taskId: string, action: TaskLandingAction, source: TaskGitActionSource | null) => {
 			setTaskGitActionLoadingByTaskId((current) => {
-				const existing = current[taskId] ?? { commitSource: null, prSource: null };
-				const key = action === "commit" ? "commitSource" : "prSource";
+				const existing = current[taskId] ?? { commitSource: null, prSource: null, featureSource: null };
+				const key = TASK_ACTION_LOADING_KEYS[action];
 				if (existing[key] === source) {
 					return current;
 				}
@@ -171,7 +184,7 @@ export function useGitActions({
 					...existing,
 					[key]: source,
 				};
-				if (nextEntry.commitSource === null && nextEntry.prSource === null) {
+				if (nextEntry.commitSource === null && nextEntry.prSource === null && nextEntry.featureSource === null) {
 					const { [taskId]: _removed, ...rest } = current;
 					return rest;
 				}
@@ -224,14 +237,24 @@ export function useGitActions({
 		return next;
 	}, [taskGitActionLoadingByTaskId]);
 
+	const agentFeatureTaskLoadingById = useMemo(() => {
+		const next: Record<string, boolean> = {};
+		for (const [taskId, loading] of Object.entries(taskGitActionLoadingByTaskId)) {
+			if (loading.featureSource === "agent") {
+				next[taskId] = true;
+			}
+		}
+		return next;
+	}, [taskGitActionLoadingByTaskId]);
+
 	const shouldUseClineChatForTaskGitActions = isNativeClineAgentSelected(
 		runtimeProjectConfig?.selectedAgentId ?? null,
 	);
 
 	const runTaskGitAction = useCallback(
-		async (taskId: string, action: TaskGitAction, source: TaskGitActionSource) => {
+		async (taskId: string, action: TaskLandingAction, source: TaskGitActionSource) => {
 			const taskLoadingState = taskGitActionLoadingByTaskId[taskId];
-			const actionInFlightSource = action === "commit" ? taskLoadingState?.commitSource : taskLoadingState?.prSource;
+			const actionInFlightSource = taskLoadingState?.[TASK_ACTION_LOADING_KEYS[action]];
 			if (actionInFlightSource !== null && actionInFlightSource !== undefined) {
 				return false;
 			}
@@ -283,8 +306,10 @@ export function useGitActions({
 						? {
 								commitPromptTemplate: runtimeProjectConfig.commitPromptTemplate,
 								openPrPromptTemplate: runtimeProjectConfig.openPrPromptTemplate,
+								featurePromptTemplate: runtimeProjectConfig.featurePromptTemplate,
 								commitPromptTemplateDefault: runtimeProjectConfig.commitPromptTemplateDefault,
 								openPrPromptTemplateDefault: runtimeProjectConfig.openPrPromptTemplateDefault,
+								featurePromptTemplateDefault: runtimeProjectConfig.featurePromptTemplateDefault,
 							}
 						: null,
 				});
@@ -365,6 +390,13 @@ export function useGitActions({
 	const handleAgentOpenPrTask = useCallback(
 		(taskId: string) => {
 			void runTaskGitAction(taskId, "pr", "agent");
+		},
+		[runTaskGitAction],
+	);
+
+	const handleAgentFeatureTask = useCallback(
+		(taskId: string) => {
+			void runTaskGitAction(taskId, "feature", "agent");
 		},
 		[runTaskGitAction],
 	);
@@ -535,6 +567,7 @@ export function useGitActions({
 		openPrTaskLoadingById,
 		agentCommitTaskLoadingById,
 		agentOpenPrTaskLoadingById,
+		agentFeatureTaskLoadingById,
 		isSwitchingHomeBranch,
 		isDiscardingHomeWorkingChanges,
 		gitActionError,
@@ -550,6 +583,7 @@ export function useGitActions({
 		handleOpenPrTask,
 		handleAgentCommitTask,
 		handleAgentOpenPrTask,
+		handleAgentFeatureTask,
 		runAutoReviewGitAction,
 		resetGitActionState,
 	};

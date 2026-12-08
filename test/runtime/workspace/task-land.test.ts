@@ -111,6 +111,36 @@ describe("landTaskWork", () => {
 		expect(result.outcome).toBe("no-worktree");
 	});
 
+	it("lands on a feature branch and leaves the base ref and checkout alone", async () => {
+		writeFileSync(join(worktreePath, "feature.txt"), "task work\n", "utf8");
+		const baseBefore = git(origin, ["rev-parse", "main"]);
+
+		const result = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			targetBranch: "feature/new-thing",
+			taskId: TASK_ID,
+			message: "task: add feature",
+		});
+
+		expect(result).toMatchObject({
+			ok: true,
+			outcome: "landed",
+			committed: true,
+			pushed: true,
+			gitStatus: "pushed",
+			targetBranch: "feature/new-thing",
+		});
+		// The work is on the new branch...
+		expect(git(origin, ["log", "-1", "--format=%s", "feature/new-thing"])).toBe("task: add feature");
+		expect(git(origin, ["rev-parse", "feature/new-thing"])).toBe(result.commitId);
+		// ...while the base ref and the user's checkout of it were never touched.
+		expect(git(origin, ["rev-parse", "main"])).toBe(baseBefore);
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(baseBefore);
+		expect(git(repoPath, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main");
+	});
+
 	it("reports a rejected push instead of claiming success", async () => {
 		writeFileSync(join(worktreePath, "feature.txt"), "task work\n", "utf8");
 		git(repoPath, ["remote", "remove", "origin"]);

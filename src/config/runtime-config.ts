@@ -33,6 +33,7 @@ interface RuntimeGlobalConfigFileShape {
 	compactionStrategy?: RuntimeCompactionStrategy | null;
 	commitPromptTemplate?: string;
 	openPrPromptTemplate?: string;
+	featurePromptTemplate?: string;
 	projectMemoryPromptTemplate?: string;
 	clineRulesPromptTemplate?: string;
 	resolveDivergencePromptTemplate?: string;
@@ -60,11 +61,13 @@ export interface RuntimeConfigState {
 	worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
+	featurePromptTemplate: string;
 	projectMemoryPromptTemplate: string;
 	clineRulesPromptTemplate: string;
 	resolveDivergencePromptTemplate: string;
 	commitPromptTemplateDefault: string;
 	openPrPromptTemplateDefault: string;
+	featurePromptTemplateDefault: string;
 	projectMemoryPromptTemplateDefault: string;
 	clineRulesPromptTemplateDefault: string;
 	resolveDivergencePromptTemplateDefault: string;
@@ -85,6 +88,7 @@ export interface RuntimeConfigUpdateInput {
 	worktreeSetupCommand?: RuntimeWorktreeSetupCommand | null;
 	commitPromptTemplate?: string;
 	openPrPromptTemplate?: string;
+	featurePromptTemplate?: string;
 	projectMemoryPromptTemplate?: string;
 	clineRulesPromptTemplate?: string;
 	resolveDivergencePromptTemplate?: string;
@@ -146,6 +150,39 @@ Steps:
    - Base branch
    - Head branch
    - Any follow-up needed`;
+const DEFAULT_FEATURE_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Land this task's work on a NEW feature branch instead of {{base_ref}}.
+
+Why: {{base_ref}} is the user's integration branch. This change has to arrive as a reviewable feature branch, so {{base_ref}} and the user's checkout of it must stay untouched.
+
+Hard rules:
+- Do not commit or push to {{base_ref}} for this work.
+- Never run git checkout, git switch, git reset, git stash or git clean in this worktree, and never check out {{base_ref}} here.
+- Land with 'kanban task land --branch <branch-name>', run from this worktree. It commits the pending changes and pushes that commit to the new branch, and it leaves {{base_ref}} and the local checkout untouched.
+- Never force-push and never rewrite history that is already pushed.
+
+Steps:
+1. Choose the branch name.
+   - Follow the repository's own convention: look at the existing remote branches (git branch -r) and reuse its prefixes (feature/, feat/, fix/, kanban/...).
+   - When nothing is visible, use feature/<short-kebab-slug>. The slug names the feature, not the task id.
+2. Run 'kanban task land --branch <branch-name>' in this worktree.
+   - If it reports an index.lock error, Kanban's own git polling is holding it: wait a few seconds and retry a few times. Never delete the lock file and never bypass hooks with --no-verify.
+   - If the branch name is refused, choose another name and retry once.
+3. Document the feature. This is part of the work, not an optional extra.
+   - Find out whether this repository is a fork or a vendored copy of a public project (git remote -v, README, an upstream or customisation document, a patch series, .kanban/memory.md).
+   - If the repository already records the customisations applied to it, update that record: add this feature in the same place and in the same style.
+   - If there is no such record, create a separate, self-contained document for this feature (for example docs/<feature-slug>.md) stating what it does, why it exists, which upstream files it touches, how it is configured, and how to re-apply it on the next upstream sync (conflict hotspots, files that must not diverge from upstream).
+   - Keep the feature's own notes in that document instead of burying them in an unrelated README section.
+4. Version the feature when the repository versions its changes: follow its existing convention (SemVer in package.json or pyproject.toml, a CHANGELOG entry, a dated customisation revision). Never invent a new scheme, never rename an existing version, and record in the feature document which version first shipped it.
+5. Commit the documentation and any version bump on the same feature branch by running 'kanban task land --branch <branch-name>' again, so nothing is left uncommitted.
+6. Report, one short line each:
+   - Branch: the feature branch name
+   - Commit: the commit id 'kanban task land' printed as commitId, as a bare hash
+   - Pushed: the final commit id on the feature branch
+   - {{base_ref}}: untouched
+   - Docs: the document you created or updated, or "none" when the repository already covered it
+   - Version: the version this ships in, or "unchanged"
+   - Follow-up: anything a human still has to do (review, pull request, upstream sync), or "none"
+`;
 const DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE = `Update the project memory with the durable knowledge from this task.
 
 - Repository root (main checkout, not this task worktree): {{repo_path}}
@@ -415,6 +452,10 @@ function toRuntimeConfigState({
 			globalConfig?.openPrPromptTemplate,
 			DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
 		),
+		featurePromptTemplate: normalizePromptTemplateValue(
+			globalConfig?.featurePromptTemplate,
+			DEFAULT_FEATURE_PROMPT_TEMPLATE,
+		),
 		projectMemoryPromptTemplate: normalizePromptTemplate(
 			globalConfig?.projectMemoryPromptTemplate,
 			DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
@@ -429,6 +470,7 @@ function toRuntimeConfigState({
 		),
 		commitPromptTemplateDefault: DEFAULT_COMMIT_PROMPT_TEMPLATE,
 		openPrPromptTemplateDefault: DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
+		featurePromptTemplateDefault: DEFAULT_FEATURE_PROMPT_TEMPLATE,
 		projectMemoryPromptTemplateDefault: DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
 		clineRulesPromptTemplateDefault: DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
 		resolveDivergencePromptTemplateDefault: DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
@@ -459,6 +501,7 @@ async function writeRuntimeGlobalConfigFile(
 		compactionStrategy?: RuntimeCompactionStrategy | null;
 		commitPromptTemplate?: string;
 		openPrPromptTemplate?: string;
+		featurePromptTemplate?: string;
 		projectMemoryPromptTemplate?: string;
 		clineRulesPromptTemplate?: string;
 		resolveDivergencePromptTemplate?: string;
@@ -490,6 +533,10 @@ async function writeRuntimeGlobalConfigFile(
 		config.openPrPromptTemplate === undefined
 			? DEFAULT_OPEN_PR_PROMPT_TEMPLATE
 			: normalizePromptTemplate(config.openPrPromptTemplate, DEFAULT_OPEN_PR_PROMPT_TEMPLATE);
+	const featurePromptTemplate =
+		config.featurePromptTemplate === undefined
+			? DEFAULT_FEATURE_PROMPT_TEMPLATE
+			: normalizePromptTemplate(config.featurePromptTemplate, DEFAULT_FEATURE_PROMPT_TEMPLATE);
 	const projectMemoryPromptTemplate =
 		config.projectMemoryPromptTemplate === undefined
 			? DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE
@@ -571,6 +618,9 @@ async function writeRuntimeGlobalConfigFile(
 	}
 	if (hasOwnKey(existing, "openPrPromptTemplate") || openPrPromptTemplate !== DEFAULT_OPEN_PR_PROMPT_TEMPLATE) {
 		payload.openPrPromptTemplate = openPrPromptTemplate;
+	}
+	if (hasOwnKey(existing, "featurePromptTemplate") || featurePromptTemplate !== DEFAULT_FEATURE_PROMPT_TEMPLATE) {
+		payload.featurePromptTemplate = featurePromptTemplate;
 	}
 	if (
 		hasOwnKey(existing, "projectMemoryPromptTemplate") ||
@@ -707,6 +757,7 @@ function createRuntimeConfigStateFromValues(input: {
 	worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
+	featurePromptTemplate: string;
 	projectMemoryPromptTemplate: string;
 	clineRulesPromptTemplate: string;
 	resolveDivergencePromptTemplate: string;
@@ -737,6 +788,7 @@ function createRuntimeConfigStateFromValues(input: {
 		worktreeSetupCommand: normalizeWorktreeSetupCommand(input.worktreeSetupCommand),
 		commitPromptTemplate: normalizePromptTemplate(input.commitPromptTemplate, DEFAULT_COMMIT_PROMPT_TEMPLATE),
 		openPrPromptTemplate: normalizePromptTemplate(input.openPrPromptTemplate, DEFAULT_OPEN_PR_PROMPT_TEMPLATE),
+		featurePromptTemplate: normalizePromptTemplate(input.featurePromptTemplate, DEFAULT_FEATURE_PROMPT_TEMPLATE),
 		projectMemoryPromptTemplate: normalizePromptTemplate(
 			input.projectMemoryPromptTemplate,
 			DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
@@ -751,6 +803,7 @@ function createRuntimeConfigStateFromValues(input: {
 		),
 		commitPromptTemplateDefault: DEFAULT_COMMIT_PROMPT_TEMPLATE,
 		openPrPromptTemplateDefault: DEFAULT_OPEN_PR_PROMPT_TEMPLATE,
+		featurePromptTemplateDefault: DEFAULT_FEATURE_PROMPT_TEMPLATE,
 		projectMemoryPromptTemplateDefault: DEFAULT_PROJECT_MEMORY_PROMPT_TEMPLATE,
 		clineRulesPromptTemplateDefault: DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
 		resolveDivergencePromptTemplateDefault: DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
@@ -775,6 +828,7 @@ export function toGlobalRuntimeConfigState(current: RuntimeConfigState): Runtime
 		worktreeSetupCommand: null,
 		commitPromptTemplate: current.commitPromptTemplate,
 		openPrPromptTemplate: current.openPrPromptTemplate,
+		featurePromptTemplate: current.featurePromptTemplate,
 		projectMemoryPromptTemplate: current.projectMemoryPromptTemplate,
 		clineRulesPromptTemplate: current.clineRulesPromptTemplate,
 		resolveDivergencePromptTemplate: current.resolveDivergencePromptTemplate,
@@ -820,6 +874,7 @@ export async function saveRuntimeConfig(
 		worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
 		commitPromptTemplate: string;
 		openPrPromptTemplate: string;
+		featurePromptTemplate: string;
 		projectMemoryPromptTemplate: string;
 		clineRulesPromptTemplate: string;
 		resolveDivergencePromptTemplate: string;
@@ -840,6 +895,7 @@ export async function saveRuntimeConfig(
 			compactionStrategy: config.compactionStrategy,
 			commitPromptTemplate: config.commitPromptTemplate,
 			openPrPromptTemplate: config.openPrPromptTemplate,
+			featurePromptTemplate: config.featurePromptTemplate,
 			projectMemoryPromptTemplate: config.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: config.clineRulesPromptTemplate,
 			resolveDivergencePromptTemplate: config.resolveDivergencePromptTemplate,
@@ -865,6 +921,7 @@ export async function saveRuntimeConfig(
 			worktreeSetupCommand: config.worktreeSetupCommand,
 			commitPromptTemplate: config.commitPromptTemplate,
 			openPrPromptTemplate: config.openPrPromptTemplate,
+			featurePromptTemplate: config.featurePromptTemplate,
 			projectMemoryPromptTemplate: config.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: config.clineRulesPromptTemplate,
 			resolveDivergencePromptTemplate: config.resolveDivergencePromptTemplate,
@@ -905,6 +962,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 				: current.worktreeSetupCommand,
 			commitPromptTemplate: updates.commitPromptTemplate ?? current.commitPromptTemplate,
 			openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
+			featurePromptTemplate: updates.featurePromptTemplate ?? current.featurePromptTemplate,
 			projectMemoryPromptTemplate: updates.projectMemoryPromptTemplate ?? current.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: updates.clineRulesPromptTemplate ?? current.clineRulesPromptTemplate,
 			resolveDivergencePromptTemplate:
@@ -924,6 +982,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			nextConfig.compactionStrategy !== current.compactionStrategy ||
 			nextConfig.commitPromptTemplate !== current.commitPromptTemplate ||
 			nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate ||
+			nextConfig.featurePromptTemplate !== current.featurePromptTemplate ||
 			nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
 			nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate ||
 			nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate ||
@@ -948,6 +1007,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			compactionStrategy: nextConfig.compactionStrategy,
 			commitPromptTemplate: nextConfig.commitPromptTemplate,
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+			featurePromptTemplate: nextConfig.featurePromptTemplate,
 			projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 			resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,
@@ -973,6 +1033,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			worktreeSetupCommand: nextConfig.worktreeSetupCommand,
 			commitPromptTemplate: nextConfig.commitPromptTemplate,
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+			featurePromptTemplate: nextConfig.featurePromptTemplate,
 			projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 			clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 			resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,
@@ -1015,6 +1076,7 @@ export async function updateGlobalRuntimeConfig(
 				shortcuts: current.shortcuts,
 				commitPromptTemplate: updates.commitPromptTemplate ?? current.commitPromptTemplate,
 				openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
+				featurePromptTemplate: updates.featurePromptTemplate ?? current.featurePromptTemplate,
 				projectMemoryPromptTemplate: updates.projectMemoryPromptTemplate ?? current.projectMemoryPromptTemplate,
 				clineRulesPromptTemplate: updates.clineRulesPromptTemplate ?? current.clineRulesPromptTemplate,
 				resolveDivergencePromptTemplate:
@@ -1034,6 +1096,7 @@ export async function updateGlobalRuntimeConfig(
 				nextConfig.compactionStrategy !== current.compactionStrategy ||
 				nextConfig.commitPromptTemplate !== current.commitPromptTemplate ||
 				nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate ||
+				nextConfig.featurePromptTemplate !== current.featurePromptTemplate ||
 				nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
 				nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate;
 			nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate;
@@ -1055,6 +1118,7 @@ export async function updateGlobalRuntimeConfig(
 				compactionStrategy: nextConfig.compactionStrategy,
 				commitPromptTemplate: nextConfig.commitPromptTemplate,
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+				featurePromptTemplate: nextConfig.featurePromptTemplate,
 				projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 				clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 				resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,
@@ -1077,6 +1141,7 @@ export async function updateGlobalRuntimeConfig(
 				worktreeSetupCommand: current.worktreeSetupCommand,
 				commitPromptTemplate: nextConfig.commitPromptTemplate,
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
+				featurePromptTemplate: nextConfig.featurePromptTemplate,
 				projectMemoryPromptTemplate: nextConfig.projectMemoryPromptTemplate,
 				clineRulesPromptTemplate: nextConfig.clineRulesPromptTemplate,
 				resolveDivergencePromptTemplate: nextConfig.resolveDivergencePromptTemplate,

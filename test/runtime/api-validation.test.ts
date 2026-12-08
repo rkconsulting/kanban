@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
 	parseHookIngestRequest,
+	parseTaskLandRequest,
+	parseTaskSessionLivenessRequest,
 	parseTaskSessionStartRequest,
 	parseWorkspaceFileSearchRequest,
 } from "../../src/core/api-validation";
@@ -70,6 +72,39 @@ describe("parseHookIngestRequest", () => {
 				event: "to_review",
 			});
 		}).toThrow("Missing workspaceId");
+	});
+});
+
+describe("parseTaskLandRequest", () => {
+	it("omits the branch for a normal land", () => {
+		expect(parseTaskLandRequest({ taskId: "  task-1  " })).toEqual({ taskId: "task-1" });
+	});
+
+	it("accepts a feature branch and strips a refs/heads prefix", () => {
+		expect(parseTaskLandRequest({ taskId: "task-1", branch: " refs/heads/feature/x " })).toEqual({
+			taskId: "task-1",
+			branch: "feature/x",
+		});
+	});
+
+	it("refuses branch names git would reject", () => {
+		for (const branch of ["-force", "feature/../x", "has space", "trailing/", "thing.lock", "a~b"]) {
+			expect(() => parseTaskLandRequest({ taskId: "task-1", branch })).toThrow(/not a valid branch name/);
+		}
+	});
+
+	it("requires a task id", () => {
+		expect(() => parseTaskLandRequest({ taskId: "   " })).toThrow(/task id/i);
+	});
+});
+
+describe("parseTaskSessionLivenessRequest", () => {
+	it("trims the task id", () => {
+		expect(parseTaskSessionLivenessRequest({ taskId: "  task-1 " })).toEqual({ taskId: "task-1" });
+	});
+
+	it("requires a task id", () => {
+		expect(() => parseTaskSessionLivenessRequest({ taskId: "" })).toThrow(/task id/i);
 	});
 });
 

@@ -27,6 +27,7 @@ import {
 	type RuntimeTaskChatSendRequest,
 	type RuntimeTaskLandRequest,
 	type RuntimeTaskSessionInputRequest,
+	type RuntimeTaskSessionLivenessRequest,
 	type RuntimeTaskSessionStartRequest,
 	type RuntimeTaskSessionStopRequest,
 	type RuntimeTaskWorkspaceInfoRequest,
@@ -62,6 +63,7 @@ import {
 	runtimeTaskChatSendRequestSchema,
 	runtimeTaskLandRequestSchema,
 	runtimeTaskSessionInputRequestSchema,
+	runtimeTaskSessionLivenessRequestSchema,
 	runtimeTaskSessionStartRequestSchema,
 	runtimeTaskSessionStopRequestSchema,
 	runtimeTaskWorkspaceInfoRequestSchema,
@@ -160,11 +162,48 @@ export function parseBaseBranchSyncRequest(value: unknown): RuntimeBaseBranchSyn
 	return baseRef ? { baseRef } : {};
 }
 
+// git refuses these characters in a ref name; a leading dash is also an argument-injection shape.
+// Refusing them here turns a cryptic push failure into one sentence the agent can act on.
+const INVALID_BRANCH_CHARACTERS = /[\s~^:?*[\\\]]|\.\./;
+
+function isInvalidBranchName(branch: string): boolean {
+	return (
+		INVALID_BRANCH_CHARACTERS.test(branch) ||
+		branch.startsWith("-") ||
+		branch.startsWith("/") ||
+		branch.endsWith("/") ||
+		branch.endsWith(".lock")
+	);
+}
+
+function normalizeFeatureBranch(value: string | undefined): string | undefined {
+	const trimmed = (value ?? "").trim().replace(/^refs\/heads\//, "");
+	if (!trimmed) {
+		return undefined;
+	}
+	if (isInvalidBranchName(trimmed)) {
+		throw new Error(
+			`"${trimmed}" is not a valid branch name. Use a plain name such as feature/my-feature (letters, digits, dots, dashes and slashes).`,
+		);
+	}
+	return trimmed;
+}
+
 export function parseTaskLandRequest(value: unknown): RuntimeTaskLandRequest {
 	const parsed = parseWithSchema(runtimeTaskLandRequestSchema, value);
 	const taskId = parsed.taskId.trim();
 	if (!taskId) {
 		throw new Error("A task id is required to land work.");
+	}
+	const branch = normalizeFeatureBranch(parsed.branch);
+	return branch ? { taskId, branch } : { taskId };
+}
+
+export function parseTaskSessionLivenessRequest(value: unknown): RuntimeTaskSessionLivenessRequest {
+	const parsed = parseWithSchema(runtimeTaskSessionLivenessRequestSchema, value);
+	const taskId = parsed.taskId.trim();
+	if (!taskId) {
+		throw new Error("A task id is required to check a session.");
 	}
 	return { taskId };
 }

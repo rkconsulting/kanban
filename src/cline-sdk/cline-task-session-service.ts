@@ -126,6 +126,14 @@ export interface ClineTaskSessionService {
 	reloadTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null>;
 	clearTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null>;
 	rebindPersistedTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null>;
+	/**
+	 * Is this task's SDK session still bound to a live agent runtime?
+	 *
+	 * The summary's `state` cannot answer this: `awaiting_review` is both the resting state of a
+	 * live session and the state a shutdown leaves behind. A start already in flight counts as
+	 * live, so a revival racing a kickoff does not start a second session.
+	 */
+	isTaskSessionLive(taskId: string): boolean;
 	getSummary(taskId: string): RuntimeTaskSessionSummary | null;
 	listSummaries(): RuntimeTaskSessionSummary[];
 	listMessages(taskId: string): ClineTaskMessage[];
@@ -496,13 +504,18 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	async startTaskSession(request: StartClineTaskSessionRequest): Promise<RuntimeTaskSessionSummary> {
 		const existing = this.messageRepository.getTaskEntry(request.taskId);
-		if (
-			!request.resumeFromTrash &&
-			!request.resumeFromPersistence &&
-			existing &&
-			(existing.summary.state === "running" || existing.summary.state === "awaiting_review")
-		) {
-			return cloneSummary(existing.summary);
+		const resting = existing?.summary.state === "running" || existing?.summary.state === "awaiting_review";
+		if (existing && resting) {
+			// A restart from Done always rebuilds the entry: the card was retired, and its persisted
+			// transcript and carried spend are the point of the restore.
+			const rebuildsEntry = request.resumeFromTrash === true;
+			const inPlaceResume = request.resumeFromPersistence === true;
+			// An in-place resume is how a *dead* session comes back. For a live one it must be a
+			// no-op: Kanban resurrects a task on selection, so rebuilding a live session here would
+			// restart a working agent and drop its binding.
+			if (!rebuildsEntry && (!inPlaceResume || this.isTaskSessionLive(request.taskId))) {
+				return cloneSummary(existing.summary);
+			}
 		}
 
 		const providerId = request.providerId?.trim().toLowerCase() || SDK_DEFAULT_PROVIDER_ID;
@@ -1037,6 +1050,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		});
 		this.messageRepository.setTaskEntry(taskId, entry);
 		return cloneSummary(entry.summary);
+	}
+
+	isTaskSessionLive(taskId: string): boolean {
+		// A start that has not bound its session yet is live in every sense that matters here:
+		// reviving now would race it into a second session.
+		return this.sessionRuntime.getTaskSessionId(taskId) !== null || this.taskStartInFlight.has(taskId);
 	}
 
 	getSummary(taskId: string): RuntimeTaskSessionSummary | null {

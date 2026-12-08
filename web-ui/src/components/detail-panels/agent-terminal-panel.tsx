@@ -28,8 +28,11 @@ export interface AgentTerminalPanelProps {
 	onSummary?: (summary: RuntimeTaskSessionSummary) => void;
 	onCommit?: () => void;
 	onOpenPr?: () => void;
+	/** Land the task's work on its own new feature branch instead of the base ref. */
+	onOpenFeatureBranch?: () => void;
 	isCommitLoading?: boolean;
 	isOpenPrLoading?: boolean;
+	isFeatureBranchLoading?: boolean;
 	/** Main repo root, used by the action row to build knowledge prompts. */
 	projectRepoPath?: string | null;
 	/** Editable action prompt templates from the runtime config. */
@@ -40,9 +43,6 @@ export interface AgentTerminalPanelProps {
 	isMoveToTrashLoading?: boolean;
 	onCancelAutomaticAction?: () => void;
 	cancelAutomaticActionLabel?: string | null;
-	/** Reopen the task session in place after the runtime restarted under it. */
-	onResumeSession?: () => void;
-	isResumeLoading?: boolean;
 	/** Renders the shared action row; the row itself decides which buttons are usable. */
 	showActionRow?: boolean;
 	showSessionToolbar?: boolean;
@@ -110,8 +110,10 @@ function AgentTerminalPanelLayout({
 	onSummary: _onSummary,
 	onCommit,
 	onOpenPr,
+	onOpenFeatureBranch,
 	isCommitLoading = false,
 	isOpenPrLoading = false,
+	isFeatureBranchLoading = false,
 	projectRepoPath = null,
 	actionPromptTemplates = null,
 	onSendPrompt,
@@ -119,8 +121,6 @@ function AgentTerminalPanelLayout({
 	isMoveToTrashLoading = false,
 	onCancelAutomaticAction,
 	cancelAutomaticActionLabel,
-	onResumeSession,
-	isResumeLoading = false,
 	showActionRow,
 	showSessionToolbar = true,
 	onClose,
@@ -285,13 +285,12 @@ function AgentTerminalPanelLayout({
 					<TaskActionRow
 						projectRepoPath={projectRepoPath}
 						promptTemplates={actionPromptTemplates}
-						onResumeSession={onResumeSession}
-						isResumeLoading={isResumeLoading}
-						resumeDisabled={summary?.state === "running" || summary?.state === "awaiting_review"}
 						onCommit={onCommit}
+						onOpenFeatureBranch={onOpenFeatureBranch}
 						onOpenPr={onOpenPr}
 						isCommitLoading={isCommitLoading}
 						isOpenPrLoading={isOpenPrLoading}
+						isFeatureBranchLoading={isFeatureBranchLoading}
 						onSendPrompt={onSendPrompt}
 						onMoveToTrash={onMoveToTrash}
 						isMoveToTrashLoading={isMoveToTrashLoading}

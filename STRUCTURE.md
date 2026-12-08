@@ -992,15 +992,15 @@ card-detail-view  (showActionRow = in_progress | review, projectRepoPath = main 
    └─ AgentTerminalPanel  -> onSendPrompt = onSendTaskPrompt (types into the session)
 
 TaskActionRow  (buttons are flex-grow items -> the row is always fully occupied)
-   ├─ Resume Session        -> handleResumeTaskSession -> startTaskSession({ resume: true })
    ├─ Commit + Push         -> onCommit (useGitActions -> chat or terminal)
+   ├─ Open Feature Branch   -> onOpenFeatureBranch (useGitActions -> chat or terminal)
    ├─ Open PR              -> onOpenPr (useGitActions -> chat or terminal)
    ├─ Create Project Memory -> buildTaskKnowledgePrompt("project_memory")
    ├─ Add to .clinerules    -> buildTaskKnowledgePrompt("cline_rules")
    └─ Move Card To Done     -> last item, always at the right edge
 
 Settings -> Action Prompts (runtime config)
-   commitPromptTemplate / openPrPromptTemplate            ({{base_ref}})
+   commitPromptTemplate / openPrPromptTemplate / featurePromptTemplate   ({{base_ref}})
    projectMemoryPromptTemplate                            ({{repo_path}}, {{memory_path}})
    clineRulesPromptTemplate                               (no variables)
 ```
@@ -1010,18 +1010,27 @@ Key invariants:
 - Buttons are **always rendered**. They are disabled only when the handler is missing
   or that action is in flight — never hidden because the worktree looks clean, since a
   commit/PR may have been produced from the CLI.
-- `Resume Session` is the way back from a restart: it is disabled while the session is live
-  (`running` / `awaiting_review`) and otherwise launches the agent again *in place*
-  (`resume: true` → Cline `resumeFromPersistence`, PTY `--continue`/`--resume`), with no
-  kickoff prompt and without moving the card. A resume also skips the prompt/memory
-  injection in `prepareAgentLaunch`: the continued conversation already carries it.
+- There is no reopen button: **selecting a card resurrects its session**. A restart leaves
+  every card where the user left it with nothing running, so `hooks/use-task-session-resurrect`
+  fires once per selected `in_progress` / `review` card (a failed attempt is not remembered, so
+  re-selecting retries) and calls `handleResurrectTaskSession`. That probes
+  `runtime.getTaskSessionLiveness` first, because `state` cannot tell a live `awaiting_review`
+  session from a settled one, and only then ensures the worktree and starts the session with
+  `resume: true` (Cline `resumeFromPersistence`, PTY `--continue`/`--resume`) — no kickoff
+  prompt, and the card never moves. A resume also skips the prompt/memory injection in
+  `prepareAgentLaunch`: the continued conversation already carries it.
+- `Commit + Push` and `Open Feature Branch` deliberately oppose each other. Commit + Push lands
+  on the worktree's base ref (moving the user's checkout); Open Feature Branch lands the same
+  work on a branch of its own via `kanban task land --branch <name>`, which pushes that branch
+  and leaves the base ref and the checkout untouched. Both push, and both are one-shot prompts:
+  Kanban does not remember a task's feature branch.
 - Commit/PR prompts are never column-gated: `useGitActions` sends them from any column.
 - Prompt buttons mirror the composer's send/pause button: while the agent owns the turn
   (`summary.state === "running"`) they grey out, because the composer offers Pause instead
   of Send. `Move Card To Done` and the automatic-action cancel stay usable — they stop work
   rather than queue a turn. CLI terminals have no send/pause toggle, so their row stays live.
 - Knowledge prompts always run in `act` mode so memory/rules get written.
-- All four prompt templates are editable in Settings -> Action Prompts. Defaults live in
+- Every action prompt template is editable in Settings -> Action Prompts. Defaults live in
   `src/config/runtime-config.ts`, reach the web UI via `*PromptTemplateDefault`, and the
   `{{token}}` variables are declared next to each builder.
 - `web-ui/src/prompts/action-prompt-template.ts` owns the shared resolve/interpolate
@@ -1062,6 +1071,11 @@ Key invariants:
   fast-forwards the user's checkout through `base-branch-sync` — never rebasing. Retries the commit
   on a busy `index.lock`. The worktree contract and the commit prompt default point agents at it and
   forbid hand-run git against a base checkout, so Kanban owns every base-ref change.
+- `kanban task land --branch <name>` lands the same work **without touching the base ref**: it commits
+  the worktree and pushes `HEAD:refs/heads/<name>`, then skips `base-branch-sync` because the user's
+  checkout does not sit on that branch. `parseTaskLandRequest` refuses the ref shapes git rejects (a
+  leading dash, whitespace, `..`, a trailing slash, a `.lock` suffix) and strips a `refs/heads/`
+  prefix. This is what the `Open Feature Branch` action prompt uses.
 - A diverged branch is **the only state that needs local commits moved**, so it is
   reconciled by `workspace.reconcileBaseBranch` → `base-branch-reconcile.ts`, never by
   the automatic sync. Rebase is the default and merge is an explicit alternative;
