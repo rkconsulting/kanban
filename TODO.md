@@ -26,6 +26,37 @@ Future improvements:
 - Show the commit the worktree was actually created from (needs the base commit persisted in
   `task-worktree-state.json` and a runtime change)
 
+## Shipped — resurrect on select, and an `Open Feature Branch` action
+
+`Resume Session` only existed because a task whose agent process died could not be revived
+any other way. The native Cline chat already reopens a task on send, so the button is
+redundant there, and the honest replacement is to resurrect a retired task when it is
+selected. The freed slot becomes `Open Feature Branch`: land the work on a new feature
+branch instead of the worktree's base ref, with real documentation/versioning instructions.
+
+- [x] Remove `Resume Session` from `task-action-row.tsx`, both panels, `card-detail-view`,
+      `App`, `use-board-interactions` (keep `resumeTaskFromTrash` + `pendingTaskSessionById`)
+- [x] `runtime.getTaskSessionLiveness` (contract, validation, runtime-api handler, router) backed by
+      `ClineTaskSessionService.isTaskSessionLive` / `SessionManager.isTaskSessionLive`, because
+      `state` cannot distinguish a live `awaiting_review` session from a settled one
+- [x] Cline `startTaskSession`: a resume never rebuilds a session that is still live
+- [x] `useTaskSessions.probeTaskSessionLiveness` plus `handleResurrectTaskSession`
+      (probe -> ensure -> `startTaskSession({ resume: true })`), and a `use-task-session-resurrect`
+      effect hook that fires once per selected `in_progress`/`review` card, reporting through the
+      existing "Preparing worktree…" pending state
+- [x] `kanban task land --branch <name>`: `targetBranch` in `task-land.ts` (push the branch, do not
+      touch the base checkout), contract/validation/handler/CLI
+- [x] `Open Feature Branch`: label, `buildTaskGitActionPrompt` action, default
+      `featurePromptTemplate` (+ `{{base_ref}}`), config plumbing, Settings -> Action Prompts entry
+- [x] Row order: Commit + Push -> Open Feature Branch -> Open PR -> knowledge prompts -> Move Card To Done
+- [x] Tests: liveness probe, resurrect-once, branch landing (real git), feature prompt resolution,
+      action-row rendering, settings variant
+- [x] Docs: `STRUCTURE.md`, `AGENTS.md`, `README.md`, `docs/architecture.md`
+
+Future improvements:
+- Remember a task's feature branch so later `Commit + Push` also targets it.
+- `Open PR` currently invents its own branch (`kanban/task-<sha>`); it could reuse the feature branch.
+
 ## Shipped — tamed auto-memory commit churn
 
 The memory scheduler committed `chore(memory): …` every ~5 minutes during active work, leaving runs
@@ -76,7 +107,6 @@ Future improvements:
 
 
 
-<<<<<<< HEAD
 ## Shipped — the transcript shows a loader while its history loads
 
 Clicking a task for the first time (especially a long, existing one) left the transcript pane blank
@@ -102,7 +132,6 @@ Future improvements:
 - The label is generic for both first open and restore-from-Done. Per-phase wording would need the
   panel to know whether the worktree rebuild or the history fetch is in flight
 
-=======
 ## Shipped — the composer keeps your draft and the transcript across a reconnect
 
 A laptop sleep drops the WebSocket; `App.tsx` used to unmount the whole tree behind
@@ -126,7 +155,6 @@ Future improvements:
 - Persist attached images with the draft (base64 blobs — deliberately out of scope)
 - Durable "pending outgoing" message so a turn aborted before it is committed to the persisted SDK
   session can be restored after a runtime *process* restart (deliberately skipped — risk/overkill)
->>>>>>> 95e7f542 ([FEAT] keep the composer draft and live transcript across a reconnect)
 
 ## Shipped — restoring a card shows that it is working
 

@@ -49,6 +49,7 @@ import {
 	parseTaskChatReloadRequest,
 	parseTaskChatSendRequest,
 	parseTaskSessionInputRequest,
+	parseTaskSessionLivenessRequest,
 	parseTaskSessionStartRequest,
 	parseTaskSessionStopRequest,
 } from "../core/api-validation";
@@ -443,6 +444,17 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					error: message,
 				};
 			}
+		},
+		// Deliberately strict: an unanswerable probe throws, and a caller that revives a task on
+		// "not live" must treat that as "do not launch" rather than as permission to start one.
+		getTaskSessionLiveness: async (workspaceScope, input) => {
+			const body = parseTaskSessionLivenessRequest(input);
+			const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
+			if (clineTaskSessionService.isTaskSessionLive(body.taskId)) {
+				return { taskId: body.taskId, live: true };
+			}
+			const terminalManager = await deps.getScopedTerminalManager(workspaceScope);
+			return { taskId: body.taskId, live: terminalManager.isTaskSessionLive(body.taskId) };
 		},
 		sendTaskSessionInput: async (workspaceScope, input) => {
 			try {

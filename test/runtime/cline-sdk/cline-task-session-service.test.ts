@@ -439,6 +439,61 @@ describe("InMemoryClineTaskSessionService", () => {
 		expect(service.listMessages("task-1").map((message) => message.content)).toEqual(["Investigate startup"]);
 	});
 
+	it("reports liveness from the bound session, not from the summary state", async () => {
+		const { service, runtime } = createTrackedService();
+
+		expect(service.isTaskSessionLive("task-1")).toBe(false);
+		await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate" });
+		await waitForTaskSessionId(runtime, "task-1");
+		expect(service.getSummary("task-1")?.state).toBe("running");
+		expect(service.isTaskSessionLive("task-1")).toBe(true);
+
+		await service.stopTaskSession("task-1");
+		expect(service.isTaskSessionLive("task-1")).toBe(false);
+	});
+
+	it("treats a resume of a live session as a no-op instead of rebuilding it", async () => {
+		const { service, runtime } = createTrackedService();
+		const started = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Investigate startup",
+		});
+		runtime.startTaskSessionMock.mockClear();
+
+		// Kanban resurrects a task on selection; a live agent must not be restarted by that.
+		const resumed = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromPersistence: true,
+		});
+
+		expect(runtime.startTaskSessionMock).not.toHaveBeenCalled();
+		expect(resumed).toEqual(started);
+	});
+
+	it("revives a dead session when it is resumed", async () => {
+		const { service, runtime } = createTrackedService();
+		await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+		await waitForTaskSessionId(runtime, "task-1");
+		await service.stopTaskSession("task-1");
+		runtime.startTaskSessionMock.mockClear();
+
+		const resumed = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromPersistence: true,
+		});
+
+		// The start itself is dispatched in the background, so wait for it to reach the runtime.
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+		expect(resumed.state).toBe("idle");
+	});
+
 	it("disposes cached runtime setups when the service shuts down", async () => {
 		const runtime = createFakeClineSessionRuntime();
 		const runtimeSetup = createFakeRuntimeSetup();

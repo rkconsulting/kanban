@@ -17,6 +17,7 @@ import { cn } from "@/components/ui/cn";
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { useTaskSessionResurrect } from "@/hooks/use-task-session-resurrect";
 import { ResizableBottomPane } from "@/resize/resizable-bottom-pane";
 import { ResizeHandle } from "@/resize/resize-handle";
 import { useCardDetailLayout } from "@/resize/use-card-detail-layout";
@@ -217,6 +218,7 @@ export function CardDetailView({
 	onOpenPrTask,
 	onAgentCommitTask,
 	onAgentOpenPrTask,
+	onAgentFeatureTask,
 	onMoveReviewCardToTrash,
 	onRestoreTaskFromTrash,
 	onCancelAutomaticTaskAction,
@@ -224,8 +226,9 @@ export function CardDetailView({
 	openPrTaskLoadingById,
 	agentCommitTaskLoadingById,
 	agentOpenPrTaskLoadingById,
+	agentFeatureTaskLoadingById,
 	moveToTrashLoadingById,
-	onResumeTaskSession,
+	onResurrectTaskSession,
 	pendingTaskSessionById,
 	onAddReviewComments,
 	onSendReviewComments,
@@ -276,6 +279,7 @@ export function CardDetailView({
 	onOpenPrTask?: (taskId: string) => void;
 	onAgentCommitTask?: (taskId: string) => void;
 	onAgentOpenPrTask?: (taskId: string) => void;
+	onAgentFeatureTask?: (taskId: string) => void;
 	onMoveReviewCardToTrash?: (taskId: string) => void;
 	onRestoreTaskFromTrash?: (taskId: string) => void;
 	onCancelAutomaticTaskAction?: (taskId: string) => void;
@@ -283,9 +287,10 @@ export function CardDetailView({
 	openPrTaskLoadingById?: Record<string, boolean>;
 	agentCommitTaskLoadingById?: Record<string, boolean>;
 	agentOpenPrTaskLoadingById?: Record<string, boolean>;
+	agentFeatureTaskLoadingById?: Record<string, boolean>;
 	moveToTrashLoadingById?: Record<string, boolean>;
-	/** Reopen a task's agent session in place after the runtime restarted under it. */
-	onResumeTaskSession?: (taskId: string) => void;
+	/** Reopen a task's agent session where the card is, after the runtime restarted under it. */
+	onResurrectTaskSession?: (taskId: string) => Promise<boolean>;
 	pendingTaskSessionById?: Record<string, boolean>;
 	onAddReviewComments?: (taskId: string, text: string) => void;
 	onSendReviewComments?: (taskId: string, text: string) => void;
@@ -549,6 +554,14 @@ export function CardDetailView({
 
 	const showBottomTerminal = bottomTerminalOpen && !!bottomTerminalTaskId;
 
+	// Selecting a card whose agent died (a Kanban restart, a cleaned-up worktree) brings it back:
+	// the agent is relaunched in place, and the card keeps its column and transcript.
+	useTaskSessionResurrect({
+		taskId: selection.card.id,
+		columnId: selection.column.id,
+		resurrect: onResurrectTaskSession,
+	});
+
 	const actionPromptTemplates = useMemo<TaskKnowledgePromptTemplates | null>(() => {
 		if (!runtimeConfig) {
 			return null;
@@ -566,8 +579,8 @@ export function CardDetailView({
 			ref={clineAgentChatPanelRef}
 			taskId={selection.card.id}
 			summary={sessionSummary}
-			onResumeSession={onResumeTaskSession ? () => onResumeTaskSession(selection.card.id) : undefined}
-			isResumeLoading={pendingTaskSessionById?.[selection.card.id] ?? false}
+			onOpenFeatureBranch={onAgentFeatureTask ? () => onAgentFeatureTask(selection.card.id) : undefined}
+			isFeatureBranchLoading={agentFeatureTaskLoadingById?.[selection.card.id] ?? false}
 			projectRepoPath={workspacePath ?? null}
 			actionPromptTemplates={actionPromptTemplates}
 			defaultMode="act"
@@ -607,8 +620,8 @@ export function CardDetailView({
 			terminalEnabled={isTaskTerminalEnabled}
 			summary={sessionSummary}
 			onSummary={onSessionSummary}
-			onResumeSession={onResumeTaskSession ? () => onResumeTaskSession(selection.card.id) : undefined}
-			isResumeLoading={pendingTaskSessionById?.[selection.card.id] ?? false}
+			onOpenFeatureBranch={onAgentFeatureTask ? () => onAgentFeatureTask(selection.card.id) : undefined}
+			isFeatureBranchLoading={agentFeatureTaskLoadingById?.[selection.card.id] ?? false}
 			onCommit={onAgentCommitTask ? () => onAgentCommitTask(selection.card.id) : undefined}
 			onOpenPr={onAgentOpenPrTask ? () => onAgentOpenPrTask(selection.card.id) : undefined}
 			isCommitLoading={agentCommitTaskLoadingById?.[selection.card.id] ?? false}

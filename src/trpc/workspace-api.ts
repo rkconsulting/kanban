@@ -378,7 +378,10 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				worktreePath,
 				repoPath: workspaceScope.workspacePath,
 				baseRef,
-				message: `Kanban task ${body.taskId}: land work`,
+				message: body.branch
+					? `Kanban task ${body.taskId}: ${body.branch}`
+					: `Kanban task ${body.taskId}: land work`,
+				...(body.branch ? { targetBranch: body.branch } : {}),
 			});
 			if (response.ok && response.outcome === "landed") {
 				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);

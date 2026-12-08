@@ -1,6 +1,10 @@
 // Land a task's work: commit its worktree, push that commit to its base branch, then
 // fast-forward the user's checkout of that branch.
 //
+// A feature landing (`targetBranch`) is the same commit-and-push, but the work goes to a NEW
+// branch of its own and the base checkout is left alone: nothing there is fast-forwarded,
+// because the user's checkout does not sit on that branch. The base ref is never moved.
+//
 // This is the task analogue of `linked-checkout-publish.ts`. It exists so an agent never
 // runs raw git against a checkout it does not own: Kanban holds the base-branch lock,
 // serialises the base-ref work, and never rebases (a diverged checkout is reported, not
@@ -20,8 +24,13 @@ export interface LandTaskWorkOptions {
 	worktreePath: string;
 	/** Main checkout the base branch belongs to; receives the fast-forward. */
 	repoPath: string;
-	/** Branch the work is pushed to and the checkout fast-forwarded. */
+	/** Branch the task worktree was created from; the branch a normal land moves. */
 	baseRef: string;
+	/**
+	 * Land on this branch instead of `baseRef`. It is created by the push when it does not exist
+	 * yet, and the base checkout is never touched.
+	 */
+	targetBranch?: string;
 	taskId: string;
 	/** Commit message for the new commit, when there is anything to commit. */
 	message: string;
@@ -35,6 +44,10 @@ function delay(ms: number): Promise<void> {
 
 function isIndexLockError(text: string): boolean {
 	return text.includes("index.lock") && text.includes("File exists");
+}
+
+function resolveTargetBranch(options: LandTaskWorkOptions): string {
+	return options.targetBranch?.trim() || options.baseRef;
 }
 
 function failed(
@@ -51,6 +64,7 @@ function failed(
 		committed: false,
 		pushed: false,
 		commitId: null,
+		targetBranch: null,
 		gitStatus: fields.gitStatus,
 		message,
 		...(error ? { error } : {}),
@@ -88,8 +102,17 @@ async function commitAll(
 }
 
 export async function landTaskWork(options: LandTaskWorkOptions): Promise<RuntimeTaskLandResponse> {
+	const targetBranch = resolveTargetBranch(options);
+	const isFeatureLanding = targetBranch !== options.baseRef;
 	if (!options.baseRef.trim()) {
 		return failed(options, { outcome: "failed", gitStatus: null }, "No base branch could be resolved for this task.");
+	}
+	if (!targetBranch) {
+		return failed(
+			options,
+			{ outcome: "failed", gitStatus: null },
+			"No branch could be resolved to land the work on.",
+		);
 	}
 	const probe = await runGit(options.worktreePath, ["rev-parse", "--verify", "HEAD"]);
 	if (!probe.ok) {
@@ -114,13 +137,13 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 	const head = await runGit(options.worktreePath, ["rev-parse", "HEAD"]);
 	const commitId = head.ok ? head.stdout : null;
 
-	const pushed = await runGit(options.worktreePath, ["push", "origin", `HEAD:refs/heads/${options.baseRef}`]);
+	const pushed = await runGit(options.worktreePath, ["push", "origin", `HEAD:refs/heads/${targetBranch}`]);
 	if (!pushed.ok) {
 		return {
 			...failed(
 				options,
 				{ outcome: "failed", gitStatus: committedResult.committed ? "committed" : "uncommitted" },
-				`Could not push to ${options.baseRef}.`,
+				`Could not push to ${targetBranch}.`,
 				pushed.error ?? undefined,
 			),
 			committed: committedResult.committed,
@@ -128,17 +151,20 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 		};
 	}
 
-	// Best effort: a diverged checkout is reported, never forced. This is Kanban's job, and
-	// the sync holds the base-branch-sync lock (self-healing on compromise).
-	const synced = await syncBaseBranchCheckout({
-		repoPath: options.repoPath,
-		baseRef: options.baseRef,
-		excludePath: options.worktreePath,
-	}).catch(() => null);
+	// Only a base landing moves the user's checkout. A feature branch is not the branch the
+	// checkout sits on, so there is nothing there to fast-forward and the base ref stays put.
+	const synced = isFeatureLanding
+		? null
+		: await syncBaseBranchCheckout({
+				repoPath: options.repoPath,
+				baseRef: options.baseRef,
+				excludePath: options.worktreePath,
+			}).catch(() => null);
 	const ffNote =
 		synced && !synced.ok
 			? ` Pushed to ${options.baseRef}, but the local checkout was not fast-forwarded: ${synced.message}`
 			: "";
+	const branchNote = isFeatureLanding ? ` ${options.baseRef} was left untouched.` : "";
 
 	// git prints "Everything up-to-date" on stderr; runGit folds stderr into .output.
 	const nothingPushed = !committedResult.committed && pushed.output.includes("Everything up-to-date");
@@ -150,11 +176,12 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 		committed: committedResult.committed,
 		pushed: true,
 		commitId,
+		targetBranch,
 		gitStatus: "pushed",
 		message: nothingPushed
-			? `${options.baseRef} was already up to date with the task worktree.${ffNote}`
+			? `${targetBranch} was already up to date with the task worktree.${branchNote}${ffNote}`
 			: committedResult.committed
-				? `Committed and pushed ${commitId ?? "the task work"} to ${options.baseRef}.${ffNote}`
-				: `Pushed the task work to ${options.baseRef}.${ffNote}`,
+				? `Committed and pushed ${commitId ?? "the task work"} to ${targetBranch}.${branchNote}${ffNote}`
+				: `Pushed the task work to ${targetBranch}.${branchNote}${ffNote}`,
 	};
 }

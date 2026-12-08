@@ -91,15 +91,15 @@ export interface ClineAgentChatPanelProps {
 	incomingMessage?: ClineChatMessage | null;
 	onCommit?: () => void;
 	onOpenPr?: () => void;
+	/** Land the task's work on its own new feature branch instead of the base ref. */
+	onOpenFeatureBranch?: () => void;
 	isCommitLoading?: boolean;
 	isOpenPrLoading?: boolean;
+	isFeatureBranchLoading?: boolean;
 	onMoveToTrash?: () => void;
 	isMoveToTrashLoading?: boolean;
 	onCancelAutomaticAction?: () => void;
 	cancelAutomaticActionLabel?: string | null;
-	/** Reopen the task session in place after the runtime restarted under it. */
-	onResumeSession?: () => void;
-	isResumeLoading?: boolean;
 	/** Renders the shared action row; the row itself decides which buttons are usable. */
 	showActionRow?: boolean;
 }
@@ -127,14 +127,14 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			incomingMessage,
 			onCommit,
 			onOpenPr,
+			onOpenFeatureBranch,
 			isCommitLoading = false,
 			isOpenPrLoading = false,
+			isFeatureBranchLoading = false,
 			onMoveToTrash,
 			isMoveToTrashLoading = false,
 			onCancelAutomaticAction,
 			cancelAutomaticActionLabel,
-			onResumeSession,
-			isResumeLoading = false,
 			showActionRow = false,
 		},
 		ref,
@@ -458,13 +458,12 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 					<TaskActionRow
 						projectRepoPath={projectRepoPath}
 						promptTemplates={actionPromptTemplates}
-						onResumeSession={onResumeSession}
-						isResumeLoading={isResumeLoading}
-						resumeDisabled={summary?.state === "running" || summary?.state === "awaiting_review"}
 						onCommit={onCommit}
+						onOpenFeatureBranch={onOpenFeatureBranch}
 						onOpenPr={onOpenPr}
 						isCommitLoading={isCommitLoading}
 						isOpenPrLoading={isOpenPrLoading}
+						isFeatureBranchLoading={isFeatureBranchLoading}
 						onSendPrompt={sendActionPrompt}
 						promptActionsDisabled={promptActionsDisabled}
 						onMoveToTrash={onMoveToTrash}

@@ -69,6 +69,7 @@ interface UseBoardInteractionsInput {
 	cleanupTaskWorkspace: (taskId: string) => Promise<unknown>;
 	ensureTaskWorkspace: UseTaskSessionsResult["ensureTaskWorkspace"];
 	startTaskSession: UseTaskSessionsResult["startTaskSession"];
+	probeTaskSessionLiveness: UseTaskSessionsResult["probeTaskSessionLiveness"];
 	fetchTaskWorkspaceInfo: (task: BoardCard) => Promise<RuntimeTaskWorkspaceInfoResponse | null>;
 	sendTaskSessionInput: (
 		taskId: string,
@@ -86,10 +87,11 @@ interface UseBoardInteractionsInput {
 export interface UseBoardInteractionsResult {
 	handleProgrammaticCardMoveReady: ReturnType<typeof useProgrammaticCardMoves>["handleProgrammaticCardMoveReady"];
 	/**
-	 * Reopen a task's agent session in place. A restart leaves nothing running, so the agent has
-	 * to be launched again before its card can continue — without moving the card.
+	 * Bring a selected task back to life. A restart leaves nothing running, so the agent has to be
+	 * launched again before its card can continue — in place, without moving the card. Runs on
+	 * selection, and resolves false when the task is still dead, so a re-selection retries.
 	 */
-	handleResumeTaskSession: (taskId: string) => void;
+	handleResurrectTaskSession: (taskId: string) => Promise<boolean>;
 	/**
 	 * Tasks whose worktree / agent session is currently being opened (restore from Done, start
 	 * from Backlog, resume after a restart). Purely client-side: it never touches a session
@@ -132,6 +134,7 @@ export function useBoardInteractions({
 	cleanupTaskWorkspace,
 	ensureTaskWorkspace,
 	startTaskSession,
+	probeTaskSessionLiveness,
 	fetchTaskWorkspaceInfo,
 	sendTaskSessionInput,
 	readyForReviewNotificationsEnabled,
@@ -907,45 +910,44 @@ export function useBoardInteractions({
 	);
 
 	/**
-	 * Reopens a task's session where the card already is.
+	 * Resurrects a task whose agent process died, where the card already is.
 	 *
 	 * A restart leaves every card exactly where the user left it, but nothing is running any
-	 * more, so an agent has to be launched again before the card can continue. This never moves
-	 * the card: it ensures the worktree and starts the session in place.
+	 * more, so selecting a card has to launch its agent again. The runtime is asked first, because
+	 * `state` cannot tell a live `awaiting_review` session from a settled one — and a resume of a
+	 * live session is a no-op, so a running agent is never disturbed. This never moves the card.
 	 */
-	const handleResumeTaskSession = useCallback(
-		(taskId: string) => {
+	const handleResurrectTaskSession = useCallback(
+		async (taskId: string): Promise<boolean> => {
 			if (pendingTaskSessionByIdRef.current[taskId]) {
-				return;
+				return false;
 			}
 			const selection = findCardSelection(board, taskId);
 			if (!selection || (selection.column.id !== "in_progress" && selection.column.id !== "review")) {
-				return;
+				// Nothing to revive, and nothing to retry later.
+				return true;
+			}
+			if (await probeTaskSessionLiveness(taskId)) {
+				return true;
 			}
 			setTaskSessionPending(taskId, true);
-			void (async () => {
+			try {
 				const ensured = await ensureTaskWorkspace(selection.card);
 				if (!ensured.ok) {
 					notifyError(ensured.message ?? "Could not set up task workspace.");
-					return;
+					return false;
 				}
-				if (ensured.response?.warning) {
-					showAppToast({
-						intent: "warning",
-						icon: "warning-sign",
-						message: ensured.response.warning,
-						timeout: 7000,
-					});
+				const started = await startTaskSession(selection.card, { resume: true });
+				if (!started.ok) {
+					notifyError(started.message ?? "Could not reopen this task's session.");
+					return false;
 				}
-				const resumed = await startTaskSession(selection.card, { resume: true });
-				if (!resumed.ok) {
-					notifyError(resumed.message ?? "Could not resume task session.");
-				}
-			})().finally(() => {
+				return true;
+			} finally {
 				setTaskSessionPending(taskId, false);
-			});
+			}
 		},
-		[board, ensureTaskWorkspace, setTaskSessionPending, startTaskSession],
+		[board, ensureTaskWorkspace, probeTaskSessionLiveness, setTaskSessionPending, startTaskSession],
 	);
 
 	const handleCancelAutomaticTaskAction = useCallback(
@@ -1039,7 +1041,7 @@ export function useBoardInteractions({
 
 	return {
 		handleProgrammaticCardMoveReady,
-		handleResumeTaskSession,
+		handleResurrectTaskSession,
 		pendingTaskSessionById,
 		confirmMoveTaskToTrash,
 		handleCreateDependency,

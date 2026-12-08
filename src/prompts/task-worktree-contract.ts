@@ -84,6 +84,7 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		"- Do not clone other repositories into this worktree (no `tmp/` copies): Kanban cannot see them, they are deleted with the worktree, and their work never reaches the branch.",
 		"- If the work belongs in another project you were not granted, ask the user to grant it for this task, or file a linked task with `kanban task create --project <path>` and report that the follow-up is filed.",
 		`- Land your work with \`kanban task land\`, run from this worktree. It commits the task changes, pushes the commit to ${baseRef}, and fast-forwards the local checkout of ${baseRef} for you. Do not run the underlying git steps by hand.`,
+		`- When the user asks for the work to arrive on a feature branch instead of ${baseRef}, land it with \`kanban task land --branch <branch-name>\`. That pushes the commit to the new branch and leaves ${baseRef} and the local checkout untouched.`,
 		`- Never run git push, git merge, git fetch, git checkout, git switch, git reset, git stash or git clean against a base-branch checkout yourself. ${baseRef} is the user's checkout; only Kanban may move it, because it holds a lock, serialises base-ref changes and recovers safely. Doing it by hand causes conflicts and can lose work.`,
 		"- After `kanban task land` reports success, report a pushed git status for the turn (or committed if the push did not go through).",
 		...buildLinkedCheckoutLines(linkedCheckouts),

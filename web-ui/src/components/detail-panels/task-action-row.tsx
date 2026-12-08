@@ -13,7 +13,7 @@ import {
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
-import { TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
+import { TASK_FEATURE_BRANCH_ACTION_LABEL, TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
 import { type TaskKnowledgePromptTransport, useTaskKnowledgeAction } from "@/hooks/use-task-knowledge-action";
 
 // Equal grow + content basis: every button keeps its natural width and then claims
@@ -25,15 +25,13 @@ export interface TaskActionRowProps {
 	projectRepoPath?: string | null;
 	/** Editable action prompt templates from the runtime config. */
 	promptTemplates?: TaskKnowledgePromptTemplates | null;
-	/** Reopen the task's session in place after the runtime restarted under it. */
-	onResumeSession?: () => void;
-	isResumeLoading?: boolean;
-	/** True while the session is live, so there is nothing to resume. */
-	resumeDisabled?: boolean;
 	onCommit?: () => void;
+	/** Land the task's work on its own new feature branch instead of the base ref. */
+	onOpenFeatureBranch?: () => void;
 	onOpenPr?: () => void;
 	isCommitLoading?: boolean;
 	isOpenPrLoading?: boolean;
+	isFeatureBranchLoading?: boolean;
 	/** Transport for agent prompts on surfaces without a chat composer (terminals). */
 	onSendPrompt?: TaskKnowledgePromptTransport;
 	/**
@@ -84,13 +82,12 @@ function ActionButton({
 export function TaskActionRow({
 	projectRepoPath = null,
 	promptTemplates = null,
-	onResumeSession,
-	isResumeLoading = false,
-	resumeDisabled = false,
 	onCommit,
+	onOpenFeatureBranch,
 	onOpenPr,
 	isCommitLoading = false,
 	isOpenPrLoading = false,
+	isFeatureBranchLoading = false,
 	onSendPrompt,
 	promptActionsDisabled = false,
 	onMoveToTrash,
@@ -124,17 +121,6 @@ export function TaskActionRow({
 	return (
 		<div className="flex min-w-0 flex-wrap items-stretch gap-2 px-2 pb-3">
 			<ActionButton
-				label="Resume Session"
-				tooltip={
-					resumeDisabled
-						? "This task's agent session is already live."
-						: "Reopen this task's agent session where the card is, after a Kanban restart stopped it."
-				}
-				onClick={onResumeSession}
-				disabled={!onResumeSession || resumeDisabled || isResumeLoading}
-				isLoading={isResumeLoading}
-			/>
-			<ActionButton
 				label={TASK_GIT_ACTION_LABELS.commit}
 				tooltip={withBusyTooltip(
 					"Ask this task's agent to commit its work and push that commit to the base branch. Use it any time, including after committing from the CLI.",
@@ -143,6 +129,15 @@ export function TaskActionRow({
 				onClick={onCommit}
 				disabled={!onCommit || isGitActionLoading || promptActionsDisabled}
 				isLoading={isCommitLoading}
+			/>
+			<ActionButton
+				label={TASK_FEATURE_BRANCH_ACTION_LABEL}
+				tooltip={withBusyTooltip(
+					"Ask this task's agent to land this work on a NEW feature branch instead of the base branch: it pushes that branch, documents the feature, and keeps your fork's customisation record current.",
+				)}
+				onClick={onOpenFeatureBranch}
+				disabled={!onOpenFeatureBranch || isFeatureBranchLoading || promptActionsDisabled}
+				isLoading={isFeatureBranchLoading}
 			/>
 			<ActionButton
 				label={TASK_GIT_ACTION_LABELS.pr}

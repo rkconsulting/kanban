@@ -277,6 +277,17 @@ export class TerminalSessionManager implements TerminalSessionService {
 		return entry ? cloneSummary(entry.summary) : null;
 	}
 
+	/**
+	 * Is this task's agent process still running?
+	 *
+	 * The summary's `state` cannot answer this: `awaiting_review` is both the resting state of a
+	 * live PTY session and the state a shutdown leaves behind. Entries are in-memory only, so a
+	 * runtime restart leaves nothing behind and every task reads as dead until it is launched.
+	 */
+	isTaskSessionLive(taskId: string): boolean {
+		return Boolean(this.entries.get(taskId)?.active);
+	}
+
 	listSummaries(): RuntimeTaskSessionSummary[] {
 		return Array.from(this.entries.values()).map((entry) => cloneSummary(entry.summary));
 	}

@@ -200,10 +200,12 @@ function createRuntimeConfigState(): RuntimeConfigState {
 		worktreeSetupCommand: null,
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
+		featurePromptTemplate: "feature",
 		projectMemoryPromptTemplate: "memory",
 		clineRulesPromptTemplate: "rules",
 		commitPromptTemplateDefault: "commit",
 		openPrPromptTemplateDefault: "pr",
+		featurePromptTemplateDefault: "feature",
 		projectMemoryPromptTemplateDefault: "memory",
 		clineRulesPromptTemplateDefault: "rules",
 		autoRebaseDivergedBranch: false,
@@ -261,6 +263,7 @@ function createClineTaskSessionServiceMock() {
 		rebindPersistedTaskSession: vi.fn<(...args: unknown[]) => Promise<RuntimeTaskSessionSummary | null>>(
 			async () => null,
 		),
+		isTaskSessionLive: vi.fn<(...args: unknown[]) => boolean>(() => false),
 		getSummary: vi.fn<(...args: unknown[]) => RuntimeTaskSessionSummary | null>(() => null),
 		listSummaries: vi.fn<(...args: unknown[]) => RuntimeTaskSessionSummary[]>(() => []),
 		listMessages: vi.fn<(...args: unknown[]) => unknown[]>(() => []),
@@ -270,6 +273,62 @@ function createClineTaskSessionServiceMock() {
 		dispose: vi.fn<(...args: unknown[]) => Promise<void>>(async () => {}),
 	};
 }
+
+describe("createRuntimeApi getTaskSessionLiveness", () => {
+	function createApi(options: { clineLive: boolean; terminalLive: boolean }): {
+		api: RuntimeTrpcContext["runtimeApi"];
+		clineTaskSessionService: ReturnType<typeof createClineTaskSessionServiceMock>;
+		terminalManager: { isTaskSessionLive: ReturnType<typeof vi.fn> };
+	} {
+		const clineTaskSessionService = createClineTaskSessionServiceMock();
+		clineTaskSessionService.isTaskSessionLive.mockReturnValue(options.clineLive);
+		const terminalManager = { isTaskSessionLive: vi.fn(() => options.terminalLive) };
+		const api = createTestRuntimeApi({
+			getActiveWorkspaceId: vi.fn(() => "workspace-1"),
+			loadScopedRuntimeConfig: vi.fn(async () => createRuntimeConfigState()),
+			setActiveRuntimeConfig: vi.fn(),
+			getScopedTerminalManager: vi.fn(async () => terminalManager as never),
+			getScopedClineTaskSessionService: vi.fn(async () => clineTaskSessionService as never),
+			resolveInteractiveShellCommand: vi.fn(),
+			runCommand: vi.fn(),
+		});
+		return { api, clineTaskSessionService, terminalManager };
+	}
+
+	const scope = { workspaceId: "workspace-1", workspacePath: "/tmp/repo" };
+
+	it("reports a live Cline session without asking the terminal manager", async () => {
+		const { api, terminalManager } = createApi({ clineLive: true, terminalLive: false });
+
+		const response = await api.getTaskSessionLiveness(scope, { taskId: "task-1" });
+
+		expect(response).toEqual({ taskId: "task-1", live: true });
+		expect(terminalManager.isTaskSessionLive).not.toHaveBeenCalled();
+	});
+
+	it("falls back to the PTY session manager", async () => {
+		const { api, terminalManager } = createApi({ clineLive: false, terminalLive: true });
+
+		const response = await api.getTaskSessionLiveness(scope, { taskId: "task-2" });
+
+		expect(response).toEqual({ taskId: "task-2", live: true });
+		expect(terminalManager.isTaskSessionLive).toHaveBeenCalledWith("task-2");
+	});
+
+	it("reports a dead task when neither runtime holds a session", async () => {
+		const { api } = createApi({ clineLive: false, terminalLive: false });
+
+		const response = await api.getTaskSessionLiveness(scope, { taskId: "task-3" });
+
+		expect(response).toEqual({ taskId: "task-3", live: false });
+	});
+
+	it("rejects an empty task id instead of guessing", async () => {
+		const { api } = createApi({ clineLive: false, terminalLive: false });
+
+		await expect(api.getTaskSessionLiveness(scope, { taskId: "  " })).rejects.toThrow(/task id/i);
+	});
+});
 
 describe("createRuntimeApi startTaskSession", () => {
 	const originalClineApiKey = process.env.CLINE_API_KEY;
