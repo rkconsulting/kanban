@@ -318,8 +318,28 @@ async function updateRuntimeWorkspaceState<T>(
 	return mutationResponse.value;
 }
 
-function resolveTaskBaseRef(state: RuntimeWorkspaceStateResponse): string {
+/**
+ * Branch a new task starts from: the project's stored default when it still exists, otherwise the
+ * checkout's current branch. A stored default that names a deleted branch is ignored rather than
+ * handed to `git worktree add`.
+ */
+function resolveTaskBaseRef(state: RuntimeWorkspaceStateResponse, defaultBaseRef: string | null): string {
+	if (defaultBaseRef && state.git.branches.includes(defaultBaseRef)) {
+		return defaultBaseRef;
+	}
 	return state.git.currentBranch ?? state.git.defaultBranch ?? state.git.branches[0] ?? "";
+}
+
+/** The project's stored default base ref, or null when the runtime cannot tell us. */
+async function fetchProjectDefaultBaseRef(
+	runtimeClient: ReturnType<typeof createRuntimeTrpcClient>,
+): Promise<string | null> {
+	try {
+		const config = await runtimeClient.runtime.getConfig.query();
+		return config.defaultBaseRef;
+	} catch {
+		return null;
+	}
 }
 
 function findTaskRecord(
@@ -488,8 +508,9 @@ async function createTask(input: {
 	const workspaceRepoPath = await resolveWorkspaceRepoPath(input.projectPath, input.cwd);
 	const workspaceId = await ensureRuntimeWorkspace(workspaceRepoPath);
 	const runtimeClient = createRuntimeTrpcClient(workspaceId);
+	const projectDefaultBaseRef = await fetchProjectDefaultBaseRef(runtimeClient);
 	const created = await updateRuntimeWorkspaceState(runtimeClient, workspaceRepoPath, (state) => {
-		const resolvedBaseRef = (input.baseRef ?? "").trim() || resolveTaskBaseRef(state);
+		const resolvedBaseRef = (input.baseRef ?? "").trim() || resolveTaskBaseRef(state, projectDefaultBaseRef);
 		if (!resolvedBaseRef) {
 			throw new Error("Could not determine task base branch for this workspace.");
 		}

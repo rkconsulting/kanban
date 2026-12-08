@@ -185,6 +185,7 @@ const savedClineOauthConfig = {
 	projectMemoryPromptTemplateDefault: "",
 	clineRulesPromptTemplateDefault: "",
 	worktreeSetupCommand: null,
+	defaultBaseRef: null,
 	globalConfigPath: null,
 	projectConfigPath: null,
 	agents: [

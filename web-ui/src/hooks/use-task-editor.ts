@@ -1,6 +1,6 @@
 import { deriveTaskTitleFromPrompt } from "@runtime-task-title";
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
 	normalizeStoredTaskAutoReviewMode,
@@ -24,7 +24,6 @@ import { useBooleanLocalStorageValue, useRawLocalStorageValue } from "@/utils/re
 interface UseTaskEditorInput {
 	board: BoardData;
 	setBoard: Dispatch<SetStateAction<BoardData>>;
-	currentProjectId: string | null;
 	createTaskBranchOptions: Array<{ value: string; label: string }>;
 	defaultTaskBranchRef: string;
 	selectedAgentId: RuntimeAgentId | null;
@@ -98,7 +97,6 @@ export interface UseTaskEditorResult {
 export function useTaskEditor({
 	board,
 	setBoard,
-	currentProjectId,
 	createTaskBranchOptions,
 	defaultTaskBranchRef,
 	selectedAgentId,
@@ -123,7 +121,6 @@ export function useTaskEditor({
 	);
 	const isNewTaskStartInPlanModeDisabled = false;
 	const [newTaskBranchRef, setNewTaskBranchRef] = useState("");
-	const [lastCreatedTaskBranchByProjectId, setLastCreatedTaskBranchByProjectId] = useState<Record<string, string>>({});
 	const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
 	const [isEditTaskDialogOpen, setIsEditTaskDialogOpen] = useState(false);
 	const [editTaskPrompt, setEditTaskPrompt] = useState("");
@@ -139,39 +136,25 @@ export function useTaskEditor({
 	const [editTaskAgentId, setEditTaskAgentId] = useState<RuntimeAgentId | undefined>(undefined);
 	const [editTaskClineSettings, setEditTaskClineSettings] = useState<RuntimeTaskClineSettings | undefined>(undefined);
 
-	const lastCreatedTaskBranchRef = useMemo(() => {
-		if (!currentProjectId) {
-			return null;
-		}
-		return lastCreatedTaskBranchByProjectId[currentProjectId] ?? null;
-	}, [currentProjectId, lastCreatedTaskBranchByProjectId]);
-
-	const resolvedDefaultTaskBranchRef = useMemo(() => {
-		if (
-			lastCreatedTaskBranchRef &&
-			createTaskBranchOptions.some((option) => option.value === lastCreatedTaskBranchRef)
-		) {
-			return lastCreatedTaskBranchRef;
-		}
-		return defaultTaskBranchRef;
-	}, [createTaskBranchOptions, defaultTaskBranchRef, lastCreatedTaskBranchRef]);
-
+	// `defaultTaskBranchRef` is the single source of the preselect: the project's stored default when
+	// it still exists, else the checkout's current branch. A branch picked for one task is one-off and
+	// never feeds back here — the default is only changed in the detail sidebar's picker.
 	useEffect(() => {
 		const isCurrentValid = createTaskBranchOptions.some((option) => option.value === newTaskBranchRef);
 		if (isCurrentValid) {
 			return;
 		}
-		setNewTaskBranchRef(resolvedDefaultTaskBranchRef);
-	}, [createTaskBranchOptions, newTaskBranchRef, resolvedDefaultTaskBranchRef]);
+		setNewTaskBranchRef(defaultTaskBranchRef);
+	}, [createTaskBranchOptions, newTaskBranchRef, defaultTaskBranchRef]);
 
 	useEffect(() => {
 		if (!isInlineTaskCreateOpen) {
 			return;
 		}
 		if (!newTaskBranchRef) {
-			setNewTaskBranchRef(resolvedDefaultTaskBranchRef);
+			setNewTaskBranchRef(defaultTaskBranchRef);
 		}
-	}, [isInlineTaskCreateOpen, newTaskBranchRef, resolvedDefaultTaskBranchRef]);
+	}, [isInlineTaskCreateOpen, newTaskBranchRef, defaultTaskBranchRef]);
 
 	useEffect(() => {
 		if (!isNewTaskStartInPlanModeDisabled || !newTaskStartInPlanMode) {
@@ -195,8 +178,8 @@ export function useTaskEditor({
 		if (isCurrentValid) {
 			return;
 		}
-		setEditTaskBranchRef(resolvedDefaultTaskBranchRef);
-	}, [createTaskBranchOptions, editTaskBranchRef, editingTaskId, resolvedDefaultTaskBranchRef]);
+		setEditTaskBranchRef(defaultTaskBranchRef);
+	}, [createTaskBranchOptions, editTaskBranchRef, editingTaskId, defaultTaskBranchRef]);
 
 	useEffect(() => {
 		if (!editingTaskId) {
@@ -222,20 +205,23 @@ export function useTaskEditor({
 		setEditTaskPrompt("");
 		setEditTaskImages([]);
 
+		// A branch picked for the previous task was one-off: opening the composer always starts from
+		// the project default.
+		setNewTaskBranchRef(defaultTaskBranchRef);
 		setNewTaskAgentId(undefined);
 		setNewTaskClineSettings(undefined);
 		setIsInlineTaskCreateOpen(true);
-	}, []);
+	}, [defaultTaskBranchRef]);
 
 	const handleCancelCreateTask = useCallback(() => {
 		setIsInlineTaskCreateOpen(false);
 
 		setNewTaskPrompt("");
 		setNewTaskImages([]);
-		setNewTaskBranchRef(resolvedDefaultTaskBranchRef);
+		setNewTaskBranchRef(defaultTaskBranchRef);
 		setNewTaskAgentId(undefined);
 		setNewTaskClineSettings(undefined);
-	}, [resolvedDefaultTaskBranchRef]);
+	}, [defaultTaskBranchRef]);
 
 	const handleOpenEditTask = useCallback(
 		(task: BoardCard, options?: OpenEditTaskOptions) => {
@@ -255,12 +241,12 @@ export function useTaskEditor({
 			setEditTaskStartInPlanMode(task.startInPlanMode);
 			setEditTaskAutoReviewEnabled(task.autoReviewEnabled === true);
 			setEditTaskAutoReviewMode(resolveTaskAutoReviewMode(task.autoReviewMode));
-			const fallbackBranch = task.baseRef || resolvedDefaultTaskBranchRef;
+			const fallbackBranch = task.baseRef || defaultTaskBranchRef;
 			setEditTaskBranchRef(fallbackBranch);
 			setEditTaskAgentId(task.agentId);
 			setEditTaskClineSettings(task.clineSettings);
 		},
-		[resolvedDefaultTaskBranchRef, setSelectedTaskId],
+		[defaultTaskBranchRef, setSelectedTaskId],
 	);
 
 	const handleCancelEditTask = useCallback(() => {
@@ -321,11 +307,11 @@ export function useTaskEditor({
 		if (!prompt) {
 			return null;
 		}
-		if (!(editTaskBranchRef || resolvedDefaultTaskBranchRef)) {
+		if (!(editTaskBranchRef || defaultTaskBranchRef)) {
 			return null;
 		}
 
-		const baseRef = editTaskBranchRef || resolvedDefaultTaskBranchRef;
+		const baseRef = editTaskBranchRef || defaultTaskBranchRef;
 		const savedTaskId = editingTaskId;
 
 		setBoard((currentBoard) => {
@@ -366,7 +352,7 @@ export function useTaskEditor({
 		editTaskImages,
 		editTaskStartInPlanMode,
 		editingTaskId,
-		resolvedDefaultTaskBranchRef,
+		defaultTaskBranchRef,
 		setBoard,
 	]);
 
@@ -394,10 +380,10 @@ export function useTaskEditor({
 			if (!prompt) {
 				return null;
 			}
-			if (!(newTaskBranchRef || resolvedDefaultTaskBranchRef)) {
+			if (!(newTaskBranchRef || defaultTaskBranchRef)) {
 				return null;
 			}
-			const baseRef = newTaskBranchRef || resolvedDefaultTaskBranchRef;
+			const baseRef = newTaskBranchRef || defaultTaskBranchRef;
 			const title = deriveTaskTitleFromPrompt(prompt);
 			const created = addTaskToColumnWithResult(board, "backlog", {
 				title,
@@ -417,13 +403,6 @@ export function useTaskEditor({
 				...(newTaskAutoReviewEnabled ? { auto_review_mode: newTaskAutoReviewMode } : {}),
 				prompt_character_count: prompt.length,
 			});
-			if (currentProjectId) {
-				setLastCreatedTaskBranchByProjectId((current) => ({
-					...current,
-					[currentProjectId]: baseRef,
-				}));
-			}
-
 			setNewTaskPrompt("");
 			setNewTaskImages([]);
 			setNewTaskBranchRef(baseRef);
@@ -436,7 +415,6 @@ export function useTaskEditor({
 		},
 		[
 			board,
-			currentProjectId,
 			newTaskAgentId,
 			newTaskAutoReviewEnabled,
 			newTaskAutoReviewMode,
@@ -445,7 +423,7 @@ export function useTaskEditor({
 			newTaskImages,
 			newTaskPrompt,
 			newTaskStartInPlanMode,
-			resolvedDefaultTaskBranchRef,
+			defaultTaskBranchRef,
 			selectedAgentId,
 			setBoard,
 			setNewTaskAgentId,
@@ -459,10 +437,10 @@ export function useTaskEditor({
 			if (validPrompts.length === 0) {
 				return [];
 			}
-			if (!(newTaskBranchRef || resolvedDefaultTaskBranchRef)) {
+			if (!(newTaskBranchRef || defaultTaskBranchRef)) {
 				return [];
 			}
-			const baseRef = newTaskBranchRef || resolvedDefaultTaskBranchRef;
+			const baseRef = newTaskBranchRef || defaultTaskBranchRef;
 			const createdTaskIds: string[] = [];
 			let updatedBoard = board;
 			for (const prompt of validPrompts) {
@@ -488,13 +466,6 @@ export function useTaskEditor({
 					prompt_character_count: prompt.length,
 				});
 			}
-			if (currentProjectId) {
-				setLastCreatedTaskBranchByProjectId((current) => ({
-					...current,
-					[currentProjectId]: baseRef,
-				}));
-			}
-
 			setNewTaskPrompt("");
 			setNewTaskImages([]);
 			setNewTaskBranchRef(baseRef);
@@ -507,7 +478,6 @@ export function useTaskEditor({
 		},
 		[
 			board,
-			currentProjectId,
 			newTaskAgentId,
 			newTaskAutoReviewEnabled,
 			newTaskAutoReviewMode,
@@ -515,7 +485,7 @@ export function useTaskEditor({
 			newTaskClineSettings,
 			newTaskImages,
 			newTaskStartInPlanMode,
-			resolvedDefaultTaskBranchRef,
+			defaultTaskBranchRef,
 			selectedAgentId,
 			setBoard,
 			setNewTaskAgentId,

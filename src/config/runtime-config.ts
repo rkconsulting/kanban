@@ -12,6 +12,7 @@ import type {
 	RuntimeProjectShortcut,
 	RuntimeWorktreeSetupCommand,
 } from "../core/api-contract";
+import { hasInvalidBranchNameCharacters } from "../core/api-validation";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { detectInstalledCommands } from "../terminal/agent-registry";
 import { DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE } from "./divergence-prompt";
@@ -45,6 +46,7 @@ interface RuntimeGlobalConfigFileShape {
 interface RuntimeProjectConfigFileShape {
 	shortcuts?: RuntimeProjectShortcut[];
 	worktreeSetupCommand?: RuntimeWorktreeSetupCommand;
+	defaultBaseRef?: string;
 }
 
 export interface RuntimeConfigState {
@@ -65,6 +67,8 @@ export interface RuntimeConfigState {
 	compactionStrategy: RuntimeCompactionStrategy | null;
 	shortcuts: RuntimeProjectShortcut[];
 	worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
+	/** Branch new tasks start from in this project; null means the checkout's current branch. */
+	defaultBaseRef: string | null;
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
 	featurePromptTemplate: string;
@@ -95,6 +99,7 @@ export interface RuntimeConfigUpdateInput {
 	compactionStrategy?: RuntimeCompactionStrategy | null;
 	shortcuts?: RuntimeProjectShortcut[];
 	worktreeSetupCommand?: RuntimeWorktreeSetupCommand | null;
+	defaultBaseRef?: string | null;
 	commitPromptTemplate?: string;
 	openPrPromptTemplate?: string;
 	featurePromptTemplate?: string;
@@ -424,6 +429,22 @@ function getRuntimeConfigLockRequests(cwd: string | null): LockRequest[] {
 	return requests;
 }
 
+/**
+ * A stored default base ref is a convenience, never a promise: the branch behind it can be deleted or
+ * renamed between runs. An unusable value is dropped here rather than carried into a worktree, and
+ * the pickers fall back to the checkout's current branch.
+ */
+function normalizeDefaultBaseRef(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+	const trimmed = value.trim().replace(/^refs\/heads\//, "");
+	if (!trimmed || hasInvalidBranchNameCharacters(trimmed)) {
+		return null;
+	}
+	return trimmed;
+}
+
 function toRuntimeConfigState({
 	globalConfigPath,
 	projectConfigPath,
@@ -468,6 +489,7 @@ function toRuntimeConfigState({
 		compactionStrategy: normalizeCompactionStrategy(globalConfig?.compactionStrategy),
 		shortcuts: normalizeShortcuts(projectConfig?.shortcuts),
 		worktreeSetupCommand: normalizeWorktreeSetupCommand(projectConfig?.worktreeSetupCommand),
+		defaultBaseRef: normalizeDefaultBaseRef(projectConfig?.defaultBaseRef),
 		commitPromptTemplate: normalizePromptTemplateValue(
 			globalConfig?.commitPromptTemplate,
 			DEFAULT_COMMIT_PROMPT_TEMPLATE,
@@ -731,17 +753,22 @@ async function writeRuntimeGlobalConfigFile(
 
 async function writeRuntimeProjectConfigFile(
 	configPath: string | null,
-	config: { shortcuts: RuntimeProjectShortcut[]; worktreeSetupCommand: RuntimeWorktreeSetupCommand | null },
+	config: {
+		shortcuts: RuntimeProjectShortcut[];
+		worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
+		defaultBaseRef: string | null;
+	},
 ): Promise<void> {
 	const normalizedShortcuts = normalizeShortcuts(config.shortcuts);
 	const worktreeSetupCommand = normalizeWorktreeSetupCommand(config.worktreeSetupCommand);
+	const defaultBaseRef = normalizeDefaultBaseRef(config.defaultBaseRef);
 	if (!configPath) {
-		if (normalizedShortcuts.length > 0 || worktreeSetupCommand) {
+		if (normalizedShortcuts.length > 0 || worktreeSetupCommand || defaultBaseRef) {
 			throw new Error("Cannot save project settings without a selected project.");
 		}
 		return;
 	}
-	if (normalizedShortcuts.length === 0 && !worktreeSetupCommand) {
+	if (normalizedShortcuts.length === 0 && !worktreeSetupCommand && !defaultBaseRef) {
 		await rm(configPath, { force: true });
 		try {
 			await rm(dirname(configPath));
@@ -756,6 +783,9 @@ async function writeRuntimeProjectConfigFile(
 	}
 	if (worktreeSetupCommand) {
 		projectConfig.worktreeSetupCommand = worktreeSetupCommand;
+	}
+	if (defaultBaseRef) {
+		projectConfig.defaultBaseRef = defaultBaseRef;
 	}
 	await lockedFileSystem.writeJsonFileAtomic(configPath, projectConfig, {
 		lock: null,
@@ -815,6 +845,7 @@ function createRuntimeConfigStateFromValues(input: {
 	compactionStrategy: RuntimeCompactionStrategy | null;
 	shortcuts: RuntimeProjectShortcut[];
 	worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
+	defaultBaseRef: string | null;
 	commitPromptTemplate: string;
 	openPrPromptTemplate: string;
 	featurePromptTemplate: string;
@@ -852,6 +883,7 @@ function createRuntimeConfigStateFromValues(input: {
 		compactionStrategy: normalizeCompactionStrategy(input.compactionStrategy),
 		shortcuts: normalizeShortcuts(input.shortcuts),
 		worktreeSetupCommand: normalizeWorktreeSetupCommand(input.worktreeSetupCommand),
+		defaultBaseRef: normalizeDefaultBaseRef(input.defaultBaseRef),
 		commitPromptTemplate: normalizePromptTemplate(input.commitPromptTemplate, DEFAULT_COMMIT_PROMPT_TEMPLATE),
 		openPrPromptTemplate: normalizePromptTemplate(input.openPrPromptTemplate, DEFAULT_OPEN_PR_PROMPT_TEMPLATE),
 		featurePromptTemplate: normalizePromptTemplate(input.featurePromptTemplate, DEFAULT_FEATURE_PROMPT_TEMPLATE),
@@ -896,6 +928,7 @@ export function toGlobalRuntimeConfigState(current: RuntimeConfigState): Runtime
 		compactionStrategy: current.compactionStrategy,
 		shortcuts: [],
 		worktreeSetupCommand: null,
+		defaultBaseRef: null,
 		commitPromptTemplate: current.commitPromptTemplate,
 		openPrPromptTemplate: current.openPrPromptTemplate,
 		featurePromptTemplate: current.featurePromptTemplate,
@@ -945,6 +978,7 @@ export async function saveRuntimeConfig(
 		compactionStrategy: RuntimeCompactionStrategy | null;
 		shortcuts: RuntimeProjectShortcut[];
 		worktreeSetupCommand: RuntimeWorktreeSetupCommand | null;
+		defaultBaseRef: string | null;
 		commitPromptTemplate: string;
 		openPrPromptTemplate: string;
 		featurePromptTemplate: string;
@@ -979,6 +1013,7 @@ export async function saveRuntimeConfig(
 		await writeRuntimeProjectConfigFile(projectConfigPath, {
 			shortcuts: config.shortcuts,
 			worktreeSetupCommand: config.worktreeSetupCommand,
+			defaultBaseRef: config.defaultBaseRef,
 		});
 		return createRuntimeConfigStateFromValues({
 			globalConfigPath,
@@ -998,6 +1033,7 @@ export async function saveRuntimeConfig(
 			compactionStrategy: config.compactionStrategy,
 			shortcuts: config.shortcuts,
 			worktreeSetupCommand: config.worktreeSetupCommand,
+			defaultBaseRef: config.defaultBaseRef,
 			commitPromptTemplate: config.commitPromptTemplate,
 			openPrPromptTemplate: config.openPrPromptTemplate,
 			featurePromptTemplate: config.featurePromptTemplate,
@@ -1017,6 +1053,9 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 		}
 		if (projectConfigPath === null && normalizeWorktreeSetupCommand(updates.worktreeSetupCommand)) {
 			throw new Error("Cannot save a worktree setup command without a selected project.");
+		}
+		if (projectConfigPath === null && normalizeDefaultBaseRef(updates.defaultBaseRef)) {
+			throw new Error("Cannot save a default base ref without a selected project.");
 		}
 		const nextConfig = {
 			selectedAgentId: updates.selectedAgentId ?? current.selectedAgentId,
@@ -1043,6 +1082,11 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 					? current.worktreeSetupCommand
 					: normalizeWorktreeSetupCommand(updates.worktreeSetupCommand)
 				: current.worktreeSetupCommand,
+			defaultBaseRef: projectConfigPath
+				? updates.defaultBaseRef === undefined
+					? current.defaultBaseRef
+					: normalizeDefaultBaseRef(updates.defaultBaseRef)
+				: current.defaultBaseRef,
 			commitPromptTemplate: updates.commitPromptTemplate ?? current.commitPromptTemplate,
 			openPrPromptTemplate: updates.openPrPromptTemplate ?? current.openPrPromptTemplate,
 			featurePromptTemplate: updates.featurePromptTemplate ?? current.featurePromptTemplate,
@@ -1074,6 +1118,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate ||
 			nextConfig.worktreeSetupCommand?.command !== current.worktreeSetupCommand?.command ||
 			nextConfig.worktreeSetupCommand?.timeoutMs !== current.worktreeSetupCommand?.timeoutMs ||
+			nextConfig.defaultBaseRef !== current.defaultBaseRef ||
 			!areRuntimeProjectShortcutsEqual(nextConfig.shortcuts, current.shortcuts);
 
 		if (!hasChanges) {
@@ -1104,6 +1149,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 		await writeRuntimeProjectConfigFile(projectConfigPath, {
 			shortcuts: nextConfig.shortcuts,
 			worktreeSetupCommand: nextConfig.worktreeSetupCommand,
+			defaultBaseRef: nextConfig.defaultBaseRef,
 		});
 		return createRuntimeConfigStateFromValues({
 			globalConfigPath,
@@ -1123,6 +1169,7 @@ export async function updateRuntimeConfig(cwd: string, updates: RuntimeConfigUpd
 			compactionStrategy: nextConfig.compactionStrategy,
 			shortcuts: nextConfig.shortcuts,
 			worktreeSetupCommand: nextConfig.worktreeSetupCommand,
+			defaultBaseRef: nextConfig.defaultBaseRef,
 			commitPromptTemplate: nextConfig.commitPromptTemplate,
 			openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 			featurePromptTemplate: nextConfig.featurePromptTemplate,
@@ -1244,6 +1291,7 @@ export async function updateGlobalRuntimeConfig(
 				compactionStrategy: nextConfig.compactionStrategy,
 				shortcuts: nextConfig.shortcuts,
 				worktreeSetupCommand: current.worktreeSetupCommand,
+				defaultBaseRef: current.defaultBaseRef,
 				commitPromptTemplate: nextConfig.commitPromptTemplate,
 				openPrPromptTemplate: nextConfig.openPrPromptTemplate,
 				featurePromptTemplate: nextConfig.featurePromptTemplate,

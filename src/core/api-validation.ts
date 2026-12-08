@@ -176,6 +176,14 @@ function isInvalidBranchName(branch: string): boolean {
 	);
 }
 
+/**
+ * Whether a string git would refuse as a ref name. Shared with the project config, which stores a
+ * default base ref that must never name a branch git cannot resolve.
+ */
+export function hasInvalidBranchNameCharacters(branch: string): boolean {
+	return isInvalidBranchName(branch);
+}
+
 function normalizeFeatureBranch(value: string | undefined): string | undefined {
 	const trimmed = (value ?? "").trim().replace(/^refs\/heads\//, "");
 	if (!trimmed) {

@@ -1361,6 +1361,11 @@ export const runtimeConfigResponseSchema = z.object({
 	agents: z.array(runtimeAgentDefinitionSchema),
 	shortcuts: z.array(runtimeProjectShortcutSchema),
 	worktreeSetupCommand: runtimeWorktreeSetupCommandSchema.nullable(),
+	/**
+	 * Branch new tasks in this project start from. Null means "whatever branch the checkout is on".
+	 * Machine-local (the project config under `~/.cline/kanban/projects/`), never committed.
+	 */
+	defaultBaseRef: z.string().nullable(),
 	clineProviderSettings: runtimeClineProviderSettingsSchema,
 	commitPromptTemplate: z.string(),
 	openPrPromptTemplate: z.string(),
@@ -1383,6 +1388,8 @@ export const runtimeConfigSaveRequestSchema = z.object({
 	agentAutonomousModeEnabled: z.boolean().optional(),
 	shortcuts: z.array(runtimeProjectShortcutSchema).optional(),
 	worktreeSetupCommand: runtimeWorktreeSetupCommandSchema.nullable().optional(),
+	/** Null clears the default, so new tasks fall back to the checkout's current branch. */
+	defaultBaseRef: z.string().nullable().optional(),
 	readyForReviewNotificationsEnabled: z.boolean().optional(),
 	autoCompactEnabled: z.boolean().optional(),
 	autoRebaseDivergedBranch: z.boolean().optional(),

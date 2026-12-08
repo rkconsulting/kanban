@@ -1,16 +1,17 @@
 import type { DropResult } from "@hello-pangea/dnd";
-import { Files, GitBranch, GitCompareArrows, MessageSquare, PanelRightOpen } from "lucide-react";
+import { Files, GitCompareArrows, MessageSquare, PanelRightOpen } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import type { TaskKnowledgePromptTemplates } from "@/agent-actions/task-knowledge-prompts";
+import type { BranchSelectOption } from "@/components/branch-select-dropdown";
 import { AgentTerminalPanel } from "@/components/detail-panels/agent-terminal-panel";
 import { ChangesPane } from "@/components/detail-panels/changes-pane";
 import { ClineAgentChatPanel, type ClineAgentChatPanelHandle } from "@/components/detail-panels/cline-agent-chat-panel";
 import { ColumnContextPanel } from "@/components/detail-panels/column-context-panel";
 import type { DiffLineComment } from "@/components/detail-panels/diff-viewer-panel";
 import { FileTreePanel } from "@/components/detail-panels/file-tree-panel";
-import { BaseRefLabel } from "@/components/shared/base-ref-label";
+import { DefaultBaseRefSection } from "@/components/shared/default-base-ref-section";
 import { LinkedCheckoutsSection } from "@/components/shared/linked-checkouts-section";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -122,28 +123,7 @@ function BottomTerminalSection({
 
 type MobileTab = "chat" | "diff" | "files";
 
-/**
- * The branch the open task's worktree was created from, above the card list.
- *
- * `shrink-0` chrome, like `LinkedCheckoutsSection`: `ColumnContextPanel` below it owns the
- * shrinking and scrolling in this flex column.
- */
-function TaskBaseRefSection({ baseRef }: { baseRef: string }): React.ReactElement | null {
-	if (!baseRef.trim()) {
-		return null;
-	}
-	return (
-		<section className="shrink-0 border-b border-border bg-surface-1 px-3 py-2">
-			<div className="flex min-w-0 items-center justify-between gap-2">
-				<span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
-					<GitBranch size={12} />
-					<span className="truncate">Worktree base ref</span>
-				</span>
-				<BaseRefLabel baseRef={baseRef} showIcon={false} className="text-[12px] text-text-primary" />
-			</div>
-		</section>
-	);
-}
+const EMPTY_BRANCH_OPTIONS: readonly BranchSelectOption[] = [];
 
 const MOBILE_TABS: { id: MobileTab; label: string; icon: React.ReactElement }[] = [
 	{ id: "chat", label: "Chat", icon: <MessageSquare size={14} /> },
@@ -256,12 +236,26 @@ export function CardDetailView({
 	isDocumentVisible = true,
 	onClineSettingsSaved,
 	onTaskClineSettingsChanged,
+	branchOptions = EMPTY_BRANCH_OPTIONS,
+	defaultBaseRef = "",
+	missingDefaultBaseRef = "",
+	isDefaultBaseRefSaving = false,
+	onDefaultBaseRefChange,
 }: {
 	selection: CardSelection;
 	currentProjectId: string | null;
 	workspacePath?: string | null;
 	selectedAgentId?: RuntimeAgentId | null;
 	runtimeConfig?: RuntimeConfigResponse | null;
+	/** Branch options for the sidebar's default-base-ref picker; none hides the band. */
+	branchOptions?: readonly BranchSelectOption[];
+	/** Ref new tasks start from: the project default, else the checkout's current branch. */
+	defaultBaseRef?: string;
+	/** The stored default when the repository no longer has that branch. */
+	missingDefaultBaseRef?: string;
+	isDefaultBaseRefSaving?: boolean;
+	/** Saves the project default; without it the picker renders disabled. */
+	onDefaultBaseRefChange?: (baseRef: string) => void;
 	sessionSummary: RuntimeTaskSessionSummary | null;
 	taskSessions: Record<string, RuntimeTaskSessionSummary>;
 	onSessionSummary: (summary: RuntimeTaskSessionSummary) => void;
@@ -747,7 +741,13 @@ export function CardDetailView({
 			{!isDiffExpanded ? (
 				<>
 					<div className="flex min-h-0 min-w-0 flex-col" style={{ width: taskCardsPanelPercent }}>
-						<TaskBaseRefSection baseRef={selection.card.baseRef} />
+						<DefaultBaseRefSection
+							branchOptions={branchOptions}
+							defaultBaseRef={defaultBaseRef}
+							missingDefaultBaseRef={missingDefaultBaseRef}
+							isSaving={isDefaultBaseRefSaving}
+							onDefaultBaseRefChange={onDefaultBaseRefChange}
+						/>
 						<LinkedCheckoutsSection
 							taskId={selection.card.id}
 							workspaceId={currentProjectId}

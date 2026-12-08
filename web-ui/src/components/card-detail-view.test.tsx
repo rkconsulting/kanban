@@ -419,7 +419,44 @@ describe("CardDetailView", () => {
 		expect(container.querySelector('[data-testid="agent-terminal-panel"]')).toBeNull();
 	});
 
-	it("names the worktree base ref above the sidebar card list", async () => {
+	it("sets the project's default base ref for new tasks from the sidebar", async () => {
+		await act(async () => {
+			root.render(
+				<CardDetailView
+					selection={createSelection()}
+					currentProjectId="workspace-1"
+					sessionSummary={null}
+					taskSessions={{}}
+					onSessionSummary={() => {}}
+					onCardSelect={() => {}}
+					onTaskDragEnd={() => {}}
+					onMoveToTrash={() => {}}
+					bottomTerminalOpen={false}
+					bottomTerminalTaskId={null}
+					bottomTerminalSummary={null}
+					onBottomTerminalClose={() => {}}
+					branchOptions={[
+						{ value: "main", label: "main (default)" },
+						{ value: "develop", label: "develop" },
+					]}
+					defaultBaseRef="develop"
+					onDefaultBaseRefChange={() => {}}
+				/>,
+			);
+		});
+
+		const band = Array.from(container.querySelectorAll("section")).find((candidate) =>
+			candidate.textContent?.includes("Default base ref"),
+		);
+		expect(band).toBeInstanceOf(HTMLElement);
+		expect(band?.textContent).toContain("develop");
+		// The band is chrome above the card list; `ColumnContextPanel` owns shrinking and scrolling.
+		expect(band?.className).toContain("shrink-0");
+		// The card's own landing ref stays on the top bar and the card, not in this band.
+		expect(band?.textContent).not.toContain("Worktree base ref");
+	});
+
+	it("renders no base-ref band when the project has no branches to pick from", async () => {
 		await act(async () => {
 			root.render(
 				<CardDetailView
@@ -439,39 +476,7 @@ describe("CardDetailView", () => {
 			);
 		});
 
-		const band = Array.from(container.querySelectorAll("section")).find((candidate) =>
-			candidate.textContent?.includes("Worktree base ref"),
-		);
-		expect(band).toBeInstanceOf(HTMLElement);
-		expect(band?.textContent).toContain("main");
-		// The band is chrome above the card list; `ColumnContextPanel` owns shrinking and scrolling.
-		expect(band?.className).toContain("shrink-0");
-	});
-
-	it("renders no base-ref band for a card that has none", async () => {
-		const selection = createSelection();
-		selection.card.baseRef = "";
-
-		await act(async () => {
-			root.render(
-				<CardDetailView
-					selection={selection}
-					currentProjectId="workspace-1"
-					sessionSummary={null}
-					taskSessions={{}}
-					onSessionSummary={() => {}}
-					onCardSelect={() => {}}
-					onTaskDragEnd={() => {}}
-					onMoveToTrash={() => {}}
-					bottomTerminalOpen={false}
-					bottomTerminalTaskId={null}
-					bottomTerminalSummary={null}
-					onBottomTerminalClose={() => {}}
-				/>,
-			);
-		});
-
-		expect(container.textContent).not.toContain("Worktree base ref");
+		expect(container.textContent).not.toContain("Default base ref");
 	});
 
 	it("does not render native chat panel when the task explicitly uses a non-cline agent", async () => {

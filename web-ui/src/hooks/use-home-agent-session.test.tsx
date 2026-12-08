@@ -132,6 +132,7 @@ function createRuntimeConfig(overrides: Partial<RuntimeConfigResponse> = {}): Ru
 		resolveDivergencePromptTemplate: "resolve divergence",
 		resolveDivergencePromptTemplateDefault: "resolve divergence",
 		worktreeSetupCommand: null,
+		defaultBaseRef: null,
 		...overrides,
 	};
 }

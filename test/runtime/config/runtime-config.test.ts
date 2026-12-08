@@ -408,6 +408,7 @@ describe.sequential("runtime-config auto agent selection", () => {
 					compactionStrategy: null,
 					shortcuts: [],
 					worktreeSetupCommand: null,
+					defaultBaseRef: null,
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					featurePromptTemplate: current.featurePromptTemplateDefault,
@@ -451,6 +452,57 @@ describe.sequential("runtime-config auto agent selection", () => {
 		}
 	});
 
+	it("persists a project's default base ref and drops it again when cleared", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-default-ref-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-default-ref-",
+		);
+		const projectConfigPath = join(tempProject, ".cline", "kanban", "config.json");
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const initial = await loadRuntimeConfig(tempProject);
+				expect(initial.defaultBaseRef).toBeNull();
+
+				// `refs/heads/` is stripped so the stored value matches the picker's option values.
+				const saved = await updateRuntimeConfig(tempProject, { defaultBaseRef: "refs/heads/develop" });
+				expect(saved.defaultBaseRef).toBe("develop");
+				const written = JSON.parse(readFileSync(projectConfigPath, "utf8")) as { defaultBaseRef?: string };
+				expect(written.defaultBaseRef).toBe("develop");
+				expect((await loadRuntimeConfig(tempProject)).defaultBaseRef).toBe("develop");
+
+				const cleared = await updateRuntimeConfig(tempProject, { defaultBaseRef: null });
+				expect(cleared.defaultBaseRef).toBeNull();
+				// Nothing else lives in the project config, so clearing the default removes the file.
+				expect(existsSync(projectConfigPath)).toBe(false);
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("refuses a stored default base ref that git could not resolve", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-bad-default-ref-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-bad-default-ref-",
+		);
+		const projectConfigPath = join(tempProject, ".cline", "kanban", "config.json");
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				// A ref git rejects is dropped rather than carried into a worktree; the pickers fall back
+				// to the checkout's current branch.
+				const saved = await updateRuntimeConfig(tempProject, { defaultBaseRef: "feature branch" });
+				expect(saved.defaultBaseRef).toBeNull();
+				expect(existsSync(projectConfigPath)).toBe(false);
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
 	it("persists context management settings and clears overrides back to defaults", async () => {
 		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-compaction-");
 		const { path: tempProject, cleanup: cleanupProject } = createTempDir("kanban-project-runtime-config-compaction-");
@@ -465,6 +517,7 @@ describe.sequential("runtime-config auto agent selection", () => {
 					readyForReviewNotificationsEnabled: true,
 					shortcuts: [],
 					worktreeSetupCommand: null,
+					defaultBaseRef: null,
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					featurePromptTemplate: current.featurePromptTemplateDefault,
@@ -554,6 +607,7 @@ describe.sequential("runtime-config auto agent selection", () => {
 					compactionStrategy: null,
 					shortcuts: [],
 					worktreeSetupCommand: null,
+					defaultBaseRef: null,
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					featurePromptTemplate: current.featurePromptTemplateDefault,
@@ -595,6 +649,7 @@ describe.sequential("runtime-config auto agent selection", () => {
 					compactionStrategy: null,
 					shortcuts: [{ label: "Ship", command: "npm run ship", icon: "rocket" }],
 					worktreeSetupCommand: null,
+					defaultBaseRef: null,
 					commitPromptTemplate: current.commitPromptTemplateDefault,
 					openPrPromptTemplate: current.openPrPromptTemplateDefault,
 					featurePromptTemplate: current.featurePromptTemplateDefault,

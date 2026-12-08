@@ -1,4 +1,41 @@
 # TODO
+
+## Shipped — the detail sidebar sets the default base ref for new tasks
+
+The detail sidebar's read-only "Worktree base ref" band duplicated the top bar and every card. It is
+now the control that decides what the new-task dialog preselects, persisted per project.
+
+Phase 1 — runtime
+- [x] `src/core/api-contract.ts` — `defaultBaseRef` on the config response + save request
+- [x] `src/core/api-validation.ts` — `hasInvalidBranchNameCharacters` exported for reuse
+- [x] `src/config/runtime-config.ts` — project-config field, `normalizeDefaultBaseRef`, read/write
+      path, delete-when-empty, no-project guard
+- [x] `src/terminal/agent-registry.ts` — `buildRuntimeConfigResponse` publishes it
+- [x] `src/commands/task.ts` — `kanban task create` falls back to the stored default, and ignores a
+      stored ref the workspace's branch list no longer has
+
+Phase 2 — web-ui
+- [x] `hooks/use-task-branch-options.ts` — configured default wins; a ref the repo no longer has is
+      reported as `missingDefaultBaseRef` and never preselected
+- [x] `hooks/use-default-task-base-ref.ts` — read/save/refresh + failure toast
+- [x] `components/shared/default-base-ref-section.tsx` — the dropdown band
+- [x] `components/card-detail-view.tsx` — dropped `TaskBaseRefSection`, mounts the new section
+- [x] `App.tsx` — threads it; `hooks/use-task-editor.ts` — dropped the volatile "last created" memory
+
+Phase 3 — tests, docs, validation
+- [x] `test/runtime/config/runtime-config.test.ts` (round-trip, `refs/heads/` strip, cleared on null,
+      refused invalid ref)
+- [x] `use-task-branch-options.test.tsx`, `default-base-ref-section.test.tsx` (6), `card-detail-view`
+      band tests rewritten
+- [x] `STRUCTURE.md` ("Default base ref for new tasks"), `AGENTS.md`, project memory
+- [x] `npm run typecheck`, `npm run lint`, `npm run test:fast` (1055), web-ui typecheck + vitest (708),
+      `biome check` on the touched files
+
+Future improvements:
+- Offer a one-click "repair" for a stored default whose branch was deleted, instead of only naming it
+- Show which branch each backlog task will start from in the task list
+- Surface the default in Settings → Project worktree setup as well, for discoverability
+
 ## Shipped — the worktree base ref stays visible after the task starts
 
 The base ref is picked from a dropdown when the task is created and then disappeared: task worktrees

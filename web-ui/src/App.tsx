@@ -42,6 +42,7 @@ import { useAutoContinueSettings } from "@/hooks/use-auto-continue-settings";
 import { useBoardInteractions } from "@/hooks/use-board-interactions";
 import { useConnectionGrace } from "@/hooks/use-connection-grace";
 import { useDebugTools } from "@/hooks/use-debug-tools";
+import { useDefaultTaskBaseRef } from "@/hooks/use-default-task-base-ref";
 import { useDetailTaskNavigation } from "@/hooks/use-detail-task-navigation";
 import { useDocumentVisibility } from "@/hooks/use-document-visibility";
 import { useFeaturebaseFeedbackWidget } from "@/hooks/use-featurebase-feedback-widget";
@@ -142,6 +143,17 @@ export default function App(): ReactElement {
 		isLoading: isRuntimeProjectConfigLoading,
 		refresh: refreshRuntimeProjectConfig,
 	} = useRuntimeProjectConfig(currentProjectId);
+	// One owner for the project's stored default base ref: the new-task dialog and the detail
+	// sidebar's picker both read this value, so they cannot disagree.
+	const {
+		configuredDefaultBaseRef,
+		isSaving: isDefaultBaseRefSaving,
+		setDefaultBaseRef,
+	} = useDefaultTaskBaseRef({
+		workspaceId: currentProjectId,
+		configuredDefaultBaseRef: runtimeProjectConfig?.defaultBaseRef ?? null,
+		onSaved: refreshRuntimeProjectConfig,
+	});
 	const { isBlocked: isKanbanAccessBlocked, refresh: refreshKanbanAccess } = useKanbanAccessGate({
 		workspaceId: currentProjectId,
 	});
@@ -304,7 +316,10 @@ export default function App(): ReactElement {
 		workspacePath,
 	});
 
-	const { createTaskBranchOptions, defaultTaskBranchRef } = useTaskBranchOptions({ workspaceGit });
+	const { createTaskBranchOptions, defaultTaskBranchRef, missingDefaultBaseRef } = useTaskBranchOptions({
+		workspaceGit,
+		defaultBaseRef: configuredDefaultBaseRef,
+	});
 	const queueTaskStartAfterEdit = useCallback((taskId: string) => {
 		setPendingTaskStartAfterEditId(taskId);
 	}, []);
@@ -363,7 +378,6 @@ export default function App(): ReactElement {
 	} = useTaskEditor({
 		board,
 		setBoard,
-		currentProjectId,
 		createTaskBranchOptions,
 		defaultTaskBranchRef,
 		selectedAgentId: runtimeProjectConfig?.selectedAgentId ?? null,
@@ -1070,6 +1084,13 @@ export default function App(): ReactElement {
 									selection={selectedCard}
 									currentProjectId={currentProjectId}
 									workspacePath={workspacePath}
+									branchOptions={createTaskBranchOptions}
+									defaultBaseRef={defaultTaskBranchRef}
+									missingDefaultBaseRef={missingDefaultBaseRef}
+									isDefaultBaseRefSaving={isDefaultBaseRefSaving}
+									onDefaultBaseRefChange={(baseRef) => {
+										void setDefaultBaseRef(baseRef);
+									}}
 									selectedAgentId={runtimeProjectConfig?.selectedAgentId ?? null}
 									runtimeConfig={runtimeProjectConfig ?? null}
 									sessionSummary={detailSession}

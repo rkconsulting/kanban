@@ -123,6 +123,7 @@ function createRuntimeConfigResponse(
 		resolveDivergencePromptTemplate: "resolve divergence",
 		resolveDivergencePromptTemplateDefault: "resolve divergence",
 		worktreeSetupCommand: null,
+		defaultBaseRef: null,
 	};
 }
 

@@ -806,7 +806,6 @@ card.baseRef
                         is unknown — gets a compact muted base-ref row instead)
   -> top bar           <branch or short head> (n files +a -d)  on <baseRef>
                        (desktop only; the card covers mobile)
-  -> detail sidebar    "Worktree base ref  <baseRef>" band above the card list
 ```
 
 Key invariants:
@@ -819,10 +818,40 @@ Key invariants:
   worktree, and `kanban task land` pushes to the workspace's current branch. Resolving it against
   `origin/<baseRef>` is a separate, still-open item.
 - The label explains itself with a native `title`, not the Radix tooltip, so it renders in any row
-  (card body, top-bar cluster, sidebar band) without a `TooltipProvider`. Keep the ref as plain,
-  selectable text: people copy branch names out of it.
-- New siblings in the detail sidebar column are `shrink-0` chrome; `ColumnContextPanel` below them
-  keeps owning the shrinking and scrolling.
+  (card body, top-bar cluster) without a `TooltipProvider`. Keep the ref as plain, selectable text:
+  people copy branch names out of it.
+
+### Default base ref for new tasks
+
+`components/shared/default-base-ref-section.tsx` is the detail sidebar's band above the card list: a
+`BranchSelectDropdown` for **project** state, not card state. It answers "what should the new-task
+dialog preselect?", which is the one job a ref has that no card can answer.
+
+```text
+runtime config `defaultBaseRef`   (~/.cline/kanban/projects/<id>/config.json, machine-local)
+  -> App (useDefaultTaskBaseRef)  one owner: value + save + refresh
+  -> useTaskBranchOptions         the stored ref when the repo still has that branch,
+                                  else the checkout's current branch
+  -> new-task dialog / inline     preselected branch for the NEXT task
+  -> detail sidebar band          the picker + "New tasks start from this branch."
+```
+
+Key invariants:
+
+- It is machine-local project config, written through `runtime.saveConfig` →
+  `updateRuntimeConfig(workspacePath, …)`. It must **never** be written into the committed
+  `<repo>/.kanban/config.json`: a dirty file in the user's checkout blocks base-branch fast-forwards.
+- The card's own landing ref stays on the card and the top bar. The sidebar deliberately does not
+  repeat it — that duplication is what this control replaced.
+- A branch can be deleted or renamed upstream, so a stored default can outlive it. The runtime drops a
+  value git would refuse (`normalizeDefaultBaseRef`), `useTaskBranchOptions` refuses to preselect a ref
+  the repository no longer has, and the band names the missing branch and the fallback in use. Never
+  hand `git worktree add` a ref that is not in `git.branches`.
+- A branch picked for one task is one-off. Only this picker changes the default;
+  `use-task-editor` resets its selection to the default each time the composer opens, so a one-off
+  never leaks into the next task.
+- The band is `shrink-0` chrome; `ColumnContextPanel` below it keeps owning the shrinking and
+  scrolling.
 
 ### Project sidebar
 

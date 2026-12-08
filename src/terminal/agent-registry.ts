@@ -129,6 +129,7 @@ export function buildRuntimeConfigResponse(
 		agents,
 		shortcuts: runtimeConfig.shortcuts,
 		worktreeSetupCommand: runtimeConfig.worktreeSetupCommand,
+		defaultBaseRef: runtimeConfig.defaultBaseRef,
 		clineProviderSettings,
 		commitPromptTemplate: runtimeConfig.commitPromptTemplate,
 		openPrPromptTemplate: runtimeConfig.openPrPromptTemplate,

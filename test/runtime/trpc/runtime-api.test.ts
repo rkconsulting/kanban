@@ -198,6 +198,7 @@ function createRuntimeConfigState(): RuntimeConfigState {
 		compactionStrategy: null,
 		shortcuts: [],
 		worktreeSetupCommand: null,
+		defaultBaseRef: null,
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
 		featurePromptTemplate: "feature",

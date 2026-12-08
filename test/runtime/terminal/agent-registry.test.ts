@@ -29,6 +29,7 @@ function createRuntimeConfigState(overrides: Partial<RuntimeConfigState> = {}): 
 		compactionStrategy: null,
 		shortcuts: [],
 		worktreeSetupCommand: null,
+		defaultBaseRef: null,
 		commitPromptTemplate: "commit",
 		openPrPromptTemplate: "pr",
 		featurePromptTemplate: "feature",

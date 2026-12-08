@@ -137,6 +137,7 @@ function createRuntimeConfig(selectedAgentId: RuntimeConfigResponse["selectedAge
 		resolveDivergencePromptTemplate: "resolve divergence",
 		resolveDivergencePromptTemplateDefault: "resolve divergence",
 		worktreeSetupCommand: null,
+		defaultBaseRef: null,
 	};
 }
 
