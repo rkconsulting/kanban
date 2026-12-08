@@ -1,4 +1,5 @@
 # IMPLEMENT
 
-Empty. The last workstream (the detail sidebar sets the project default base ref for new tasks) is
-documented in `AGENTS.md`, `STRUCTURE.md` and `TODO.md`.
+Empty. The last two workstreams (the detail sidebar sets the project default base ref for new tasks,
+and a review card waits for the user instead of "resuming" itself) are documented in `AGENTS.md`,
+`STRUCTURE.md` and `TODO.md`.

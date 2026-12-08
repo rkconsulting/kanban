@@ -9,7 +9,7 @@ import type {
 	StartClineSessionRuntimeRequest,
 	StartClineSessionRuntimeResult,
 } from "../../../src/cline-sdk/cline-session-runtime";
-import { createSessionId } from "../../../src/cline-sdk/cline-session-state";
+import { createDefaultSummary, createSessionId } from "../../../src/cline-sdk/cline-session-state";
 import type { ClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
 import { createInMemoryClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
 import { createClineWatcherRegistry } from "../../../src/cline-sdk/cline-watcher-registry";
@@ -501,6 +501,79 @@ describe("InMemoryClineTaskSessionService", () => {
 			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
 		});
 		expect(resumed.state).toBe("idle");
+	});
+
+	it("carries what the board knew about the task across an in-place resume", async () => {
+		const { service } = createTrackedService();
+		// A restart leaves no entry in memory, so the hydrated summary is the only record of what
+		// the agent reported at its last turn end.
+		const previousTaskSummary = createDefaultSummary("task-1");
+		previousTaskSummary.state = "awaiting_review";
+		previousTaskSummary.reportedGitStatus = "pushed";
+		previousTaskSummary.reportedKanbanStatus = "complete";
+		previousTaskSummary.warningMessage = "The worktree was rebuilt.";
+		previousTaskSummary.latestHookActivity = {
+			activityText: "Final: landed the fix",
+			toolName: null,
+			toolInputSummary: null,
+			finalMessage: "landed the fix",
+			hookEventName: "agent_end",
+			notificationType: null,
+			source: "cline-sdk",
+		};
+
+		const resumed = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromPersistence: true,
+			previousTaskSummary,
+		});
+
+		expect(resumed.state).toBe("idle");
+		expect(resumed.reportedGitStatus).toBe("pushed");
+		expect(resumed.reportedKanbanStatus).toBe("complete");
+		expect(resumed.warningMessage).toBe("The worktree was rebuilt.");
+		expect(resumed.latestHookActivity?.finalMessage).toBe("landed the fix");
+	});
+
+	it("carries it too when the resume rehydrates the persisted transcript", async () => {
+		const { service, runtime } = createTrackedService();
+		runtime.readPersistedTaskSessionMock
+			.mockResolvedValueOnce({
+				record: {
+					sessionId: "task-1-persisted",
+					source: "core" as ClinePersistedTaskSessionSnapshot["record"]["source"],
+					status: "completed",
+					startedAt: "2026-03-17T10:00:00.000Z",
+					updatedAt: "2026-03-17T10:05:00.000Z",
+					interactive: true,
+					provider: "anthropic",
+					model: "claude-sonnet-4-6",
+					cwd: "/tmp/worktree",
+					workspaceRoot: "/tmp/workspace-root",
+					enableTools: true,
+					enableSpawn: false,
+					enableTeams: false,
+					isSubagent: false,
+				},
+				messages: [{ role: "assistant", content: "Recovered answer" }],
+			})
+			.mockResolvedValue(null);
+		const previousTaskSummary = createDefaultSummary("task-1");
+		previousTaskSummary.state = "awaiting_review";
+		previousTaskSummary.reportedGitStatus = "committed";
+
+		const resumed = await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromPersistence: true,
+			previousTaskSummary,
+		});
+
+		expect(resumed.reportedGitStatus).toBe("committed");
+		expect(service.listMessages("task-1").map((message) => message.content)).toEqual(["Recovered answer"]);
 	});
 
 	it("disposes cached runtime setups when the service shuts down", async () => {

@@ -1005,17 +1005,16 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (statusEvent) {
+		// A session-status event describes the *session*, not a turn: the SDK upserts every new
+		// session row as `status: "running"`, so a session that was merely created — an in-place
+		// resume after a restart, with nothing to send — would otherwise read as a turn in flight
+		// and nothing would ever settle it. Only real turn activity may claim the turn is live:
+		// the agent/tool/delta events below, and the `running` summary Kanban writes itself when
+		// it dispatches a turn.
 		if (statusEvent.payload.status !== "running") {
 			clearActiveTurnState(entry);
 		}
-		emitSummary(input, {
-			state:
-				statusEvent.payload.status === "running" &&
-				!(entry.summary.state === "awaiting_review" && canReturnToRunning(entry.summary.reviewReason))
-					? "running"
-					: entry.summary.state,
-			lastOutputAt: now(),
-		});
+		emitSummary(input, { lastOutputAt: now() });
 	}
 }
 

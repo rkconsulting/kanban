@@ -71,6 +71,7 @@ import {
 	listClineSdkWorkflowSlashCommands,
 	resolveClineSdkSystemPrompt,
 } from "./sdk-runtime-boundary.js";
+import { resolveCarriedSummaryPatch } from "./session-summary-carry";
 import { readPersistedSessionCostUsd, resolveCarriedSpendPatch } from "./task-spend-carry";
 
 export type { ClineTaskMessage } from "./cline-session-state";
@@ -681,10 +682,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			: null;
 		// Replacing the summary must not reset what this task has already cost: the SDK reports
 		// `usage` for the current process run only, so the earlier spend is carried over.
+		const previousSummary = existing?.summary ?? request.previousTaskSummary ?? null;
 		const carriedSpend = resolveCarriedSpendPatch(
-			existing?.summary ?? request.previousTaskSummary ?? null,
+			previousSummary,
 			readPersistedSessionCostUsd(persistedResumeSnapshot),
 		);
+		// The rest of what the board already knows travels with it: without this an in-place
+		// resume (opening a card after a restart) retired the agent's last report, its activity
+		// line and its warning, and the card looked like nothing had ever happened on it.
+		const carriedSummary = resolveCarriedSummaryPatch(previousSummary);
 
 		const entry = persistedResumeSnapshot
 			? createTaskEntryFromPersistedSession(request.taskId, persistedResumeSnapshot.messages, {
@@ -695,6 +701,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					lastOutputAt: now(),
 					reviewReason: initialReviewReason,
 					...carriedSpend,
+					...carriedSummary,
 				})
 			: ({
 					summary: {
@@ -706,6 +713,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 						lastOutputAt: now(),
 						reviewReason: initialReviewReason,
 						...carriedSpend,
+						...carriedSummary,
 					},
 					messages: [],
 					activeAssistantMessageId: null,

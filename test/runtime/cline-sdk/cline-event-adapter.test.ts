@@ -750,6 +750,28 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.latestHookActivity?.hookEventName).toBe("agent_end");
 	});
 
+	it("keeps a settled session idle when a bare running status event arrives", () => {
+		// The SDK upserts every session row as `status: "running"`, so creating a session — an
+		// in-place resume after a restart, which dispatches no turn — announces "running" with
+		// nothing behind it. Reading that as a live turn left the card on "Thinking..." forever.
+		const entry = createEntry("task-1");
+		entry.summary.state = "idle";
+
+		const result = applyEvent({
+			entry,
+			event: {
+				type: "status",
+				payload: {
+					sessionId: "session-1",
+					status: "running",
+				},
+			},
+		});
+
+		expect(result.entry.summary.state).toBe("idle");
+		expect(result.summaries.at(-1)?.state).toBe("idle");
+	});
+
 	it("keeps awaiting-review sessions in review when a stale running status event arrives", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "awaiting_review";

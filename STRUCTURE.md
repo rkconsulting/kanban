@@ -57,6 +57,8 @@ to import `@clinebot/*` directly. Everything else talks to:
 - `cline-compaction-resolver.ts` — runtime config + catalog context window → compaction config
 - `cline-task-session-service.ts` — task-oriented facade used by `runtime-api.ts`
 - `task-spend-carry.ts` — keeps a task's already-incurred spend when its summary is rebuilt
+- `session-summary-carry.ts` — keeps the agent's last report, activity line, warning, context
+  figures and turn checkpoints across the same rebuild
 
 ### Shutdown & restart settlement
 
@@ -1091,15 +1093,25 @@ Key invariants:
 - Buttons are **always rendered**. They are disabled only when the handler is missing
   or that action is in flight — never hidden because the worktree looks clean, since a
   commit/PR may have been produced from the CLI.
-- There is no reopen button: **selecting a card resurrects its session**. A restart leaves
-  every card where the user left it with nothing running, so `hooks/use-task-session-resurrect`
-  fires once per selected `in_progress` / `review` card (a failed attempt is not remembered, so
-  re-selecting retries) and calls `handleResurrectTaskSession`. That probes
-  `runtime.getTaskSessionLiveness` first, because `state` cannot tell a live `awaiting_review`
-  session from a settled one, and only then ensures the worktree and starts the session with
-  `resume: true` (Cline `resumeFromPersistence`, PTY `--continue`/`--resume`) — no kickoff
-  prompt, and the card never moves. A resume also skips the prompt/memory injection in
-  `prepareAgentLaunch`: the continued conversation already carries it.
+- There is no reopen button: **selecting a card resurrects a CLI agent's session**. A restart
+  leaves every card where the user left it with nothing running, so
+  `hooks/use-task-session-resurrect` fires once per selected `in_progress` / `review` card (a
+  failed attempt is not remembered, so re-selecting retries) and calls
+  `handleResurrectTaskSession`. That probes `runtime.getTaskSessionLiveness` first, because
+  `state` cannot tell a live `awaiting_review` session from a settled one, and only then ensures
+  the worktree and starts the session with `resume: true` (Cline `resumeFromPersistence`, PTY
+  `--continue`/`--resume`) — no kickoff prompt, and the card never moves. A resume also skips the
+  prompt/memory injection in `prepareAgentLaunch`: the continued conversation already carries it.
+- The resurrect is **not wired for the native Cline chat** (`card-detail-view` passes no
+  `resurrect` when `showClineAgentChatPanel`). A finished card is waiting for the user, and the
+  chat reopens its persisted session on the first send anyway; a resumed session with no turn
+  dispatched onto it would render as an agent that is working. A CLI terminal is the opposite
+  case: without a live process it cannot be typed into, so it is resumed on selection.
+- A session's **status is not a turn**. `@clinebot/core` announces `status: "running"` for every
+  newly created session row, so `cline-event-adapter` never promotes a settled summary to
+  `running` on a status event; only real turn activity does. A rebuilt summary keeps the agent's
+  last `GIT_STATUS`/`KANBAN_STATUS` report, activity line, warning, context figures and turn
+  checkpoints (`session-summary-carry.ts`), so opening a card does not blank its git badge.
 - `Commit + Push` and `Open Feature Branch` deliberately oppose each other. Commit + Push lands
   on the worktree's base ref (moving the user's checkout); Open Feature Branch lands the same
   work on a branch of its own via `kanban task land --branch <name>`, which pushes that branch

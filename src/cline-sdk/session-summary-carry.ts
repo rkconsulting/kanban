@@ -1,0 +1,38 @@
+// Carries what the board already knows about a task across a rebuild of its session summary.
+//
+// A summary is rebuilt from `createDefaultSummary` whenever the session is replaced: an in-place
+// resume after a restart, a cold start on the first send, restore from Done, `/clear`. Everything
+// the agent reported at its last turn end is gone with it, so opening a card silently retired its
+// git badge, its activity line and its warning until the agent happened to run again.
+//
+// The fields below are statements about the *task*, not about the run that just ended, so they
+// survive the rebuild. Spend is not among them: it is carried separately as `carriedCostUsd` by
+// `task-spend-carry.ts`, so that nothing is ever counted twice.
+import type { RuntimeTaskSessionSummary } from "../core/api-contract";
+
+/**
+ * Summary fields that outlive a session replacement.
+ *
+ * Carrying the activity line and the warning is safe because the first turn of the new session
+ * overwrites both (`markTaskSessionRunning`), so a carried value can never outlive its turn — it
+ * only covers the gap where the card is opened but nothing is running yet, which is exactly the
+ * window the board used to look blank in.
+ */
+export function resolveCarriedSummaryPatch(
+	previousSummary: RuntimeTaskSessionSummary | null | undefined,
+): Partial<RuntimeTaskSessionSummary> {
+	if (!previousSummary) {
+		return {};
+	}
+	return {
+		latestHookActivity: previousSummary.latestHookActivity ?? null,
+		warningMessage: previousSummary.warningMessage ?? null,
+		reportedGitStatus: previousSummary.reportedGitStatus ?? null,
+		reportedKanbanStatus: previousSummary.reportedKanbanStatus ?? null,
+		lastAutoContinueDecision: previousSummary.lastAutoContinueDecision ?? null,
+		contextTokens: previousSummary.contextTokens ?? null,
+		contextWindowTokens: previousSummary.contextWindowTokens ?? null,
+		latestTurnCheckpoint: previousSummary.latestTurnCheckpoint ?? null,
+		previousTurnCheckpoint: previousSummary.previousTurnCheckpoint ?? null,
+	};
+}

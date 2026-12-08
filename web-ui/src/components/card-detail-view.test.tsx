@@ -121,6 +121,20 @@ function createSelection(): CardSelection {
 	};
 }
 
+/** The same card, sitting in Review: a turn has finished and it is the user's move. */
+function createReviewSelection(): CardSelection {
+	const selection = createSelection();
+	const reviewColumn = selection.allColumns.find((column) => column.id === "review");
+	if (!reviewColumn) {
+		throw new Error("Expected a review column.");
+	}
+	return {
+		card: selection.card,
+		column: { ...reviewColumn, cards: [selection.card] },
+		allColumns: selection.allColumns,
+	};
+}
+
 type MockedDiffViewerProps = {
 	onAddToTerminal?: (formatted: string) => void;
 	onSendToTerminal?: (formatted: string) => void;
@@ -417,6 +431,63 @@ describe("CardDetailView", () => {
 
 		expect(container.querySelector('[data-testid="cline-agent-chat-panel"]')).toBeInstanceOf(HTMLDivElement);
 		expect(container.querySelector('[data-testid="agent-terminal-panel"]')).toBeNull();
+	});
+
+	it("leaves a waiting card alone when the native chat owns it", async () => {
+		// The native chat reopens its persisted session on the first send, so a review card is
+		// waiting for the user: opening it must not resurrect anything (a session with no turn
+		// behind it made the panel claim the agent was working).
+		const onResurrectTaskSession = vi.fn(async () => true);
+
+		await act(async () => {
+			root.render(
+				<CardDetailView
+					selection={createReviewSelection()}
+					currentProjectId="workspace-1"
+					selectedAgentId="cline"
+					sessionSummary={null}
+					taskSessions={{}}
+					onSessionSummary={() => {}}
+					onCardSelect={() => {}}
+					onTaskDragEnd={() => {}}
+					onMoveToTrash={() => {}}
+					onResurrectTaskSession={onResurrectTaskSession}
+					bottomTerminalOpen={false}
+					bottomTerminalTaskId={null}
+					bottomTerminalSummary={null}
+					onBottomTerminalClose={() => {}}
+				/>,
+			);
+		});
+
+		expect(onResurrectTaskSession).not.toHaveBeenCalled();
+	});
+
+	it("reopens a waiting card's session for a CLI agent, whose terminal must be live", async () => {
+		const onResurrectTaskSession = vi.fn(async () => true);
+
+		await act(async () => {
+			root.render(
+				<CardDetailView
+					selection={createReviewSelection()}
+					currentProjectId="workspace-1"
+					selectedAgentId="codex"
+					sessionSummary={null}
+					taskSessions={{}}
+					onSessionSummary={() => {}}
+					onCardSelect={() => {}}
+					onTaskDragEnd={() => {}}
+					onMoveToTrash={() => {}}
+					onResurrectTaskSession={onResurrectTaskSession}
+					bottomTerminalOpen={false}
+					bottomTerminalTaskId={null}
+					bottomTerminalSummary={null}
+					onBottomTerminalClose={() => {}}
+				/>,
+			);
+		});
+
+		expect(onResurrectTaskSession).toHaveBeenCalledWith("task-1");
 	});
 
 	it("sets the project's default base ref for new tasks from the sidebar", async () => {

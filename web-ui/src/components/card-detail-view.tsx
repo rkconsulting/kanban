@@ -548,12 +548,18 @@ export function CardDetailView({
 
 	const showBottomTerminal = bottomTerminalOpen && !!bottomTerminalTaskId;
 
-	// Selecting a card whose agent died (a Kanban restart, a cleaned-up worktree) brings it back:
-	// the agent is relaunched in place, and the card keeps its column and transcript.
+	// Selecting a card whose CLI agent died (a Kanban restart, a cleaned-up worktree) brings it back:
+	// the terminal is relaunched in place, so it can be typed into again, and the card keeps its
+	// column and transcript.
+	//
+	// The native Cline chat is deliberately excluded. It reopens its persisted session on the first
+	// send, so a card whose turn already finished is waiting for *the user* — reopening it on
+	// selection produced a session that no turn was ever dispatched onto, and the panel read that
+	// as an agent that is working.
 	useTaskSessionResurrect({
 		taskId: selection.card.id,
 		columnId: selection.column.id,
-		resurrect: onResurrectTaskSession,
+		resurrect: showClineAgentChatPanel ? undefined : onResurrectTaskSession,
 	});
 
 	const actionPromptTemplates = useMemo<TaskKnowledgePromptTemplates | null>(() => {

@@ -1,5 +1,33 @@
 # TODO
 
+## Shipped — a review card waits for the user instead of "resuming" itself
+
+Opening a finished task showed a spinner and "Thinking..." forever: the resurrect resumed the native
+Cline session on selection, no turn was dispatched, and the SDK's `status: "running"` session row was
+read as a live turn.
+
+- [x] `cline-event-adapter.ts` — a bare session-status event never promotes a settled summary to
+      `running` (only real turn activity does)
+- [x] `card-detail-view.tsx` — `useTaskSessionResurrect` is skipped for the native chat panel; a CLI
+      terminal is still resumed, because a PTY has no cold-start-on-send fallback
+- [x] `session-summary-carry.ts` + `startTaskSession` — a rebuilt summary keeps the agent's last
+      git/kanban report, activity line, warning, context figures and turn checkpoints
+- [x] Tests: adapter `idle` + status running, the carry helper (4), card-detail-view panel gating
+      (2, both verified to fail without the fix), in-place resume carrying (2)
+- [x] Docs: `AGENTS.md` (two entries), `STRUCTURE.md` (detail-view invariants + module list)
+- [x] `npm run typecheck`, `npm --prefix web-ui run typecheck`, `npm run test:fast` (1060),
+      web suite (700), `biome check` on the touched files
+
+Note: this is runtime code, so the dogfood app needs `npm run build` + a `kanban` restart before the
+fix is live; a stale web bundle would instead show `npm run web:build`.
+
+Future improvements:
+- `RESURRECTABLE_COLUMNS` still holds `review` for CLI agents, deliberately: a PTY card cannot be
+  typed into without a live process. If PTY cards ever get a "start from the action row" fallback,
+  the column can drop to `in_progress`.
+- A rebuild still parks the agent's own spend in `carriedCostUsd` rather than a per-model breakdown,
+  so the composer's cost pill shows the total but the per-turn split restarts.
+
 ## Shipped — the detail sidebar sets the default base ref for new tasks
 
 The detail sidebar's read-only "Worktree base ref" band duplicated the top bar and every card. It is

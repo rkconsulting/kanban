@@ -1,7 +1,12 @@
-// A task whose agent process died (a Kanban restart, a crash, a cleaned-up worktree) must come
-// back by itself. Selecting the card is the intent, so the card resurrects instead of asking the
-// user to press a button: the runtime probes whether the session is still alive and, when it is
-// not, rebuilds the worktree and reopens the agent where the card sits.
+// A task whose CLI agent process died (a Kanban restart, a crash, a cleaned-up worktree) must come
+// back by itself, because a terminal session has to be a live process before it can be typed into.
+// Selecting the card is the intent, so the card resurrects instead of asking the user to press a
+// button: the runtime probes whether the session is still alive and, when it is not, rebuilds the
+// worktree and reopens the agent where the card sits.
+//
+// Only agents without a cold-start-on-send fallback belong here. The native Cline chat reopens its
+// persisted session on the first send, so a finished card is waiting for the *user* and must not be
+// reopened merely because it was selected; the caller passes no `resurrect` for it.
 import { useEffect, useRef } from "react";
 
 /** Columns that hold a session worth reopening; every other column has nothing to revive. */
