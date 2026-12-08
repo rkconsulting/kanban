@@ -294,6 +294,12 @@ Landing a task's work is also Kanban's job: `kanban task land` (`workspace.landT
 sync above — never rebasing. The worktree contract and the commit prompt default point agents at it
 and forbid hand-run git against a base checkout, so base-ref changes stay conflict-free.
 
+`kanban task land --branch <name>` is the same commit-and-push aimed at a **new branch instead of
+the base ref**: the work goes to `refs/heads/<name>` and the base-branch sync is skipped, so the
+base ref and the user's checkout are left exactly as they were. The action row's `Open Feature
+Branch` prompt sends an agent down that path, which is how a change can arrive as a reviewable
+feature branch without its base ref ever moving.
+
 A diverged checkout is the one case where local commits have to move, so it gets its own
 explicit entry point: `src/workspace/base-branch-reconcile.ts`, reachable only through
 `workspace.reconcileBaseBranch`. Rebase is the default (a merge commit is available but

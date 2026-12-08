@@ -56,8 +56,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/native-select";
-import { TASK_GIT_BASE_REF_PROMPT_VARIABLE, type TaskGitAction } from "@/git-actions/build-task-git-action-prompt";
-import { TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
+import { TASK_GIT_BASE_REF_PROMPT_VARIABLE, type TaskLandingAction } from "@/git-actions/build-task-git-action-prompt";
+import { TASK_FEATURE_BRANCH_ACTION_LABEL, TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
 import { useRuntimeSettingsClineController } from "@/hooks/use-runtime-settings-cline-controller";
 import { useRuntimeSettingsClineMcpController } from "@/hooks/use-runtime-settings-cline-mcp-controller";
 import { previewThemeId, readStoredThemeId, saveThemeId, THEME_GROUPS, THEMES, type ThemeId } from "@/hooks/use-theme";
@@ -108,7 +108,7 @@ function normalizeTemplateForComparison(value: string): string {
 	return value.replaceAll("\r\n", "\n").trim();
 }
 
-type ActionPromptVariant = TaskGitAction | TaskKnowledgeAction | BranchDivergencePromptAction;
+type ActionPromptVariant = TaskLandingAction | TaskKnowledgeAction | BranchDivergencePromptAction;
 
 interface ActionPromptVariantOption {
 	value: ActionPromptVariant;
@@ -122,6 +122,12 @@ const ACTION_PROMPT_VARIANT_OPTIONS: readonly ActionPromptVariantOption[] = [
 		value: "commit",
 		label: TASK_GIT_ACTION_LABELS.commit,
 		placeholder: `${TASK_GIT_ACTION_LABELS.commit} prompt template`,
+		variables: [TASK_GIT_BASE_REF_PROMPT_VARIABLE],
+	},
+	{
+		value: "feature",
+		label: TASK_FEATURE_BRANCH_ACTION_LABEL,
+		placeholder: "Feature branch prompt template",
 		variables: [TASK_GIT_BASE_REF_PROMPT_VARIABLE],
 	},
 	{
@@ -483,6 +489,7 @@ export function RuntimeSettingsDialog({
 	const [worktreeSetupCommand, setWorktreeSetupCommand] = useState("");
 	const [commitPromptTemplate, setCommitPromptTemplate] = useState("");
 	const [openPrPromptTemplate, setOpenPrPromptTemplate] = useState("");
+	const [featurePromptTemplate, setFeaturePromptTemplate] = useState("");
 	const [projectMemoryPromptTemplate, setProjectMemoryPromptTemplate] = useState("");
 	const [clineRulesPromptTemplate, setClineRulesPromptTemplate] = useState("");
 	const [resolveDivergencePromptTemplate, setResolveDivergencePromptTemplate] = useState("");
@@ -499,6 +506,7 @@ export function RuntimeSettingsDialog({
 	const controlsDisabled = isLoading || isSaving || config === null;
 	const promptTemplateByVariant: Record<ActionPromptVariant, string> = {
 		commit: commitPromptTemplate,
+		feature: featurePromptTemplate,
 		pr: openPrPromptTemplate,
 		project_memory: projectMemoryPromptTemplate,
 		cline_rules: clineRulesPromptTemplate,
@@ -506,6 +514,7 @@ export function RuntimeSettingsDialog({
 	};
 	const promptTemplateDefaultByVariant: Record<ActionPromptVariant, string> = {
 		commit: config?.commitPromptTemplateDefault ?? "",
+		feature: config?.featurePromptTemplateDefault ?? "",
 		pr: config?.openPrPromptTemplateDefault ?? "",
 		project_memory: config?.projectMemoryPromptTemplateDefault ?? "",
 		cline_rules: config?.clineRulesPromptTemplateDefault ?? "",
@@ -515,6 +524,7 @@ export function RuntimeSettingsDialog({
 	// render, so it must be initialised before that point (a later `const` throws a TDZ error).
 	const initialPromptTemplateByVariant: Record<ActionPromptVariant, string> = {
 		commit: config?.commitPromptTemplate ?? "",
+		feature: config?.featurePromptTemplate ?? "",
 		pr: config?.openPrPromptTemplate ?? "",
 		project_memory: config?.projectMemoryPromptTemplate ?? "",
 		cline_rules: config?.clineRulesPromptTemplate ?? "",
@@ -522,6 +532,7 @@ export function RuntimeSettingsDialog({
 	};
 	const setPromptTemplateByVariant: Record<ActionPromptVariant, (value: string) => void> = {
 		commit: setCommitPromptTemplate,
+		feature: setFeaturePromptTemplate,
 		pr: setOpenPrPromptTemplate,
 		project_memory: setProjectMemoryPromptTemplate,
 		cline_rules: setClineRulesPromptTemplate,
@@ -882,6 +893,7 @@ export function RuntimeSettingsDialog({
 			worktreeSetupCommand: worktreeSetupCommand.trim() ? { command: worktreeSetupCommand.trim() } : null,
 			commitPromptTemplate,
 			openPrPromptTemplate,
+			featurePromptTemplate,
 			projectMemoryPromptTemplate,
 			clineRulesPromptTemplate,
 			resolveDivergencePromptTemplate,
@@ -1047,8 +1059,9 @@ export function RuntimeSettingsDialog({
 					<SettingsSectionHeader id="action-prompts" title="Action Prompts" icon={<Wand2 size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<p className="text-text-secondary text-[13px] mt-0 mb-2">
-							Modify the prompts sent to the agent by the task action buttons: {TASK_GIT_ACTION_LABELS.commit},
-							Make PR, Create Project Memory, Add to .clinerules, and Resolve Divergence.
+							Modify the prompts sent to the agent by the task action buttons: {TASK_GIT_ACTION_LABELS.commit},{" "}
+							{TASK_FEATURE_BRANCH_ACTION_LABEL}, Make PR, Create Project Memory, Add to .clinerules, and Resolve
+							Divergence.
 						</p>
 						<div className="flex items-center justify-between gap-2 mb-2">
 							<NativeSelect

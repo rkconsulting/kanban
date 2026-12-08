@@ -1093,13 +1093,19 @@ async function runTaskCommand(handler: () => Promise<JsonRecord>): Promise<void>
 	}
 }
 
-async function landTaskCommand(input: { cwd: string; taskId?: string; projectPath?: string }): Promise<JsonRecord> {
+async function landTaskCommand(input: {
+	cwd: string;
+	taskId?: string;
+	projectPath?: string;
+	branch?: string;
+}): Promise<JsonRecord> {
 	const { taskId, workspaceId } = await resolveTaskScope(
 		{ task: input.taskId, projectPath: input.projectPath },
 		input.cwd,
 	);
 	const runtimeClient = createRuntimeTrpcClient(workspaceId);
-	const response = await runtimeClient.workspace.landTask.mutate({ taskId });
+	const branch = input.branch?.trim();
+	const response = await runtimeClient.workspace.landTask.mutate(branch ? { taskId, branch } : { taskId });
 	return { ...response };
 }
 
@@ -1359,17 +1365,22 @@ export function registerTaskCommand(program: Command): void {
 	task
 		.command("land")
 		.description(
-			"Commit this task's work, push it to its base branch, and fast-forward your local checkout. Run it from the task worktree.",
+			"Commit this task's work, push it to its base branch (or a new feature branch with --branch), and fast-forward your local checkout. Run it from the task worktree.",
 		)
 		.option("--task <id>", "Task id. Defaults to the task worktree this runs in.")
 		.option("--project-path <path>", "Workspace path. Defaults to the current directory.")
-		.action(async (options: { task?: string; projectPath?: string }) => {
+		.option(
+			"--branch <name>",
+			"Land on this new branch instead of the base branch. The base branch and your checkout are left untouched.",
+		)
+		.action(async (options: { task?: string; projectPath?: string; branch?: string }) => {
 			await runTaskCommand(
 				async () =>
 					await landTaskCommand({
 						cwd: process.cwd(),
 						taskId: options.task,
 						projectPath: options.projectPath,
+						branch: options.branch,
 					}),
 			);
 		});

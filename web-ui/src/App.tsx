@@ -215,6 +215,7 @@ export default function App(): ReactElement {
 	}, [runtimeProjectConfig?.selectedShortcutLabel, shortcuts]);
 	const {
 		upsertSession,
+		probeTaskSessionLiveness,
 		ensureTaskWorkspace,
 		startTaskSession,
 		stopTaskSession,
@@ -395,6 +396,7 @@ export default function App(): ReactElement {
 		openPrTaskLoadingById,
 		agentCommitTaskLoadingById,
 		agentOpenPrTaskLoadingById,
+		agentFeatureTaskLoadingById,
 		isDiscardingHomeWorkingChanges,
 		gitActionError,
 		gitActionErrorTitle,
@@ -407,6 +409,7 @@ export default function App(): ReactElement {
 		handleOpenPrTask,
 		handleAgentCommitTask,
 		handleAgentOpenPrTask,
+		handleAgentFeatureTask,
 		runAutoReviewGitAction,
 		resetGitActionState,
 	} = useGitActions({
@@ -603,7 +606,7 @@ export default function App(): ReactElement {
 		handleConfirmClearTrash,
 		handleAppendSessionPrompt,
 		handleSendSessionPrompt,
-		handleResumeTaskSession,
+		handleResurrectTaskSession,
 		pendingTaskSessionById,
 		moveToTrashLoadingById,
 		trashTaskCount,
@@ -622,6 +625,7 @@ export default function App(): ReactElement {
 		cleanupTaskWorkspace,
 		ensureTaskWorkspace,
 		startTaskSession,
+		probeTaskSessionLiveness,
 		fetchTaskWorkspaceInfo,
 		sendTaskSessionInput,
 		readyForReviewNotificationsEnabled,
@@ -1087,12 +1091,14 @@ export default function App(): ReactElement {
 									onOpenPrTask={handleOpenPrTask}
 									onAgentCommitTask={handleAgentCommitTask}
 									onAgentOpenPrTask={handleAgentOpenPrTask}
+									onAgentFeatureTask={handleAgentFeatureTask}
 									commitTaskLoadingById={commitTaskLoadingById}
 									openPrTaskLoadingById={openPrTaskLoadingById}
 									agentCommitTaskLoadingById={agentCommitTaskLoadingById}
 									agentOpenPrTaskLoadingById={agentOpenPrTaskLoadingById}
+									agentFeatureTaskLoadingById={agentFeatureTaskLoadingById}
 									moveToTrashLoadingById={moveToTrashLoadingById}
-									onResumeTaskSession={handleResumeTaskSession}
+									onResurrectTaskSession={handleResurrectTaskSession}
 									pendingTaskSessionById={pendingTaskSessionById}
 									onMoveReviewCardToTrash={handleMoveReviewCardToTrash}
 									onRestoreTaskFromTrash={handleRestoreTaskFromTrash}

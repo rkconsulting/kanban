@@ -64,6 +64,8 @@ const NOOP_CLEANUP_WORKSPACE = async (): Promise<null> => null;
 const NOOP_FETCH_WORKSPACE_INFO = async (): Promise<null> => null;
 const NOOP_SEND_TASK_INPUT = async (): Promise<{ ok: boolean }> => ({ ok: true });
 const NOOP_RUN_AUTO_REVIEW = async (): Promise<boolean> => false;
+// Live, so the selection hook never launches an agent in these tests.
+const NOOP_PROBE_LIVENESS = async (): Promise<boolean> => true;
 
 interface HookSnapshot {
 	handleRestoreTaskFromTrash: (taskId: string) => void;
@@ -128,6 +130,7 @@ function HookHarness({
 		cleanupTaskWorkspace,
 		ensureTaskWorkspace,
 		startTaskSession,
+		probeTaskSessionLiveness: NOOP_PROBE_LIVENESS,
 		fetchTaskWorkspaceInfo: NOOP_FETCH_WORKSPACE_INFO,
 		sendTaskSessionInput: NOOP_SEND_TASK_INPUT,
 		readyForReviewNotificationsEnabled: false,

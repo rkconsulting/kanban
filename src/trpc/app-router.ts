@@ -114,6 +114,8 @@ import type {
 	RuntimeTaskLandResponse,
 	RuntimeTaskSessionInputRequest,
 	RuntimeTaskSessionInputResponse,
+	RuntimeTaskSessionLivenessRequest,
+	RuntimeTaskSessionLivenessResponse,
 	RuntimeTaskSessionStartRequest,
 	RuntimeTaskSessionStartResponse,
 	RuntimeTaskSessionStopRequest,
@@ -247,6 +249,8 @@ import {
 	runtimeTaskLandResponseSchema,
 	runtimeTaskSessionInputRequestSchema,
 	runtimeTaskSessionInputResponseSchema,
+	runtimeTaskSessionLivenessRequestSchema,
+	runtimeTaskSessionLivenessResponseSchema,
 	runtimeTaskSessionStartRequestSchema,
 	runtimeTaskSessionStartResponseSchema,
 	runtimeTaskSessionStopRequestSchema,
@@ -310,6 +314,10 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskSessionStopRequest,
 		) => Promise<RuntimeTaskSessionStopResponse>;
+		getTaskSessionLiveness: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskSessionLivenessRequest,
+		) => Promise<RuntimeTaskSessionLivenessResponse>;
 		sendTaskSessionInput: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskSessionInputRequest,
@@ -642,6 +650,12 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeTaskSessionStopResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.stopTaskSession(ctx.workspaceScope, input);
+			}),
+		getTaskSessionLiveness: workspaceProcedure
+			.input(runtimeTaskSessionLivenessRequestSchema)
+			.output(runtimeTaskSessionLivenessResponseSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.getTaskSessionLiveness(ctx.workspaceScope, input);
 			}),
 		sendTaskSessionInput: workspaceProcedure
 			.input(runtimeTaskSessionInputRequestSchema)

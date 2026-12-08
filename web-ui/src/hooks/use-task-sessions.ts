@@ -56,6 +56,12 @@ interface StartTaskSessionOptions {
 
 export interface UseTaskSessionsResult {
 	upsertSession: (summary: RuntimeTaskSessionSummary) => void;
+	/**
+	 * Is the task's agent still alive? `state` cannot answer this (`awaiting_review` is both the
+	 * resting state of a live session and the state a shutdown leaves behind), so the runtime is
+	 * asked. An unanswerable probe resolves `true`, so a caller that revives on `false` stays quiet.
+	 */
+	probeTaskSessionLiveness: (taskId: string) => Promise<boolean>;
 	ensureTaskWorkspace: (task: BoardCard) => Promise<EnsureTaskWorkspaceResult>;
 	startTaskSession: (task: BoardCard, options?: StartTaskSessionOptions) => Promise<StartTaskSessionResult>;
 	stopTaskSession: (taskId: string) => Promise<void>;
@@ -123,6 +129,23 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 		currentProjectId,
 		onSessionSummary: upsertSession,
 	});
+
+	const probeTaskSessionLiveness = useCallback(
+		async (taskId: string): Promise<boolean> => {
+			if (!currentProjectId) {
+				return true;
+			}
+			try {
+				const trpcClient = getRuntimeTrpcClient(currentProjectId);
+				const payload = await trpcClient.runtime.getTaskSessionLiveness.query({ taskId });
+				return payload.live;
+			} catch {
+				// Fail closed: an unanswerable probe must never be read as permission to launch an agent.
+				return true;
+			}
+		},
+		[currentProjectId],
+	);
 
 	const ensureTaskWorkspace = useCallback(
 		async (task: BoardCard): Promise<EnsureTaskWorkspaceResult> => {
@@ -301,6 +324,7 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 
 	return {
 		upsertSession,
+		probeTaskSessionLiveness,
 		ensureTaskWorkspace,
 		startTaskSession,
 		stopTaskSession,
