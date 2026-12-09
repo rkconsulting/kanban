@@ -5,7 +5,7 @@
 // `continue`: "the agent stopped mid-task and Kanban did not nudge" is only answerable if the
 // reason survives to the UI, and a decision nobody can see is indistinguishable from a dead loop.
 
-import type { RuntimeTaskSessionSummary } from "../core/api-contract";
+import type { RuntimeTaskKanbanStatus, RuntimeTaskSessionState, RuntimeTaskSessionSummary } from "../core/api-contract";
 
 export interface AutoContinueRecord {
 	action: "continue" | "stop";
@@ -14,8 +14,24 @@ export interface AutoContinueRecord {
 	source: "heuristic" | "judge";
 	/** USD the decision call cost, when a judge ran and the provider reported a price. */
 	costUsd: number | null;
+	/** The judge's P(finished), when tier 1 ran. */
+	judgeScore?: number | null;
+	/** The agent's own claim the decision was made from. */
+	marker?: RuntimeTaskKanbanStatus | null;
+	/** Tier-0 inputs, so a stop can be explained without replaying the turn. */
+	sessionState?: RuntimeTaskSessionState | null;
+	planOnlyTurn?: boolean | null;
+	nudgesUsed?: number | null;
+	nudgeBudget?: number | null;
 	/** Set when the evaluation itself failed rather than deciding, so a broken judge is visible. */
 	error: string | null;
+}
+
+export interface AutoContinueDeliveryUpdate {
+	delivered: boolean;
+	/** `at` of the decision being acknowledged; a newer decision is left alone. */
+	decisionAt?: number | null;
+	error?: string | null;
 }
 
 /**
@@ -41,6 +57,42 @@ export function buildAutoContinueSummaryPatch(
 			source: record.source,
 			at: Date.now(),
 			error: record.error,
+			judgeScore: record.judgeScore ?? null,
+			marker: record.marker ?? null,
+			sessionState: record.sessionState ?? null,
+			planOnlyTurn: record.planOnlyTurn ?? null,
+			nudgesUsed: record.nudgesUsed ?? null,
+			nudgeBudget: record.nudgeBudget ?? null,
+			// A nudge is recorded before the client sends it; the delivery ack fills this in.
+			delivery: null,
+			deliveryError: null,
+		},
+	};
+}
+
+/**
+ * Patch that records whether the nudge actually reached the session.
+ *
+ * The decision is recorded at evaluation time, so a failed send used to look exactly like a
+ * delivered nudge. `decisionAt` guards against a late ack from an older turn stamping a newer
+ * decision.
+ */
+export function buildAutoContinueDeliveryPatch(
+	summary: RuntimeTaskSessionSummary,
+	update: AutoContinueDeliveryUpdate,
+): Partial<RuntimeTaskSessionSummary> {
+	const decision = summary.lastAutoContinueDecision;
+	if (!decision) {
+		return {};
+	}
+	if (typeof update.decisionAt === "number" && decision.at !== update.decisionAt) {
+		return {};
+	}
+	return {
+		lastAutoContinueDecision: {
+			...decision,
+			delivery: update.delivered ? "sent" : "failed",
+			deliveryError: update.delivered ? null : (update.error ?? null),
 		},
 	};
 }

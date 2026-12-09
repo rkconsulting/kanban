@@ -45,6 +45,8 @@ export interface AutoContinueDecision {
 	attempt: number | null;
 	costUsd: number | null;
 	reason: string;
+	/** `at` of the decision the runtime recorded, used to acknowledge its delivery. */
+	decisionAt: number | null;
 }
 
 export interface UseAutoContinueOptions {
@@ -64,8 +66,16 @@ export interface UseAutoContinueOptions {
 	}) => Promise<AutoContinueDecision | null>;
 	/** Sends the nudge into the task's session. Resolves false when the session is gone. */
 	sendPrompt: (taskId: string, prompt: string) => Promise<boolean>;
-	/** Called after a nudge was actually sent, so the caller can bump its counter. */
-	onNudgeSent?: (taskId: string, decision: AutoContinueDecision) => void;
+	/**
+	 * Reports whether the nudge actually reached the session. The runtime records the decision
+	 * before the send, so without this a failed send looked like a delivered nudge.
+	 */
+	acknowledgeNudge?: (
+		taskId: string,
+		delivered: boolean,
+		error: string | null,
+		decisionAt: number | null,
+	) => void | Promise<void>;
 }
 
 function turnKey(session: AutoContinueSessionLike): string {
@@ -78,13 +88,13 @@ export function useAutoContinue({
 	enabled,
 	evaluate,
 	sendPrompt,
-	onNudgeSent,
+	acknowledgeNudge,
 }: UseAutoContinueOptions): void {
 	const boardRef = useRef(board);
 	const sessionsRef = useRef(sessions);
 	const evaluateRef = useRef(evaluate);
 	const sendPromptRef = useRef(sendPrompt);
-	const onNudgeSentRef = useRef(onNudgeSent);
+	const acknowledgeNudgeRef = useRef(acknowledgeNudge);
 	/** Last turn we already decided for, per task, so a summary re-render cannot re-nudge. */
 	const lastTurnKeyByTaskIdRef = useRef<Record<string, string>>({});
 	/**
@@ -114,8 +124,8 @@ export function useAutoContinue({
 	}, [sendPrompt]);
 
 	useEffect(() => {
-		onNudgeSentRef.current = onNudgeSent;
-	}, [onNudgeSent]);
+		acknowledgeNudgeRef.current = acknowledgeNudge;
+	}, [acknowledgeNudge]);
 
 	const maybeNudge = useCallback(async (taskId: string) => {
 		if (inFlightTaskIdsRef.current.has(taskId)) {
@@ -155,10 +165,17 @@ export function useAutoContinue({
 			if (!decision || decision.action !== "continue" || !decision.prompt) {
 				return;
 			}
-			const sent = await sendPromptRef.current(taskId, decision.prompt);
-			if (sent) {
-				onNudgeSentRef.current?.(taskId, decision);
+			let delivered = false;
+			let deliveryError: string | null = null;
+			try {
+				delivered = await sendPromptRef.current(taskId, decision.prompt);
+			} catch (error) {
+				deliveryError = error instanceof Error ? error.message : String(error);
 			}
+			if (!delivered && !deliveryError) {
+				deliveryError = "The nudge could not be delivered to the session.";
+			}
+			await acknowledgeNudgeRef.current?.(taskId, delivered, deliveryError, decision.decisionAt);
 		} catch {
 			// A failed decision must never break the board; the runtime already fails closed.
 		} finally {

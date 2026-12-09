@@ -1,7 +1,12 @@
 // Stores the Kanban-side view of native Cline chat state.
 // It combines live in-memory updates with hydration from persisted SDK
 // session artifacts so the rest of the backend can read one repository shape.
-import { type AutoContinueRecord, buildAutoContinueSummaryPatch } from "../auto-continue/auto-continue-record";
+import {
+	type AutoContinueDeliveryUpdate,
+	type AutoContinueRecord,
+	buildAutoContinueDeliveryPatch,
+	buildAutoContinueSummaryPatch,
+} from "../auto-continue/auto-continue-record";
 import type { RuntimeTaskImage, RuntimeTaskSessionSummary, RuntimeTaskTurnCheckpoint } from "../core/api-contract";
 import type { ClinePersistedTaskSessionSnapshot } from "./cline-session-runtime";
 import {
@@ -42,6 +47,8 @@ export interface ClineMessageRepository {
 	applyTurnCheckpoint(taskId: string, checkpoint: RuntimeTaskTurnCheckpoint): RuntimeTaskSessionSummary | null;
 	/** Records one auto-continue decision (a nudge or a deliberate stop) against the task summary. */
 	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null;
+	/** Records whether the nudge actually reached the session. */
+	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
 	dispose(): void;
 }
 
@@ -233,6 +240,15 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 			return null;
 		}
 		return updateSummary(entry, buildAutoContinueSummaryPatch(entry.summary, record));
+	}
+
+	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		const patch = buildAutoContinueDeliveryPatch(entry.summary, update);
+		return Object.keys(patch).length > 0 ? updateSummary(entry, patch) : entry.summary;
 	}
 
 	dispose(): void {

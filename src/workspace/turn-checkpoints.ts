@@ -29,7 +29,11 @@ function buildCheckpointRef(taskId: string, turn: number): string {
 	return `refs/kanban/checkpoints/${encodeRefSegment(taskId)}/turn/${turn}`;
 }
 
-async function createWorkingTreeCheckpointCommit(repoRoot: string, turn: number, taskId: string): Promise<string> {
+async function createWorkingTreeCheckpointCommit(
+	repoRoot: string,
+	turn: number,
+	taskId: string,
+): Promise<{ commit: string; tree: string }> {
 	const tempDir = await mkdtemp(join(tmpdir(), "kanban-checkpoint-"));
 	const tempIndexPath = join(tempDir, "index");
 
@@ -61,9 +65,10 @@ async function createWorkingTreeCheckpointCommit(repoRoot: string, turn: number,
 			commitArgs.push("-p", headCommit);
 		}
 
-		return await runGit(repoRoot, commitArgs, {
+		const commit = await runGit(repoRoot, commitArgs, {
 			env: gitEnv,
 		});
+		return { commit, tree: treeOid };
 	} finally {
 		await rm(tempDir, { recursive: true, force: true });
 	}
@@ -75,13 +80,14 @@ export async function captureTaskTurnCheckpoint(input: {
 	turn: number;
 }): Promise<RuntimeTaskTurnCheckpoint> {
 	const repoRoot = await runGit(input.cwd, ["rev-parse", "--show-toplevel"]);
-	const commit = await createWorkingTreeCheckpointCommit(repoRoot, input.turn, input.taskId);
+	const { commit, tree } = await createWorkingTreeCheckpointCommit(repoRoot, input.turn, input.taskId);
 	const ref = buildCheckpointRef(input.taskId, input.turn);
 	await runGit(repoRoot, ["update-ref", ref, commit]);
 	return {
 		turn: input.turn,
 		ref,
 		commit,
+		tree,
 		createdAt: Date.now(),
 	};
 }

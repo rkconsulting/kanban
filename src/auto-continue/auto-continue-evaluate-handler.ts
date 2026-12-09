@@ -11,14 +11,16 @@ import type {
 	RuntimeTaskSessionSummary,
 } from "../core/api-contract";
 import { createAutoContinueJudge } from "./auto-continue-judge-factory";
-import type { AutoContinueRecord } from "./auto-continue-record";
+import type { AutoContinueDeliveryUpdate, AutoContinueRecord } from "./auto-continue-record";
 import { evaluateAutoContinue, toAutoContinueRecord } from "./auto-continue-service";
 import { loadAutoContinueSettings, resolveAutoContinueApiKey } from "./auto-continue-settings";
+import { parseTaskStatusMarker } from "./task-status-marker";
 
 /** The slice of a session owner (Cline service or PTY manager) auto-continue needs. */
 export interface AutoContinueSessionOwner {
 	getSummary(taskId: string): RuntimeTaskSessionSummary | null;
 	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null;
+	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
 }
 
 export interface EvaluateAutoContinueHandlerInput {
@@ -39,6 +41,8 @@ function failure(error: string): RuntimeAutoContinueEvaluateResponse {
 		attempt: null,
 		costUsd: null,
 		error,
+		judgeScore: null,
+		decisionAt: null,
 	};
 }
 
@@ -46,21 +50,38 @@ export async function handleEvaluateAutoContinue(
 	input: EvaluateAutoContinueHandlerInput,
 ): Promise<RuntimeAutoContinueEvaluateResponse> {
 	const settings = loadAutoContinueSettings();
-	const recordDecision = (record: AutoContinueRecord): boolean =>
-		input.owners.some((owner) => owner.recordAutoContinueDecision(input.request.taskId, record) !== null);
+	const recordDecision = (record: AutoContinueRecord): RuntimeTaskSessionSummary | null => {
+		for (const owner of input.owners) {
+			const summary = owner.recordAutoContinueDecision(input.request.taskId, record);
+			if (summary) {
+				return summary;
+			}
+		}
+		return null;
+	};
 
+	let summary: RuntimeTaskSessionSummary | null = null;
 	let decision: Awaited<ReturnType<typeof evaluateAutoContinue>>;
 	try {
 		// The summary is the runtime's own view of the task, which is why the decision does not
 		// depend on what the browser sent. Reading it inside the try keeps a session that has
 		// vanished mid-evaluation on the same failure path as a judge that cannot be reached.
-		const summary =
+		summary =
 			input.owners.map((owner) => owner.getSummary(input.request.taskId)).find((candidate) => candidate) ?? null;
+		// The summary's final message is the runtime's authoritative copy of the turn; the request
+		// only carries the browser's snapshot, which can already lag behind a newer turn.
+		const finalMessage = summary?.latestHookActivity?.finalMessage ?? input.request.finalMessage;
 		decision = await evaluateAutoContinue({
-			request: input.request,
+			request: {
+				...input.request,
+				finalMessage,
+				// The live session decides plan mode; the card's launch preference must not outlive it.
+				planMode: input.request.planMode || summary?.mode === "plan" || summary?.planOnlyTurn === true,
+			},
 			summary,
 			enabled: settings.enabled,
 			nudgeBudget: settings.nudgeBudget,
+			judgeConfirmationEnabled: settings.judgeConfirmationEnabled,
 			judge: createAutoContinueJudge({
 				provider: settings.provider,
 				apiKey: resolveAutoContinueApiKey(settings, {
@@ -77,7 +98,16 @@ export async function handleEvaluateAutoContinue(
 		return failure(message);
 	}
 
-	if (!recordDecision(toAutoContinueRecord(decision))) {
+	const finalMessage = summary?.latestHookActivity?.finalMessage ?? input.request.finalMessage;
+	const recorded = recordDecision({
+		...toAutoContinueRecord(decision),
+		marker: parseTaskStatusMarker(finalMessage),
+		sessionState: summary?.state ?? null,
+		planOnlyTurn: summary?.planOnlyTurn ?? null,
+		nudgesUsed: input.request.nudgesUsed,
+		nudgeBudget: settings.nudgeBudget,
+	});
+	if (!recorded) {
 		return failure("Task session is not available to record the auto-continue decision.");
 	}
 
@@ -89,6 +119,8 @@ export async function handleEvaluateAutoContinue(
 		prompt: decision.prompt ?? null,
 		attempt: decision.attempt ?? null,
 		costUsd: decision.costUsd ?? null,
-		error: null,
+		error: decision.error ?? null,
+		judgeScore: decision.judgeScore ?? null,
+		decisionAt: recorded.lastAutoContinueDecision?.at ?? null,
 	};
 }

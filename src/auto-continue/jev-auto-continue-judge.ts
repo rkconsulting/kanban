@@ -53,13 +53,23 @@ function resolveJudgement(response: DecisionsResponse, threshold: number): AutoC
 	const costUsd = response.usage.cost ?? null;
 	const answer = response.answers[FINISHED_QUESTION_KEY];
 	if (!answer) {
-		return { shouldContinue: false, reason: "Jev returned no answer for the finished question.", costUsd };
+		return {
+			shouldContinue: false,
+			reason: "Jev returned no answer for the finished question.",
+			score: null,
+			costUsd,
+		};
 	}
 	if (answer.type === "refusal") {
-		return { shouldContinue: false, reason: "Jev refused to answer the finished question.", costUsd };
+		return { shouldContinue: false, reason: "Jev refused to answer the finished question.", score: null, costUsd };
 	}
 	if (answer.type !== "noul") {
-		return { shouldContinue: false, reason: `Jev answered with unexpected type "${answer.type}".`, costUsd };
+		return {
+			shouldContinue: false,
+			reason: `Jev answered with unexpected type "${answer.type}".`,
+			score: null,
+			costUsd,
+		};
 	}
 
 	const finished = answer.noul;
@@ -67,12 +77,14 @@ function resolveJudgement(response: DecisionsResponse, threshold: number): AutoC
 		return {
 			shouldContinue: false,
 			reason: `Jev P(finished)=${finished.toFixed(3)} >= ${threshold}.`,
+			score: finished,
 			costUsd,
 		};
 	}
 	return {
 		shouldContinue: true,
 		reason: `Jev P(finished)=${finished.toFixed(3)} < ${threshold}.`,
+		score: finished,
 		costUsd,
 	};
 }

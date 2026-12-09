@@ -35,6 +35,10 @@ describe("loadAutoContinueSettings", () => {
 		expect(DEFAULT_AUTO_CONTINUE_SETTINGS.enabled).toBe(false);
 	});
 
+	it("asks the judge before nudging by default", () => {
+		expect(DEFAULT_AUTO_CONTINUE_SETTINGS.judgeConfirmationEnabled).toBe(true);
+	});
+
 	it("falls back to defaults for a corrupt file", () => {
 		writeFileSync(path, "{ not json");
 		expect(loadAutoContinueSettings(path)).toEqual(DEFAULT_AUTO_CONTINUE_SETTINGS);
@@ -69,6 +73,12 @@ describe("saveAutoContinueSettings", () => {
 	it("keeps the nudge budget at least 1", async () => {
 		const saved = await saveAutoContinueSettings({ nudgeBudget: 0 }, path);
 		expect(saved.nudgeBudget).toBe(1);
+	});
+
+	it("persists the judge-confirmation switch", async () => {
+		const saved = await saveAutoContinueSettings({ judgeConfirmationEnabled: false }, path);
+		expect(saved.judgeConfirmationEnabled).toBe(false);
+		expect(loadAutoContinueSettings(path).judgeConfirmationEnabled).toBe(false);
 	});
 
 	it("does not clobber untouched fields", async () => {

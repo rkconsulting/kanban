@@ -37,8 +37,8 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 	};
 }
 
-function judgeStub(shouldContinue: boolean, costUsd: number | null = 0.00002): AutoContinueJudge {
-	return { judge: vi.fn(async () => ({ shouldContinue, reason: "judged", costUsd })) };
+function judgeStub(shouldContinue: boolean, costUsd: number | null = 0.00002, score = 0.25): AutoContinueJudge {
+	return { judge: vi.fn(async () => ({ shouldContinue, reason: "judged", costUsd, score })) };
 }
 
 describe("evaluateAutoContinue", () => {
@@ -49,10 +49,11 @@ describe("evaluateAutoContinue", () => {
 			summary: createSummary(),
 			enabled: false,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge,
 		});
 
-		expect(result).toEqual({ action: "stop", reason: "disabled", source: "heuristic" });
+		expect(result).toEqual({ action: "stop", reason: "disabled", source: "heuristic", error: null });
 		expect(judge.judge).not.toHaveBeenCalled();
 	});
 
@@ -63,6 +64,7 @@ describe("evaluateAutoContinue", () => {
 			summary: createSummary(),
 			enabled: true,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge,
 		});
 
@@ -77,10 +79,17 @@ describe("evaluateAutoContinue", () => {
 			summary: createSummary(),
 			enabled: true,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge,
 		});
 
-		expect(result).toEqual({ action: "stop", reason: "judged", source: "judge", costUsd: 0.00002 });
+		expect(result).toEqual({
+			action: "stop",
+			reason: "judged",
+			source: "judge",
+			costUsd: 0.00002,
+			judgeScore: 0.25,
+		});
 	});
 
 	it("nudges when tier 0 and the judge both agree", async () => {
@@ -89,6 +98,7 @@ describe("evaluateAutoContinue", () => {
 			summary: createSummary(),
 			enabled: true,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge: judgeStub(true, 0.0001),
 		});
 
@@ -97,6 +107,7 @@ describe("evaluateAutoContinue", () => {
 		expect(result.attempt).toBe(1);
 		expect(result.prompt).toContain("Kanban auto-continue 1/3");
 		expect(result.costUsd).toBe(0.0001);
+		expect(result.judgeScore).toBe(0.25);
 	});
 
 	it("still nudges on tier 0 alone when no judge is configured", async () => {
@@ -105,6 +116,7 @@ describe("evaluateAutoContinue", () => {
 			summary: createSummary(),
 			enabled: true,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge: null,
 		});
 
@@ -124,11 +136,31 @@ describe("evaluateAutoContinue", () => {
 			summary: createSummary(),
 			enabled: true,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge,
 		});
 
 		expect(result.action).toBe("stop");
 		expect(result.reason).toContain("judge_failed");
+		// The failure survives as a structured error, so the UI can show it instead of a bare "stop".
+		expect(result.error).toBe("Insufficient credits");
+	});
+
+	it("skips the judge when judge confirmation is disabled", async () => {
+		const judge = judgeStub(false);
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary(),
+			enabled: true,
+			nudgeBudget: 3,
+			judgeConfirmationEnabled: false,
+			judge,
+		});
+
+		expect(result.action).toBe("continue");
+		expect(result.source).toBe("heuristic");
+		expect(result.reason).toContain("judge confirmation disabled");
+		expect(judge.judge).not.toHaveBeenCalled();
 	});
 
 	it("treats a missing session summary as an idle session", async () => {
@@ -137,6 +169,7 @@ describe("evaluateAutoContinue", () => {
 			summary: null,
 			enabled: true,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge: judgeStub(true),
 		});
 
@@ -150,6 +183,7 @@ describe("evaluateAutoContinue", () => {
 			summary: createSummary({ state: "running" }),
 			enabled: true,
 			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
 			judge,
 		});
 

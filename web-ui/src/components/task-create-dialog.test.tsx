@@ -249,6 +249,16 @@ describe("TaskCreateDialog draft guard", () => {
 		expect(queryDiscardDialog()).toBeNull();
 	});
 
+	it("renders a prompt box scaled to the wider dialog", async () => {
+		await act(async () => {
+			root.render(renderDialog());
+		});
+
+		const textarea = queryTaskDialog()?.querySelector<HTMLTextAreaElement>("textarea");
+		expect(textarea?.style.minHeight).toBe("92px");
+		expect(textarea?.style.maxHeight).toBe("230px");
+	});
+
 	it("only guards the edit dialog once its prompt actually changed", async () => {
 		const onOpenChange = vi.fn();
 		await act(async () => {

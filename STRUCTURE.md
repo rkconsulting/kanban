@@ -33,7 +33,7 @@ kanban/
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
-| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the runtime evaluate handler that records every decision, and the Jev decision judge over OpenRouter's or TypeSafe's Decisions API |
+| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
 ### Native Cline boundary (`src/cline-sdk/`)
 
@@ -663,8 +663,18 @@ any agent message
 
 runtime.evaluateAutoContinue
    -> auto-continue-evaluate-handler   the session summary is read runtime-side, not trusted
-                                       from the browser; records the decision either way
+                                       from the browser (state, plan mode AND the final message);
+                                       records the decision either way, with its inputs
                                        -> recordAutoContinueDecision -> summary.lastAutoContinueDecision
+                                          (marker, sessionState, planOnlyTurn, nudgesUsed, nudgeBudget,
+                                           judgeScore, delivery, error)
+
+runtime.acknowledgeAutoContinueNudge
+   -> markAutoContinueDelivery         delivery = sent | failed (+ deliveryError) on that decision
+
+runtime.getAutoContinueDiagnostics
+   -> auto-continue-diagnostics        pure aggregate over both owners' listSummaries()
+                                       -> decisions / nudges / stops / judge failures / last error
 
 decideAutoContinue(input)   (pure; the runtime reaches it through evaluateAutoContinue)
    enabled -> cancelled -> provenance -> plan mode -> session state
@@ -676,9 +686,10 @@ decideAutoContinue(input)   (pure; the runtime reaches it through evaluateAutoCo
                           one `noul`: "is the task finished?"
                           POST openrouter.ai/api/alpha/decisions  (~typesafe/jev-latest)
                             or api.typesafe.ai/v1/systemone       (jev-latest)
-                          P(finished) >= 0.7 -> stop; else continue
-                          refusal / no answer / error -> stop
-                          usage.cost -> AutoContinueJudgement.costUsd
+                          P(finished) >= threshold -> stop; else continue
+                          refusal / no answer / error -> stop (+ structured error)
+                          P(finished) -> AutoContinueJudgement.score -> judgeScore
+                          usage.cost  -> AutoContinueJudgement.costUsd
 ```
 
 Key invariants:
@@ -699,6 +710,21 @@ Key invariants:
   `recordAutoContinueDecision` (`auto-continue-record.ts`), which keeps the count/cost accumulation
   but stamps the reason for every outcome — `continue` or `stop`, and a failed evaluation too. A
   decision nobody can see is indistinguishable from a loop that never ran.
+- The recorded decision carries **its inputs**, not just its verdict: the agent's marker, the session
+  state, `planOnlyTurn`, `nudgesUsed`/`nudgeBudget`, Jev's `judgeScore`, and a structured `error` when
+  the judge could not be reached. That is what lets the UI explain a stop without replaying the turn.
+- The decision reads the **runtime summary's** final message, falling back to the browser's copy. The
+  browser snapshot can lag behind a newer turn; the summary is the text the runtime actually saw.
+- A judge transport failure **fails closed and stays visible**: `evaluateAutoContinue` returns
+  `stop: "judge_failed: …"` *and* the message as `AutoContinueDecisionSummary.error`. A blocked
+  provider, an expired key or a rate limit therefore shows up in the composer and in Settings instead
+  of looking like an idle loop.
+- A nudge is recorded before it is sent, so `acknowledgeAutoContinueNudge` reports delivery back
+  (`markAutoContinueDelivery` → `delivery: sent | failed` with `deliveryError`). A late ack carries
+  the decision's `at` and is ignored when a newer decision already replaced it.
+- The `judgeConfirmationEnabled` setting is the judge-outage escape hatch: off means tier 0 (the
+  agent's own report) is the only gate. It does not let a judged turn through — the judge is simply
+  not consulted.
 - The card-side **column gate** accepts `in_progress` **and** `review`. A native Cline turn ends in
   `awaiting_review`, and `use-board-interactions` moves such a card from `in_progress` to `review` on
   that state — so gating on `in_progress` alone meant a task could only ever be nudged on its very
@@ -748,8 +774,9 @@ Key invariants:
   untouched.
 - `prependTaskStatusProtocol` is idempotent; re-sends and trash restores never stack duplicate
   blocks.
-- A turn that produced no new checkpoint (same commit as the previous turn) counts as stalled and
-  stops the loop even when the agent claims `partial`.
+- A turn that produced no new checkpoint (the same **tree OID** as the previous one) counts as
+  stalled and stops the loop even when the agent claims `partial`. Checkpoint *commits* are always
+  distinct (turn number + committer time), so comparing them would make the gate dead code.
 - Tier 1 is a **probability decision**, not a chat completion: `decisions-client.ts` posts the
   documented Decisions envelope and `jev-auto-continue-judge.ts` thresholds `P(finished)` from one
   `noul` question. A `refusal` answer, a missing answer or an unrecognised response shape all
@@ -763,6 +790,9 @@ Key invariants:
   reportable alongside the session cost readout without a pricing table.
 - Settings live in `~/.cline/kanban/auto-continue.json` (`auto-continue-settings.ts`), not in
   `runtime-config.ts`, and ship disabled. `KANBAN_AUTO_CONTINUE_SETTINGS_PATH` overrides the path.
+  They include `judgeConfirmationEnabled` (default `true`) and the finished threshold; the Settings
+  panel words the threshold as "stop only when P(finished) is at least", because a *higher* value
+  means more nudges, and offers `0.5 / 0.7 / 0.9` presets.
 - Key resolution is provider-aware: OpenRouter uses the saved key, then `OPENROUTER_API_KEY`, then
   the main Cline provider's key when that connection is OpenRouter (`getSharedOpenRouterApiKey`).
   TypeSafe uses only its own key or `TYPESAFE_API_KEY`.
@@ -773,15 +803,24 @@ Key invariants:
 - Web wiring: `useAutoContinue` (mounted in `use-board-interactions`) watches session summaries for
   a finished turn on an `in_progress` **or** `review` card, asks the runtime for a decision, and on
   `continue` writes the prompt back with `origin: "auto_continue"` — which the Cline service records
-  as a `"system"` note, so a nudge never appears as a user message. Settings live in
-  Settings → Auto-continue (`components/shared/auto-continue-section.tsx`, with the provider
-  selector and key fields in `auto-continue-provider-fields.tsx`); API keys are write-only.
+  as a `"system"` note, so a nudge never appears as a user message — then acknowledges delivery
+  through `runtime.acknowledgeAutoContinueNudge`. Settings live in Settings → Auto-continue
+  (`components/shared/auto-continue-section.tsx`, with the provider selector and key fields in
+  `auto-continue-provider-fields.tsx`, the judge toggle and threshold presets in the section, and
+  the activity block in `auto-continue-health.tsx`); API keys are write-only.
+- The settings are shared by **one store**: `stores/auto-continue-settings-store.ts` (a cached
+  snapshot plus subscribers, consumed through `useSyncExternalStore` by both `App` and the settings
+  panel). Per-hook `useState` meant enabling the feature in Settings never reached the running
+  board until a reload.
 - The readout is `components/shared/auto-continue-pill.tsx`, driven by
   `utils/auto-continue.ts::resolveAutoContinueDisplay`: an amber `Auto-continue ×N` once Kanban
   nudged, and a muted `No nudge` **only** when the agent reported `partial` and Kanban still did not
   nudge. That second state is the one that used to be invisible — the nudge it replaces did nothing
   and said nothing — so it is deliberately narrow: showing "no nudge" on every completed card would
-  bury it.
+  bury it. `resolveAutoContinueDisplay(summary, { includeQuietStops: true })` is the composer's
+  variant: `components/detail-panels/auto-continue-diagnostics.tsx` renders every stop (including
+  `complete`, `blocked` and `missing_status`) beside `TaskCostPill`, with the full decision lines
+  from `describeAutoContinueDecision` (claim, reason, judge score, delivery, error).
 
 ## Web UI (`web-ui/src/`)
 
@@ -1109,6 +1148,19 @@ Key invariants:
   successful create is never followed by a discard confirmation.
 - `mod+enter` / `alt+shift+enter` are disabled while the confirmation is showing, so a hotkey
   cannot create a task behind the alert.
+
+### Task prompt box
+
+`components/task-prompt-composer.tsx` is shared by the new-task dialog and the backlog inline
+editor, and it owns the textarea's height: `resize: none`, a `minHeight` / `maxHeight` pair applied
+to both the auto-resize clamp and the inline style, and previews for `@file` mentions and dropped
+images.
+
+- The dialog is `!max-w-3xl` and passes a box scaled to keep the same height/width ratio as the
+  old `max-w-2xl` dialog (`92` / `230` for a 736 px-wide box). The prefix is required: the width
+  goes through `cn`, a plain join, so an unprefixed utility only wins by stylesheet order.
+- The backlog inline editor passes nothing and keeps the `80` / `200` defaults — its column is
+  ~360 px, so a global bump would inflate the card instead of the dialog.
 
 ### Task action row
 

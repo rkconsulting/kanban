@@ -23,6 +23,8 @@ import { useDebouncedEffect } from "@/utils/react-use";
 
 const FILE_MENTION_LIMIT = 8;
 const MENTION_QUERY_DEBOUNCE_MS = 120;
+/** Default prompt-box bounds. `resize: none` means the box is sized entirely by code. */
+const TEXTAREA_MIN_HEIGHT = 80;
 const TEXTAREA_MAX_HEIGHT = 200;
 
 interface TaskPromptComposerProps {
@@ -40,6 +42,10 @@ interface TaskPromptComposerProps {
 	autoFocus?: boolean;
 	workspaceId?: string | null;
 	showAttachImageButton?: boolean;
+	/** Collapsed height in px. Callers in a wide surface raise both bounds together. */
+	minHeight?: number;
+	/** Height the box stops growing at, in px. */
+	maxHeight?: number;
 }
 
 export function TaskPromptComposer({
@@ -57,6 +63,8 @@ export function TaskPromptComposer({
 	autoFocus = false,
 	workspaceId = null,
 	showAttachImageButton = true,
+	minHeight = TEXTAREA_MIN_HEIGHT,
+	maxHeight = TEXTAREA_MAX_HEIGHT,
 }: TaskPromptComposerProps): ReactElement {
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -75,8 +83,8 @@ export function TaskPromptComposer({
 			return;
 		}
 		textarea.style.height = "auto";
-		textarea.style.height = `${Math.min(textarea.scrollHeight, TEXTAREA_MAX_HEIGHT)}px`;
-	}, []);
+		textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
+	}, [maxHeight]);
 
 	useEffect(() => {
 		autoResizeTextarea();
@@ -388,8 +396,8 @@ export function TaskPromptComposer({
 							isDragOver ? "border-accent border-dashed" : "border-border-bright",
 						)}
 						style={{
-							minHeight: 80,
-							maxHeight: TEXTAREA_MAX_HEIGHT,
+							minHeight,
+							maxHeight,
 							resize: "none",
 							overflowY: "auto",
 						}}

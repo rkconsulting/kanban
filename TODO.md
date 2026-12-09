@@ -1,5 +1,64 @@
 # TODO
 
+## Shipped — a roomier new-task dialog
+
+The prompt box was capped at 9 visible lines and wrapped at 640 px, so a long task prompt could
+only be reviewed through an inner scrollbar.
+
+- [x] `web-ui/src/components/task-prompt-composer.tsx` — `minHeight` / `maxHeight` props (defaults
+      stay 80 / 200) applied to both the auto-resize clamp and the inline style
+- [x] `web-ui/src/components/task-create-dialog.tsx` — `!max-w-3xl` (672 → 768 px) and a prompt box
+      scaled to the same h/w ratio (640x80/200 → 736x92/230)
+- [x] `task-create-dialog.test.tsx` / `task-inline-create-card.test.tsx` — the dialog box is 92 / 230,
+      the ~360 px backlog card keeps 80 / 200 (both mutation-checked: each fails when its own
+      value is changed)
+- [x] Docs: `STRUCTURE.md` "Task prompt box" section, `AGENTS.md` (dialog width override + shared
+      composer bounds)
+- [x] `npx tsc --noEmit`, the two touched vitest files (17 passed), `biome check` on the four files
+
+Note: web-UI only, so the dogfood app needs `npm run web:build` + reload (or `npm run web:dev` from
+the worktree, which has no `web-ui/dist`).
+
+Future improvements:
+- A viewport-relative cap (`min(320px, 40vh)`) would keep the whole box visible on short windows
+  where the dialog body starts scrolling.
+
+## Shipped — auto-continue is honest and debuggable
+
+A provider-side TypeSafe block made every judge call fail closed, and the only trace was a reason
+string in a card tooltip. The loop now records *why* it decided, whether the nudge was delivered,
+and it can be inspected from the chat composer and Settings.
+
+- [x] `api-contract.ts` — checkpoint `tree`; `lastAutoContinueDecision` gains `judgeScore`, `marker`,
+      `sessionState`, `planOnlyTurn`, `nudgesUsed`, `nudgeBudget`, `delivery`, `deliveryError`;
+      `judgeConfirmationEnabled`; diagnostics + nudge-ack schemas; `decisionAt` in the evaluate response
+- [x] Judge failure is a structured `error`, not only a `judge_failed: …` reason; `judgeScore` rides
+      back from Jev; the handler reads the final message from the summary and only falls back to the
+      browser copy
+- [x] `acknowledgeAutoContinueNudge` → `markAutoContinueDelivery` records `sent` / `failed` (+ error)
+      on the decision, guarded by the decision's `at`
+- [x] `auto-continue-diagnostics.ts` + `runtime.getAutoContinueDiagnostics` — pure aggregate over both
+      owners' summaries (decisions / nudges / stops / judge failures / last error)
+- [x] `stores/auto-continue-settings-store.ts` — one shared snapshot, so a save reaches the board
+      without a reload
+- [x] `auto-continue-diagnostics.tsx` in the composer: every stop reason, judge score, delivery and
+      error, beside `TaskCostPill`; the card keeps its narrow `No nudge`
+- [x] `stalled` compares checkpoint **tree OIDs** (`RuntimeTaskTurnCheckpoint.tree`)
+- [x] Settings: judge-confirmation toggle, threshold wording + `0.5 / 0.7 / 0.9` presets, and an
+      Activity block (`auto-continue-health.tsx`) with the last judge error
+- [x] Tests: decision inputs, summary-first final message, judge failure error, judge skip, delivery
+      patch, diagnostics aggregate, tree stall, settings store (11 runtime suites, 126 tests; web
+      auto-continue suites 27 tests)
+- [x] Docs: `AGENTS.md`, `STRUCTURE.md`
+
+Note: runtime code, so the dogfood app needs `npm run build` + a `kanban` restart; the composer and
+Settings changes additionally need `npm run web:build` + a reload (or `npm run web:dev`).
+
+Future improvements:
+- The diagnostics cover the **last decision per task** (that is what the summary stores). A bounded
+  decision journal would show a time-ordered trail across re-decided tasks; the summaries already
+  survive restarts, so this is only needed for history beyond the last decision.
+
 ## Shipped — a cross-project handoff carries its decisions
 
 An agent that needed a change in a sibling repository compressed everything it had learned into one

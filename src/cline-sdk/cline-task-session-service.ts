@@ -2,7 +2,7 @@
 // runtime-api.ts uses this service to start sessions, send messages, load
 // history, and subscribe to summaries and chat events without knowing SDK
 // host, repository, or event-adapter details.
-import type { AutoContinueRecord } from "../auto-continue/auto-continue-record";
+import type { AutoContinueDeliveryUpdate, AutoContinueRecord } from "../auto-continue/auto-continue-record";
 import type {
 	RuntimeClineReasoningEffort,
 	RuntimeTaskImage,
@@ -151,6 +151,8 @@ export interface ClineTaskSessionService {
 	applyTurnCheckpoint(taskId: string, checkpoint: RuntimeTaskTurnCheckpoint): RuntimeTaskSessionSummary | null;
 	/** Records one auto-continue decision (a nudge or a deliberate stop) against the task summary. */
 	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null;
+	/** Records whether the nudge actually reached the session. */
+	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
 	/**
 	 * Records an informational warning on the task summary (a rebuilt worktree, say) so the
 	 * composer can say what happened. Call it **after** the start/send it belongs to: dispatching
@@ -1410,6 +1412,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null {
 		const summary = this.messageRepository.recordAutoContinueDecision(taskId, record);
+		if (!summary) {
+			return null;
+		}
+		this.emitSummary(summary);
+		return summary;
+	}
+
+	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null {
+		const summary = this.messageRepository.markAutoContinueDelivery(taskId, update);
 		if (!summary) {
 			return null;
 		}

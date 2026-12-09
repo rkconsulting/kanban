@@ -58,10 +58,12 @@ export interface DecideAutoContinueInput {
 	nudgeBudget?: number;
 }
 
-/** A turn is stalled when it produced no new checkpoint: the same commit as the turn before. */
+/** A turn is stalled when it produced no new checkpoint: the same working tree as the turn before. */
 function didTurnMakeProgress(input: DecideAutoContinueInput): boolean {
-	const latest = input.latestTurnCheckpoint?.commit ?? null;
-	const previous = input.previousTurnCheckpoint?.commit ?? null;
+	// Trees, not commits: every checkpoint commit is rebuilt with the turn number and a fresh
+	// committer time, so commit hashes always differ even when the working tree did not change.
+	const latest = input.latestTurnCheckpoint?.tree ?? input.latestTurnCheckpoint?.commit ?? null;
+	const previous = input.previousTurnCheckpoint?.tree ?? input.previousTurnCheckpoint?.commit ?? null;
 	// Checkpoint capture is best effort. Without two checkpoints there is no stall signal, and
 	// the marker stays the primary source of truth.
 	if (!latest || !previous) {

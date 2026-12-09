@@ -210,6 +210,7 @@ export default function App(): ReactElement {
 				attempt: response.attempt,
 				costUsd: response.costUsd,
 				reason: response.reason ?? "",
+				decisionAt: response.decisionAt,
 			};
 		},
 		[currentProjectId],

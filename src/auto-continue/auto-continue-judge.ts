@@ -20,6 +20,11 @@ export interface AutoContinueJudgement {
 	shouldContinue: boolean;
 	/** Short human-readable justification, surfaced in logs and the card counter tooltip. */
 	reason: string;
+	/**
+	 * The judge's own P(finished), when the provider returned one. Kept next to the verdict so
+	 * "stop" can be read against the threshold that produced it.
+	 */
+	score?: number | null;
 	/** What the decision call cost, when the provider reports a price. */
 	costUsd?: number | null;
 }

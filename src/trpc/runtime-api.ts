@@ -7,10 +7,12 @@ import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { TRPCError } from "@trpc/server";
+import { buildAutoContinueDiagnostics } from "../auto-continue/auto-continue-diagnostics";
 import { handleEvaluateAutoContinue } from "../auto-continue/auto-continue-evaluate-handler";
 import {
 	type AutoContinueSettings,
 	loadAutoContinueSettings,
+	resolveAutoContinueApiKey,
 	resolveAutoContinueOpenRouterKey,
 	resolveAutoContinueTypeSafeKey,
 	saveAutoContinueSettings,
@@ -90,6 +92,7 @@ function toAutoContinueSettingsResponse(
 	const dedicatedOpenRouterKey = resolveAutoContinueOpenRouterKey(settings) !== null;
 	return {
 		enabled: settings.enabled,
+		judgeConfirmationEnabled: settings.judgeConfirmationEnabled,
 		provider: settings.provider,
 		openRouterApiKeyConfigured: dedicatedOpenRouterKey,
 		// Only claim a shared key when it is the one the OpenRouter provider would actually use.
@@ -186,6 +189,47 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 			const saved = await saveAutoContinueSettings(input);
 			return toAutoContinueSettingsResponse(saved, clineProviderService.getSharedOpenRouterApiKey() !== null);
 		},
+		getAutoContinueDiagnostics: async (workspaceScope) => {
+			if (!workspaceScope) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Auto-continue diagnostics require a workspace scope.",
+				});
+			}
+			const settings = loadAutoContinueSettings();
+			const sharedOpenRouterApiKey = clineProviderService.getSharedOpenRouterApiKey();
+			const [clineTaskSessionService, terminalManager] = await Promise.all([
+				deps.getScopedClineTaskSessionService(workspaceScope),
+				deps.getScopedTerminalManager(workspaceScope),
+			]);
+			return buildAutoContinueDiagnostics({
+				summaries: [...clineTaskSessionService.listSummaries(), ...terminalManager.listSummaries()],
+				settings,
+				judgeConfigured: resolveAutoContinueApiKey(settings, { sharedOpenRouterApiKey }) !== null,
+			});
+		},
+		// The decision is recorded at evaluation time, so the client tells us whether the nudge
+		// actually reached the session. A late ack for an older decision is ignored.
+		acknowledgeAutoContinueNudge: async (workspaceScope, input) => {
+			if (!workspaceScope) {
+				return false;
+			}
+			const owners = [
+				await deps.getScopedClineTaskSessionService(workspaceScope),
+				await deps.getScopedTerminalManager(workspaceScope),
+			];
+			for (const owner of owners) {
+				const summary = owner.markAutoContinueDelivery(input.taskId, {
+					delivered: input.delivered,
+					decisionAt: input.decisionAt ?? null,
+					error: input.error ?? null,
+				});
+				if (summary) {
+					return true;
+				}
+			}
+			return false;
+		},
 		evaluateAutoContinue: async (workspaceScope, input) => {
 			if (!workspaceScope) {
 				return {
@@ -197,6 +241,8 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					attempt: null,
 					costUsd: null,
 					error: "Auto-continue evaluation requires a workspace scope.",
+					judgeScore: null,
+					decisionAt: null,
 				};
 			}
 			// Reuse the main provider's key when it is OpenRouter, so a single connection can power
