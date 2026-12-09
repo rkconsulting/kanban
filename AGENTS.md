@@ -65,12 +65,15 @@ Design tokens (defined in globals.css @theme)
 
 UI primitives (src/components/ui/)
 - `Button` from `@/components/ui/button`: `variant="default"|"primary"|"accent"|"danger"|"ghost"|"subtle"`, `size="xs"|"sm"|"md"`, `icon={<LucideIcon />}`, `fill`, children for text content. `subtle` is the raised chip — one surface step up plus a `border-border-bright` outline — used by the composer's model picker so its box is visible at rest; `ghost` is chrome-less until hover; `accent` is the muted primary — accent tint plus accent outline — for an action that belongs to the accent family without being the solid call to action (the task action row's git landings).
-- `Dialog`, `DialogHeader`, `DialogBody`, `DialogFooter` from `@/components/ui/dialog`: For modals. `DialogHeader` takes a `title` string.
+- `Dialog`, `DialogHeader`, `DialogBody`, `DialogFooter` from `@/components/ui/dialog`: For modals. `DialogHeader` takes a `title` string. A width override must be `!`-prefixed (`!max-w-3xl`, `!max-w-[780px]`): `contentClassName` goes through `cn`, a plain join, so an unprefixed `max-w-2xl` only beats the preset `max-w-lg` by stylesheet order.
 - `AlertDialog`, `AlertDialogTitle`, `AlertDialogDescription`, `AlertDialogAction`, `AlertDialogCancel` from `@/components/ui/dialog`: For destructive confirmations.
 - `Tooltip` from `@/components/ui/tooltip`: `<Tooltip content="text"><trigger/></Tooltip>`.
 - `Spinner` from `@/components/ui/spinner`: `size` (number), `className`.
 - `Kbd` from `@/components/ui/kbd`: Keyboard shortcut display.
 - `cn` from `@/components/ui/cn`: Utility for conditional className joining. It is a plain `join`, **not** `tailwind-merge`, so a `className` that repeats a preset's `bg-*` / `text-*` / `border-*` is resolved by stylesheet order rather than class order — the same utility can silently win or lose. Never override a `Button` variant that way: add a real variant (that is why `subtle` exists), or leave the preset alone.
+
+Task prompt box
+- `TaskPromptComposer` sizes its textarea from the `minHeight` / `maxHeight` props (defaults 80 / 200) in **both** the auto-resize clamp and the inline style — `resize: none` means the height is code-owned, so the two must carry the same value. The new-task dialog raises them for its wider box; the backlog inline editor must keep the compact defaults, because its column is ~360 px and a global bump inflates the card rather than the dialog.
 
 Icons
 - Use `lucide-react` for all icons. Import individual icons: `import { Settings, Plus, Play } from "lucide-react"`.

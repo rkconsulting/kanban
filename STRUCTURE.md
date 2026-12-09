@@ -1110,6 +1110,19 @@ Key invariants:
 - `mod+enter` / `alt+shift+enter` are disabled while the confirmation is showing, so a hotkey
   cannot create a task behind the alert.
 
+### Task prompt box
+
+`components/task-prompt-composer.tsx` is shared by the new-task dialog and the backlog inline
+editor, and it owns the textarea's height: `resize: none`, a `minHeight` / `maxHeight` pair applied
+to both the auto-resize clamp and the inline style, and previews for `@file` mentions and dropped
+images.
+
+- The dialog is `!max-w-3xl` and passes a box scaled to keep the same height/width ratio as the
+  old `max-w-2xl` dialog (`92` / `230` for a 736 px-wide box). The prefix is required: the width
+  goes through `cn`, a plain join, so an unprefixed utility only wins by stylesheet order.
+- The backlog inline editor passes nothing and keeps the `80` / `200` defaults — its column is
+  ~360 px, so a global bump would inflate the card instead of the dialog.
+
 ### Task action row
 
 The row under the agent composer in the task detail view is one shared component,

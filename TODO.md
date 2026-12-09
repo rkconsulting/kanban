@@ -1,5 +1,28 @@
 # TODO
 
+## Shipped — a roomier new-task dialog
+
+The prompt box was capped at 9 visible lines and wrapped at 640 px, so a long task prompt could
+only be reviewed through an inner scrollbar.
+
+- [x] `web-ui/src/components/task-prompt-composer.tsx` — `minHeight` / `maxHeight` props (defaults
+      stay 80 / 200) applied to both the auto-resize clamp and the inline style
+- [x] `web-ui/src/components/task-create-dialog.tsx` — `!max-w-3xl` (672 → 768 px) and a prompt box
+      scaled to the same h/w ratio (640x80/200 → 736x92/230)
+- [x] `task-create-dialog.test.tsx` / `task-inline-create-card.test.tsx` — the dialog box is 92 / 230,
+      the ~360 px backlog card keeps 80 / 200 (both mutation-checked: each fails when its own
+      value is changed)
+- [x] Docs: `STRUCTURE.md` "Task prompt box" section, `AGENTS.md` (dialog width override + shared
+      composer bounds)
+- [x] `npx tsc --noEmit`, the two touched vitest files (17 passed), `biome check` on the four files
+
+Note: web-UI only, so the dogfood app needs `npm run web:build` + reload (or `npm run web:dev` from
+the worktree, which has no `web-ui/dist`).
+
+Future improvements:
+- A viewport-relative cap (`min(320px, 40vh)`) would keep the whole box visible on short windows
+  where the dialog body starts scrolling.
+
 ## Shipped — a cross-project handoff carries its decisions
 
 An agent that needed a change in a sibling repository compressed everything it had learned into one

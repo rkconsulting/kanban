@@ -40,6 +40,13 @@ const AUTO_REVIEW_MODE_OPTIONS: Array<{ value: TaskAutoReviewMode; label: string
 	{ value: "pr", label: "Make PR" },
 ];
 
+/**
+ * The dialog is wider than the backlog card it shares `TaskPromptComposer` with, so the prompt box
+ * is scaled to keep its height/width ratio: 640x80/200 at max-w-2xl -> 736x92/230 at max-w-3xl.
+ */
+const DIALOG_PROMPT_MIN_HEIGHT = 92;
+const DIALOG_PROMPT_MAX_HEIGHT = 230;
+
 type TaskCreateStartAction = "start" | "start_and_open";
 
 const DEFAULT_PRIMARY_START_ACTION: TaskCreateStartAction = "start";
@@ -485,7 +492,7 @@ export function TaskCreateDialog({
 	return (
 		<>
 			<DiscardTaskDraftDialog open={isDiscardConfirmOpen} onKeepEditing={cancelDiscard} onDiscard={confirmDiscard} />
-			<Dialog open={open} onOpenChange={handleDialogOpenChange} contentClassName="max-w-2xl">
+			<Dialog open={open} onOpenChange={handleDialogOpenChange} contentClassName="!max-w-3xl">
 				<DialogHeader title={dialogTitle} icon={<PencilLine size={16} />} />
 				<DialogBody>
 					{mode === "single" ? (
@@ -502,6 +509,8 @@ export function TaskCreateDialog({
 								autoFocus
 								workspaceId={workspaceId}
 								showAttachImageButton={false}
+								minHeight={DIALOG_PROMPT_MIN_HEIGHT}
+								maxHeight={DIALOG_PROMPT_MAX_HEIGHT}
 							/>
 							<div className="flex items-center justify-between mt-1.5">
 								<p className="text-[11px] text-text-tertiary">

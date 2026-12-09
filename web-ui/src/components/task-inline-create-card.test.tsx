@@ -180,4 +180,14 @@ describe("TaskInlineCreateCard edit-mode outside-click", () => {
 
 		expect(container.querySelector("button[aria-label='Delete task permanently']")).toBeNull();
 	});
+
+	it("keeps the compact prompt box the narrow backlog column needs", async () => {
+		await act(async () => {
+			root.render(renderEditor({ idPrefix: "editor" }));
+		});
+
+		const textarea = container.querySelector<HTMLTextAreaElement>("textarea");
+		expect(textarea?.style.minHeight).toBe("80px");
+		expect(textarea?.style.maxHeight).toBe("200px");
+	});
 });
