@@ -126,6 +126,27 @@ export function updateSummary(
 	return cloneSummary(entry.summary);
 }
 
+/**
+ * Combines independent one-line warnings (a repaired conversation, a rebuilt worktree, a failed
+ * MCP load) instead of letting the newest replace the others. Identical lines are collapsed, so a
+ * warning that is re-recorded for the same condition cannot stack.
+ *
+ * Two writers overlap: `startTaskSession` returns before its background start reports the start
+ * warnings, while `runtime-api` records the worktree warning as soon as that call resolves. Either
+ * order would silently drop the other notice if each simply overwrote `warningMessage`.
+ */
+export function joinSessionWarningMessages(...messages: Array<string | null | undefined>): string | null {
+	const parts: string[] = [];
+	for (const message of messages) {
+		const normalized = message?.replace(/\s+/g, " ").trim();
+		if (!normalized || parts.includes(normalized)) {
+			continue;
+		}
+		parts.push(normalized);
+	}
+	return parts.length > 0 ? parts.join(" ") : null;
+}
+
 export function createMessage(
 	taskId: string,
 	role: ClineTaskMessage["role"],

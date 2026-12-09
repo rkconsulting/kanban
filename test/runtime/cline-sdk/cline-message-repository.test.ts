@@ -112,6 +112,26 @@ describe("InMemoryClineMessageRepository", () => {
 		expect(loadPersistedSession).toHaveBeenCalledTimes(1);
 	});
 
+	it("hydrates a tool call that never got a result as interrupted, not running", async () => {
+		const repository = createInMemoryClineMessageRepository();
+		const loadPersistedSession = vi.fn(async () =>
+			createPersistedSnapshot([
+				{ role: "user", content: "Read the file" },
+				{
+					role: "assistant",
+					content: [{ type: "tool_use", id: "tool-1", name: "read_file", input: { path: "src/index.ts" } }],
+				},
+				{ role: "user", content: "continue" },
+			]),
+		);
+
+		const messages = await repository.hydrateTaskMessages("task-1", loadPersistedSession);
+		const toolMessage = messages.find((message) => message.role === "tool");
+
+		expect(toolMessage?.meta?.hookEventName).toBe("tool_call_end");
+		expect(toolMessage?.content).toContain("Interrupted before the tool returned a result.");
+	});
+
 	it("prefers live in-memory task entries over persisted history hydration", async () => {
 		const repository = createInMemoryClineMessageRepository();
 		const entry = createEntry("task-1");

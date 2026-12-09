@@ -20,6 +20,7 @@ import { resolveKanbanCompactionConfig } from "../cline-sdk/cline-compaction-res
 import { createClineMcpRuntimeService } from "../cline-sdk/cline-mcp-runtime-service";
 import { createClineMcpSettingsService } from "../cline-sdk/cline-mcp-settings-service";
 import { createClineProviderService } from "../cline-sdk/cline-provider-service";
+import { joinSessionWarningMessages } from "../cline-sdk/cline-session-state";
 import { isClineClearSlashCommand } from "../cline-sdk/cline-slash-commands";
 import type { ClineTaskSessionService } from "../cline-sdk/cline-task-session-service";
 import type { RuntimeConfigState } from "../config/runtime-config";
@@ -353,8 +354,14 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					// A rebuilt/restored worktree is worth saying out loud, and the note has to land
 					// after the checkpoint patch: the agent may have lost a tool call to the rebuild.
 					if (taskWorktree?.warning) {
+						// A repaired conversation and a rebuilt worktree are independent facts; neither may
+						// hide the other on the summary.
 						nextSummary =
-							clineTaskSessionService.noteTaskSessionWarning(body.taskId, taskWorktree.warning) ?? nextSummary;
+							clineTaskSessionService.noteTaskSessionWarning(
+								body.taskId,
+								joinSessionWarningMessages(nextSummary.warningMessage, taskWorktree.warning) ??
+									taskWorktree.warning,
+							) ?? nextSummary;
 					}
 
 					return {
@@ -776,7 +783,11 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					});
 					// Noted after the start: dispatching a turn clears the previous warning.
 					if (summary && worktreeWarning) {
-						summary = clineTaskSessionService.noteTaskSessionWarning(body.taskId, worktreeWarning) ?? summary;
+						summary =
+							clineTaskSessionService.noteTaskSessionWarning(
+								body.taskId,
+								joinSessionWarningMessages(summary.warningMessage, worktreeWarning) ?? worktreeWarning,
+							) ?? summary;
 					}
 				}
 				const latestMessage = clineTaskSessionService.listMessages(body.taskId).at(-1) ?? null;

@@ -12,6 +12,7 @@ import {
 import { extractProviderErrorDetail } from "./cline-provider-error";
 import { createKanbanClineLogger } from "./cline-runtime-logger";
 import { buildSessionIdPrefix, createSessionId } from "./cline-session-state";
+import { formatInterruptedToolCallRepairNotice, repairDanglingToolCalls } from "./cline-tool-history-repair";
 import { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
 import {
 	type ClineSdkPendingPrompt,
@@ -218,6 +219,17 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		this.replaceTaskMcpToolBundle(request.taskId, mcpToolBundle);
 		const hasMcpExtraTools = Boolean(mcpToolBundle && mcpToolBundle.tools.length > 0);
 
+		// A turn cut off mid-tool leaves a `tool_use` with no `tool_result`, which the AI SDK refuses
+		// to build a request from. The stored session cannot be rewritten, so every copy Kanban hands
+		// over is repaired here — the one seam every start, restore and cold start passes through.
+		const repairedHistory = request.initialMessages ? repairDanglingToolCalls(request.initialMessages) : null;
+		if (repairedHistory && repairedHistory.discardedToolCallIds.length > 0) {
+			startWarnings = [
+				...startWarnings,
+				formatInterruptedToolCallRepairNotice(repairedHistory.discardedToolCallIds.length),
+			];
+		}
+
 		const sessionHost = await this.ensureSessionHost();
 		const userImages = toSdkUserImages(request.images);
 		const shouldSendInitialTurn = request.prompt.trim().length > 0 || Boolean(userImages?.length);
@@ -247,7 +259,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 					systemPrompt: request.systemPrompt,
 					...(request.compaction ? { compaction: request.compaction } : {}),
 				},
-				initialMessages: request.initialMessages,
+				initialMessages: repairedHistory?.messages ?? request.initialMessages,
 				interactive: true,
 				localRuntime: {
 					modelCatalogDefaults: CLINE_MODEL_CATALOG_DEFAULTS,

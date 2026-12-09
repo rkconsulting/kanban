@@ -1,5 +1,37 @@
 # TODO
 
+## Shipped — an interrupted tool call no longer strands a restored task
+
+Moving a task to Done stops the turn mid-tool: the assistant `tool_use` is persisted, its
+`tool_result` never is, and restoring the card rehydrated that history. The next turn then died
+before reaching the model with `Tool result is missing for tool call …` (`AI_MissingToolResultsError`
+from the AI SDK), next to the worktree rebuild notice, and every later message failed the same way.
+
+- [x] `cline-tool-history-repair.ts` - drops a `tool_use` with no result and an orphan
+      `tool_result`, plus the failure predicate and the two notices
+- [x] `cline-session-runtime.ts` - repairs `initialMessages` at the single hand-off seam and
+      reports what was dropped as a session warning
+- [x] `cline-task-session-service.ts` - one notice, retires the poisoned session (runtime-level
+      stop, never the service one that moves the card to Done), and automatically re-dispatches the
+      failed prompt once from the repaired history; no loop, nothing asked of the user
+- [x] `cline-message-repository.ts` - a historical tool call with no result hydrates as interrupted
+      instead of "running" forever
+- [x] `cline-session-state.ts` + `runtime-api.ts` - independent warnings compose instead of the
+      newest replacing the others
+- [x] Tests: repair helper, runtime hand-off, hydration, automatic recovery (once), no recovery
+      without a recorded prompt or on an unrelated error, warning composition, spend kept
+- [x] Docs: `AGENTS.md`, `STRUCTURE.md`, `docs/dangling-tool-call-upstream.md`
+
+Note: runtime code, so the dogfood app needs `npm run build` + a `kanban` restart before the fix is
+live.
+
+Future improvements:
+- The SDK should close a `tool_use` with an error `tool_result` when a run is cancelled mid-tool
+  (see `docs/dangling-tool-call-upstream.md`); Kanban's repair is the interim defence.
+- If the SDK persists the prompt before the model call, the automatic retry sends it a second time
+  in the same turn (the duplicate is included in the task spend). A trailing-identical-user-message
+  check could retry with a short "continue" instead, once that persistence order is pinned.
+
 ## Shipped — an accent variant so the git actions read as one group
 
 `Open Feature Branch` rendered with `ActionButton`'s default (grey) variant, so it looked like the

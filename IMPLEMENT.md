@@ -1,5 +1,5 @@
 # IMPLEMENT
 
-Empty. The action row's feature-branch button now uses the `accent` (muted primary) variant; the
-variant, the action-row grouping and the validation are documented in `AGENTS.md`, `STRUCTURE.md`
-and `TODO.md`.
+Empty. The interrupted-tool-call workstream (repair at the SDK hand-off, one automatic resume,
+runtime-level retirement, hydration close-out and warning composition) is documented in `AGENTS.md`,
+`STRUCTURE.md`, `docs/dangling-tool-call-upstream.md` and `TODO.md`.

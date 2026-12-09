@@ -372,6 +372,43 @@ async function waitForTaskSessionId(runtime: FakeClineSessionRuntimeController, 
 	return runtime.getTaskSessionId(taskId) ?? "session-1";
 }
 
+function createPersistedSnapshot(
+	messages: ClinePersistedTaskSessionSnapshot["messages"],
+): ClinePersistedTaskSessionSnapshot {
+	return {
+		record: {
+			sessionId: "task-1-persisted",
+			source: "core" as ClinePersistedTaskSessionSnapshot["record"]["source"],
+			status: "completed",
+			startedAt: "2026-03-17T10:00:00.000Z",
+			updatedAt: "2026-03-17T10:05:00.000Z",
+			interactive: true,
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			cwd: "/tmp/worktree",
+			workspaceRoot: "/tmp/workspace-root",
+			enableTools: true,
+			enableSpawn: false,
+			enableTeams: false,
+			isSubagent: false,
+		},
+		messages,
+	};
+}
+
+function createSnapshotWithDanglingToolCall(): ClinePersistedTaskSessionSnapshot {
+	return createPersistedSnapshot([
+		{ role: "user", content: "Read the file" },
+		{
+			role: "assistant",
+			content: [{ type: "tool_use", id: "tool-1", name: "read_file", input: { path: "src/a.ts" } }],
+		},
+		{ role: "user", content: "continue" },
+	]);
+}
+
+const MISSING_TOOL_RESULTS_MESSAGE = "Tool result is missing for tool call tool-1.";
+
 function setKanbanProcessContext(): void {
 	process.argv = ["node", "/Users/example/repo/dist/cli.js"];
 	process.execArgv = [];
@@ -2532,5 +2569,207 @@ describe("InMemoryClineTaskSessionService", () => {
 			.filter((message) => message.role === "assistant")
 			.map((message) => message.content);
 		expect(assistantMessages).toEqual(["Done."]);
+	});
+
+	it("repairs the history and resumes the failed prompt automatically after an interrupted tool call", async () => {
+		const { service, runtime } = createTrackedService();
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(createSnapshotWithDanglingToolCall());
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Initial prompt",
+		});
+		const firstSessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		runtime.emitAgentEvent(firstSessionId, {
+			type: "error",
+			error: new Error(MISSING_TOOL_RESULTS_MESSAGE),
+			recoverable: false,
+			iteration: 1,
+		});
+
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(2);
+		});
+		const recoveryCall = runtime.startTaskSessionMock.mock.calls[1]?.[0];
+		expect(recoveryCall?.prompt).toBe("resolved:Initial prompt");
+		expect(recoveryCall?.initialMessages).toEqual([
+			{ role: "user", content: "Read the file" },
+			{ role: "user", content: "continue" },
+		]);
+		expect(runtime.stopTaskSessionMock).toHaveBeenCalledWith("task-1");
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.state).toBe("running");
+		});
+
+		const notes = service
+			.listMessages("task-1")
+			.filter((message) => message.role === "system")
+			.map((message) => message.content);
+		expect(notes).toHaveLength(1);
+		expect(notes[0]).toContain("resumed this request automatically");
+		expect(notes[0]).not.toContain("retry");
+	});
+
+	it("does not resume the request a second time when the repaired turn fails again", async () => {
+		const { service, runtime } = createTrackedService();
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(createSnapshotWithDanglingToolCall());
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Initial prompt",
+		});
+		const firstSessionId = await waitForTaskSessionId(runtime, "task-1");
+		runtime.emitAgentEvent(firstSessionId, {
+			type: "error",
+			error: new Error(MISSING_TOOL_RESULTS_MESSAGE),
+			recoverable: false,
+			iteration: 1,
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(2);
+		});
+		const secondSessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		runtime.emitAgentEvent(secondSessionId, {
+			type: "error",
+			error: new Error(MISSING_TOOL_RESULTS_MESSAGE),
+			recoverable: false,
+			iteration: 1,
+		});
+
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.state).toBe("awaiting_review");
+		});
+		expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("repairs the history but dispatches no turn when a restored session fails with no prompt", async () => {
+		const { service, runtime } = createTrackedService();
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(createSnapshotWithDanglingToolCall());
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		runtime.emitAgentEvent(sessionId, {
+			type: "error",
+			error: new Error(MISSING_TOOL_RESULTS_MESSAGE),
+			recoverable: false,
+			iteration: 1,
+		});
+
+		await vi.waitFor(() => {
+			expect(runtime.stopTaskSessionMock).toHaveBeenCalledWith("task-1");
+		});
+		expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() => {
+			const notes = service
+				.listMessages("task-1")
+				.filter((message) => message.role === "system")
+				.map((message) => message.content);
+			expect(notes.some((note) => note.includes("type a message to continue"))).toBe(true);
+		});
+	});
+
+	it("leaves an unrelated error to the normal failure path", async () => {
+		const { service, runtime } = createTrackedService();
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Initial prompt",
+		});
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		runtime.emitAgentEvent(sessionId, {
+			type: "error",
+			error: new Error("Maximum consecutive mistakes reached."),
+			recoverable: false,
+			iteration: 1,
+		});
+
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.state).toBe("awaiting_review");
+		});
+		expect(runtime.stopTaskSessionMock).not.toHaveBeenCalled();
+		expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the task's spend across the automatic recovery", async () => {
+		const { service, runtime } = createTrackedService();
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(createSnapshotWithDanglingToolCall());
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "Initial prompt",
+		});
+		const firstSessionId = await waitForTaskSessionId(runtime, "task-1");
+		runtime.emitAgentEvent(firstSessionId, {
+			type: "usage",
+			inputTokens: 1_000,
+			outputTokens: 100,
+			cost: 0.25,
+			totalCost: 0.25,
+		});
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.usage?.totalCostUsd).toBeCloseTo(0.25, 6);
+		});
+
+		runtime.emitAgentEvent(firstSessionId, {
+			type: "error",
+			error: new Error(MISSING_TOOL_RESULTS_MESSAGE),
+			recoverable: false,
+			iteration: 1,
+		});
+		await vi.waitFor(() => {
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(2);
+		});
+
+		// The retried turn's own usage is added on top; the earlier spend is not dropped.
+		const secondSessionId = await waitForTaskSessionId(runtime, "task-1");
+		runtime.emitAgentEvent(secondSessionId, {
+			type: "usage",
+			inputTokens: 2_000,
+			outputTokens: 200,
+			cost: 0.5,
+			totalCost: 0.5,
+		});
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.usage?.totalCostUsd).toBeCloseTo(0.75, 6);
+		});
+	});
+
+	it("composes the repair notice with an existing worktree warning", async () => {
+		const { service, runtime } = createTrackedService();
+		runtime.readPersistedTaskSessionMock.mockResolvedValue(createSnapshotWithDanglingToolCall());
+
+		await service.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			resumeFromTrash: true,
+		});
+		service.noteTaskSessionWarning("task-1", "Restored the task worktree at its last saved commit abc.");
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+		runtime.emitAgentEvent(sessionId, {
+			type: "error",
+			error: new Error(MISSING_TOOL_RESULTS_MESSAGE),
+			recoverable: false,
+			iteration: 1,
+		});
+
+		await vi.waitFor(() => {
+			const warning = service.getSummary("task-1")?.warningMessage ?? "";
+			expect(warning).toContain("Restored the task worktree at its last saved commit abc.");
+			expect(warning).toContain("type a message to continue");
+		});
 	});
 });

@@ -124,6 +124,52 @@ describe("InMemoryClineSessionRuntime", () => {
 		);
 	});
 
+	it("repairs an interrupted tool call in the history handed to the SDK", async () => {
+		const fakeHost = {
+			start: vi.fn(async (input: { config?: { sessionId?: string }; initialMessages?: unknown }) => ({
+				sessionId: input.config?.sessionId ?? "session-1",
+				result: {},
+			})),
+			send: vi.fn(async () => ({})),
+			stop: vi.fn(async () => {}),
+			abort: vi.fn(async () => {}),
+			delete: vi.fn(async () => true),
+			dispose: vi.fn(async () => {}),
+			get: vi.fn(async () => undefined),
+			list: vi.fn(async () => []),
+			readMessages: vi.fn(async () => []),
+			subscribe: vi.fn(() => () => {}),
+		};
+		const runtime = createInMemoryClineSessionRuntime({
+			createSessionHost: async () => fakeHost,
+			createMcpRuntimeService: createNoopMcpRuntimeService,
+		});
+
+		const result = await runtime.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/worktree",
+			prompt: "",
+			providerId: "anthropic",
+			modelId: "claude-sonnet-4-6",
+			systemPrompt: "You are a helpful coding assistant.",
+			initialMessages: [
+				{ role: "user", content: "Read the file" },
+				{
+					role: "assistant",
+					content: [{ type: "tool_use", id: "tool-1", name: "read_file", input: { path: "src/a.ts" } }],
+				},
+				{ role: "user", content: "continue" },
+			],
+		});
+
+		const startInput = fakeHost.start.mock.calls[0]?.[0];
+		expect(startInput?.initialMessages).toEqual([
+			{ role: "user", content: "Read the file" },
+			{ role: "user", content: "continue" },
+		]);
+		expect(result.warnings?.join(" ")).toContain("type a message to continue");
+	});
+
 	it("leaves reasoning effort unset when no override is provided", async () => {
 		const fakeHost = {
 			start: vi.fn(async (input: { config?: { sessionId?: string; reasoningEffort?: string } }) => ({

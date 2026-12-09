@@ -52,6 +52,8 @@ to import `@clinebot/*` directly. Everything else talks to:
   and points at the log instead of echoing "Provider returned error"
 - `cline-runtime-logger.ts` — SDK log sink; its `onError` observer is the only place the raw
   provider error object is still intact
+- `cline-tool-history-repair.ts` — drops a `tool_use` with no `tool_result` (and an orphan
+  `tool_result`) from persisted history, plus the failure predicate and the two notices
 - `cline-turn-settle.ts` — tracks whether an interrupted turn actually stopped
 - `cline-compaction-settings.ts` — aggressiveness presets → SDK `CoreCompactionConfig`
 - `cline-compaction-resolver.ts` — runtime config + catalog context window → compaction config
@@ -59,6 +61,17 @@ to import `@clinebot/*` directly. Everything else talks to:
 - `task-spend-carry.ts` — keeps a task's already-incurred spend when its summary is rebuilt
 - `session-summary-carry.ts` — keeps the agent's last report, activity line, warning, context
   figures and turn checkpoints across the same rebuild
+
+A turn stopped mid-tool (a Done move stops the session and then deletes the worktree) leaves an
+assistant `tool_use` with no `tool_result` in the persisted history, and the AI SDK refuses that
+history before any model call (`AI_MissingToolResultsError`). `cline-tool-history-repair.ts` drops
+the unpaired call from the copy handed to the SDK in `cline-session-runtime.startTaskSession` — the
+one seam every start, restore and cold start passes through — and reports what it dropped as a
+session warning. Hydration closes the same call as interrupted so the transcript does not spin, and
+a turn that still fails is repaired and re-dispatched **once** by
+`cline-task-session-service` (retiring the old session through the runtime-level `stopTaskSession`,
+never the service one that writes `interrupted`). `docs/dangling-tool-call-upstream.md` records the
+SDK-side fix this stands in for.
 
 ### Shutdown & restart settlement
 

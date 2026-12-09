@@ -48,11 +48,18 @@ import {
 	createDefaultSummary,
 	createMessage,
 	isCreditLimitError,
+	joinSessionWarningMessages,
 	now,
 	setOrCreateAssistantMessage,
 	updateSummary,
 } from "./cline-session-state";
 import { type SteerReceipt, selectDroppedSteerReceipts } from "./cline-steer-recovery";
+import {
+	formatInterruptedToolCallRecoveryNotice,
+	formatInterruptedToolCallRepairNotice,
+	isMissingToolResultsErrorMessage,
+	repairDanglingToolCalls,
+} from "./cline-tool-history-repair";
 import {
 	CLINE_TURN_INTERRUPT_SETTLE_TIMEOUT_MS,
 	type ClineTurnSettleTracker,
@@ -244,6 +251,21 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * way a Pause taken right after a send cannot swallow the message.
 	 */
 	private readonly steerReceiptsByTaskId = new Map<string, SteerReceipt[]>();
+	/**
+	 * The prompt Kanban last dispatched for each task. Resuming a turn that the AI SDK refused to
+	 * build (an interrupted tool call) needs the text that was lost, and the turn itself is already
+	 * over by the time the failure is reported.
+	 */
+	private readonly lastDispatchedPromptByTaskId = new Map<string, string>();
+	/**
+	 * Tasks whose current failure was already turned into a notice. The SDK reports an ending more
+	 * than once (`error` and then `run-failed`), and a throw can be reported on top of both.
+	 */
+	private readonly interruptedToolCallNoticeTaskIds = new Set<string>();
+	/** Tasks already repaired and re-dispatched once in this session ("once is enough"). */
+	private readonly interruptedToolCallRecoveredTaskIds = new Set<string>();
+	/** A retirement is in flight, so a send that lands mid-repair waits it out instead of reusing it. */
+	private readonly interruptedToolCallRetirementByTaskId = new Map<string, Promise<void>>();
 
 	constructor(options: CreateInMemoryClineTaskSessionServiceOptions = {}) {
 		const createSessionRuntime = options.createSessionRuntime ?? createInMemoryClineSessionRuntime;
@@ -301,6 +323,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const sdkErrorMessage = toErrorMessage(error);
 		const errorMessage =
 			preferProviderErrorDetail(sdkErrorMessage, this.providerErrorDetailByTaskId.get(taskId)) ?? sdkErrorMessage;
+		// A tool call that was cut off leaves a conversation the AI SDK refuses to build a request
+		// from. That is not something the user can retry (tools are issued by the agent), so Kanban
+		// repairs the history and resumes the request itself — see
+		// `startInterruptedToolCallRecovery`.
+		if (isMissingToolResultsErrorMessage(errorMessage)) {
+			// The summary has not been overwritten yet, so its warning is the one to carry forward.
+			this.startInterruptedToolCallRecovery(taskId, entry, entry.summary.warningMessage);
+			return;
+		}
 		const creditLimitError = this.isClineProviderForTask(taskId) && isCreditLimitError(errorMessage);
 		const displayMessage = isContextOverflowMessage(errorMessage)
 			? formatContextOverflowMessage()
@@ -335,6 +366,138 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			},
 		});
 		this.emitSummary(errorSummary);
+	}
+
+	/**
+	 * Handles a turn the AI SDK refused to build because its history still held a `tool_use` with no
+	 * result. Runs at most once per session: the SDK reports one ending several times, and a repair
+	 * loop would only repeat the same deterministic failure.
+	 *
+	 * The work happens in the background (the caller is a synchronous failure path), registered as
+	 * the task's in-flight start so a message typed in the same moment waits for it instead of
+	 * dispatching into the session that is being retired.
+	 */
+	private startInterruptedToolCallRecovery(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		previousWarningMessage: string | null | undefined,
+	): void {
+		if (this.interruptedToolCallNoticeTaskIds.has(taskId)) {
+			return;
+		}
+		this.interruptedToolCallNoticeTaskIds.add(taskId);
+		const recovery = this.recoverInterruptedToolCallTurn(taskId, entry, previousWarningMessage);
+		this.taskStartInFlight.set(taskId, recovery);
+		void recovery.finally(() => {
+			if (this.taskStartInFlight.get(taskId) === recovery) {
+				this.taskStartInFlight.delete(taskId);
+			}
+		});
+	}
+
+	private async recoverInterruptedToolCallTurn(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		previousWarningMessage: string | null | undefined,
+	): Promise<void> {
+		await this.retireInterruptedToolCallSession(taskId);
+
+		const snapshot = await this.sessionRuntime.readPersistedTaskSession(taskId).catch(() => null);
+		const repaired = snapshot ? repairDanglingToolCalls(snapshot.messages) : null;
+		const discardedCount = Math.max(1, repaired?.discardedToolCallIds.length ?? 0);
+		const prompt = this.lastDispatchedPromptByTaskId.get(taskId)?.trim() ?? "";
+		const canResume =
+			prompt.length > 0 &&
+			!this.interruptedToolCallRecoveredTaskIds.has(taskId) &&
+			this.sessionRuntime.canRestartTaskSession(taskId);
+
+		const notice = canResume
+			? formatInterruptedToolCallRecoveryNotice(discardedCount)
+			: formatInterruptedToolCallRepairNotice(discardedCount);
+		const note = createMessage(taskId, "system", notice);
+		entry.messages.push(note);
+		this.emitMessage(taskId, note);
+		this.emitSummary(
+			updateSummary(entry, {
+				// The terminal error already replaced the summary's warning with the raw AI SDK text;
+				// the notice replaces that, and the earlier warning (a rebuilt worktree, say) survives.
+				warningMessage: joinSessionWarningMessages(previousWarningMessage, notice),
+			}),
+		);
+		if (!canResume) {
+			// Nothing to resume (a restore or a resume dispatches no turn): the repaired history is
+			// what makes the next message the user types work.
+			return;
+		}
+
+		this.interruptedToolCallRecoveredTaskIds.add(taskId);
+		const mode: RuntimeTaskSessionMode = entry.summary.mode ?? "act";
+		clearActiveTurnState(entry);
+		this.markTaskSessionRunning(entry, mode);
+		try {
+			// The prompt is dispatched as this turn's own input. The repaired history is a copy of
+			// the session's, so the model's context may carry the same user text twice for this turn
+			// (the SDK persists the prompt before the model call); the transcript still shows one.
+			await this.sessionRuntime.restartTaskSession({
+				taskId,
+				prompt,
+				mode,
+				...(repaired && repaired.messages.length > 0 ? { initialMessages: repaired.messages } : {}),
+			});
+		} catch (error) {
+			const message = toErrorMessage(error);
+			const failure = `Kanban repaired the interrupted tool call, but could not resume the request: ${message}. Send a message to continue.`;
+			const failureNote = createMessage(taskId, "system", failure);
+			entry.messages.push(failureNote);
+			this.emitMessage(taskId, failureNote);
+			clearActiveTurnState(entry);
+			this.emitSummary(
+				updateSummary(entry, {
+					state: "awaiting_review",
+					reviewReason: "error",
+					lastOutputAt: now(),
+					lastHookAt: now(),
+					warningMessage: failure,
+					latestHookActivity: {
+						activityText: "Recovery failed",
+						toolName: null,
+						toolInputSummary: null,
+						finalMessage: failure,
+						hookEventName: "agent_error",
+						notificationType: null,
+						source: "cline-sdk",
+					},
+				}),
+			);
+		}
+	}
+
+	/**
+	 * Ends a session whose history cannot be sent to a provider any more. This is the *runtime*
+	 * stop: it clears the binding without writing a summary, so the board does not read it as a
+	 * deliberate stop and move the card to Done. The next message therefore cold-starts from the
+	 * repaired persisted history.
+	 */
+	private async retireInterruptedToolCallSession(taskId: string): Promise<void> {
+		const pending = this.interruptedToolCallRetirementByTaskId.get(taskId);
+		if (pending) {
+			return pending;
+		}
+		const retirement = (async () => {
+			this.clearPendingTurnCancel(taskId);
+			this.clearSteerReceipts(taskId);
+			await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
+		})().finally(() => {
+			this.interruptedToolCallRetirementByTaskId.delete(taskId);
+		});
+		this.interruptedToolCallRetirementByTaskId.set(taskId, retirement);
+		return retirement;
+	}
+
+	private clearInterruptedToolCallState(taskId: string): void {
+		this.interruptedToolCallNoticeTaskIds.delete(taskId);
+		this.interruptedToolCallRecoveredTaskIds.delete(taskId);
+		this.lastDispatchedPromptByTaskId.delete(taskId);
 	}
 
 	/**
@@ -511,6 +674,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		for (const receipt of dropped) {
 			clearActiveTurnState(entry);
 			this.markTaskSessionRunning(entry, mode);
+			this.lastDispatchedPromptByTaskId.set(taskId, receipt.prompt);
 			try {
 				await this.dispatchResolvedTaskInput({
 					taskId,
@@ -584,6 +748,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		result: unknown;
 		warnings?: string[];
 	}> {
+		// A repair already scheduled for this task is the session that should take this input; it is
+		// registered as an in-flight start so a fast send does not dispatch into the dying session.
+		await this.awaitInFlightStart(input.taskId);
 		if (this.sessionRuntime.getTaskSessionId(input.taskId)) {
 			return {
 				result: await this.sessionRuntime.sendTaskSessionInput(
@@ -727,6 +894,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.clearPendingTurnCancel(request.taskId);
 		this.clearSteerReceipts(request.taskId);
+		// A fresh session starts with a clean slate for the tool-call repair bookkeeping.
+		this.clearInterruptedToolCallState(request.taskId);
 		// The launch turn is plan-only when the card asks for a plan first: it is told not to modify
 		// files, so it cannot commit or push anything and must not claim it did (see the adapter).
 		if (request.startInPlanMode) {
@@ -765,6 +934,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				const runtimePrompt = runtimeSetup.resolvePrompt(
 					request.startInPlanMode ? buildPlanModePrompt(request.prompt) : request.prompt,
 				);
+				// A launch turn is a dispatched prompt too: if the AI SDK refuses to build it, the
+				// recovery re-sends this text rather than leaving the card idle. A restore/resume
+				// carries no prompt at all, and must stay idle so the user can type.
+				if (request.prompt.trim().length > 0) {
+					this.lastDispatchedPromptByTaskId.set(request.taskId, runtimePrompt);
+				}
 				let systemPrompt =
 					request.systemPrompt?.trim() ||
 					(await resolveClineSdkSystemPrompt({
@@ -824,7 +999,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				if (warningMessage) {
 					this.emitSummary(
 						updateSummary(entry, {
-							warningMessage,
+							// The worktree note may already be set; a repaired conversation must not hide it.
+							warningMessage: joinSessionWarningMessages(entry.summary.warningMessage, warningMessage),
 						}),
 					);
 				}
@@ -873,6 +1049,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.clearPendingTurnCancel(taskId);
 		// A stopped session is a deliberate end: nothing may be re-sent onto it.
 		this.clearSteerReceipts(taskId);
+		this.clearInterruptedToolCallState(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		if (entry.summary.state === "idle") {
@@ -896,6 +1073,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.clearPendingTurnCancel(taskId);
 		// An abort reports the session as gone, so there is nothing to deliver a dropped steer onto.
 		this.clearSteerReceipts(taskId);
+		this.clearInterruptedToolCallState(taskId);
 		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
 		const summary = updateSummary(entry, {
 			state: "interrupted",
@@ -1016,6 +1194,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			void (async () => {
 				const runtimeSetup = await this.ensureRuntimeSetup(entry.summary.workspacePath ?? "");
 				const resolvedPrompt = runtimeSetup.resolvePrompt(normalized);
+				// Kept so a turn the AI SDK never built can be resumed with the text it lost.
+				this.lastDispatchedPromptByTaskId.set(taskId, resolvedPrompt);
 				const dispatch = this.dispatchTaskInputAfterOverflowRetry({
 					taskId,
 					prompt: resolvedPrompt,
@@ -1036,7 +1216,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					if (warningMessage) {
 						this.emitSummary(
 							updateSummary(entry, {
-								warningMessage,
+								warningMessage: joinSessionWarningMessages(entry.summary.warningMessage, warningMessage),
 							}),
 						);
 					}
@@ -1104,7 +1284,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				state: "idle",
 				mode: effectiveMode,
 				reviewReason: null,
-				warningMessage: warningMessage ?? null,
+				warningMessage: joinSessionWarningMessages(entry.summary.warningMessage, warningMessage),
 				lastOutputAt: now(),
 			});
 			this.emitSummary(summary);
@@ -1119,6 +1299,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const existingEntry = this.messageRepository.getTaskEntry(taskId);
 		this.clearPendingTurnCancel(taskId);
 		this.clearSteerReceipts(taskId);
+		this.clearInterruptedToolCallState(taskId);
 		this.planOnlyTurnTaskIds.delete(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
@@ -1361,6 +1542,18 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// behind us and its marker has done its job.
 		if (entry.summary.state === "running") {
 			this.clearPendingTurnCancel(taskId);
+		}
+		// The AI SDK reports the refusal both as an agent `error` and as `run-failed`. One notice,
+		// one repair, regardless of how many reports arrive.
+		const failedActivity = entry.summary.latestHookActivity;
+		if (
+			entry.summary.state !== "running" &&
+			failedActivity?.hookEventName === "agent_error" &&
+			isMissingToolResultsErrorMessage(failedActivity.finalMessage ?? failedActivity.activityText)
+		) {
+			// The terminal error replaced `warningMessage` with the raw AI SDK text; keep the warning
+			// the summary had before it (a rebuilt worktree, say) next to the repair notice.
+			this.startInterruptedToolCallRecovery(taskId, entry, previousSummary.warningMessage);
 		}
 		const shouldAbortForCreditLimit =
 			entry.summary.latestHookActivity?.notificationType === "credit_limit" &&

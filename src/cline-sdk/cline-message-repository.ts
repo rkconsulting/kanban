@@ -259,6 +259,7 @@ export function createTaskEntryFromPersistedSession(
 	for (const message of messages) {
 		hydratePersistedMessage(entry, taskId, message);
 	}
+	finalizeInterruptedToolCalls(entry, taskId);
 	entry.summary = {
 		...entry.summary,
 		...summaryPatch,
@@ -273,7 +274,30 @@ function hydratePersistedSessionMessages(taskId: string, messages: ClineSdkPersi
 	for (const message of messages) {
 		hydratePersistedMessage(entry, taskId, message);
 	}
+	finalizeInterruptedToolCalls(entry, taskId);
 	return entry.messages.map((message) => cloneMessage(message));
+}
+
+/**
+ * A persisted `tool_use` with no `tool_result` is a tool call that was cut off. Hydration starts its
+ * transcript line as `tool_call_start`, which the chat renders as "running" — a restored card then
+ * showed a spinner for a call that will never finish. Close it as interrupted instead; the prompt
+ * handed to the SDK has the same call removed, so the two surfaces agree.
+ */
+function finalizeInterruptedToolCalls(entry: ClineTaskSessionEntry, taskId: string): void {
+	for (const [toolCallId, messageId] of [...entry.toolMessageIdByToolCallId]) {
+		const message = entry.messages.find((candidate) => candidate.id === messageId);
+		if (!message || message.meta?.hookEventName !== "tool_call_start") {
+			continue;
+		}
+		finishToolCallMessage(entry, taskId, {
+			toolName: message.meta?.toolName ?? null,
+			toolCallId,
+			output: undefined,
+			error: "Interrupted before the tool returned a result.",
+			durationMs: null,
+		});
+	}
 }
 
 function createHydrationEntry(taskId: string): ClineTaskSessionEntry {
