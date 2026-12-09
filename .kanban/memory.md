@@ -2,6 +2,12 @@
 
 ## Working agreements & protocols
 - **Plan first:** inspect code; give a concrete plan naming exact files/lines/invariants; stop for explicit approval. A short directive = **implement, don't re-plan**.
+- **“Inspect only, no write tools” is absolute:** leave the worktree clean; state “no files have been modified” even on plan turns.
+- **Report once, then wait.** Silence ≠ approval; silence = awaiting approval, not a new task. Verbatim re-sends are no-ops: do not re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, re-inspect, touch files, or tally copy counts. If nudged: one short line only (“still waiting on approval / go-ahead”) — never the body.
+- **Never re-emit a delivered plan, report, or completion summary** (including “Implemented and validated…” write-ups). A turn with no new instruction = awaiting approval. Plans live in project memory.
+- **Duplicated reports are the biggest noise source.** Copies are pure no-ops; assume “same batch” unless content differs. Copy counters drift and add no information — don't keep or update them.
+- **New plans:** expect design input beyond the literal ask; sketch what else belongs and converge, but do not implement unasked extras. End **new** plans with an explicit yes/no behaviour-change list + numbered open questions
+
 - **"Inspect only, no write tools" is absolute:** leave the worktree clean; state "no files have been modified" even on plan turns.
 - **Report once, then wait.** Silence ≠ approval; silence = awaiting approval, not a new task. Verbatim re-sends are no-ops: don't re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, re-inspect, touch files, or tally copy counts.
 - **Never re-emit a delivered plan, report, or completion summary** (including "Implemented and validated…" write-ups). A turn with no new instruction = awaiting approval. Plans live in project memory. If a nudge is needed: one short line — "Still waiting on approval / go-ahead." Never the body.
