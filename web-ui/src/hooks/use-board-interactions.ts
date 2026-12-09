@@ -9,6 +9,7 @@ import { useLinkedBacklogTaskActions } from "@/hooks/use-linked-backlog-task-act
 import { useProgrammaticCardMoves } from "@/hooks/use-programmatic-card-moves";
 import { useReviewAutoActions } from "@/hooks/use-review-auto-actions";
 import type { UseTaskSessionsResult } from "@/hooks/use-task-sessions";
+import { acknowledgeAutoContinueNudge } from "@/runtime/auto-continue-query";
 import type { RuntimeTaskSessionSummary, RuntimeTaskWorkspaceInfoResponse } from "@/runtime/types";
 import {
 	applyDragResult,
@@ -622,12 +623,29 @@ export function useBoardInteractions({
 		[sendTaskSessionInput, sessions],
 	);
 
+	// The decision is recorded before the send, so the client has to report whether the nudge
+	// actually reached the session; otherwise a send failure and a delivered nudge look identical.
+	const acknowledgeAutoContinueNudgeDelivery = useCallback(
+		async (taskId: string, delivered: boolean, error: string | null, decisionAt: number | null) => {
+			await acknowledgeAutoContinueNudge(currentProjectId, {
+				taskId,
+				delivered,
+				decisionAt,
+				error,
+			}).catch(() => {
+				// Best effort: the recorded decision still stands, only its delivery note is missing.
+			});
+		},
+		[currentProjectId],
+	);
+
 	useAutoContinue({
 		board,
 		sessions,
 		enabled: autoContinueEnabled === true,
 		evaluate: evaluateAutoContinue ?? (async () => null),
 		sendPrompt: sendAutoContinuePrompt,
+		acknowledgeNudge: acknowledgeAutoContinueNudgeDelivery,
 		// The runtime records the nudge count and its judged cost on the session summary, so the
 		// card and detail view read it from there rather than keeping a second copy on the board.
 	});

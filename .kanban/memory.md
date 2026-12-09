@@ -76,6 +76,29 @@
 - Scope: native Cline sessions only. Tests cover repair helper, runtime hand-off, hydration close-out, recovery-once, no second retry, repair-only on restore, no recovery without a recorded prompt, unrelated-error passthrough, spend, warning composition, dedupe across `error` → `run-failed`.
 - Docs: `AGENTS.md` entry, `STRUCTURE.md` module + invariant, `docs/dangling-tool-call-upstream.md` (upstream SDK should close a cancelled call with an error result and/or sanitise before conversion), `TODO.md` Shipped, `IMPLEMENT.md` cleared.
 
-## Shipped: accent `Open Feature Branch`
 - Landed as commit **`3af5ad51`**, pushed to `origin/rkc-custom` (origin == local `rkc-custom` == HEAD; user checkout fast-forwarded). Contains exactly 7 files: button variant, action row, test, `AGENTS.md`, `STRUCTURE.md`, `TODO.md`, `IMPLEMENT.md`.
 - The land paused once on the 30 s limit (memory conflict), resumed on retry, and merged memory twice via a sibling landing; no hand-run git.
+## Shipped: accent `Open Feature Branch` button
+- `web-ui/src/components/ui/button.tsx` gained `ButtonVariant` `accent` — muted primary `bg-accent/10 text-accent border border-accent/30 hover:bg-accent/20 active:bg-accent/30`, built on `--color-accent` (theme-following: orange/indigo/teal) rather than `--color-status-blue`, mirroring how `primary` behaves.
+- `task-action-row.tsx` (~line 138) uses `variant="accent"` for the feature-branch action so the three git landings group; Commit + Push / Open PR stay solid `primary`, knowledge buttons (`Create Project Memory`, `Add to .clinerules`) `default`, Done `danger`.
+- `task-action-row.test.tsx` asserts the feature-branch action carries `text-accent`/`bg-accent/10` while both knowledge actions do not (mutation-checked: fails with the `variant` line removed).
+- Docs updated (`AGENTS.md` variants list, `STRUCTURE.md` action-row invariants, `TODO.md` Shipped, `IMPLEMENT.md` cleared). Web-UI-only: needs `npm run web:build` + reload (or `web:dev`) to see it live.
+
+## Shipped: auto-continue honesty & diagnostics
+- Judge failures now carry a structured `error` and Jev's `P(finished)` as `judgeScore`; the recorded decision also keeps its tier-0 inputs (`marker`, `sessionState`, `planOnlyTurn`, nudges used/budget).
+- A nudge's delivery is acknowledged after the send (`sent` / `failed` + `deliveryError`, guarded by the decision's `at`).
+- The `stalled` gate compares checkpoint **tree OIDs**, not commit hashes (checkpoint commits always differ by turn number/time).
+- The composer renders every stop reason (`auto-continue-diagnostics.tsx`); Settings has the judge-confirmation toggle, threshold presets and an Activity block (`auto-continue-health.tsx`); one shared settings store makes a save reach the board without a reload.
+- `runtime.getAutoContinueDiagnostics` aggregates both owners' summaries. Docs: `AGENTS.md`, `STRUCTURE.md`, `TODO.md` Shipped.
+
+## Known fully distilled payloads — none to repost
+- Phantom “Thinking…” completion report.
+- Land/⇅ memory-divergence diagnosis + P1–P10 / B1–B10 / 7-questions plan.
+- Base-ref display completion report; “Locked in — what your seven answers change” plan.
+- Land/memory completion report; land rewrite shipped/landed / push-rejected / non-fast-forward reports.
+- Blocked landing for `660ca7be` and its resolution; “Cherry-pick onto the live tip worked” report.
+- Dangling-`tool_use` diagnosis + repair plan (original 4-part and 5-part variants — all no-ops). “That message is the missing half of the picture” 5-part follow-up (part-5 warning composition + q5) — also 7× verbatim; no-op.
+- Revised recovery plan with decided-behaviour table + `autoRecoverInterruptedToolCallTurn` + duplicate-prompt cost. Shipped; **~147 cumulative verbatim copies.** Do not repost.
+- Accent-variant / `Open Feature Branch` button completion report — re-sent repeatedly; no-op.
+- `3af5ad51` landing report (land output block + 7-file scope + `867c170a` memory regression + staged-memory follow-up + `web:build`/`web:dev` note) — **~62 cumulative verbatim copies** (earlier counts ~38, ~56); no-op.
+- New-task dialog / prompt-composer sizing plan (awaiting approval; do not repost).

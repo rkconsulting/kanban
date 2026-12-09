@@ -456,6 +456,12 @@ export const runtimeTaskTurnCheckpointSchema = z.object({
 	turn: z.number().int().positive(),
 	ref: z.string(),
 	commit: z.string(),
+	/**
+	 * Tree OID of the checkpoint commit. Two checkpoints with the same tree hold the same working
+	 * tree, which is what the stall gate needs: commit hashes always differ because the turn number
+	 * and committer time are part of the commit.
+	 */
+	tree: z.string().nullable().optional(),
 	createdAt: z.number(),
 });
 export type RuntimeTaskTurnCheckpoint = z.infer<typeof runtimeTaskTurnCheckpointSchema>;
@@ -504,6 +510,24 @@ export const runtimeAutoContinueDecisionSummarySchema = z.object({
 	at: z.number(),
 	/** Set when the evaluation itself failed, so a broken judge is visible rather than silent. */
 	error: z.string().nullable(),
+	/**
+	 * Jev's P(finished) when tier 1 ran. Kept next to the verdict because "stop" alone cannot say
+	 * whether the judge was 0.71 or 0.99 sure, and that is the number the threshold moves.
+	 */
+	judgeScore: z.number().nullable().optional(),
+	/** The agent's own `KANBAN_STATUS:` claim the decision was made from. */
+	marker: runtimeTaskKanbanStatusSchema.nullable().optional(),
+	/** Tier-0 inputs, recorded so a stop can be explained without replaying the turn. */
+	sessionState: runtimeTaskSessionStateSchema.nullable().optional(),
+	planOnlyTurn: z.boolean().nullable().optional(),
+	nudgesUsed: z.number().int().nonnegative().nullable().optional(),
+	nudgeBudget: z.number().int().nonnegative().nullable().optional(),
+	/**
+	 * Whether the nudge actually reached the session. A `continue` decision is recorded before the
+	 * client sends it, so without this a failed send looked exactly like a delivered nudge.
+	 */
+	delivery: z.enum(["sent", "failed"]).nullable().optional(),
+	deliveryError: z.string().nullable().optional(),
 });
 export type RuntimeAutoContinueDecisionSummary = z.infer<typeof runtimeAutoContinueDecisionSummarySchema>;
 
@@ -1432,6 +1456,8 @@ export const RUNTIME_AUTO_CONTINUE_PROVIDER_DEFAULT_MODEL: Record<RuntimeAutoCon
  */
 export const runtimeAutoContinueSettingsSchema = z.object({
 	enabled: z.boolean(),
+	/** Ask the judge before nudging. Off means tier 0 (the agent's own report) is the only gate. */
+	judgeConfirmationEnabled: z.boolean(),
 	provider: runtimeAutoContinueDecisionsProviderSchema,
 	openRouterApiKeyConfigured: z.boolean(),
 	openRouterApiKeyShared: z.boolean(),
@@ -1444,6 +1470,7 @@ export type RuntimeAutoContinueSettings = z.infer<typeof runtimeAutoContinueSett
 
 export const runtimeAutoContinueSettingsSaveRequestSchema = z.object({
 	enabled: z.boolean().optional(),
+	judgeConfirmationEnabled: z.boolean().optional(),
 	provider: runtimeAutoContinueDecisionsProviderSchema.optional(),
 	openRouterApiKey: z.string().nullable().optional(),
 	typeSafeApiKey: z.string().nullable().optional(),
@@ -1473,8 +1500,54 @@ export const runtimeAutoContinueEvaluateResponseSchema = z.object({
 	attempt: z.number().int().nullable(),
 	costUsd: z.number().nullable(),
 	error: z.string().nullable(),
+	/** Jev's P(finished), when tier 1 ran. */
+	judgeScore: z.number().nullable(),
+	/** Timestamp of the recorded decision, so a late delivery ack cannot stamp a newer one. */
+	decisionAt: z.number().nullable(),
 });
 export type RuntimeAutoContinueEvaluateResponse = z.infer<typeof runtimeAutoContinueEvaluateResponseSchema>;
+
+/**
+ * Current-state diagnostics for Settings: what the loop is configured to do, what it has done on
+ * this project, and the last judge failure. Derived from the session summaries, so it survives a
+ * runtime restart without a second log file.
+ */
+export const runtimeAutoContinueDiagnosticsSchema = z.object({
+	effective: z.object({
+		enabled: z.boolean(),
+		judgeConfirmationEnabled: z.boolean(),
+		judgeConfigured: z.boolean(),
+		provider: runtimeAutoContinueDecisionsProviderSchema,
+		model: z.string(),
+		finishedThreshold: z.number(),
+		nudgeBudget: z.number().int(),
+	}),
+	totals: z.object({
+		tasks: z.number().int().nonnegative(),
+		decisions: z.number().int().nonnegative(),
+		nudges: z.number().int().nonnegative(),
+		stops: z.number().int().nonnegative(),
+		judgeFailures: z.number().int().nonnegative(),
+		costUsd: z.number().nonnegative(),
+	}),
+	lastError: z
+		.object({
+			taskId: z.string(),
+			at: z.number(),
+			message: z.string(),
+		})
+		.nullable(),
+});
+export type RuntimeAutoContinueDiagnostics = z.infer<typeof runtimeAutoContinueDiagnosticsSchema>;
+
+export const runtimeAutoContinueNudgeAckRequestSchema = z.object({
+	taskId: z.string().min(1),
+	delivered: z.boolean(),
+	/** `at` of the decision being acknowledged; a newer decision is left alone. */
+	decisionAt: z.number().nullable().optional(),
+	error: z.string().nullable().optional(),
+});
+export type RuntimeAutoContinueNudgeAckRequest = z.infer<typeof runtimeAutoContinueNudgeAckRequestSchema>;
 
 export const runtimeTaskSessionStartRequestSchema = z.object({
 	taskId: z.string(),

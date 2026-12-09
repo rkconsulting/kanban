@@ -3,14 +3,21 @@
 // Separate from `use-runtime-config` on purpose: these settings are their own endpoint (they hold
 // an OpenRouter key), and the board only needs `enabled` to decide whether to ask for decisions.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+// Auto-continue settings, shared by every surface.
+//
+// The state itself lives in `stores/auto-continue-settings-store.ts`, so the board's `enabled`
+// flag and the settings editor always agree: saving in the dialog takes effect without a reload.
 
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+
+import type { AutoContinueSettingsPatch, AutoContinueSettingsView } from "@/runtime/auto-continue-query";
 import {
-	type AutoContinueSettingsPatch,
-	type AutoContinueSettingsView,
-	fetchAutoContinueSettings,
-	saveAutoContinueSettings,
-} from "@/runtime/auto-continue-query";
+	autoContinueSettingsKey,
+	getAutoContinueSettingsEntry,
+	loadAutoContinueSettingsOnce,
+	saveAutoContinueSettingsForProject,
+	subscribeAutoContinueSettings,
+} from "@/stores/auto-continue-settings-store";
 
 export interface UseAutoContinueSettingsResult {
 	settings: AutoContinueSettingsView | null;
@@ -19,40 +26,23 @@ export interface UseAutoContinueSettingsResult {
 }
 
 export function useAutoContinueSettings(currentProjectId: string | null): UseAutoContinueSettingsResult {
-	const [settings, setSettings] = useState<AutoContinueSettingsView | null>(null);
-	const [isSaving, setIsSaving] = useState(false);
-	const projectIdRef = useRef(currentProjectId);
+	const key = autoContinueSettingsKey(currentProjectId);
+	const entry = useSyncExternalStore(
+		useCallback((listener: () => void) => subscribeAutoContinueSettings(key, listener), [key]),
+		useCallback(() => getAutoContinueSettingsEntry(key), [key]),
+		useCallback(() => getAutoContinueSettingsEntry(key), [key]),
+	);
 
 	useEffect(() => {
-		projectIdRef.current = currentProjectId;
+		void loadAutoContinueSettingsOnce(currentProjectId);
 	}, [currentProjectId]);
 
-	useEffect(() => {
-		let isActive = true;
-		setSettings(null);
-		void fetchAutoContinueSettings(currentProjectId)
-			.then((next) => {
-				if (isActive) {
-					setSettings(next);
-				}
-			})
-			.catch(() => {
-				// Settings are optional: without them auto-continue simply stays off.
-			});
-		return () => {
-			isActive = false;
-		};
-	}, [currentProjectId]);
+	const save = useCallback(
+		async (patch: AutoContinueSettingsPatch) => {
+			await saveAutoContinueSettingsForProject(currentProjectId, patch);
+		},
+		[currentProjectId],
+	);
 
-	const save = useCallback(async (patch: AutoContinueSettingsPatch) => {
-		setIsSaving(true);
-		try {
-			const next = await saveAutoContinueSettings(projectIdRef.current, patch);
-			setSettings(next);
-		} finally {
-			setIsSaving(false);
-		}
-	}, []);
-
-	return { settings, isSaving, save };
+	return { settings: entry.settings, isSaving: entry.isSaving, save };
 }

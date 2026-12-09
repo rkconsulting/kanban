@@ -9,6 +9,7 @@ import {
 } from "../../../src/auto-continue/auto-continue-evaluate-handler";
 import {
 	type AutoContinueRecord,
+	buildAutoContinueDeliveryPatch,
 	buildAutoContinueSummaryPatch,
 } from "../../../src/auto-continue/auto-continue-record";
 import type { RuntimeTaskSessionSummary } from "../../../src/core/api-contract";
@@ -71,6 +72,13 @@ function createOwner(summary: RuntimeTaskSessionSummary | null): FakeOwner {
 			owner.summary = { ...owner.summary, ...buildAutoContinueSummaryPatch(owner.summary, record) };
 			return owner.summary;
 		},
+		markAutoContinueDelivery: (_taskId, update) => {
+			if (!owner.summary) {
+				return null;
+			}
+			owner.summary = { ...owner.summary, ...buildAutoContinueDeliveryPatch(owner.summary, update) };
+			return owner.summary;
+		},
 	};
 	return owner;
 }
@@ -103,6 +111,42 @@ describe("handleEvaluateAutoContinue", () => {
 		expect(owner.records[0]?.action).toBe("continue");
 		expect(owner.summary?.autoContinueCount).toBe(1);
 		expect(owner.summary?.lastAutoContinueDecision?.action).toBe("continue");
+		// The decision carries its inputs, so the UI can explain it without replaying the turn.
+		expect(owner.summary?.lastAutoContinueDecision).toMatchObject({
+			marker: "partial",
+			sessionState: "idle",
+			nudgesUsed: 0,
+			nudgeBudget: 3,
+			delivery: null,
+		});
+		expect(response.decisionAt).toBe(owner.summary?.lastAutoContinueDecision?.at);
+	});
+
+	it("reads the final message from the runtime summary, not the browser copy", async () => {
+		const owner = createOwner(
+			createSummary({
+				latestHookActivity: {
+					activityText: "Final: partial",
+					toolName: null,
+					toolInputSummary: null,
+					finalMessage: "Still wiring it up.\n\nKANBAN_STATUS: partial",
+					hookEventName: "agent_end",
+					notificationType: null,
+					source: "cline-sdk",
+				},
+			}),
+		);
+
+		const response = await handleEvaluateAutoContinue({
+			// A stale browser copy that says the task is complete must not win.
+			request: createRequest("Shipped it.\n\nKANBAN_STATUS: complete"),
+			owners: [owner],
+			sharedOpenRouterApiKey: null,
+		});
+
+		expect(response.action).toBe("continue");
+		expect(owner.summary?.reportedKanbanStatus).not.toBe("partial");
+		expect(owner.summary?.lastAutoContinueDecision?.marker).toBe("partial");
 	});
 
 	it("records the reason when it deliberately does not nudge", async () => {

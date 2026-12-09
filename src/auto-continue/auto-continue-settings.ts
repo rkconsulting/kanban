@@ -24,6 +24,12 @@ export const DEFAULT_AUTO_CONTINUE_ENABLED = false;
 
 export const autoContinueSettingsSchema = z.object({
 	enabled: z.boolean(),
+	/**
+	 * Ask the judge before nudging. On by default because a wrongly-nudged agent burns tokens on
+	 * finished work; off is the escape hatch while the judge is unreachable, and tier 0 (the
+	 * agent's own `KANBAN_STATUS:` report) remains the only gate.
+	 */
+	judgeConfirmationEnabled: z.boolean(),
 	/** Which API the tier-1 judge calls. */
 	provider: runtimeAutoContinueDecisionsProviderSchema,
 	/** OpenRouter key for the Decisions API. `OPENROUTER_API_KEY` and the main provider share follow. */
@@ -42,6 +48,7 @@ export type AutoContinueSettingsPatch = Partial<AutoContinueSettings>;
 
 export const DEFAULT_AUTO_CONTINUE_SETTINGS: AutoContinueSettings = {
 	enabled: DEFAULT_AUTO_CONTINUE_ENABLED,
+	judgeConfirmationEnabled: true,
 	provider: "openrouter",
 	openRouterApiKey: null,
 	typeSafeApiKey: null,
@@ -69,6 +76,7 @@ function normalizeSettings(patch: AutoContinueSettingsPatch | undefined): AutoCo
 	const merged = { ...DEFAULT_AUTO_CONTINUE_SETTINGS, ...patch };
 	return {
 		enabled: merged.enabled === true,
+		judgeConfirmationEnabled: merged.judgeConfirmationEnabled !== false,
 		provider: merged.provider,
 		openRouterApiKey: normalizeApiKey(merged.openRouterApiKey),
 		typeSafeApiKey: normalizeApiKey(merged.typeSafeApiKey),

@@ -16,6 +16,15 @@ export interface AutoContinueDisplay {
 	tooltip: string;
 }
 
+export interface AutoContinueDisplayOptions {
+	/**
+	 * Composer diagnostics show every stop, including the ones the card deliberately hides (the
+	 * agent reported `complete` / `blocked` / nothing at all). The card stays quiet because
+	 * "not nudged" on every finished card would bury the one case it exists to report.
+	 */
+	includeQuietStops?: boolean;
+}
+
 /**
  * One line per stop reason the runtime can report. Anything not listed (a judge verdict, a
  * `judge_failed: …` detail) falls through to the raw text, so a new reason is never swallowed.
@@ -35,8 +44,19 @@ const STOP_REASON_LABELS: Record<string, string> = {
 };
 
 export function describeAutoContinueReason(reason: string): string {
-	const key = reason.trim().toLowerCase();
-	return STOP_REASON_LABELS[key] ?? reason.trim();
+	const trimmed = reason.trim();
+	const key = trimmed.toLowerCase();
+	const label = STOP_REASON_LABELS[key];
+	if (label) {
+		return label;
+	}
+	// A judge transport failure carries the provider's message as its detail.
+	const judgeFailurePrefix = "judge_failed:";
+	if (key.startsWith(judgeFailurePrefix)) {
+		const detail = trimmed.slice(judgeFailurePrefix.length).trim();
+		return detail.length > 0 ? `The judge could not be reached — ${detail}` : "The judge could not be reached";
+	}
+	return trimmed;
 }
 
 const CLAIM_LABELS: Record<string, string> = {
@@ -45,7 +65,11 @@ const CLAIM_LABELS: Record<string, string> = {
 	blocked: "blocked",
 };
 
-function buildTooltip(summary: RuntimeTaskSessionSummary): string {
+/**
+ * The full explanation of a task's last auto-continue decision, one line per fact. Shared by the
+ * card tooltip and the composer diagnostics so the two can never disagree.
+ */
+export function describeAutoContinueDecision(summary: RuntimeTaskSessionSummary): string {
 	const lines: string[] = [];
 	const count = summary.autoContinueCount ?? 0;
 	const decision = summary.lastAutoContinueDecision ?? null;
@@ -62,31 +86,45 @@ function buildTooltip(summary: RuntimeTaskSessionSummary): string {
 	if (decision) {
 		const source = decision.source === "judge" ? "judge" : "heuristic";
 		lines.push(`Last decision: ${describeAutoContinueReason(decision.reason)} (${source})`);
-	}
-	if (decision?.error) {
-		lines.push(`Error: ${decision.error}`);
+		if (typeof decision.judgeScore === "number") {
+			lines.push(`Judge: P(finished) = ${decision.judgeScore.toFixed(3)}`);
+		}
+		if (decision.delivery === "sent") {
+			lines.push("Nudge delivered to the session.");
+		} else if (decision.delivery === "failed") {
+			lines.push(`Nudge was not delivered${decision.deliveryError ? `: ${decision.deliveryError}` : "."}`);
+		}
+		// The reason already ends with the failure detail; only add a separate line when it differs.
+		if (decision.error && !decision.reason.includes(decision.error)) {
+			lines.push(`Error: ${decision.error}`);
+		}
 	}
 	return lines.join("\n");
 }
 
 /**
- * The pill's content, or null when there is nothing worth showing. A stop is only interesting when
- * the agent said work remained — that is the case the user cannot otherwise see. Showing "no nudge"
- * on every completed card would bury it.
+ * The pill's content, or null when there is nothing worth showing. On a card a stop is only
+ * interesting when the agent said work remained — that is the case the user cannot otherwise see.
+ * The composer asks for `includeQuietStops` so every reason is inspectable there.
  */
 export function resolveAutoContinueDisplay(
 	summary: RuntimeTaskSessionSummary | null | undefined,
+	options: AutoContinueDisplayOptions = {},
 ): AutoContinueDisplay | null {
 	if (!summary) {
 		return null;
 	}
 	const count = summary.autoContinueCount ?? 0;
+	const tooltip = describeAutoContinueDecision(summary);
 	if (count > 0) {
-		return { label: `Auto-continue ×${count}`, tone: "nudged", tooltip: buildTooltip(summary) };
+		return { label: `Auto-continue ×${count}`, tone: "nudged", tooltip };
 	}
 	const decision = summary.lastAutoContinueDecision;
-	if (decision?.action === "stop" && summary.reportedKanbanStatus === "partial") {
-		return { label: "No nudge", tone: "stopped", tooltip: buildTooltip(summary) };
+	if (decision?.action !== "stop") {
+		return null;
 	}
-	return null;
+	if (summary.reportedKanbanStatus === "partial") {
+		return { label: "No nudge", tone: "stopped", tooltip };
+	}
+	return options.includeQuietStops ? { label: "Not nudged", tone: "stopped", tooltip } : null;
 }

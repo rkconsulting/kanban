@@ -5,13 +5,17 @@
 
 import type {
 	RuntimeAutoContinueDecisionsProvider,
+	RuntimeAutoContinueDiagnostics,
 	RuntimeAutoContinueEvaluateRequest,
 	RuntimeAutoContinueEvaluateResponse,
+	RuntimeAutoContinueNudgeAckRequest,
 } from "@runtime-contract";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 
 export interface AutoContinueSettingsView {
 	enabled: boolean;
+	/** Ask the judge before nudging; off leaves the agent's own report as the only gate. */
+	judgeConfirmationEnabled: boolean;
 	provider: RuntimeAutoContinueDecisionsProvider;
 	openRouterApiKeyConfigured: boolean;
 	/** The OpenRouter key comes from the main Cline provider connection. */
@@ -24,6 +28,7 @@ export interface AutoContinueSettingsView {
 
 export interface AutoContinueSettingsPatch {
 	enabled?: boolean;
+	judgeConfirmationEnabled?: boolean;
 	provider?: RuntimeAutoContinueDecisionsProvider;
 	openRouterApiKey?: string | null;
 	typeSafeApiKey?: string | null;
@@ -48,4 +53,16 @@ export async function requestAutoContinueDecision(
 	request: RuntimeAutoContinueEvaluateRequest,
 ): Promise<RuntimeAutoContinueEvaluateResponse> {
 	return await getRuntimeTrpcClient(projectId).runtime.evaluateAutoContinue.mutate(request);
+}
+
+export async function fetchAutoContinueDiagnostics(projectId: string | null): Promise<RuntimeAutoContinueDiagnostics> {
+	return await getRuntimeTrpcClient(projectId).runtime.getAutoContinueDiagnostics.query();
+}
+
+/** Tells the runtime whether a nudge actually reached the session. */
+export async function acknowledgeAutoContinueNudge(
+	projectId: string | null,
+	request: RuntimeAutoContinueNudgeAckRequest,
+): Promise<boolean> {
+	return await getRuntimeTrpcClient(projectId).runtime.acknowledgeAutoContinueNudge.mutate(request);
 }

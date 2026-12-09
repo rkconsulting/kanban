@@ -11,8 +11,10 @@ import type {
 	RuntimeArchivePolicySaveRequest,
 	RuntimeArchivePruneResponse,
 	RuntimeArchiveWorkspaceStats,
+	RuntimeAutoContinueDiagnostics,
 	RuntimeAutoContinueEvaluateRequest,
 	RuntimeAutoContinueEvaluateResponse,
+	RuntimeAutoContinueNudgeAckRequest,
 	RuntimeAutoContinueSettings,
 	RuntimeAutoContinueSettingsSaveRequest,
 	RuntimeBaseBranchReconcileRequest,
@@ -142,8 +144,10 @@ import {
 	runtimeArchivePruneRequestSchema,
 	runtimeArchivePruneResponseSchema,
 	runtimeArchiveWorkspaceStatsSchema,
+	runtimeAutoContinueDiagnosticsSchema,
 	runtimeAutoContinueEvaluateRequestSchema,
 	runtimeAutoContinueEvaluateResponseSchema,
+	runtimeAutoContinueNudgeAckRequestSchema,
 	runtimeAutoContinueSettingsSaveRequestSchema,
 	runtimeAutoContinueSettingsSchema,
 	runtimeBaseBranchReconcileRequestSchema,
@@ -294,6 +298,11 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeAutoContinueEvaluateRequest,
 		) => Promise<RuntimeAutoContinueEvaluateResponse>;
+		getAutoContinueDiagnostics: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeAutoContinueDiagnostics>;
+		acknowledgeAutoContinueNudge: (
+			scope: RuntimeTrpcWorkspaceScope | null,
+			input: RuntimeAutoContinueNudgeAckRequest,
+		) => Promise<boolean>;
 		saveClineProviderSettings: (
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeClineProviderSettingsSaveRequest,
@@ -620,6 +629,17 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeAutoContinueEvaluateResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.evaluateAutoContinue(ctx.workspaceScope, input);
+			}),
+		getAutoContinueDiagnostics: workspaceProcedure
+			.output(runtimeAutoContinueDiagnosticsSchema)
+			.query(async ({ ctx }) => {
+				return await ctx.runtimeApi.getAutoContinueDiagnostics(ctx.workspaceScope);
+			}),
+		acknowledgeAutoContinueNudge: workspaceProcedure
+			.input(runtimeAutoContinueNudgeAckRequestSchema)
+			.output(z.boolean())
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.acknowledgeAutoContinueNudge(ctx.workspaceScope, input);
 			}),
 		saveClineProviderSettings: t.procedure
 			.input(runtimeClineProviderSettingsSaveRequestSchema)

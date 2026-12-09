@@ -95,6 +95,28 @@ describe("decideAutoContinue progress and budget", () => {
 		expect(decision).toEqual({ action: "stop", reason: "stalled" });
 	});
 
+	it("stops when two checkpoints share a tree even though their commits differ", () => {
+		const decision = decideAutoContinue(
+			createInput({
+				latestTurnCheckpoint: {
+					turn: 2,
+					ref: "refs/kanban/turn-2",
+					commit: "commit-2",
+					tree: "tree-same",
+					createdAt: 2,
+				},
+				previousTurnCheckpoint: {
+					turn: 1,
+					ref: "refs/kanban/turn-1",
+					commit: "commit-1",
+					tree: "tree-same",
+					createdAt: 1,
+				},
+			}),
+		);
+		expect(decision).toEqual({ action: "stop", reason: "stalled" });
+	});
+
 	it("continues when checkpoint capture is unavailable", () => {
 		const decision = decideAutoContinue(createInput({ latestTurnCheckpoint: null, previousTurnCheckpoint: null }));
 		expect(decision.action).toBe("continue");

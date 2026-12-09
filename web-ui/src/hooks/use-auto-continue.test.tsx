@@ -16,6 +16,7 @@ const CONTINUE: AutoContinueDecision = {
 	attempt: 2,
 	costUsd: 0.00002,
 	reason: "Jev P(finished)=0.100 < 0.7.",
+	decisionAt: 123,
 };
 
 function createBoard(columnId: BoardColumnId = "in_progress", startInPlanMode = false): BoardData {
@@ -57,17 +58,17 @@ interface HarnessProps {
 	enabled?: boolean;
 	evaluate: UseAutoContinueOptions["evaluate"];
 	sendPrompt: UseAutoContinueOptions["sendPrompt"];
-	onNudgeSent?: (taskId: string, decision: AutoContinueDecision) => void;
+	acknowledgeNudge?: UseAutoContinueOptions["acknowledgeNudge"];
 }
 
-function Harness({ board, session, enabled = true, evaluate, sendPrompt, onNudgeSent }: HarnessProps): null {
+function Harness({ board, session, enabled = true, evaluate, sendPrompt, acknowledgeNudge }: HarnessProps): null {
 	useAutoContinue({
 		board: board ?? createBoard(),
 		sessions: { "task-1": session ?? createSession() },
 		enabled,
 		evaluate,
 		sendPrompt,
-		...(onNudgeSent ? { onNudgeSent } : {}),
+		...(acknowledgeNudge ? { acknowledgeNudge } : {}),
 	});
 	return null;
 }
@@ -116,9 +117,9 @@ describe("useAutoContinue", () => {
 	it("requests a decision for a finished turn and sends the nudge", async () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);
-		const onNudgeSent = vi.fn();
+		const acknowledgeNudge = vi.fn();
 
-		await renderFinishedTurn({ evaluate, sendPrompt, onNudgeSent });
+		await renderFinishedTurn({ evaluate, sendPrompt, acknowledgeNudge });
 
 		expect(evaluate).toHaveBeenCalledTimes(1);
 		expect(evaluate).toHaveBeenCalledWith(
@@ -132,7 +133,8 @@ describe("useAutoContinue", () => {
 			}),
 		);
 		expect(sendPrompt).toHaveBeenCalledWith("task-1", CONTINUE.prompt);
-		expect(onNudgeSent).toHaveBeenCalledWith("task-1", CONTINUE);
+		// The decision is recorded before the send, so delivery has to be reported back.
+		expect(acknowledgeNudge).toHaveBeenCalledWith("task-1", true, null, 123);
 	});
 
 	it("does nothing while the feature is disabled", async () => {
@@ -265,15 +267,20 @@ describe("useAutoContinue", () => {
 		expect(sendPrompt).toHaveBeenCalledWith("task-1", CONTINUE.prompt);
 	});
 
-	it("does not report a nudge when the session refused the prompt", async () => {
+	it("reports a failed delivery when the session refused the prompt", async () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => false);
-		const onNudgeSent = vi.fn();
+		const acknowledgeNudge = vi.fn();
 
-		await renderFinishedTurn({ evaluate, sendPrompt, onNudgeSent });
+		await renderFinishedTurn({ evaluate, sendPrompt, acknowledgeNudge });
 
 		expect(evaluate).toHaveBeenCalledTimes(1);
-		expect(onNudgeSent).not.toHaveBeenCalled();
+		expect(acknowledgeNudge).toHaveBeenCalledWith(
+			"task-1",
+			false,
+			"The nudge could not be delivered to the session.",
+			123,
+		);
 	});
 
 	it("swallows a failed decision", async () => {

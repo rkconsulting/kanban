@@ -11,7 +11,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-
+import { AutoContinueDiagnostics } from "@/components/detail-panels/auto-continue-diagnostics";
 import {
 	type ActiveClineComposerToken,
 	applyClineComposerCompletion,
@@ -596,6 +596,7 @@ export function ClineChatComposer({
 							</div>
 						</Tooltip>
 					) : null}
+					<AutoContinueDiagnostics summary={summary} />
 					<TaskCostPill summary={summary} />
 					<Button
 						variant="default"

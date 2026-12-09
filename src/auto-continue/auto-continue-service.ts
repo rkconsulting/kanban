@@ -34,6 +34,10 @@ export interface EvaluateAutoContinueResult {
 	attempt?: number;
 	/** USD spent on the decision call, when the judge ran and the provider reported a price. */
 	costUsd?: number | null;
+	/** The judge's P(finished), when tier 1 ran. */
+	judgeScore?: number | null;
+	/** Set when the judge failed rather than decided, so the failure survives to the UI. */
+	error?: string | null;
 }
 
 /**
@@ -46,7 +50,8 @@ export function toAutoContinueRecord(result: EvaluateAutoContinueResult): AutoCo
 		reason: result.reason,
 		source: result.source,
 		costUsd: result.costUsd ?? null,
-		error: null,
+		judgeScore: result.judgeScore ?? null,
+		error: result.error ?? null,
 	};
 }
 
@@ -55,12 +60,18 @@ export interface EvaluateAutoContinueInput {
 	summary: RuntimeTaskSessionSummary | null;
 	enabled: boolean;
 	nudgeBudget: number;
+	/** When false, the agent's own report is the only gate (judge outage escape hatch). */
+	judgeConfirmationEnabled: boolean;
 	/** Absent when no API key is configured: tier 0 still decides, tier 1 is skipped. */
 	judge?: AutoContinueJudge | null;
 }
 
-function toStop(reason: string, source: AutoContinueDecisionSource): EvaluateAutoContinueResult {
-	return { action: "stop", reason, source };
+function toStop(
+	reason: string,
+	source: AutoContinueDecisionSource,
+	error: string | null = null,
+): EvaluateAutoContinueResult {
+	return { action: "stop", reason, source, error };
 }
 
 export async function evaluateAutoContinue(input: EvaluateAutoContinueInput): Promise<EvaluateAutoContinueResult> {
@@ -83,11 +94,13 @@ export async function evaluateAutoContinue(input: EvaluateAutoContinueInput): Pr
 		return toStop(tierZero.reason, "heuristic");
 	}
 
-	const judge = input.judge ?? null;
+	const judge = input.judgeConfirmationEnabled ? (input.judge ?? null) : null;
 	if (!judge) {
 		return {
 			action: "continue",
-			reason: `${tierZero.reason} (no judge configured)`,
+			reason: `${tierZero.reason} (${
+				input.judgeConfirmationEnabled ? "no judge configured" : "judge confirmation disabled"
+			})`,
 			source: "heuristic",
 			prompt: tierZero.prompt,
 			attempt: tierZero.attempt,
@@ -106,13 +119,21 @@ export async function evaluateAutoContinue(input: EvaluateAutoContinueInput): Pr
 			nudgeBudget: input.nudgeBudget,
 		});
 	} catch (error) {
-		// A judge failure is not a reason to nudge: fail closed.
+		// A judge failure is not a reason to nudge: fail closed. The message is kept as the
+		// structured `error` too, because a stop nobody can explain looks exactly like an idle loop.
 		const message = error instanceof Error ? error.message : String(error);
-		return toStop(`judge_failed: ${message}`, "judge");
+		return toStop(`judge_failed: ${message}`, "judge", message);
 	}
 
+	const judgeScore = judgement.score ?? null;
 	if (!judgement.shouldContinue) {
-		return { action: "stop", reason: judgement.reason, source: "judge", costUsd: judgement.costUsd ?? null };
+		return {
+			action: "stop",
+			reason: judgement.reason,
+			source: "judge",
+			costUsd: judgement.costUsd ?? null,
+			judgeScore,
+		};
 	}
 
 	return {
@@ -122,5 +143,6 @@ export async function evaluateAutoContinue(input: EvaluateAutoContinueInput): Pr
 		prompt: tierZero.prompt,
 		attempt: tierZero.attempt,
 		costUsd: judgement.costUsd ?? null,
+		judgeScore,
 	};
 }
