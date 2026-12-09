@@ -1,5 +1,44 @@
 # TODO
 
+## Shipped — a cross-project handoff carries its decisions
+
+An agent that needed a change in a sibling repository compressed everything it had learned into one
+`--prompt "…"` argument, so the next agent re-derived the analysis and re-asked the user the same
+questions. Two faults made that worse: the worktree contract told agents to run
+`kanban task create --project <path>`, which the CLI rejects (`error: unknown option '--project'`), and a
+card's only free text is that one shell argument.
+
+- [x] `src/core/task-handoff-brief.ts` — required sections (Goal, Decisions already made, Scope here,
+      Out of scope, Contract, Acceptance), placeholder detection, aliases for the sloppier spellings an
+      agent types, a refusal that names every problem plus a fillable skeleton, and the `## Origin`
+      provenance block the follow-up task needs
+- [x] `src/commands/task-handoff.ts` — `kanban task handoff --project-path <path> --brief-file -` (stdin,
+      so length is not the problem), `--project` alias, refuses the same project, `--link-back` defaults
+      to the current task so the follow-up is linked without an extra step
+- [x] `src/workspace/task-handoffs.ts` — the cross-project edge, machine-local
+      (`~/.cline/kanban/task-handoffs/`), because `addTaskDependency` only resolves two tasks in one board
+- [x] `src/commands/task-board-client.ts` — `createTask` + runtime plumbing extracted out of the
+      1400-line `task.ts`, so the handoff command reuses it without an import cycle
+- [x] `src/commands/content-input.ts` — one `--text` / `--file` (`-` = stdin) reader, shared with the
+      memory commands
+- [x] `src/prompts/task-worktree-contract.ts` — grant first ("check `kanban workspace checkouts list`"),
+      then handoff; "a handoff is not a summary"; file it early; no flag the CLI does not have
+- [x] `src/prompts/append-system-prompt.ts` — `## task handoff` reference with the brief sections, the
+      return shape and use-case examples
+- [x] `task create` accepts `--project` as an alias for `--project-path`
+- [x] Tests: brief validation (11), the handoff store (4), contract wording incl. the phantom-flag guard
+      (12). The brief and contract guards were mutation-checked
+- [x] `npx tsc --noEmit`, `biome check` on the touched files, whole suite green (1155)
+
+Note: runtime code, so `npm run build` + a `kanban` restart before this is live.
+
+Next for this workstream (also in `IMPLEMENT.md`):
+- [ ] Declare linked projects from the CLI/UI — `saveLinkedProjectDeclarations` still has no caller
+- [ ] `task create --linked <label>` + a grant list in the new-task dialog
+- [ ] `kanban task land` publishes granted checkouts
+- [ ] Surface handoff records in the UI and redirect origin → follow-up → origin
+      (records for the redirect are already written; nothing reads them yet)
+
 ## Shipped — an interrupted tool call no longer strands a restored task
 
 Moving a task to Done stops the turn mid-tool: the assistant `tool_use` is persisted, its
@@ -634,7 +673,10 @@ loses on the next rebuild, while the clone's files pollute the task's own diff. 
       task worktree's `git status` and `git ls-files --others` stay clean with a checkout inside it
 - [ ] Model-initiated request (`kanban workspace checkouts request`) surfacing an approval in the UI —
       deliberately not shipped: widening the perimeter must stay a user action
-- [ ] Cross-project handoff ergonomics: `kanban task create --project … --link-back <taskId>`
+- [x] Cross-project handoff: shipped as `kanban task handoff --project-path … --link-back` (see the
+      top section). Still open from that workstream: a way to *declare* a linked project
+      (`saveLinkedProjectDeclarations` has no caller), `task create --linked <label>`, and publishing
+      granted checkouts from `kanban task land`
 
 ## Shipped — a Kanban worktree can no longer become a project
 

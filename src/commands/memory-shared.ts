@@ -3,7 +3,6 @@
 // File-level commands run without a runtime so they work in a plain shell; the
 // LLM-backed jobs go through the tRPC proxy because only the runtime has the
 // provider settings.
-import { readFile } from "node:fs/promises";
 import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
 import { buildKanbanRuntimeUrl, getKanbanRuntimeOrigin, getRuntimeFetch } from "../core/runtime-endpoint";
 import { resolveProjectInputPath } from "../projects/project-path";
@@ -25,21 +24,6 @@ export async function runMemoryCommand(handler: () => Promise<JsonRecord>): Prom
 		printJson({ ok: false, error: `Memory command failed at ${getKanbanRuntimeOrigin()}: ${message}` });
 		process.exitCode = 1;
 	}
-}
-
-export async function readContentInput(options: { text?: string; file?: string }): Promise<string> {
-	if (options.file?.trim()) {
-		return await readFile(options.file.trim(), "utf8");
-	}
-	if (options.text !== undefined) {
-		return options.text;
-	}
-	// Read from stdin when neither flag is provided.
-	const chunks: Buffer[] = [];
-	for await (const chunk of process.stdin) {
-		chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-	}
-	return Buffer.concat(chunks).toString("utf8");
 }
 
 export function createRuntimeTrpcClient(workspaceId: string) {

@@ -146,6 +146,7 @@ If the user asks you to write code, fix a bug, implement a feature, refactor, or
 - How linking works: when a task in the review column is moved to done, any linked backlog tasks automatically start. This is how you chain work so tasks kick off autonomously without manual intervention.
 - Tasks can also enable automatic review actions: auto-commit or auto-open-pr once completed, which then moves the task to done and kicks off any linked tasks. Combining auto-review with linking is how you can set up fully autonomous pipelines when the user wants it. For example, enabling auto-commit on each task in a chain: task A finishes, auto-commits and is moved to done, task B auto-starts from backlog, auto-commits and is moved to done, task C auto-starts, and so on.
 - If your current working directory is inside \`.cline/worktrees/\`, you are inside a Kanban task worktree. In that case, create or manage tasks against the main workspace path, not the task worktree path. Pass the main workspace with \`--project-path\`.
+- Work that belongs in a *different* project is either done here through a granted linked checkout (\`kanban workspace checkouts list\`) or filed with \`kanban task handoff\`. A handoff brief must carry the decisions already made — never a summary of them, and never a fresh task in the wrong project.
 - If a task command fails because the runtime is unavailable, tell the user to start Kanban in that workspace first with \`${kanbanCommand}\`, then retry the task command.
 
 # Command Prefix
@@ -203,6 +204,33 @@ Parameters:
 - \`--start-in-plan-mode <true|false>\` optional. Default false. Set true only when explicitly requested.
 - \`--auto-review-enabled <true|false>\` optional. Default false. Enables automatic action once task reaches review.
 - \`--auto-review-mode commit|pr\` optional auto-review action. Default \`commit\`.
+- \`--project <path>\` alias for \`--project-path\`.
+
+## task handoff
+
+Purpose: file a follow-up task in a **different project** when this task cannot finish without work there, with a brief complete enough that the next agent never re-derives what was already decided. Prefer doing the work here when a granted linked checkout already exists — hand off only when there is none.
+
+Command:
+\`${kanbanCommand} task handoff --project-path <path> [--title "<text>"] --brief-file - [--base-ref <branch>] [--link-back [taskId]]\`
+
+Read the brief from stdin (\`--brief-file -\`) with a heredoc, so its length is never the problem. \`--brief "…"\` exists for a one-liner, but a real handoff does not fit in a shell argument.
+
+Required brief sections, each with real content:
+- \`## Goal\` — what the other project must achieve.
+- \`## Decisions already made\` — every question the user already answered, as a statement.
+- \`## Scope here\` — the files, modules or endpoints the follow-up may touch.
+- \`## Out of scope\` — what it must not touch, and which task owns that instead.
+- \`## Contract\` — the exact interface both sides code against: endpoint, payload, env var, column, type.
+- \`## Acceptance\` — how the next agent knows it is done, and what it should run to prove it.
+
+Returns: \`{ ok, origin: { taskId, projectPath }, task: { id, column, title, baseRef, … }, linkBack: { ok } | { ok: false, error } | null, next }\`. A task is only created when every section is filled in; otherwise the reply is \`{ ok: false, error }\` naming the missing sections plus a fillable skeleton — correct the brief and send the whole thing again.
+
+\`--link-back\` records that this handoff blocks the current task (Kanban uses it to send the user to the follow-up and back). It defaults to the current task; \`--link-back none\` records nothing.
+
+Use this command if the user queries:
+- "the frontend needs this from the backend, file a task there"
+- "this has to change in the other repo too"
+- "split this into a task in project X"
 
 ## task update
 

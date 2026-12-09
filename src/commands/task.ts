@@ -1,4 +1,3 @@
-import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
 import type { Command } from "commander";
 
 import type {
@@ -11,10 +10,9 @@ import type {
 	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
 import { runtimeAgentIdSchema, runtimeClineReasoningEffortSchema } from "../core/api-contract";
-import { buildKanbanRuntimeUrl, getKanbanRuntimeOrigin, getRuntimeFetch } from "../core/runtime-endpoint";
+import { getKanbanRuntimeOrigin } from "../core/runtime-endpoint";
 import {
 	addTaskDependency,
-	addTaskToColumn,
 	deleteTasksFromBoard,
 	getTaskColumnId,
 	moveTaskToColumn,
@@ -23,9 +21,17 @@ import {
 	trashTaskAndGetReadyLinkedTaskIds,
 	updateTask,
 } from "../core/task-board-mutations";
-import { resolveProjectInputPath } from "../projects/project-path";
-import { loadWorkspaceContext, mutateWorkspaceState } from "../state/workspace-state";
-import type { RuntimeAppRouter } from "../trpc/app-router";
+import { mutateWorkspaceState } from "../state/workspace-state";
+import {
+	createRuntimeTrpcClient,
+	createTask,
+	ensureRuntimeWorkspace,
+	notifyRuntimeWorkspaceStateUpdated,
+	resolveRuntimeWorkspace,
+	resolveWorkspaceRepoPath,
+	updateRuntimeWorkspaceState,
+} from "./task-board-client";
+import { registerTaskHandoffCommand } from "./task-handoff";
 import { resolveTaskScope } from "./workspace";
 
 const LIST_TASK_COLUMNS = ["backlog", "in_progress", "review", "trash"] as const;
@@ -41,11 +47,6 @@ type ResolvedTaskCommandTarget =
 			kind: "column";
 			column: ListTaskColumn;
 	  };
-
-interface RuntimeWorkspaceMutationResult<T> {
-	board: RuntimeWorkspaceStateResponse["board"];
-	value: T;
-}
 
 type JsonRecord = Record<string, unknown>;
 
@@ -245,103 +246,6 @@ function resolveTaskCommandTarget(input: TaskCommandTarget, commandName: string)
 	throw new Error(`${commandName} requires either --task-id or --column.`);
 }
 
-function createRuntimeTrpcClient(workspaceId: string | null) {
-	return createTRPCProxyClient<RuntimeAppRouter>({
-		links: [
-			httpBatchLink({
-				url: buildKanbanRuntimeUrl("/api/trpc"),
-				headers: () => (workspaceId ? { "x-kanban-workspace-id": workspaceId } : {}),
-				fetch: async (url, options) => {
-					const runtimeFetch = await getRuntimeFetch();
-					return runtimeFetch(url, options);
-				},
-			}),
-		],
-	});
-}
-
-async function resolveRuntimeWorkspace(
-	projectPath: string | undefined,
-	cwd: string,
-	options: { autoCreateIfMissing?: boolean } = {},
-) {
-	const normalizedProjectPath = (projectPath ?? "").trim();
-	const resolvedPath = normalizedProjectPath ? resolveProjectInputPath(normalizedProjectPath, cwd) : cwd;
-	return await loadWorkspaceContext(resolvedPath, {
-		autoCreateIfMissing: options.autoCreateIfMissing ?? true,
-	});
-}
-
-async function resolveWorkspaceRepoPath(
-	projectPath: string | undefined,
-	cwd: string,
-	options: { autoCreateIfMissing?: boolean } = {},
-): Promise<string> {
-	const workspace = await resolveRuntimeWorkspace(projectPath, cwd, options);
-	return workspace.repoPath;
-}
-
-async function ensureRuntimeWorkspace(workspaceRepoPath: string): Promise<string> {
-	const runtimeClient = createRuntimeTrpcClient(null);
-	const added = await runtimeClient.projects.add.mutate({
-		path: workspaceRepoPath,
-	});
-	if (!added.ok || !added.project) {
-		throw new Error(added.error ?? `Could not register project ${workspaceRepoPath} in Kanban runtime.`);
-	}
-	return added.project.id;
-}
-
-async function notifyRuntimeWorkspaceStateUpdated(
-	runtimeClient: ReturnType<typeof createRuntimeTrpcClient>,
-): Promise<void> {
-	await runtimeClient.workspace.notifyStateUpdated.mutate().catch(() => null);
-}
-
-async function updateRuntimeWorkspaceState<T>(
-	runtimeClient: ReturnType<typeof createRuntimeTrpcClient>,
-	workspaceRepoPath: string,
-	mutate: (state: RuntimeWorkspaceStateResponse) => RuntimeWorkspaceMutationResult<T>,
-): Promise<T> {
-	const mutationResponse = await mutateWorkspaceState(workspaceRepoPath, (state) => {
-		const mutation = mutate(state);
-		return {
-			board: mutation.board,
-			value: mutation.value,
-		};
-	});
-
-	if (mutationResponse.saved) {
-		await notifyRuntimeWorkspaceStateUpdated(runtimeClient);
-	}
-
-	return mutationResponse.value;
-}
-
-/**
- * Branch a new task starts from: the project's stored default when it still exists, otherwise the
- * checkout's current branch. A stored default that names a deleted branch is ignored rather than
- * handed to `git worktree add`.
- */
-function resolveTaskBaseRef(state: RuntimeWorkspaceStateResponse, defaultBaseRef: string | null): string {
-	if (defaultBaseRef && state.git.branches.includes(defaultBaseRef)) {
-		return defaultBaseRef;
-	}
-	return state.git.currentBranch ?? state.git.defaultBranch ?? state.git.branches[0] ?? "";
-}
-
-/** The project's stored default base ref, or null when the runtime cannot tell us. */
-async function fetchProjectDefaultBaseRef(
-	runtimeClient: ReturnType<typeof createRuntimeTrpcClient>,
-): Promise<string | null> {
-	try {
-		const config = await runtimeClient.runtime.getConfig.query();
-		return config.defaultBaseRef;
-	} catch {
-		return null;
-	}
-}
-
 function findTaskRecord(
 	state: RuntimeWorkspaceStateResponse,
 	taskId: string,
@@ -491,66 +395,6 @@ async function deleteTaskWorkspace(
 			error: toErrorMessage(error),
 		};
 	}
-}
-
-async function createTask(input: {
-	cwd: string;
-	title?: string;
-	prompt: string;
-	projectPath?: string;
-	baseRef?: string;
-	startInPlanMode?: boolean;
-	autoReviewEnabled?: boolean;
-	autoReviewMode?: "commit" | "pr";
-	agentId?: RuntimeAgentId;
-	clineSettings?: RuntimeTaskClineSettings;
-}): Promise<JsonRecord> {
-	const workspaceRepoPath = await resolveWorkspaceRepoPath(input.projectPath, input.cwd);
-	const workspaceId = await ensureRuntimeWorkspace(workspaceRepoPath);
-	const runtimeClient = createRuntimeTrpcClient(workspaceId);
-	const projectDefaultBaseRef = await fetchProjectDefaultBaseRef(runtimeClient);
-	const created = await updateRuntimeWorkspaceState(runtimeClient, workspaceRepoPath, (state) => {
-		const resolvedBaseRef = (input.baseRef ?? "").trim() || resolveTaskBaseRef(state, projectDefaultBaseRef);
-		if (!resolvedBaseRef) {
-			throw new Error("Could not determine task base branch for this workspace.");
-		}
-		const result = addTaskToColumn(
-			state.board,
-			"backlog",
-			{
-				title: input.title,
-				prompt: input.prompt,
-				startInPlanMode: input.startInPlanMode,
-				autoReviewEnabled: input.autoReviewEnabled,
-				autoReviewMode: input.autoReviewMode,
-				agentId: input.agentId,
-				clineSettings: input.clineSettings,
-				baseRef: resolvedBaseRef,
-			},
-			() => globalThis.crypto.randomUUID(),
-		);
-		return {
-			board: result.board,
-			value: result.task,
-		};
-	});
-
-	return {
-		ok: true,
-		task: {
-			id: created.id,
-			column: "backlog",
-			workspacePath: workspaceRepoPath,
-			title: created.title,
-			prompt: created.prompt,
-			baseRef: created.baseRef,
-			startInPlanMode: created.startInPlanMode,
-			autoReviewEnabled: created.autoReviewEnabled === true,
-			autoReviewMode: created.autoReviewMode ?? "commit",
-			...(created.agentId ? { agentId: created.agentId } : {}),
-			...formatTaskClineSettings(created.clineSettings),
-		},
-	};
 }
 
 async function updateTaskCommand(input: {
@@ -1164,6 +1008,7 @@ export function registerTaskCommand(program: Command): void {
 		.option("--title <text>", "Task title.")
 		.requiredOption("--prompt <text>", "Task prompt text.")
 		.option("--project-path <path>", "Workspace path. Defaults to current directory workspace.")
+		.option("--project <path>", "Alias for --project-path.")
 		.option("--base-ref <branch>", "Task base branch/ref.")
 		.option("--start-in-plan-mode [value]", "Set plan mode (true|false). Flag-only implies true.")
 		.option("--auto-review-enabled [value]", "Enable auto-review behavior (true|false). Flag-only implies true.")
@@ -1186,6 +1031,7 @@ export function registerTaskCommand(program: Command): void {
 				title?: string;
 				prompt: string;
 				projectPath?: string;
+				project?: string;
 				baseRef?: string;
 				startInPlanMode?: unknown;
 				autoReviewEnabled?: unknown;
@@ -1195,25 +1041,25 @@ export function registerTaskCommand(program: Command): void {
 				clineModel?: string;
 				clineReasoningEffort?: string;
 			}) => {
-				await runTaskCommand(
-					async () =>
-						await createTask({
-							cwd: process.cwd(),
-							title: options.title,
-							prompt: options.prompt,
-							projectPath: options.projectPath,
-							baseRef: options.baseRef,
-							startInPlanMode: parseOptionalBooleanOption(options.startInPlanMode, "--start-in-plan-mode"),
-							autoReviewEnabled: parseOptionalBooleanOption(options.autoReviewEnabled, "--auto-review-enabled"),
-							autoReviewMode: options.autoReviewMode,
-							agentId: parseAgentId(options.agentId) ?? undefined,
-							clineSettings: buildTaskClineSettingsForCreate({
-								providerId: parseOptionalStringOrDefault(options.clineProvider) ?? undefined,
-								modelId: parseOptionalStringOrDefault(options.clineModel) ?? undefined,
-								reasoningEffort: parseTaskClineReasoningEffort(options.clineReasoningEffort),
-							}),
+				await runTaskCommand(async () => ({
+					ok: true,
+					task: await createTask({
+						cwd: process.cwd(),
+						title: options.title,
+						prompt: options.prompt,
+						projectPath: options.projectPath ?? options.project,
+						baseRef: options.baseRef,
+						startInPlanMode: parseOptionalBooleanOption(options.startInPlanMode, "--start-in-plan-mode"),
+						autoReviewEnabled: parseOptionalBooleanOption(options.autoReviewEnabled, "--auto-review-enabled"),
+						autoReviewMode: options.autoReviewMode,
+						agentId: parseAgentId(options.agentId) ?? undefined,
+						clineSettings: buildTaskClineSettingsForCreate({
+							providerId: parseOptionalStringOrDefault(options.clineProvider) ?? undefined,
+							modelId: parseOptionalStringOrDefault(options.clineModel) ?? undefined,
+							reasoningEffort: parseTaskClineReasoningEffort(options.clineReasoningEffort),
 						}),
-				);
+					}),
+				}));
 			},
 		);
 
@@ -1412,4 +1258,6 @@ export function registerTaskCommand(program: Command): void {
 					}),
 			);
 		});
+
+	registerTaskHandoffCommand(task);
 }

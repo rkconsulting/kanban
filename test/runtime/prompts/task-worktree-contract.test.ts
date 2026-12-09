@@ -93,6 +93,26 @@ describe("buildTaskWorktreeContract", () => {
 		expect(text).toContain("Widening the perimeter is the user's decision");
 	});
 
+	it("leads a cross-project need with the grant, then a handoff", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		expect(text).toContain("kanban workspace checkouts");
+		expect(text).toContain("kanban task handoff --project-path <path> --brief-file -");
+		// The refusal is the point: a thin brief never becomes a task.
+		expect(text).toContain("A handoff is not a summary");
+		expect(text).toContain("File the follow-up as soon as you know it exists");
+	});
+
+	it("never points at a task command flag that does not exist", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		// `kanban task create --project <path>` was advertised here for a long time and the
+		// CLI rejects it, so an agent following the contract hit a parse error instead of
+		// filing the follow-up. `--project` only exists as an alias, and only on create/handoff.
+		expect(text).not.toContain("task create --project <path>");
+		expect(text).toContain("kanban task handoff --project-path <path>");
+	});
+
 	it("names granted checkouts as the only extra writable paths", () => {
 		const checkoutPath = `${WORKTREE}/.kanban/checkouts/shared-lib`;
 		const text =

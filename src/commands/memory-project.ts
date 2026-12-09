@@ -7,7 +7,8 @@ import {
 	resolveEffectiveProjectMemorySettings,
 	saveProjectMemoryContent,
 } from "../memory/project-memory-store";
-import { createRuntimeTrpcClient, readContentInput, resolveRepo, runMemoryCommand } from "./memory-shared";
+import { readContentInput } from "./content-input";
+import { createRuntimeTrpcClient, resolveRepo, runMemoryCommand } from "./memory-shared";
 
 export function registerProjectMemoryCommands(memory: Command): void {
 	const shared = (command: Command) =>

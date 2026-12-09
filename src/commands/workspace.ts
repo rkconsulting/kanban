@@ -35,7 +35,7 @@ async function runCommand(handler: () => Promise<JsonRecord>): Promise<void> {
  * three levels inside it, so the running task can be identified from the cwd alone. That is
  * what lets the contract tell an agent to just run the command.
  */
-function resolveTaskIdFromPath(candidatePath: string): string | null {
+export function resolveTaskIdFromPath(candidatePath: string): string | null {
 	const worktreePath = resolveLinkedCheckoutWorktreePath(candidatePath) ?? candidatePath;
 	if (!isTaskWorktreePath(worktreePath)) {
 		return null;

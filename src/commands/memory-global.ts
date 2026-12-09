@@ -17,7 +17,8 @@ import {
 	saveGlobalMemoryContent,
 	upsertGlobalShorthand,
 } from "../memory/global-memory-store";
-import { readContentInput, runMemoryCommand } from "./memory-shared";
+import { readContentInput } from "./content-input";
+import { runMemoryCommand } from "./memory-shared";
 
 export function registerGlobalMemoryCommands(memory: Command): void {
 	const global = memory

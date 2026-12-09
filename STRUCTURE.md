@@ -24,6 +24,7 @@ kanban/
 | Path | Responsibility |
 | --- | --- |
 | `cli.ts`, `index.ts` | CLI entry, startup/shutdown, runtime wiring |
+| `commands/` | CLI subcommands: `task` (+ `handoff`), `workspace checkouts`, `memory`, `hooks`, and the shared `content-input` / `task-board-client` plumbing |
 | `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget |
 | `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, assets |
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`) |
@@ -273,6 +274,39 @@ Key invariants:
   a phantom entry for a disposable path.
 - `getTaskWorktreePath` is exported from `workspace/task-worktree.ts` for these callers; every
   other module derives the path from `<repo>/.kanban/config.json` + task id, never from the cwd.
+
+### Cross-project handoff
+
+A granted checkout is the preferred way to touch a second repository. When there is none — or when
+the other project's work is genuinely separable — the follow-up is filed with `kanban task handoff`,
+which refuses to create anything until the brief carries the decisions.
+
+```text
+kanban task handoff --project-path <other> --brief-file -      (stdin; --brief exists, never preferred)
+   -> core/task-handoff-brief      validate Goal / Decisions already made / Scope here /
+                                   Out of scope / Contract / Acceptance  (+ placeholders, aliases)
+        invalid -> { ok: false, error }  naming the sections + a fillable skeleton  (no task is created)
+        valid   -> brief + "## Origin" provenance block
+   -> commands/task-board-client   createTask in the target project
+   -> workspace/task-handoffs      <origin>__<target>.json  (machine-local, --link-back default)
+```
+
+Key invariants:
+
+- **A handoff is not a summary.** A follow-up starts in another project with none of the conversation
+  that produced it, so a thin brief makes the next agent re-derive the analysis and re-ask the user.
+  The validation is strict on purpose: an advisory warning would be ignored in exactly the turns that
+  need it, and `--brief-file -` means length is never the reason to shorten.
+- **The brief is the task's prompt**, so the card renders it, the user can edit it, and the sections
+  survive a rebuild — there is no second store to fall out of sync.
+- **A board dependency cannot cross boards.** `addTaskDependency` resolves both tasks in one board
+  (`resolveDependencyEndpoints` → `getTaskColumnId`), so the cross-project edge is
+  `~/.cline/kanban/task-handoffs/<origin>__<target>.json`. A record is written at filing time and says
+  nothing about liveness: whether the origin still needs the follow-up is the reading board's question,
+  and `deleteTaskHandoffsForTask` is the cleanup seam.
+- **The command derives the origin task from the cwd** (the worktree path shape, like
+  `workspace checkouts`), which is why the contract can name one command with no ids. Filing into the
+  same project is refused — that is a plain `kanban task create`.
 
 ### Context compaction
 
@@ -1159,7 +1193,11 @@ Key invariants:
 - `src/prompts/task-worktree-contract.ts` is appended to the Cline system prompt at
   session start. It states that the worktree is a detached HEAD, that checking out the
   base ref fails by design, and that sibling `~/.cline/worktrees/<id>/` directories
-  belong to other tasks.
+  belong to other tasks. For a second repository it leads with the grant
+  (`kanban workspace checkouts list`) and only then with `kanban task handoff`, because a
+  handoff is the fallback, not the first move. Every command and flag it names must exist in the
+  CLI — it once advertised `kanban task create --project <path>`, which the CLI rejects, and
+  `task-worktree-contract.test.ts` now guards that line.
 - `src/prompts/plan-mode-prompt.ts` owns the plan-mode preamble for the two paths that cannot
   take a plan-mode flag (the native Cline session and the Kiro adapter), so the wording lives in
   one place; `stripPlanModePrompt` hides it again when the transcript renders the prompt.
@@ -1244,6 +1282,8 @@ Key invariants:
   Both features share that one file through `config/project-config.ts`, which merges a writer's
   own keys instead of replacing the document.
 - Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
+- Cross-project handoffs: `~/.cline/kanban/task-handoffs/<origin>__<target>.json` (local, never git) —
+  which follow-up in another project blocks which task, written by `kanban task handoff`.
 - Global memory: `~/.cline/kanban/global-memory.md` (machine-wide, never committed) +
   `~/.cline/kanban/global-memory.json` (inject toggle, block size budget).
 - Global memory prompts: `~/.cline/kanban/memory-defaults.json` (Settings -> Memory).
