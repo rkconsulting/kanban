@@ -1,5 +1,5 @@
 # IMPLEMENT
 
-Empty. The last two workstreams (the detail sidebar sets the project default base ref for new tasks,
-and a review card waits for the user instead of "resuming" itself) are documented in `AGENTS.md`,
-`STRUCTURE.md` and `TODO.md`.
+Empty. The action row's feature-branch button now uses the `accent` (muted primary) variant; the
+variant, the action-row grouping and the validation are documented in `AGENTS.md`, `STRUCTURE.md`
+and `TODO.md`.

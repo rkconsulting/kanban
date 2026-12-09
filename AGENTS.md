@@ -64,7 +64,7 @@ Design tokens (defined in globals.css @theme)
 - Border radius: `rounded-sm` (4px), `rounded-md` (6px), `rounded-lg` (8px), `rounded-xl` (12px)
 
 UI primitives (src/components/ui/)
-- `Button` from `@/components/ui/button`: `variant="default"|"primary"|"danger"|"ghost"|"subtle"`, `size="xs"|"sm"|"md"`, `icon={<LucideIcon />}`, `fill`, children for text content. `subtle` is the raised chip — one surface step up plus a `border-border-bright` outline — used by the composer's model picker so its box is visible at rest; `ghost` is chrome-less until hover.
+- `Button` from `@/components/ui/button`: `variant="default"|"primary"|"accent"|"danger"|"ghost"|"subtle"`, `size="xs"|"sm"|"md"`, `icon={<LucideIcon />}`, `fill`, children for text content. `subtle` is the raised chip — one surface step up plus a `border-border-bright` outline — used by the composer's model picker so its box is visible at rest; `ghost` is chrome-less until hover; `accent` is the muted primary — accent tint plus accent outline — for an action that belongs to the accent family without being the solid call to action (the task action row's git landings).
 - `Dialog`, `DialogHeader`, `DialogBody`, `DialogFooter` from `@/components/ui/dialog`: For modals. `DialogHeader` takes a `title` string.
 - `AlertDialog`, `AlertDialogTitle`, `AlertDialogDescription`, `AlertDialogAction`, `AlertDialogCancel` from `@/components/ui/dialog`: For destructive confirmations.
 - `Tooltip` from `@/components/ui/tooltip`: `<Tooltip content="text"><trigger/></Tooltip>`.

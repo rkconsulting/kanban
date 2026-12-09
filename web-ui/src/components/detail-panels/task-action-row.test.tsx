@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TASK_KNOWLEDGE_ACTION_LABELS } from "@/agent-actions/task-knowledge-prompts";
 import { TaskActionRow } from "@/components/detail-panels/task-action-row";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TASK_FEATURE_BRANCH_ACTION_LABEL } from "@/git-actions/task-git-action-labels";
@@ -14,6 +15,10 @@ function findButton(container: HTMLElement, label: string): HTMLButtonElement | 
 
 function buttonLabels(container: HTMLElement): string[] {
 	return Array.from(container.querySelectorAll("button")).map((button) => button.textContent?.trim() ?? "");
+}
+
+function hasClass(button: HTMLButtonElement | undefined, className: string): boolean {
+	return button?.className.split(/\s+/).includes(className) ?? false;
 }
 
 describe("TaskActionRow", () => {
@@ -98,5 +103,15 @@ describe("TaskActionRow", () => {
 		await renderRow({ onOpenFeatureBranch: () => {} });
 
 		expect(findButton(container, "Resume Session")).toBeUndefined();
+	});
+
+	it("tints the feature branch action like the git actions, not the knowledge actions", async () => {
+		await renderRow({ onOpenFeatureBranch: () => {} });
+
+		const featureBranch = findButton(container, TASK_FEATURE_BRANCH_ACTION_LABEL);
+		expect(hasClass(featureBranch, "text-accent")).toBe(true);
+		expect(hasClass(featureBranch, "bg-accent/10")).toBe(true);
+		expect(hasClass(findButton(container, TASK_KNOWLEDGE_ACTION_LABELS.project_memory), "text-accent")).toBe(false);
+		expect(hasClass(findButton(container, TASK_KNOWLEDGE_ACTION_LABELS.cline_rules), "text-accent")).toBe(false);
 	});
 });

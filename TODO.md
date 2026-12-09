@@ -1,5 +1,22 @@
 # TODO
 
+## Shipped — an accent variant so the git actions read as one group
+
+`Open Feature Branch` rendered with `ActionButton`'s default (grey) variant, so it looked like the
+non-git knowledge buttons next to it even though it lands work like Commit + Push and Open PR.
+
+- [x] `web-ui/src/components/ui/button.tsx` — `accent` variant: accent tint, accent text, accent
+      outline, with hover/active steps (theme-following, not a hard-coded blue)
+- [x] `web-ui/src/components/detail-panels/task-action-row.tsx` — `variant="accent"` on the feature
+      branch action
+- [x] `task-action-row.test.tsx` — the feature branch action carries the accent tint and the
+      knowledge actions do not (verified to fail without the variant)
+- [x] Docs: `AGENTS.md` variants list, `STRUCTURE.md` action-row invariant
+- [x] `npm --prefix web-ui run typecheck`, web-ui vitest (711), `biome check` on the touched files
+
+Note: this is a web-UI-only change, so the dogfood app needs `npm run web:build` and a reload (a task
+worktree has no `web-ui/dist`; use `npm run web:dev` from the worktree to see it there).
+
 ## Shipped — a review card waits for the user instead of "resuming" itself
 
 Opening a finished task showed a spinner and "Thinking..." forever: the resurrect resumed the native

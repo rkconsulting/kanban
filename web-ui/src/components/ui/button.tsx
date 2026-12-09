@@ -2,7 +2,7 @@ import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 
 import { cn } from "@/components/ui/cn";
 
-export type ButtonVariant = "default" | "primary" | "danger" | "ghost" | "subtle";
+export type ButtonVariant = "default" | "primary" | "accent" | "danger" | "ghost" | "subtle";
 export type ButtonSize = "xs" | "sm" | "md";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -17,6 +17,9 @@ const variantStyles: Record<ButtonVariant, string> = {
 	default:
 		"bg-surface-2 border border-border-bright text-text-primary hover:bg-surface-3 hover:border-border-bright active:bg-surface-4",
 	primary: "bg-accent text-accent-fg border border-transparent hover:bg-accent-hover active:brightness-90",
+	// A muted primary: the accent tinted instead of filled. Groups related actions that belong to
+	// the accent family (the task's git landings) without competing with the solid call to action.
+	accent: "bg-accent/10 text-accent border border-accent/30 hover:bg-accent/20 active:bg-accent/30",
 	danger:
 		"bg-status-red/10 text-status-red border border-status-red/30 hover:bg-status-red/20 active:bg-status-red/30",
 	ghost: "bg-transparent text-text-secondary border border-transparent hover:text-text-primary hover:bg-surface-3 active:bg-surface-4",

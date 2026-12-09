@@ -135,6 +135,7 @@ export function TaskActionRow({
 				tooltip={withBusyTooltip(
 					"Ask this task's agent to land this work on a NEW feature branch instead of the base branch: it pushes that branch, documents the feature, and keeps your fork's customisation record current.",
 				)}
+				variant="accent"
 				onClick={onOpenFeatureBranch}
 				disabled={!onOpenFeatureBranch || isFeatureBranchLoading || promptActionsDisabled}
 				isLoading={isFeatureBranchLoading}
