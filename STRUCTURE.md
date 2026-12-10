@@ -1192,11 +1192,13 @@ Key invariants:
 - Buttons are **always rendered**. They are disabled only when the handler is missing
   or that action is in flight — never hidden because the worktree looks clean, since a
   commit/PR may have been produced from the CLI.
-- The three git landings read as one group: `Commit + Push` and `Open PR` use the solid
-  `primary` variant, `Open Feature Branch` uses the muted `accent` variant (accent tint plus
-  accent outline), and the knowledge buttons stay `default`. The distinction is the button's
-  variant, never a `className` override — `cn` is a plain join, so a repeated `bg-*`/`text-*`
-  resolves by stylesheet order.
+- The three git landings read as one family with one call to action: `Commit + Push` is the only
+  solid `primary` button, because it is the one action that moves the base ref. `Open Feature
+  Branch` and `Open PR` use the muted `accent` variant (accent tint plus accent outline) — on the
+  action row and on the board card alike, since the card renders the same two branch landings —
+  and the knowledge buttons stay `default`. The distinction is the button's variant, never a
+  `className` override — `cn` is a plain join, so a repeated `bg-*`/`text-*` resolves by
+  stylesheet order.
 - There is no reopen button: **selecting a card resurrects a CLI agent's session**. A restart
   leaves every card where the user left it with nothing running, so
   `hooks/use-task-session-resurrect` fires once per selected `in_progress` / `review` card (a

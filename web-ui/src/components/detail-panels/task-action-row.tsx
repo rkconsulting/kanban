@@ -143,7 +143,7 @@ export function TaskActionRow({
 			<ActionButton
 				label={TASK_GIT_ACTION_LABELS.pr}
 				tooltip={withBusyTooltip("Send the open-pull-request prompt to this task's agent.")}
-				variant="primary"
+				variant="accent"
 				onClick={onOpenPr}
 				disabled={!onOpenPr || isGitActionLoading || promptActionsDisabled}
 				isLoading={isOpenPrLoading}

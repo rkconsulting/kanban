@@ -931,7 +931,7 @@ export const BoardCard = memo(function BoardCard({
 										{TASK_GIT_ACTION_LABELS.commit}
 									</Button>
 									<Button
-										variant="primary"
+										variant="accent"
 										size="sm"
 										icon={isOpenPrLoading ? <Spinner size={12} /> : undefined}
 										disabled={isAnyGitActionLoading}

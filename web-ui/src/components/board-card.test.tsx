@@ -952,6 +952,46 @@ describe("BoardCard", () => {
 		expect(findGitAction("Commit + Push")).toBeTruthy();
 	});
 
+	it("tints Open PR with the accent outline while Commit + Push stays solid", async () => {
+		mockWorkspaceSnapshot = {
+			taskId: "task-1",
+			path: "/tmp/worktrees/task-1",
+			branch: "feature/git",
+			isDetached: false,
+			headCommit: "1234567890abcdef",
+			changedFiles: 3,
+			additions: 5,
+			deletions: 1,
+		};
+
+		await act(async () => {
+			root.render(
+				<BoardCard
+					card={createCard()}
+					index={0}
+					columnId="review"
+					sessionSummary={createSummary("awaiting_review", { reportedGitStatus: "uncommitted" })}
+				/>,
+			);
+		});
+
+		const classesOf = (label: string) =>
+			(
+				Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === label)
+					?.className ?? ""
+			).split(/\s+/);
+
+		// The card mirrors the action row: Open PR is an accent tint with an accent outline.
+		const openPrClasses = classesOf(TASK_GIT_ACTION_LABELS.pr);
+		expect(openPrClasses).toContain("text-accent");
+		expect(openPrClasses).toContain("bg-accent/10");
+
+		// Commit + Push stays the one solid call to action.
+		const commitClasses = classesOf(TASK_GIT_ACTION_LABELS.commit);
+		expect(commitClasses).toContain("bg-accent");
+		expect(commitClasses).not.toContain("bg-accent/10");
+	});
+
 	it("shows the committed / pushed state as a git chip in the card corner", async () => {
 		const renderCard = async (reportedGitStatus: RuntimeTaskSessionSummary["reportedGitStatus"]) => {
 			await act(async () => {

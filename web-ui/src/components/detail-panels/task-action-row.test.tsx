@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TASK_KNOWLEDGE_ACTION_LABELS } from "@/agent-actions/task-knowledge-prompts";
 import { TaskActionRow } from "@/components/detail-panels/task-action-row";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { TASK_FEATURE_BRANCH_ACTION_LABEL } from "@/git-actions/task-git-action-labels";
+import { TASK_FEATURE_BRANCH_ACTION_LABEL, TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
 
 function findButton(container: HTMLElement, label: string): HTMLButtonElement | undefined {
 	return Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === label) as
@@ -105,12 +105,23 @@ describe("TaskActionRow", () => {
 		expect(findButton(container, "Resume Session")).toBeUndefined();
 	});
 
-	it("tints the feature branch action like the git actions, not the knowledge actions", async () => {
+	it("tints both branch landings with the accent outline, not the knowledge actions", async () => {
 		await renderRow({ onOpenFeatureBranch: () => {} });
 
-		const featureBranch = findButton(container, TASK_FEATURE_BRANCH_ACTION_LABEL);
-		expect(hasClass(featureBranch, "text-accent")).toBe(true);
-		expect(hasClass(featureBranch, "bg-accent/10")).toBe(true);
+		// Open Feature Branch and Open PR are the two branch landings: both carry the accent tint
+		// with an accent outline instead of the solid fill.
+		for (const label of [TASK_FEATURE_BRANCH_ACTION_LABEL, TASK_GIT_ACTION_LABELS.pr]) {
+			const landing = findButton(container, label);
+			expect(hasClass(landing, "text-accent")).toBe(true);
+			expect(hasClass(landing, "bg-accent/10")).toBe(true);
+			expect(hasClass(landing, "bg-accent")).toBe(false);
+		}
+
+		// Commit + Push stays the one solid call to action, and the knowledge prompts stay neutral.
+		const commit = findButton(container, TASK_GIT_ACTION_LABELS.commit);
+		expect(hasClass(commit, "bg-accent")).toBe(true);
+		expect(hasClass(commit, "bg-accent/10")).toBe(false);
+		expect(hasClass(commit, "text-accent-fg")).toBe(true);
 		expect(hasClass(findButton(container, TASK_KNOWLEDGE_ACTION_LABELS.project_memory), "text-accent")).toBe(false);
 		expect(hasClass(findButton(container, TASK_KNOWLEDGE_ACTION_LABELS.cline_rules), "text-accent")).toBe(false);
 	});

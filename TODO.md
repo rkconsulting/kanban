@@ -1,5 +1,23 @@
 # TODO
 
+## Shipped — Open PR wears the same outline as Open Feature Branch
+
+`Open PR` was the last git landing still filled solid, so it read as a second primary next to
+`Commit + Push` instead of belonging with `Open Feature Branch`.
+
+- [x] `web-ui/src/components/detail-panels/task-action-row.tsx` — `variant="accent"` on the PR
+      action, which the Cline chat panel and the CLI terminal panel share
+- [x] `web-ui/src/components/board-card.tsx` — same for the card's PR button, covering the home
+      board and the detail sidebar's `ColumnContextPanel`
+- [x] Tests: `task-action-row.test.tsx` asserts both branch landings carry the accent tint while
+      `Commit + Push` stays solid; `board-card.test.tsx` asserts the same on the card. Both verified
+      to fail with the variant reverted and to pass once restored.
+- [x] Docs: `STRUCTURE.md` action-row invariant, `AGENTS.md` variants list
+- [x] `npx tsc --noEmit`, web-ui vitest (39 across the two suites), `biome check` on the four files
+
+`Commit + Push` deliberately stays the one solid call to action. Web-UI only, so the dogfood app
+needs `npm run web:build` and a reload (a task worktree has no `web-ui/dist`).
+
 ## Shipped — the provider's real error reaches the board, and the context meter stops lying
 
 A task parked with "OpenRouter provider failed (deepseek/…): Provider returned error", with the actual
