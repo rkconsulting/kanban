@@ -86,6 +86,8 @@ interface FakeClineSessionRuntimeController {
 	/** Forwards a session-level event (chunk / hook / ended / status) for a bound session. */
 	emitSessionEvent(sessionId: string, event: unknown): void;
 	emitChunk(sessionId: string, chunk: string, stream?: string): void;
+	/** Forwards provider text the SDK logger reported for a task. */
+	emitProviderErrorDetail(taskId: string, detail: string): void;
 }
 
 interface TaskSessionServiceHarness {
@@ -109,6 +111,7 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 		Omit<StartClineSessionRuntimeRequest, "prompt" | "images" | "initialMessages">
 	>();
 	let onTaskEvent: ((taskId: string, event: unknown) => void) | null = null;
+	let onProviderErrorDetail: ((taskId: string, detail: string) => void) | null = null;
 
 	const bindTaskSession = (taskId: string, sessionId: string) => {
 		const previousSessionId = sessionIdByTaskId.get(taskId);
@@ -145,6 +148,7 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 
 	const createRuntime = (options: CreateInMemoryClineSessionRuntimeOptions): ClineSessionRuntime => {
 		onTaskEvent = options.onTaskEvent ?? null;
+		onProviderErrorDetail = options.onProviderErrorDetail ?? null;
 		return {
 			async startTaskSession(request: StartClineSessionRuntimeRequest): Promise<StartClineSessionRuntimeResult> {
 				const requestedSessionId = createSessionId(request.taskId);
@@ -301,6 +305,13 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 		});
 	};
 
+	const emitProviderErrorDetail = (taskId: string, detail: string) => {
+		if (!onProviderErrorDetail) {
+			throw new Error("Fake runtime has not been attached to a task session service.");
+		}
+		onProviderErrorDetail(taskId, detail);
+	};
+
 	return {
 		sessionIdByTaskId,
 		taskIdBySessionId,
@@ -320,6 +331,7 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 		emitAgentEvent,
 		emitSessionEvent,
 		emitChunk,
+		emitProviderErrorDetail,
 	};
 }
 
@@ -2770,6 +2782,63 @@ describe("InMemoryClineTaskSessionService", () => {
 			const warning = service.getSummary("task-1")?.warningMessage ?? "";
 			expect(warning).toContain("Restored the task worktree at its last saved commit abc.");
 			expect(warning).toContain("type a message to continue");
+		});
+	});
+	it("reports a provider failure that resolved with the wrapper as its result text", async () => {
+		const { service, runtime } = createTrackedService();
+		await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Go" });
+		await waitForTaskSessionId(runtime, "task-1");
+		const detail =
+			"The request exceeded DeepSeek-V4.1-Flash-1017-US's context window (max_model_len=1048576). Reduce the prompt length.";
+		runtime.sendTaskSessionInputMock.mockImplementation(async (taskId) => {
+			// The SDK reported the provider body to the logger, then resolved the send with the wrapper.
+			runtime.emitProviderErrorDetail(taskId, detail);
+			return { text: "Provider returned error" };
+		});
+
+		await service.sendTaskSessionInput("task-1", "continue pls");
+
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.warningMessage ?? "").toContain("max_model_len=1048576");
+		});
+		const summary = service.getSummary("task-1");
+		expect(summary?.reviewReason).toBe("error");
+		// The provider's own wording explains why; the overflow line says what to do about it.
+		expect(summary?.warningMessage).toContain("Model context limit reached");
+		expect(summary?.latestHookActivity?.finalMessage).toBe(summary?.warningMessage);
+		expect(summary?.contextLimitHit).toEqual({ limit: 1_048_576, at: expect.any(Number) });
+		// A failed run is not model prose: the wrapper must never reach the transcript as an answer.
+		expect(
+			service.listMessages("task-1").some((message) => message.content.includes("Provider returned error")),
+		).toBe(false);
+	});
+
+	it("keeps the provider payload when the dispatch rejects with an API call error", async () => {
+		const { service, runtime } = createTrackedService();
+		await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Go" });
+		await waitForTaskSessionId(runtime, "task-1");
+		runtime.sendTaskSessionInputMock.mockRejectedValueOnce({
+			name: "AI_APICallError",
+			statusCode: 400,
+			responseBody: JSON.stringify({
+				error: {
+					message: "Provider returned error",
+					metadata: {
+						raw: JSON.stringify({
+							error: {
+								message: "prompt is too long: 1049000 tokens > 1048576 maximum",
+								code: "context_length_exceeded",
+							},
+						}),
+					},
+				},
+			}),
+		});
+
+		await service.sendTaskSessionInput("task-1", "continue pls");
+
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.warningMessage ?? "").toContain("Model context limit reached");
 		});
 	});
 });

@@ -355,7 +355,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					});
 					const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
 					const resolvedClineTitle = resolveTaskTitle(body.taskTitle?.trim(), body.prompt);
-					const compaction = await resolveKanbanCompactionConfig({
+					const { compaction, contextWindowTokens } = await resolveKanbanCompactionConfig({
 						runtimeConfig: scopedRuntimeConfig,
 						providerId: clineLaunchConfig.providerId,
 						modelId: clineLaunchConfig.modelId,
@@ -380,6 +380,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						baseUrl: clineLaunchConfig.baseUrl,
 						reasoningEffort: clineLaunchConfig.reasoningEffort,
 						compaction,
+						contextWindowTokens,
 						previousTaskSummary,
 					});
 
@@ -596,7 +597,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				if (!summary && isHomeAgentSessionId(body.taskId)) {
 					const clineLaunchConfig = await clineProviderService.resolveLaunchConfig();
 					const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
-					const compaction = await resolveKanbanCompactionConfig({
+					const { compaction, contextWindowTokens } = await resolveKanbanCompactionConfig({
 						runtimeConfig: scopedRuntimeConfig,
 						providerId: clineLaunchConfig.providerId,
 						modelId: clineLaunchConfig.modelId,
@@ -613,6 +614,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						baseUrl: clineLaunchConfig.baseUrl,
 						reasoningEffort: clineLaunchConfig.reasoningEffort,
 						compaction,
+						contextWindowTokens,
 					});
 				}
 				if (!summary) {
@@ -806,7 +808,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					}
 					const clineLaunchConfig = await clineProviderService.resolveLaunchConfig();
 					const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
-					const compaction = await resolveKanbanCompactionConfig({
+					const { compaction, contextWindowTokens } = await resolveKanbanCompactionConfig({
 						runtimeConfig: scopedRuntimeConfig,
 						providerId: clineLaunchConfig.providerId,
 						modelId: clineLaunchConfig.modelId,
@@ -826,6 +828,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						baseUrl: clineLaunchConfig.baseUrl,
 						reasoningEffort: clineLaunchConfig.reasoningEffort,
 						compaction,
+						contextWindowTokens,
 					});
 					// Noted after the start: dispatching a turn clears the previous warning.
 					if (summary && worktreeWarning) {

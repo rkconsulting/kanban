@@ -542,6 +542,8 @@ export function ClineChatComposer({
 					className="ml-1"
 					contextTokens={contextTokens}
 					contextWindowTokens={contextWindowTokens}
+					contextTokensAt={summary?.contextTokensAt ?? null}
+					contextLimitHit={summary?.contextLimitHit ?? null}
 				/>
 				<div className="ml-auto flex shrink-0 items-end gap-2">
 					{showModeToggle ? (

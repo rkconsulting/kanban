@@ -385,14 +385,26 @@ export async function listSdkProviderModels(providerId: string): Promise<SdkProv
 
 const providerManager = new ProviderSettingsManager();
 
-// Resolves the model's context window from the SDK provider catalog. Prefers the
-// same catalog key resolution used for model listing so provider aliases (for
-// example "cline" -> "openrouter") resolve correctly. Returns null when unknown.
-export async function resolveSdkModelContextWindow(providerId: string, modelId: string): Promise<number | null> {
+/**
+ * The model's own limits from the SDK provider catalog. Prefers the same catalog key resolution used
+ * for model listing so provider aliases (for example "cline" -> "openrouter") resolve correctly.
+ *
+ * `maxOutputTokens` is the model's output cap, which matters because a provider counts the prompt
+ * **plus** the reserved output against `contextWindow`: a request can be rejected as "too long"
+ * while its prompt is still comfortably inside the window.
+ */
+export interface SdkModelLimits {
+	contextWindowTokens: number | null;
+	maxOutputTokens: number | null;
+}
+
+const UNKNOWN_SDK_MODEL_LIMITS: SdkModelLimits = { contextWindowTokens: null, maxOutputTokens: null };
+
+export async function resolveSdkModelLimits(providerId: string, modelId: string): Promise<SdkModelLimits> {
 	const normalizedProviderId = providerId.trim().toLowerCase();
 	const normalizedModelId = modelId.trim();
 	if (!normalizedProviderId || !normalizedModelId) {
-		return null;
+		return UNKNOWN_SDK_MODEL_LIMITS;
 	}
 	const config = providerManager.getProviderConfig(normalizedProviderId);
 	const catalogProviderIds = ClineCore.Llms.resolveProviderModelCatalogKeys(normalizedProviderId);
@@ -403,12 +415,18 @@ export async function resolveSdkModelContextWindow(providerId: string, modelId: 
 			CLINE_MODEL_CATALOG_DEFAULTS,
 			catalogProviderId === normalizedProviderId ? config : undefined,
 		).catch(() => undefined);
-		const contextWindow = resolved?.knownModels?.[normalizedModelId]?.contextWindow;
-		if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
-			return Math.floor(contextWindow);
+		const entry = resolved?.knownModels?.[normalizedModelId];
+		const contextWindowTokens = readPositiveInteger(entry?.contextWindow);
+		const maxOutputTokens = readPositiveInteger(entry?.maxTokens);
+		if (contextWindowTokens !== null || maxOutputTokens !== null) {
+			return { contextWindowTokens, maxOutputTokens };
 		}
 	}
-	return null;
+	return UNKNOWN_SDK_MODEL_LIMITS;
+}
+
+function readPositiveInteger(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
 }
 
 function resolveModelsPath(): string {

@@ -21,7 +21,8 @@ import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../works
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import {
 	compactPersistedMessagesForContextOverflow,
-	formatContextOverflowMessage,
+	extractContextLimitTokens,
+	formatContextOverflowMessageWithDetail,
 	isContextOverflowError,
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
@@ -31,7 +32,11 @@ import {
 	createInMemoryClineMessageRepository,
 	createTaskEntryFromPersistedSession,
 } from "./cline-message-repository";
-import { extractProviderErrorDetail, preferProviderErrorDetail } from "./cline-provider-error";
+import {
+	extractProviderErrorDetail,
+	isGenericProviderErrorMessage,
+	preferProviderErrorDetail,
+} from "./cline-provider-error";
 import { describeProviderFailure } from "./cline-provider-failure-message";
 import { type ClineRuntimeSetup, createClineRuntimeSetup } from "./cline-runtime-setup";
 import {
@@ -111,6 +116,12 @@ export interface StartClineTaskSessionRequest {
 	baseRef?: string;
 	/** Proactive context compaction config forwarded to the SDK session. */
 	compaction?: KanbanClineCompactionConfig;
+	/**
+	 * The model's real context window, for the meter. `compaction.contextWindowTokens` may be
+	 * deliberately smaller: a provider counts the prompt *plus* the reserved output against the
+	 * window, so compaction aims at a budget a request can actually fill.
+	 */
+	contextWindowTokens?: number | null;
 	/**
 	 * Last Kanban summary known for this task. A cold start (no live entry after a runtime restart)
 	 * uses it to carry the task's already-incurred spend into the replaced summary.
@@ -322,9 +333,30 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		context: "start" | "send",
 		error: unknown,
 	): void {
-		const sdkErrorMessage = toErrorMessage(error);
-		const errorMessage =
-			preferProviderErrorDetail(sdkErrorMessage, this.providerErrorDetailByTaskId.get(taskId)) ?? sdkErrorMessage;
+		this.applyTaskFailure(
+			taskId,
+			entry,
+			context,
+			toErrorMessage(error),
+			this.providerErrorDetailByTaskId.get(taskId) ?? null,
+		);
+	}
+
+	/**
+	 * Records one failed turn. Both failure shapes funnel here: a dispatch that rejected, and a
+	 * dispatch that *resolved* with the provider's wrapper as its result text (the AI SDK reports an
+	 * interactive run failure either way). Without the second caller a failed run was written to the
+	 * transcript as assistant prose — "Provider returned error" appearing as if the model had said
+	 * it — and the task summary lost the provider detail Kanban had already captured.
+	 */
+	private applyTaskFailure(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		context: "start" | "send",
+		sdkErrorMessage: string,
+		providerDetail: string | null,
+	): void {
+		const errorMessage = preferProviderErrorDetail(sdkErrorMessage, providerDetail) ?? sdkErrorMessage;
 		// A tool call that was cut off leaves a conversation the AI SDK refuses to build a request
 		// from. That is not something the user can retry (tools are issued by the agent), so Kanban
 		// repairs the history and resumes the request itself — see
@@ -335,8 +367,11 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			return;
 		}
 		const creditLimitError = this.isClineProviderForTask(taskId) && isCreditLimitError(errorMessage);
+		// A rejected request reports no usage, so the provider's stated ceiling is the only honest
+		// "you are over the limit" fact the meter can show for this turn.
+		const contextLimitTokens = extractContextLimitTokens(errorMessage);
 		const displayMessage = isContextOverflowMessage(errorMessage)
-			? formatContextOverflowMessage()
+			? formatContextOverflowMessageWithDetail(errorMessage)
 			: (describeProviderFailure(errorMessage, {
 					providerId: this.resolveProviderIdForTask(taskId),
 					modelId: this.modelIdByTaskId.get(taskId) ?? null,
@@ -357,6 +392,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			warningMessage: creditLimitError ? null : displayMessage,
+			...(contextLimitTokens === null ? {} : { contextLimitHit: { limit: contextLimitTokens, at: now() } }),
 			latestHookActivity: {
 				activityText: `${context === "start" ? "Start" : "Send"} failed: ${displayMessage}`,
 				toolName: null,
@@ -890,8 +926,11 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					toolMessageIdByToolCallId: new Map<string, string>(),
 					toolInputByToolCallId: new Map<string, unknown>(),
 				} satisfies ClineTaskSessionEntry);
-		if (request.compaction?.contextWindowTokens) {
-			entry.summary = { ...entry.summary, contextWindowTokens: request.compaction.contextWindowTokens };
+		// The meter shows the model's real window; `compaction.contextWindowTokens` may be smaller
+		// on purpose (prompt + reserved output is what the provider counts).
+		const summaryContextWindow = request.contextWindowTokens ?? request.compaction?.contextWindowTokens ?? null;
+		if (summaryContextWindow !== null) {
+			entry.summary = { ...entry.summary, contextWindowTokens: summaryContextWindow };
 		}
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.clearPendingTurnCancel(request.taskId);
@@ -1009,6 +1048,19 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 				const initialAgentText = readAgentResultText(startResult.result);
 				if (initialAgentText) {
+					if (isGenericProviderErrorMessage(initialAgentText)) {
+						// A failed launch turn can *resolve* with the provider wrapper as its result
+						// text. Recording it as assistant prose hides the detail Kanban captured and
+						// reads as if the model had said "Provider returned error" itself.
+						this.applyTaskFailure(
+							request.taskId,
+							entry,
+							"start",
+							initialAgentText,
+							this.providerErrorDetailByTaskId.get(request.taskId) ?? null,
+						);
+						return;
+					}
 					const assistantCountAfterStart = entry.messages.filter((message) => message.role === "assistant").length;
 					if (assistantCountAfterStart > assistantCountBeforeStart) {
 						return;
@@ -1224,6 +1276,20 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					}
 					const agentText = readAgentResultText(result);
 					if (agentText) {
+						if (isGenericProviderErrorMessage(agentText)) {
+							// A failed run can *resolve* with the provider's wrapper as its result text
+							// (the AI SDK reports an interactive run failure either way). Treat it as
+							// the failure it is, so the summary keeps the detail Kanban captured and
+							// "Provider returned error" never lands in the transcript as model prose.
+							this.applyTaskFailure(
+								taskId,
+								entry,
+								"send",
+								agentText,
+								this.providerErrorDetailByTaskId.get(taskId) ?? null,
+							);
+							return;
+						}
 						const assistantCountAfterSend = entry.messages.filter(
 							(message) => message.role === "assistant",
 						).length;

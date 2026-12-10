@@ -61,6 +61,18 @@ and `src/cline-sdk/cline-provider-failure-message.ts` names the provider and
 model when only a generic wrapper is reachable. That is a mitigation, not the
 real detail: the raw body still cannot be recovered above this provider layer.
 
+Two things follow from that boundary, and they are worth keeping straight:
+
+- A **non-2xx** response is not this bug. The failed-response handler keeps the
+  body on `APICallError.responseBody`, so `metadata.raw` is recoverable and the
+  session summary shows the upstream sentence (`context_length_exceeded`
+  included). Only the in-stream path loses it.
+- A run failure can arrive as a **resolved** send whose result text is the
+  wrapper, not only as a rejected promise. Both shapes now funnel through one
+  failure recorder (`applyTaskFailure` in `cline-task-session-service.ts`), so
+  the wrapper is never written to the transcript as assistant prose and the
+  captured detail survives either way.
+
 ## Affected versions observed
 
 - `@ai-sdk/openai-compatible` 2.0.46

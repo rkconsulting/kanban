@@ -3,6 +3,7 @@ import {
 	buildKanbanCompactionConfig,
 	COMPACTION_AGGRESSIVENESS_PRESETS,
 	resolveContextWindowTokens,
+	resolveEffectiveContextWindowTokens,
 } from "../../../src/cline-sdk/cline-compaction-settings";
 
 function buildConfig(
@@ -92,5 +93,24 @@ describe("buildKanbanCompactionConfig", () => {
 
 	it("respects auto-compact being disabled", () => {
 		expect(buildConfig({ autoCompactEnabled: false }).enabled).toBe(false);
+	});
+});
+
+describe("resolveEffectiveContextWindowTokens", () => {
+	it("reserves the model's output cap from the prompt budget", () => {
+		expect(resolveEffectiveContextWindowTokens(1_048_576, 65_536)).toBe(983_040);
+	});
+
+	it("leaves the window alone when no output cap is known", () => {
+		expect(resolveEffectiveContextWindowTokens(200_000, null)).toBe(200_000);
+	});
+
+	it("keeps the window when the reservation would consume all of it", () => {
+		expect(resolveEffectiveContextWindowTokens(8_000, 8_000)).toBe(8_000);
+		expect(resolveEffectiveContextWindowTokens(8_000, 16_000)).toBe(8_000);
+	});
+
+	it("passes an unknown window through", () => {
+		expect(resolveEffectiveContextWindowTokens(null, 4_096)).toBeNull();
 	});
 });

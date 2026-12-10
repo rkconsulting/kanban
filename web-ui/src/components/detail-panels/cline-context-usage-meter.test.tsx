@@ -116,4 +116,35 @@ describe("ClineContextUsageMeter", () => {
 		expect(hasClass(fallback, "h-6")).toBe(true);
 		expect(hasClass(fallback, "items-center")).toBe(true);
 	});
+	function renderMeasured(contextLimitHit: { limit: number; at: number } | null): void {
+		act(() => {
+			root.render(
+				<ClineContextUsageMeter
+					contextTokens={916_223}
+					contextWindowTokens={1_048_576}
+					contextTokensAt={1_700_000_000_000}
+					contextLimitHit={contextLimitHit}
+				/>,
+			);
+		});
+	}
+
+	it("says when the measurement was taken", () => {
+		renderMeasured(null);
+
+		const meter = container.querySelector("[title]");
+		expect(meter?.getAttribute("title")).toContain("as of the last completed request");
+	});
+
+	it("reads as over the limit when the provider rejected the request", () => {
+		// 916k of 1.05M is 87 % — comfortable by the measured ratio, which is exactly why a
+		// rejection (a request the meter cannot see) has to win.
+		renderMeasured({ limit: 1_048_576, at: 1_700_000_000_000 });
+
+		const meter = container.querySelector("[title]");
+		expect(meter?.getAttribute("title")).toContain("rejected for exceeding the model limit");
+		expect(container.textContent).toContain("916.2k/1M");
+		const number = container.querySelector("span.tabular-nums");
+		expect(hasClass(number, "text-status-red")).toBe(true);
+	});
 });

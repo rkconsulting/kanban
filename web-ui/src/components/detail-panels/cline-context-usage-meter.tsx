@@ -7,6 +7,16 @@ import { formatTokenCount } from "@/utils/format-usage";
 export interface ClineContextUsageMeterProps {
 	contextTokens: number | null | undefined;
 	contextWindowTokens: number | null | undefined;
+	/**
+	 * When `contextTokens` was measured. The figure is the last request that *completed*, so it lags
+	 * by exactly the turn that failed — the UI says so rather than implying it is current.
+	 */
+	contextTokensAt?: number | null;
+	/**
+	 * The ceiling the provider named when it rejected a request for context size. The rejected
+	 * request reports no usage, so this is the only honest "over the limit" signal there is.
+	 */
+	contextLimitHit?: { limit: number; at: number } | null;
 	className?: string;
 }
 
@@ -32,6 +42,8 @@ function getUtilizationBarClassName(utilization: number): string {
 export function ClineContextUsageMeter({
 	contextTokens,
 	contextWindowTokens,
+	contextTokensAt,
+	contextLimitHit,
 	className,
 }: ClineContextUsageMeterProps): React.ReactElement {
 	// Before the first usage event there is no token count yet; start at 0 rather than
@@ -44,20 +56,35 @@ export function ClineContextUsageMeter({
 		typeof contextWindowTokens === "number" && Number.isFinite(contextWindowTokens) && contextWindowTokens > 0
 			? Math.floor(contextWindowTokens)
 			: null;
+	const limitHit = contextLimitHit ?? null;
+	const measuredNote = typeof contextTokensAt === "number" ? " — as of the last completed request" : "";
+	const rejectionNote = limitHit
+		? `; the last request was rejected for exceeding the model limit (${formatTokenCount(limitHit.limit)} tokens)`
+		: "";
 
 	if (windowTokens === null) {
-		return <span className={cn(METER_BOX_CLASS, className)}>{formatTokenCount(usedTokens)} tokens</span>;
+		return (
+			<span
+				className={cn(METER_BOX_CLASS, limitHit && "text-status-red", className)}
+				title={limitHit ? `Context usage unknown${measuredNote}${rejectionNote}` : undefined}
+			>
+				{formatTokenCount(usedTokens)} tokens
+			</span>
+		);
 	}
 
 	const rawUtilization = usedTokens / windowTokens;
 	const utilization = Math.min(1, Math.max(0, rawUtilization));
 	const percent = Math.round(utilization * 100);
-	const isOverCapacity = rawUtilization >= 1;
+	// A provider rejection is a fact about a request the meter cannot measure, so it wins over the
+	// last measured ratio: the bar must read as "over the limit", not as comfortable headroom.
+	const isOverCapacity = rawUtilization >= 1 || limitHit !== null;
+	const barUtilization = limitHit !== null ? Math.max(utilization, DANGER_UTILIZATION) : utilization;
 
 	return (
 		<div
 			className={cn(METER_BOX_CLASS, "gap-1.5", className)}
-			title={`${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} context tokens used (${percent}%)`}
+			title={`${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} context tokens used (${percent}%)${measuredNote}${rejectionNote}`}
 		>
 			<div
 				role="progressbar"
@@ -70,9 +97,9 @@ export function ClineContextUsageMeter({
 				<div
 					className={cn(
 						"h-full rounded-full transition-[width] duration-300",
-						getUtilizationBarClassName(utilization),
+						limitHit !== null ? "bg-status-red" : getUtilizationBarClassName(utilization),
 					)}
-					style={{ width: `${Math.max(utilization * 100, utilization > 0 ? 6 : 0)}%` }}
+					style={{ width: `${Math.max(barUtilization * 100, utilization > 0 ? 6 : 0)}%` }}
 				/>
 			</div>
 			<span className={cn("tabular-nums", isOverCapacity && "text-status-red")}>

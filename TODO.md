@@ -1,5 +1,28 @@
 # TODO
 
+## Shipped — the provider's real error reaches the board, and the context meter stops lying
+
+A task parked with "OpenRouter provider failed (deepseek/…): Provider returned error", with the actual
+reason (`context_length_exceeded`, `max_model_len=1048576`) sitting in `kanban.log` and never reaching
+the UI. The detail was never lost — the failure arrived as a **resolved** send whose `text` was the
+wrapper, so it was written to the transcript as an assistant message and skipped the failure path
+entirely. The meter compounded it: it shows the last request that *completed*, so the turn that was
+rejected is exactly the one it cannot see.
+
+- [x] One failure recorder (`applyTaskFailure`) for both shapes: a rejected dispatch **and** a dispatch
+      that resolved with a generic wrapper. A failed run is never written as assistant prose, and the
+      launch path is covered too (`isGenericProviderErrorMessage(agentText)`).
+- [x] `contextTokensAt` + `contextLimitHit: { limit, at }` on the session summary; the meter renders
+      "as of the last completed request" and reads as over the limit after a provider rejection
+      (`extractContextLimitTokens` parses `max_model_len` / `context_length_limit`).
+- [x] Compaction reserves the model's output cap: `resolveSdkModelLimits` (catalog `contextWindow` +
+      `maxTokens`) and `resolveEffectiveContextWindowTokens`, so the SDK compacts against a budget a
+      request can actually fill. The summary keeps the real window for the meter.
+- [x] The terminal overflow line keeps the provider's own wording (`max_model_len=1048576`) and
+      appends the actionable sentence; the recoverable variant stays generic.
+- [x] Tests: logger → observer → extractor hand-off, resolved-result failure (mutation-checked),
+      rejected-dispatch payload, limit parsing, effective-window maths, meter rendering.
+
 ## Shipped — land is no longer a dead end, and the model writes the message
 
 `kanban task land` conflicted, and the only documented next step was to run it again. The commit it

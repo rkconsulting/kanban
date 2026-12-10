@@ -565,6 +565,18 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	/** Resolved model context window for the session, when known. */
 	contextWindowTokens: z.number().int().positive().nullable().optional(),
 	/**
+	 * When `contextTokens` was measured — the last request that actually completed. A request the
+	 * provider rejected for context size reports no usage at all, so the last good number lags by
+	 * exactly the turn that failed; the UI says so instead of implying it is current.
+	 */
+	contextTokensAt: z.number().nullable().optional(),
+	/**
+	 * The ceiling the provider named when it rejected a request for context size, and when that
+	 * happened. The rejected request has no usage event, so this is the only trustworthy
+	 * "you are over the model limit" signal the board can show.
+	 */
+	contextLimitHit: z.object({ limit: z.number().int().positive(), at: z.number() }).nullable().optional(),
+	/**
 	 * The task's running session totals. The SDK reports `usage` per agent run (a fresh agent
 	 * runtime per turn, so its `totalCost` / `totalInputTokens` restart every turn); Kanban
 	 * accumulates the per-call deltas onto these fields, so they only ever grow.

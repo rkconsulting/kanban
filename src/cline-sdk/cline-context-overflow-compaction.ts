@@ -1,4 +1,4 @@
-import { extractProviderErrorDetail } from "./cline-provider-error";
+import { extractProviderErrorDetail, isGenericProviderErrorMessage } from "./cline-provider-error";
 import type { ClineSdkPersistedMessage } from "./sdk-runtime-boundary";
 
 /**
@@ -35,6 +35,34 @@ const CONTEXT_OVERFLOW_ERROR_PATTERNS = [
 	/input tokens?.*(exceed|exceeds).*(limit|maximum|context)/i,
 ];
 const CONTEXT_COMPACTION_PREVIEW_CHARS = 300;
+
+/**
+ * The ceiling a provider states in its own rejection ("max_model_len=1048576",
+ * `"context_length_limit":1048576`). Matching the *number* rather than treating the failure as
+ * anonymous is what lets the board say "over the model limit" instead of only "retry".
+ */
+const CONTEXT_LIMIT_PATTERNS = [
+	// `max_model_len=1048576`, `"context_length_limit":1048576`, `context_length_limit: 131072`
+	/(?:max_model_len|context_length_limit|context[_ ]length[_ ]limit)["']?\s*[:=]\s*["']?(\d[\d,]*)/i,
+	/(?:maximum\s+)?context\s+(?:length|window)(?:\s+size)?\s*(?:is|of|:)?\s*(\d[\d,]*)/i,
+];
+
+/** Token ceiling the provider named in a rejection body, or null when it named none. */
+export function extractContextLimitTokens(detail: string | null | undefined): number | null {
+	const text = typeof detail === "string" ? detail : "";
+	for (const pattern of CONTEXT_LIMIT_PATTERNS) {
+		const match = pattern.exec(text);
+		const raw = match?.[1];
+		if (!raw) {
+			continue;
+		}
+		const parsed = Number.parseInt(raw.replaceAll(",", ""), 10);
+		if (Number.isFinite(parsed) && parsed > 0) {
+			return parsed;
+		}
+	}
+	return null;
+}
 
 /**
  * How a context-overflow failure is being surfaced to the user.
@@ -79,6 +107,28 @@ export function isContextOverflowError(error: unknown): boolean {
 /** User-facing message for context-overflow failures (never the raw provider text). */
 export function formatContextOverflowMessage(variant: ContextOverflowMessageVariant = "terminal"): string {
 	return CONTEXT_OVERFLOW_MESSAGES[variant];
+}
+
+/**
+ * Same line, but keeps the provider's own wording when it is specific: a body that states
+ * `max_model_len=1048576` explains *why* the request failed, which the generic sentence cannot.
+ *
+ * Only the **terminal** variant carries the detail. A recoverable overflow is compacting and
+ * retrying, where the raw numbers are noise the user cannot act on and the friendly line is exact.
+ * A bare wrapper (`Provider returned error`) is never echoed either.
+ */
+export function formatContextOverflowMessageWithDetail(
+	detail: string | null | undefined,
+	variant: ContextOverflowMessageVariant = "terminal",
+): string {
+	if (variant === "retrying") {
+		return formatContextOverflowMessage(variant);
+	}
+	const specific = typeof detail === "string" ? detail.replace(/\s+/g, " ").trim() : "";
+	if (!specific || isGenericProviderErrorMessage(specific)) {
+		return formatContextOverflowMessage(variant);
+	}
+	return `${specific} — ${CONTEXT_OVERFLOW_MESSAGES[variant]}`;
 }
 
 function readMessagePreview(message: ClineSdkPersistedMessage): string {

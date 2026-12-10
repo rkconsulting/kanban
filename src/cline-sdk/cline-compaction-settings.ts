@@ -55,6 +55,22 @@ export function resolveContextWindowTokens(
 	return null;
 }
 
+/**
+ * The prompt budget a request can actually fill: a provider counts the prompt **plus** the output it
+ * reserves per call against the model's window. Comparing compaction against the raw window is what
+ * left a 916 k-token prompt at 87 % of a 1 M window rejected with `context_length_exceeded`.
+ */
+export function resolveEffectiveContextWindowTokens(
+	contextWindowTokens: number | null,
+	maxOutputTokens: number | null,
+): number | null {
+	if (contextWindowTokens === null || maxOutputTokens === null || maxOutputTokens <= 0) {
+		return contextWindowTokens;
+	}
+	const effective = contextWindowTokens - maxOutputTokens;
+	return effective > 0 ? effective : contextWindowTokens;
+}
+
 export function buildKanbanCompactionConfig(input: BuildKanbanCompactionConfigInput): KanbanClineCompactionConfig {
 	const preset = COMPACTION_AGGRESSIVENESS_PRESETS[input.aggressiveness];
 	const contextWindowTokens = resolveContextWindowTokens(input.contextWindowOverride, input.resolvedContextWindow);

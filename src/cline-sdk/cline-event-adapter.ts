@@ -5,7 +5,8 @@ import { parseGitStatusMarker, parseTaskStatusMarker } from "../auto-continue/ta
 import type { RuntimeTaskSessionSummary, RuntimeTaskSessionUsage } from "../core/api-contract";
 import {
 	type ContextOverflowMessageVariant,
-	formatContextOverflowMessage,
+	extractContextLimitTokens,
+	formatContextOverflowMessageWithDetail,
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
 import { extractProviderErrorDetail, preferProviderErrorDetail } from "./cline-provider-error";
@@ -35,9 +36,19 @@ import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-bou
 
 const AUTO_COMPACTION_MESSAGE = "Compacting conversation to stay within the model's context limit…";
 
+/**
+ * The ceiling a provider named when it rejected the request for context size. `contextTokens` can
+ * never describe that request (a rejected call reports no usage), so recording the stated limit is
+ * what lets the meter and the composer say "over the model limit" instead of only "retry".
+ */
+function buildContextLimitHitPatch(detail: string | null | undefined): Partial<RuntimeTaskSessionSummary> {
+	const limit = extractContextLimitTokens(detail);
+	return limit === null ? {} : { contextLimitHit: { limit, at: now() } };
+}
+
 function toDisplayErrorMessage(errorMessage: string | null, variant: ContextOverflowMessageVariant): string {
 	if (errorMessage && isContextOverflowMessage(errorMessage)) {
-		return formatContextOverflowMessage(variant);
+		return formatContextOverflowMessageWithDetail(errorMessage, variant);
 	}
 	return errorMessage ?? "Unknown agent error";
 }
@@ -316,7 +327,7 @@ function buildUsageSummaryPatch(
 	const record = asRecord(agentEvent);
 	const contextTokens = readNonNegativeNumber(record, "inputTokens");
 	const patch: Partial<RuntimeTaskSessionSummary> =
-		contextTokens === null ? {} : { contextTokens: Math.floor(contextTokens) };
+		contextTokens === null ? {} : { contextTokens: Math.floor(contextTokens), contextTokensAt: now() };
 	const usage = accumulateUsage(previousUsage, record);
 	return usage === null ? patch : { ...patch, usage };
 }
@@ -494,6 +505,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 						state: "awaiting_review",
 						reviewReason: "error",
 						warningMessage: creditLimitError ? null : displayMessage,
+						...buildContextLimitHitPatch(detailedErrorMessage),
 					}),
 			lastOutputAt: now(),
 			lastHookAt: now(),
@@ -534,6 +546,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			state: "awaiting_review",
 			reviewReason: "error",
 			warningMessage: displayMessage,
+			...buildContextLimitHitPatch(detailedErrorMessage),
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			latestHookActivity: {

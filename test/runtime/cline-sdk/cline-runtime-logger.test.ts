@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { extractProviderErrorDetail, preferProviderErrorDetail } from "../../../src/cline-sdk/cline-provider-error";
 import { createKanbanClineLogger } from "../../../src/cline-sdk/cline-runtime-logger";
 
 describe("createKanbanClineLogger", () => {
@@ -46,5 +47,44 @@ describe("createKanbanClineLogger", () => {
 		const logger = createKanbanClineLogger({ taskId: "task-1" });
 
 		expect(() => logger.error?.("[ai-sdk] stream error", { error: new Error("boom") })).not.toThrow();
+	});
+	it("hands the observer an error whose provider body is still unwrappable", () => {
+		const observed: unknown[] = [];
+		const logger = createKanbanClineLogger(
+			{ taskId: "249db" },
+			{
+				onError: (error) => {
+					observed.push(error);
+				},
+			},
+		);
+		// A non-2xx OpenAI-compatible response keeps the upstream body on `responseBody`, which is
+		// exactly the detail the SDK's own error event throws away.
+		const apiCallError = {
+			name: "AI_APICallError",
+			statusCode: 400,
+			responseBody: JSON.stringify({
+				error: {
+					message: "Provider returned error",
+					code: 400,
+					metadata: {
+						raw: JSON.stringify({
+							error: {
+								message:
+									"The request exceeded DeepSeek-V4.1-Flash-1017-US's context window (max_model_len=1048576).",
+								code: "context_length_exceeded",
+							},
+						}),
+					},
+				},
+			}),
+		};
+
+		logger.error?.("[ai-sdk] stream error", { providerId: "openrouter", error: apiCallError, severity: "error" });
+
+		expect(observed).toEqual([apiCallError]);
+		const detail = extractProviderErrorDetail(observed[0]);
+		expect(detail).toContain("context window");
+		expect(preferProviderErrorDetail("Provider returned error", detail)).toBe(detail);
 	});
 });

@@ -1,8 +1,13 @@
 // Resolves the effective compaction config for a Cline session from Kanban's
-// runtime config plus the model's catalog context window.
+// runtime config plus the model's catalog limits.
 import type { RuntimeConfigState } from "../config/runtime-config";
-import { buildKanbanCompactionConfig, type KanbanClineCompactionConfig } from "./cline-compaction-settings";
-import { resolveSdkModelContextWindow } from "./sdk-provider-boundary";
+import {
+	buildKanbanCompactionConfig,
+	type KanbanClineCompactionConfig,
+	resolveContextWindowTokens,
+	resolveEffectiveContextWindowTokens,
+} from "./cline-compaction-settings";
+import { resolveSdkModelLimits, type SdkModelLimits } from "./sdk-provider-boundary";
 
 export type RuntimeCompactionSettings = Pick<
 	RuntimeConfigState,
@@ -16,35 +21,68 @@ export interface ResolveKanbanCompactionConfigInput {
 	modelId: string | null;
 }
 
+export interface ResolvedKanbanCompactionConfig {
+	/**
+	 * Handed to the SDK session. Its `contextWindowTokens` is the *effective* budget — the model's
+	 * window minus the output it reserves per request — so compaction fires while a real request can
+	 * still fit.
+	 */
+	compaction: KanbanClineCompactionConfig;
+	/** The model's real context window, which is what the board's meter shows. */
+	contextWindowTokens: number | null;
+}
+
 // Catalog lookups touch provider defaults and can hit the network, so memoize successful
 // resolutions for the lifetime of the process to keep the Cline task-start path cheap.
-const resolvedContextWindowByKey = new Map<string, number>();
+const resolvedLimitsByKey = new Map<string, SdkModelLimits>();
 
 export async function resolveKanbanCompactionConfig(
 	input: ResolveKanbanCompactionConfigInput,
-): Promise<KanbanClineCompactionConfig> {
-	const resolvedContextWindow = await resolveContextWindow(input.providerId, input.modelId);
-	return buildKanbanCompactionConfig({
+): Promise<ResolvedKanbanCompactionConfig> {
+	const limits = await resolveModelLimits(input.providerId, input.modelId);
+	const contextWindowTokens = resolveContextWindowTokens(
+		input.runtimeConfig.contextWindowOverride,
+		limits.contextWindowTokens,
+	);
+	const compaction = buildKanbanCompactionConfig({
 		autoCompactEnabled: input.runtimeConfig.autoCompactEnabled,
 		aggressiveness: input.runtimeConfig.compactAggressiveness,
 		strategyOverride: input.runtimeConfig.compactionStrategy,
 		contextWindowOverride: input.runtimeConfig.contextWindowOverride,
-		resolvedContextWindow,
+		resolvedContextWindow: limits.contextWindowTokens,
 	});
+	return { compaction: applyOutputReservation(compaction, contextWindowTokens, limits), contextWindowTokens };
 }
 
-async function resolveContextWindow(providerId: string | null, modelId: string | null): Promise<number | null> {
+/**
+ * Compaction targets the prompt budget a request can actually fill — the window minus the model's
+ * reserved output — not the raw window the provider also charges the output against.
+ */
+function applyOutputReservation(
+	compaction: KanbanClineCompactionConfig,
+	contextWindowTokens: number | null,
+	limits: SdkModelLimits,
+): KanbanClineCompactionConfig {
+	const effectiveWindow = resolveEffectiveContextWindowTokens(contextWindowTokens, limits.maxOutputTokens);
+	if (effectiveWindow === null || effectiveWindow === contextWindowTokens) {
+		return compaction;
+	}
+	return { ...compaction, contextWindowTokens: effectiveWindow };
+}
+
+async function resolveModelLimits(providerId: string | null, modelId: string | null): Promise<SdkModelLimits> {
 	if (!providerId || !modelId) {
-		return null;
+		return { contextWindowTokens: null, maxOutputTokens: null };
 	}
 	const cacheKey = `${providerId}:${modelId}`;
-	const cached = resolvedContextWindowByKey.get(cacheKey);
-	if (cached !== undefined) {
+	const cached = resolvedLimitsByKey.get(cacheKey);
+	if (cached) {
 		return cached;
 	}
-	const resolved = await resolveSdkModelContextWindow(providerId, modelId).catch(() => null);
-	if (resolved !== null) {
-		resolvedContextWindowByKey.set(cacheKey, resolved);
+	const resolved = await resolveSdkModelLimits(providerId, modelId).catch(() => null);
+	if (resolved === null) {
+		return { contextWindowTokens: null, maxOutputTokens: null };
 	}
+	resolvedLimitsByKey.set(cacheKey, resolved);
 	return resolved;
 }

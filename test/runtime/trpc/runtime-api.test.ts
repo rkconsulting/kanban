@@ -1842,6 +1842,8 @@ describe("createRuntimeApi startTaskSession", () => {
 			reasoningEffort: undefined,
 			// Preset mapping itself is covered by cline-compaction-settings.test.ts.
 			compaction: expect.objectContaining({ enabled: true, strategy: "agentic" }),
+			// No catalog entry is resolvable in this fixture, so the meter gets no window.
+			contextWindowTokens: null,
 		});
 	});
 
