@@ -13,7 +13,9 @@
 // the base branch can never push to it once the branch has moved. A normal commit is used,
 // hooks included, so it looks like one the user made.
 import type { RuntimeTaskLandResponse } from "../core/api-contract";
+import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { syncBaseBranchCheckout } from "./base-branch-sync";
+import { getTaskLandLock } from "./base-branch-sync-git";
 import { runGit } from "./git-utils";
 import { commitTaskWork } from "./task-land-commit";
 import {
@@ -23,6 +25,7 @@ import {
 	integrateOntoOriginBase,
 	readLandGitStatus,
 	type TaskLandIntegrationDeps,
+	type TaskLandIntegrationResult,
 } from "./task-land-integration";
 
 const MAX_PUSH_ATTEMPTS = 2;
@@ -62,6 +65,7 @@ function response(
 		pushed: false,
 		commitId: null,
 		conflictFiles: [],
+		stage: null,
 		rebased: false,
 		targetBranch: null,
 		taskId: options.taskId,
@@ -70,7 +74,49 @@ function response(
 	};
 }
 
+/** Put the conflicted file list into `message`, so a reader that only reads that sees it too. */
+function describeIntegrationFailure(result: TaskLandIntegrationResult): string {
+	if (result.conflictFiles.length === 0) {
+		return result.message;
+	}
+	return `${result.message} Conflicted files: ${result.conflictFiles.join(", ")}. Resolve them in this worktree, run 'git add' for each one, then run 'kanban task land' again.`;
+}
+
+function isLockBusyError(error: unknown): boolean {
+	return typeof error === "object" && error !== null && "code" in error && error.code === "ELOCKED";
+}
+
+/**
+ * Serialise landings per repository.
+ *
+ * Two tasks landing at the same time rebase onto each other's half-landed base, which is what
+ * produces the overlapping-file conflicts. The lock covers the whole land - commit, integration,
+ * push - so the second caller rebases onto a settled branch. It deliberately uses its own lockfile
+ * name: the sync lock this land takes at the end is not reentrant.
+ */
 export async function landTaskWork(options: LandTaskWorkOptions): Promise<RuntimeTaskLandResponse> {
+	const lockSource = options.repoPath.trim() || options.worktreePath.trim();
+	const lock: LockRequest | null = lockSource ? await getTaskLandLock(lockSource).catch(() => null) : null;
+	if (!lock) {
+		return await runLandTaskWork(options);
+	}
+	try {
+		return await lockedFileSystem.withLock(lock, async () => await runLandTaskWork(options));
+	} catch (error) {
+		if (isLockBusyError(error)) {
+			return response(options, {
+				ok: false,
+				outcome: "failed",
+				gitStatus: null,
+				message:
+					"Another land is already running for this repository. Wait for it to finish, then run 'kanban task land' again.",
+			});
+		}
+		throw error;
+	}
+}
+
+async function runLandTaskWork(options: LandTaskWorkOptions): Promise<RuntimeTaskLandResponse> {
 	const targetBranch = resolveTargetBranch(options);
 	const isFeatureLanding = targetBranch !== options.baseRef;
 	if (!options.baseRef.trim()) {
@@ -106,6 +152,7 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 			ok: false,
 			outcome: aborted.status === "failed" ? "failed" : "aborted",
 			gitStatus: await readLandGitStatus(options.worktreePath, remoteRef),
+			stage: aborted.stage,
 			targetBranch,
 			message: aborted.message,
 			...(aborted.error ? { error: aborted.error } : {}),
@@ -127,8 +174,9 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 				gitStatus: await readLandGitStatus(options.worktreePath, remoteRef),
 				conflictFiles: resumed.conflictFiles,
 				rebased: resumed.rebased,
+				stage: resumed.stage,
 				targetBranch,
-				message: resumed.message,
+				message: describeIntegrationFailure(resumed),
 				...(resumed.error ? { error: resumed.error } : {}),
 			});
 		}
@@ -141,8 +189,10 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 			ok: false,
 			outcome: "failed",
 			gitStatus: "uncommitted",
+			stage: "commit",
 			targetBranch,
-			message: "Could not commit the task work.",
+			message:
+				"Kanban could not commit the task work. Check the error, fix the cause (a failing pre-commit hook is the usual one), then run 'kanban task land' again.",
 			error: committedResult.error,
 		});
 	}
@@ -164,8 +214,9 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 					committed: committedResult.committed,
 					conflictFiles: integrated.conflictFiles,
 					rebased,
+					stage: integrated.stage,
 					targetBranch,
-					message: integrated.message,
+					message: describeIntegrationFailure(integrated),
 					...(integrated.error ? { error: integrated.error } : {}),
 				});
 			}
@@ -194,9 +245,10 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 			gitStatus: await readLandGitStatus(options.worktreePath, remoteRef),
 			committed: committedResult.committed,
 			rebased,
+			stage: "push",
 			targetBranch,
 			commitId,
-			message: `Could not push to ${targetBranch}.`,
+			message: `Could not push to ${targetBranch}. The work is committed in this worktree; read the error, fix the cause (credentials or a protected branch are the usual ones), then run 'kanban task land' again.`,
 			...(lastError ? { error: lastError } : {}),
 		});
 	}

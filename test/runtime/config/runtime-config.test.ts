@@ -2,7 +2,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { delimiter, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES } from "../../../src/config/legacy-default-prompt-templates";
+import {
+	LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES,
+	LEGACY_DEFAULT_DIVERGENCE_PROMPT_TEMPLATES,
+} from "../../../src/config/legacy-default-prompt-templates";
 import {
 	loadGlobalRuntimeConfig,
 	loadRuntimeConfig,
@@ -272,6 +275,61 @@ describe.sequential("runtime-config auto agent selection", () => {
 				expect(current.commitPromptTemplateDefault).toContain("index.lock");
 				expect(current.commitPromptTemplateDefault).toContain("Wait a few seconds and retry");
 				expect(current.commitPromptTemplateDefault).toContain("Never delete the lock file");
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("has the agent write the commit message and treats a conflict as a paused rebase", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-land-message-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-land-message-",
+		);
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const current = await loadRuntimeConfig(tempProject);
+				const commitPrompt = current.commitPromptTemplateDefault;
+
+				// Kanban never invents the message on the normal path.
+				expect(commitPrompt).toContain("Write the commit message yourself");
+				expect(commitPrompt).toContain("kanban task land --message");
+				// A conflict is framed as paused, with the shared resolution policy.
+				expect(commitPrompt).toContain("the rebase is PAUSED in this worktree");
+				expect(commitPrompt).toContain("Never run 'git rebase --abort'");
+				expect(commitPrompt).toContain("Keep both the incoming change and the local intent");
+				// A terminal failure names its step instead of inviting a blind retry.
+				expect(commitPrompt).toContain("read its 'stage' and 'error' fields");
+				expect(commitPrompt).toContain("Do not loop on the same command");
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("migrates the previous divergence prompt to the shared conflict policy", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-divergence-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir("kanban-project-runtime-config-divergence-");
+
+		try {
+			const runtimeConfigDir = join(tempHome, ".cline", "kanban");
+			mkdirSync(runtimeConfigDir, { recursive: true });
+			writeFileSync(
+				join(runtimeConfigDir, "config.json"),
+				JSON.stringify({ resolveDivergencePromptTemplate: LEGACY_DEFAULT_DIVERGENCE_PROMPT_TEMPLATES[0] }),
+				"utf8",
+			);
+
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const migrated = await loadRuntimeConfig(tempProject);
+				expect(migrated.resolveDivergencePromptTemplate).toBe(migrated.resolveDivergencePromptTemplateDefault);
+				// The shared policy is what both conflict paths now teach.
+				expect(migrated.resolveDivergencePromptTemplateDefault).toContain(
+					"Keep both the incoming change and the local intent",
+				);
 			});
 		} finally {
 			cleanupProject();

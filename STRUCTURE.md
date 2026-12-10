@@ -1271,15 +1271,25 @@ Key invariants:
   provider stream (`Run aborted`, thrown by undici inside the AI SDK on every Pause with a request in
   flight), so pausing and resuming repeatedly cannot read as a crash loop and shut the runtime down.
 - `kanban task land` (`workspace.landTask` → `src/workspace/task-land.ts`, with `task-land-commit.ts`
-  for the `index.lock`-retrying commit) is the task analogue of `linked-checkout-publish`: it commits
-  the task worktree, integrates `origin/<branch>` into it (`src/workspace/task-land-integration.ts`),
-  pushes, and fast-forwards the user's checkout through `base-branch-sync`. The task worktree is
-  Kanban's own disposable checkout and *is* rebased; the user's checkout never is. A rebase that
-  conflicts is left paused in the worktree (`outcome: "conflicted"` + `conflictFiles`) for the next
-  land to resume, or unwound by `kanban task land --abort`; conflicts confined to `.kanban/**` are
-  merged with `mergeProjectMemoryContent` instead of being handed back, and `landAutoRebase` turns
-  the integration off. The worktree contract and the commit prompt default point agents at it and
-  forbid hand-run git against a base checkout, so Kanban owns every base-ref change.
+  for the `index.lock`-retrying commit and `task-land-message.ts` for the fallback subject) is the
+  task analogue of `linked-checkout-publish`: it commits the task worktree, integrates
+  `origin/<branch>` into it (`src/workspace/task-land-integration.ts`), pushes, and fast-forwards
+  the user's checkout through `base-branch-sync`. The task worktree is Kanban's own disposable
+  checkout and *is* rebased; the user's checkout never is. `--message` is the agent's commit
+  message for work the land has to commit itself (a commit the agent already made is kept, message
+  and all), otherwise the card title supplies the subject. A rebase that conflicts is left paused in
+  the worktree (`outcome: "conflicted"` + `conflictFiles`, with the file list repeated inside
+  `message`) for the next land to resume, or unwound by `kanban task land --abort`. Land never runs
+  `rebase --abort` on a continue that fails after the agent staged its resolution, and a commit whose
+  change is already upstream is `--skip`ped, so a resolution can never be lost. `stage`
+  (`commit`/`fetch`/`integrate`/`push`) names the step that stopped. Landings are serialised per
+  repository by `getTaskLandLock` (`kanban-task-land.lock`, separate from the sync lock because a
+  land takes that one at the end and file locks are not reentrant). Conflicts confined to
+  `.kanban/**` are merged with `mergeProjectMemoryContent` instead of being handed back, and
+  `landAutoRebase` turns the integration off. The worktree contract and the commit prompt default
+  point agents at it and forbid hand-run git against a base checkout, so Kanban owns every base-ref
+  change; the conflict policy they teach comes from `src/prompts/conflict-resolution-policy.ts`, the
+  same block the divergence hand-off prompt renders.
 - `kanban task land --branch <name>` lands the same work **without touching the base ref**: it commits
   the worktree, integrates `origin/<name>` when that branch already exists, and pushes
   `HEAD:refs/heads/<name>`, then skips `base-branch-sync` because the user's checkout does not sit on
@@ -1307,7 +1317,11 @@ Key invariants:
   so `use-base-branch-autosync` stays silent about it and the top bar renders a one-glyph
   `⇅` control next to the branch button. The control's popover owns the actions; the
   automatic path only reconciles when Settings → General → "Rebase diverged branches
-  automatically" is on.
+  automatically" is on. The autosync is nevertheless the **trigger**: when its automatic
+  memory-only reconcile comes back `reconcile-conflicted` it calls `onAgentHandoffNeeded`,
+  the top bar threads that as `branchReconcileHandoffToken`, and `useBaseBranchReconcile`
+  consumes it once to open the hand-off. `reconcile-conflicted` / `reconcile-blocked` are
+  not silent outcomes, so a failed reconcile never looks like "nothing happened".
 - Agent-assisted conflict resolution is a two-step hand-off, both steps gated on
   Settings → General → "Offer agent-assisted conflict resolution":
   `prepareBranchReconcileWorktree` creates a scratch worktree under

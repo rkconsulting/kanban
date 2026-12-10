@@ -406,6 +406,7 @@ export default function App(): ReactElement {
 
 	const {
 		runningGitAction,
+		branchReconcileHandoffToken,
 		taskGitActionLoadingByTaskId,
 		commitTaskLoadingById,
 		openPrTaskLoadingById,
@@ -907,6 +908,7 @@ export default function App(): ReactElement {
 						selectedTaskId={selectedCard?.card.id ?? null}
 						selectedTaskBaseRef={selectedCard?.card.baseRef ?? null}
 						currentProjectId={currentProjectId}
+						branchReconcileHandoffToken={branchReconcileHandoffToken}
 						onRefreshGitHistory={gitHistory.refresh}
 						showHomeGitSummary={!hasNoProjects && !selectedCard}
 						runningGitAction={selectedCard || hasNoProjects ? null : runningGitAction}

@@ -96,6 +96,22 @@ describe("parseTaskLandRequest", () => {
 	it("requires a task id", () => {
 		expect(() => parseTaskLandRequest({ taskId: "   " })).toThrow(/task id/i);
 	});
+
+	it("carries the agent's commit message", () => {
+		expect(parseTaskLandRequest({ taskId: "task-1", message: "  [ADD] retry the fetch  " })).toEqual({
+			taskId: "task-1",
+			message: "[ADD] retry the fetch",
+		});
+	});
+
+	it("drops an empty message so the caller's fallback applies", () => {
+		expect(parseTaskLandRequest({ taskId: "task-1", message: "   " })).toEqual({ taskId: "task-1" });
+	});
+
+	it("bounds a pasted message instead of rejecting the land", () => {
+		const parsed = parseTaskLandRequest({ taskId: "task-1", message: "x".repeat(5000) });
+		expect(parsed.message).toHaveLength(2000);
+	});
 });
 
 describe("parseTaskSessionLivenessRequest", () => {

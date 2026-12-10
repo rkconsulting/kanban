@@ -55,6 +55,7 @@ import { publishLinkedCheckout } from "../workspace/linked-checkout-publish";
 import { getLinkedCheckoutStatuses, resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { searchWorkspaceFiles } from "../workspace/search-workspace-files";
 import { landTaskWork } from "../workspace/task-land";
+import { buildTaskLandCommitSubject } from "../workspace/task-land-message";
 import {
 	deleteTaskWorktree,
 	ensureTaskWorktreeIfDoesntExist,
@@ -225,20 +226,27 @@ function isMissingTaskWorktreeError(error: unknown): boolean {
 	return error.message.startsWith("Task worktree not found for task ");
 }
 
-/** The base branch of a task card, read from the board. */
-async function resolveTaskBaseRef(workspaceId: string, taskId: string): Promise<string | null> {
+/** The board card a land needs: its base branch and the title a commit message falls back to. */
+async function readTaskCard(
+	workspaceId: string,
+	taskId: string,
+): Promise<{ baseRef: string | null; title: string | null; prompt: string | null }> {
 	const board = await loadWorkspaceBoardById(workspaceId).catch(() => null);
 	if (!board) {
-		return null;
+		return { baseRef: null, title: null, prompt: null };
 	}
 	for (const column of board.columns) {
 		for (const card of column.cards) {
 			if (card.id === taskId) {
-				return card.baseRef.trim() || null;
+				return {
+					baseRef: card.baseRef.trim() || null,
+					title: card.title ?? null,
+					prompt: card.prompt,
+				};
 			}
 		}
 	}
-	return null;
+	return { baseRef: null, title: null, prompt: null };
 }
 
 export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): RuntimeTrpcContext["workspaceApi"] {
@@ -395,8 +403,8 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 			// The card owns the branch its work belongs on; the workspace's current branch is only
 			// the fallback, because a task created from another branch would otherwise land in the
 			// wrong place.
-			const baseRef =
-				(await resolveTaskBaseRef(workspaceScope.workspaceId, body.taskId)) ?? context?.git.currentBranch ?? "";
+			const taskCard = await readTaskCard(workspaceScope.workspaceId, body.taskId);
+			const baseRef = taskCard.baseRef ?? context?.git.currentBranch ?? "";
 			const worktreePath = getTaskWorktreePath(workspaceScope.workspacePath, body.taskId);
 			const response = await landTaskWork({
 				taskId: body.taskId,
@@ -406,9 +414,14 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				autoRebase: config?.landAutoRebase ?? true,
 				...(body.abort ? { abort: true } : {}),
 				...(body.branch ? { targetBranch: body.branch } : {}),
-				message: body.branch
-					? `Kanban task ${body.taskId}: ${body.branch}`
-					: `Kanban task ${body.taskId}: land work`,
+				// The agent writes the message. The fallback describes the task, never the task id.
+				message:
+					body.message ??
+					buildTaskLandCommitSubject({
+						taskId: body.taskId,
+						title: taskCard.title,
+						prompt: taskCard.prompt,
+					}),
 			});
 			if (response.ok && response.outcome === "landed") {
 				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);

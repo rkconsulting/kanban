@@ -60,6 +60,8 @@ interface UseGitActionsInput {
 
 export interface UseGitActionsResult {
 	runningGitAction: RuntimeGitSyncAction | null;
+	/** Bumped when the autosync needs the agent hand-off dialog opened; consumed once. */
+	branchReconcileHandoffToken: number;
 	taskGitActionLoadingByTaskId: Record<string, TaskGitActionLoadingState>;
 	commitTaskLoadingById: Record<string, boolean>;
 	openPrTaskLoadingById: Record<string, boolean>;
@@ -163,6 +165,14 @@ export function useGitActions({
 	});
 	const refreshGitHistory = gitHistory.refresh;
 
+	// The autosync decides when an automatic memory-only reconcile needs an agent, but the
+	// hand-off dialog is owned by the top bar's divergence control. The request therefore
+	// travels as a token that the control consumes exactly once.
+	const [branchReconcileHandoffToken, setBranchReconcileHandoffToken] = useState(0);
+	const requestBranchReconcileHandoff = useCallback(() => {
+		setBranchReconcileHandoffToken((current) => current + 1);
+	}, []);
+
 	// Task agents push to origin, so the home checkout drifts behind. Sync it
 	// automatically instead of asking the agent to touch the main worktree.
 	useBaseBranchAutosync({
@@ -171,6 +181,9 @@ export function useGitActions({
 		refreshGitHistory,
 		autoRebaseDivergedBranch: runtimeProjectConfig?.autoRebaseDivergedBranch ?? false,
 		autoRebaseMemoryOnlyDivergence: runtimeProjectConfig?.autoRebaseMemoryOnlyDivergence ?? true,
+		...((runtimeProjectConfig?.agentAssistedBranchReconcile ?? true)
+			? { onAgentHandoffNeeded: requestBranchReconcileHandoff }
+			: {}),
 	});
 
 	const setTaskGitActionLoading = useCallback(
@@ -563,6 +576,8 @@ export function useGitActions({
 
 	return {
 		runningGitAction,
+		/** Bumped when the autosync needs the agent hand-off dialog opened; consumed once. */
+		branchReconcileHandoffToken,
 		taskGitActionLoadingByTaskId,
 		commitTaskLoadingById,
 		openPrTaskLoadingById,

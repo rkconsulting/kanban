@@ -16,6 +16,8 @@
 // this worktree and Kanban does the base-ref work, so an agent that reads the perimeter rule
 // literally must not conclude that pushing is somebody else's errand and stop.
 
+import { renderConflictResolutionPolicy } from "./conflict-resolution-policy";
+
 export interface TaskWorktreeLinkedCheckoutGrant {
 	/** Label the project declared for the linked repository. */
 	label: string;
@@ -90,8 +92,10 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		"- Only when no checkout was granted, file the work as a follow-up with `kanban task handoff --project-path <path> --brief-file -`, piping the brief. It creates the task in that project and links it back to this one, so Kanban can return the user here when it lands.",
 		"- A handoff is not a summary. `kanban task handoff` refuses a brief that does not fill in Goal, Decisions already made, Scope here, Out of scope, Contract and Acceptance, because the next agent starts without this conversation and would otherwise re-derive it and ask the user the same questions. State the interface both sides code against.",
 		"- File the follow-up as soon as you know it exists, not at the end of the turn: this task cannot be finished before that one lands.",
-		`- Land your work with \`kanban task land\`, run from this worktree. It commits the task changes, integrates ${baseRef} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the local checkout of ${baseRef} for you. Landing here is part of your job, not a way out of the sandbox: Kanban does the base-ref work. Do not run the underlying git steps by hand.`,
-		`- If \`kanban task land\` reports conflicting files, that is the base branch overlapping this work: resolve every file it listed in this worktree, \`git add\` each one, and run \`kanban task land\` again. It resumes the integration and pushes. Never run git rebase, git merge or git push yourself to get past it.`,
+		`- Commit your work yourself, with a message that says what changed, then land it with \`kanban task land --message "<your subject>"\`, run from this worktree. It keeps your commit, commits anything left over under that message, integrates ${baseRef} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the local checkout of ${baseRef} for you. Landing here is part of your job, not a way out of the sandbox: Kanban does the base-ref work. Do not run the underlying git steps by hand.`,
+		`- If \`kanban task land\` reports conflicting files, the rebase is PAUSED in this worktree: nothing was lost and nothing was pushed. That is the normal case when another task landed first. Resolve every file it listed here, \`git add\` each one, and run \`kanban task land\` again. It resumes the integration and pushes.`,
+		`- Resolve conflicts like this:\n${renderConflictResolutionPolicy("  ")}`,
+		`- Never run git rebase --abort and never rebuild the task branch. If \`kanban task land\` reports \`failed\`, read its \`stage\` and \`error\` fields: they name the step that stopped (commit, fetch, integrate or push). Retry once on an index.lock clash; otherwise report the exact error and stop. Never run git rebase, git merge or git push yourself to get past it.`,
 		`- When the user asks for the work to arrive on a feature branch instead of ${baseRef}, land it with \`kanban task land --branch <branch-name>\`. That pushes the commit to the new branch and leaves ${baseRef} and the local checkout untouched.`,
 		`- Never run git push, git merge, git rebase, git fetch, git checkout, git switch, git reset, git stash or git clean against a base-branch checkout yourself. ${baseRef} is the user's checkout; only Kanban may move it, because it holds a lock, serialises base-ref changes and recovers safely. Doing it by hand causes conflicts and can lose work.`,
 		"- After `kanban task land` reports success, report a pushed git status for the turn (or committed if the push did not go through).",

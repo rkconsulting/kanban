@@ -83,6 +83,34 @@ export async function getSyncLock(repoPath: string): Promise<LockRequest> {
 	};
 }
 
+// A land also moves branch refs, so two of them on one repository is the race that produces the
+// overlapping-file conflicts (two tasks rebasing onto each other's half-landed base).
+//
+// It cannot share `BASE_BRANCH_SYNC_LOCKFILE_NAME`: `landTaskWork` calls
+// `syncBaseBranchCheckout` at the end, which takes that lock itself, and a file lock is not
+// reentrant. A land can run for minutes (fetch, rebase, the repository's own pre-commit hook,
+// push), so the retry budget is deliberately much longer than the sync's and the stale window
+// covers a slow hook.
+const TASK_LAND_LOCKFILE_NAME = "kanban-task-land.lock";
+const TASK_LAND_LOCK_STALE_MS = 5 * 60 * 1000;
+const TASK_LAND_LOCK_RETRIES: NonNullable<LockRequest["retries"]> = {
+	retries: 2400,
+	factor: 1,
+	minTimeout: 50,
+	maxTimeout: 100,
+	randomize: false,
+};
+
+export async function getTaskLandLock(repoPath: string): Promise<LockRequest> {
+	return {
+		path: await resolveGitCommonDir(repoPath),
+		type: "directory",
+		lockfileName: TASK_LAND_LOCKFILE_NAME,
+		staleMs: TASK_LAND_LOCK_STALE_MS,
+		retries: TASK_LAND_LOCK_RETRIES,
+	};
+}
+
 /** Path of the worktree that has `baseRef` checked out, if there is one. */
 export async function findBranchCheckoutPath(options: {
 	repoPath: string;

@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { landTaskWork } from "../../../src/workspace/task-land";
+import { hasPausedIntegration } from "../../../src/workspace/task-land-integration";
 import { createGitTestEnv } from "../../utilities/git-env";
 import { createTempDir } from "../../utilities/temp-dir";
 
@@ -197,8 +198,16 @@ describe("landTaskWork", () => {
 			message: "task: edit app",
 		});
 
-		expect(conflicted).toMatchObject({ ok: false, outcome: "conflicted", pushed: false });
+		expect(conflicted).toMatchObject({
+			ok: false,
+			outcome: "conflicted",
+			pushed: false,
+			// The step is named so a caller can act on it instead of retrying blindly.
+			stage: "integrate",
+		});
 		expect(conflicted.conflictFiles).toContain("app.txt");
+		// The file list rides in the message too: an agent that only reads it still sees it.
+		expect(conflicted.message).toContain("app.txt");
 		// Nothing reached origin while the integration is paused.
 		expect(git(origin, ["log", "--format=%s", "-1", "main"])).toBe("checkout edit");
 
@@ -299,5 +308,73 @@ describe("landTaskWork", () => {
 		expect(result.pushed).toBe(false);
 		// The work *is* committed, so the report says so instead of claiming uncommitted.
 		expect(result.gitStatus).toBe("committed");
+	});
+
+	it("skips a commit whose change is already upstream after the conflict was resolved that way", async () => {
+		writeFileSync(join(repoPath, "app.txt"), "checkout change\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "checkout edit"]);
+		git(repoPath, ["push", "origin", "main"]);
+		writeFileSync(join(worktreePath, "app.txt"), "task change\n", "utf8");
+
+		const conflicted = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: edit app",
+		});
+		expect(conflicted.outcome).toBe("conflicted");
+
+		// The documented policy says "take the base branch's version and re-apply yours on top".
+		// Taking it verbatim leaves the replayed commit empty, which git refuses to continue.
+		writeFileSync(join(worktreePath, "app.txt"), "checkout change\n", "utf8");
+		git(worktreePath, ["add", "app.txt"]);
+
+		const resumed = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: edit app",
+		});
+
+		expect(resumed).toMatchObject({ ok: true, outcome: "landed", pushed: true });
+		// The upstream version won, which is exactly what the resolution said.
+		expect(git(origin, ["show", "main:app.txt"])).toBe("checkout change");
+	});
+
+	it("keeps a paused rebase instead of aborting the agent's resolution", async () => {
+		writeFileSync(join(repoPath, "app.txt"), "checkout change\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "checkout edit"]);
+		git(repoPath, ["push", "origin", "main"]);
+		writeFileSync(join(worktreePath, "app.txt"), "task change\n", "utf8");
+
+		await landTaskWork({ worktreePath, repoPath, baseRef: "main", taskId: TASK_ID, message: "task: edit app" });
+		writeFileSync(join(worktreePath, "app.txt"), "both changes\n", "utf8");
+		git(worktreePath, ["add", "app.txt"]);
+
+		// Hold the index so `git rebase --continue` fails after the resolution was staged. The
+		// old code answered that with `rebase --abort`, which threw the resolution away.
+		const adminDir = git(worktreePath, ["rev-parse", "--absolute-git-dir"]);
+		const indexPathLock = join(adminDir, "index.lock");
+		writeFileSync(indexPathLock, "", "utf8");
+		try {
+			const result = await landTaskWork({
+				worktreePath,
+				repoPath,
+				baseRef: "main",
+				taskId: TASK_ID,
+				message: "task: edit app",
+			});
+
+			expect(result).toMatchObject({ ok: false, outcome: "failed", stage: "integrate", pushed: false });
+			// The rebase is still paused, so re-running land picks the resolution back up.
+			expect(await hasPausedIntegration(worktreePath)).toBe(true);
+			expect(readFileSync(join(worktreePath, "app.txt"), "utf8")).toBe("both changes\n");
+		} finally {
+			rmSync(indexPathLock, { force: true });
+		}
 	});
 });

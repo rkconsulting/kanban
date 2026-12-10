@@ -190,6 +190,7 @@ function TopBarGitStatusSection({
 	selectedTaskId,
 	selectedTaskBaseRef,
 	currentProjectId,
+	branchReconcileHandoffToken,
 	onRefreshGitHistory,
 	onToggleGitHistory,
 	isGitHistoryOpen,
@@ -202,6 +203,8 @@ function TopBarGitStatusSection({
 	selectedTaskId: string | null;
 	selectedTaskBaseRef: string | null;
 	currentProjectId?: string | null;
+	/** Passed through to the divergence control, which owns the agent hand-off dialog. */
+	branchReconcileHandoffToken?: number;
 	onRefreshGitHistory?: () => void;
 	onToggleGitHistory?: () => void;
 	isGitHistoryOpen?: boolean;
@@ -243,6 +246,7 @@ function TopBarGitStatusSection({
 					{currentProjectId && onRefreshGitHistory ? (
 						<BaseBranchDivergenceControl
 							currentProjectId={currentProjectId}
+							handoffRequestToken={branchReconcileHandoffToken}
 							refreshGitHistory={onRefreshGitHistory}
 						/>
 					) : null}
@@ -321,6 +325,7 @@ export function TopBar({
 	selectedTaskId,
 	selectedTaskBaseRef,
 	currentProjectId,
+	branchReconcileHandoffToken,
 	onRefreshGitHistory,
 	showHomeGitSummary,
 	runningGitAction,
@@ -359,6 +364,8 @@ export function TopBar({
 	selectedTaskId?: string | null;
 	selectedTaskBaseRef?: string | null;
 	currentProjectId?: string | null;
+	/** Bumped when the autosync wants the divergence control to open the agent hand-off. */
+	branchReconcileHandoffToken?: number;
 	onRefreshGitHistory?: () => void;
 	showHomeGitSummary?: boolean;
 	runningGitAction?: RuntimeGitSyncAction | null;
@@ -545,6 +552,7 @@ export function TopBar({
 									selectedTaskId={selectedTaskId ?? null}
 									selectedTaskBaseRef={selectedTaskBaseRef ?? null}
 									currentProjectId={currentProjectId ?? null}
+									branchReconcileHandoffToken={branchReconcileHandoffToken}
 									onRefreshGitHistory={onRefreshGitHistory}
 									onToggleGitHistory={onToggleGitHistory}
 									isGitHistoryOpen={isGitHistoryOpen}

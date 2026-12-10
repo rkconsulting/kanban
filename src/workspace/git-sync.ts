@@ -112,15 +112,15 @@ function parseStatusPath(line: string): string | null {
 
 export async function probeGitWorkspaceState(cwd: string): Promise<GitWorkspaceProbe> {
 	const repoRoot = await resolveRepoRoot(cwd);
-	const [statusResult, headCommitResult] = await Promise.all([
-		runGit(repoRoot, ["status", "--porcelain=v2", "--branch", "--untracked-files=all"]),
-		runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]),
-	]);
+	// `--branch` already reports the oid, so a second `rev-parse` would only add a process to a
+	// probe that runs once per tracked worktree per second.
+	const statusResult = await runGit(repoRoot, ["status", "--porcelain=v2", "--branch", "--untracked-files=all"]);
 
 	if (!statusResult.ok) {
 		throw new Error(statusResult.error ?? "Git status command failed.");
 	}
 
+	let headCommit: string | null = null;
 	let currentBranch: string | null = null;
 	let upstreamBranch: string | null = null;
 	let aheadCount = 0;
@@ -132,6 +132,12 @@ export async function probeGitWorkspaceState(cwd: string): Promise<GitWorkspaceP
 	for (const rawLine of statusResult.stdout.split("\n")) {
 		const line = rawLine.trim();
 		if (!line) {
+			continue;
+		}
+		if (line.startsWith("# branch.oid ")) {
+			const oid = line.slice("# branch.oid ".length).trim();
+			// `(initial)` is an unborn HEAD, which has no commit to report.
+			headCommit = oid && oid !== "(initial)" ? oid : null;
 			continue;
 		}
 		if (line.startsWith("# branch.head ")) {
@@ -174,7 +180,6 @@ export async function probeGitWorkspaceState(cwd: string): Promise<GitWorkspaceP
 		}
 	}
 
-	const headCommit = headCommitResult.ok && headCommitResult.stdout ? headCommitResult.stdout : null;
 	const fingerprints = await buildPathFingerprints(repoRoot, fingerprintPaths);
 
 	return {
@@ -207,10 +212,21 @@ async function resolveRepoRoot(cwd: string): Promise<string> {
 	return result.stdout;
 }
 
+// The summary is a reading aid, not an audit: reading a whole untracked tree in full made a
+// single workspace change cost more than everything else in the poll. Bound both the number of
+// files and the size of each one; the file *count* stays exact either way.
+const MAX_UNTRACKED_FILES_TO_MEASURE = 200;
+const MAX_UNTRACKED_FILE_BYTES = 1024 * 1024;
+
 async function countUntrackedAdditions(repoRoot: string, untrackedPaths: string[]): Promise<number> {
+	const measurablePaths = untrackedPaths.slice(0, MAX_UNTRACKED_FILES_TO_MEASURE);
 	const counts = await Promise.all(
-		untrackedPaths.map(async (relativePath) => {
+		measurablePaths.map(async (relativePath) => {
 			try {
+				const fileStat = await stat(join(repoRoot, relativePath));
+				if (!fileStat.isFile() || fileStat.size > MAX_UNTRACKED_FILE_BYTES) {
+					return 0;
+				}
 				const contents = await readFile(join(repoRoot, relativePath), "utf8");
 				return countLines(contents);
 			} catch {

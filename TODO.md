@@ -1,5 +1,54 @@
 # TODO
 
+## Shipped — land is no longer a dead end, and the model writes the message
+
+`kanban task land` conflicted, and the only documented next step was to run it again. The commit it
+created was named after the task id, and a failed `rebase --continue` aborted the resolution the
+agent had just made. The paused-rebase loop now has one written-down policy, the agent supplies the
+message, and a resolution can no longer be thrown away.
+
+Phase 1 — one conflict policy, three prompts
+- [x] `src/prompts/conflict-resolution-policy.ts` — the shared block (keep both sides; take the
+      rewrite and re-apply on top) rendered into the commit prompt, the worktree contract and the
+      divergence hand-off prompt
+- [x] `DEFAULT_COMMIT_PROMPT_TEMPLATE` — commit first with your own message, then land with
+      `--message`; `conflicted` means the rebase is PAUSED; name `stage`/`error` on a failure
+- [x] `legacy-default-prompt-templates.ts` — retired commit and divergence defaults, both migrated
+      on load (`normalizePromptTemplateValue` now also guards the divergence default)
+
+Phase 2 — the mechanism
+- [x] `task-land-integration.ts` — never `rebase --abort` a continue that failed after the agent
+      staged its resolution (report `failed` + `paused: true`); `--skip` a commit whose change is
+      already upstream
+- [x] `task-land.ts` — `stage` (`commit`/`fetch`/`integrate`/`push`), conflict files inside
+      `message`, a per-repo `kanban-task-land.lock` (never the sync lock: not reentrant)
+- [x] `--message` end to end (`api-contract`, `api-validation`, `commands/task`, `workspace-api`) +
+      `task-land-message.ts` fallback subject from the card title; CLI exit code 1 on `ok: false`
+
+Phase 3 — the automatic divergence path reaches the agent
+- [x] `use-base-branch-autosync` — `onAgentHandoffNeeded` instead of a swallowed
+      `reconcile-conflicted`; `reconcile-conflicted`/`reconcile-blocked` are no longer silent
+- [x] `use-git-actions` → `App` → `top-bar` → `BaseBranchDivergenceControl` →
+      `useBaseBranchReconcile` — `branchReconcileHandoffToken`, consumed once
+
+Phase 4 — performance
+- [x] `gemini`-free probe: `headCommit` from `git status`'s `# branch.oid` (one fewer process per
+      tracked worktree per second; measured 29.5 → 22.5 ms per probe here)
+- [x] `countUntrackedAdditions` bounded to 200 files / 1 MB each
+
+Phase 5 — tests, docs, validation
+- [x] `task-land.test.ts` (stage, paused-rebase kept, `--skip`), `task-land-message.test.ts`,
+      `api-validation.test.ts`, contract/runtime-config prompt tests, autosync hand-off tests
+- [x] `AGENTS.md`, `STRUCTURE.md`, `IMPLEMENT.md` cleared
+
+Future improvements:
+- Give `kanban task land` a `--status` that reports a paused integration without touching anything,
+  so an agent resuming after a context loss does not have to run a full land to find out
+- Let the autosync's hand-off request also cover a *non*-memory divergence when
+  `autoRebaseDivergedBranch` is on, instead of only when the user clicks `⇅`
+- Measure the metadata poll with several real worktrees and consider an adaptive interval (1 s for
+  the selected task, slower for the rest) now that the per-probe cost is lower
+
 ## Shipped — a roomier new-task dialog
 
 The prompt box was capped at 9 visible lines and wrapped at 640 px, so a long task prompt could

@@ -18,11 +18,17 @@ import { useHomeGitSummaryValue } from "@/stores/workspace-metadata-store";
 interface BaseBranchDivergenceControlProps {
 	currentProjectId: string | null;
 	refreshGitHistory: () => void;
+	/**
+	 * Bumped by the autosync when an automatic memory-only reconcile conflicted. This control
+	 * owns the hand-off dialog, so the request lands here and is consumed once.
+	 */
+	handoffRequestToken?: number;
 }
 
 export function BaseBranchDivergenceControl({
 	currentProjectId,
 	refreshGitHistory,
+	handoffRequestToken,
 }: BaseBranchDivergenceControlProps): React.ReactElement | null {
 	const homeGitSummary = useHomeGitSummaryValue();
 	// Diverged state is derived from the summary, so the control can stay dormant (and
@@ -37,6 +43,7 @@ export function BaseBranchDivergenceControl({
 		currentProjectId,
 		refreshGitHistory,
 		agentAssistedBranchReconcile: config?.agentAssistedBranchReconcile ?? true,
+		...(handoffRequestToken !== undefined ? { handoffRequestToken } : {}),
 	});
 
 	const branchLabel = homeGitSummary?.currentBranch ?? null;

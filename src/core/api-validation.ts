@@ -197,6 +197,12 @@ function normalizeFeatureBranch(value: string | undefined): string | undefined {
 	return trimmed;
 }
 
+/**
+ * Long enough for a subject plus a body, short enough that a pasted transcript cannot become a
+ * commit message. The value is truncated rather than rejected: the work still has to land.
+ */
+const MAX_TASK_LAND_MESSAGE_LENGTH = 2000;
+
 export function parseTaskLandRequest(value: unknown): RuntimeTaskLandRequest {
 	const parsed = parseWithSchema(runtimeTaskLandRequestSchema, value);
 	const taskId = parsed.taskId.trim();
@@ -204,10 +210,12 @@ export function parseTaskLandRequest(value: unknown): RuntimeTaskLandRequest {
 		throw new Error("A task id is required to land work.");
 	}
 	const branch = normalizeFeatureBranch(parsed.branch);
+	const message = parsed.message?.trim();
 	return {
 		taskId,
 		...(branch ? { branch } : {}),
 		...(parsed.abort === true ? { abort: true } : {}),
+		...(message ? { message: message.slice(0, MAX_TASK_LAND_MESSAGE_LENGTH) } : {}),
 	};
 }
 

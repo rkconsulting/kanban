@@ -340,6 +340,11 @@ export const runtimeTaskLandRequestSchema = z.object({
 	branch: z.string().optional(),
 	/** Unwind a paused integration instead of landing. */
 	abort: z.boolean().optional(),
+	/**
+	 * Commit message for work the land has to commit itself. The agent writes it; when it is
+	 * omitted Kanban falls back to the card's title, never to an opaque task id.
+	 */
+	message: z.string().optional(),
 });
 export type RuntimeTaskLandRequest = z.infer<typeof runtimeTaskLandRequestSchema>;
 
@@ -353,6 +358,10 @@ export const runtimeTaskLandOutcomeSchema = z.enum([
 ]);
 export type RuntimeTaskLandOutcome = z.infer<typeof runtimeTaskLandOutcomeSchema>;
 
+/** The land step that a caller can point at when it has to explain a failure. */
+export const runtimeTaskLandStageSchema = z.enum(["commit", "fetch", "integrate", "push"]);
+export type RuntimeTaskLandStage = z.infer<typeof runtimeTaskLandStageSchema>;
+
 export const runtimeTaskLandResponseSchema = z.object({
 	ok: z.boolean(),
 	outcome: runtimeTaskLandOutcomeSchema,
@@ -365,6 +374,11 @@ export const runtimeTaskLandResponseSchema = z.object({
 	rebased: z.boolean(),
 	/** Files that still conflict, when the outcome is `conflicted`. */
 	conflictFiles: z.array(z.string()),
+	/**
+	 * The step that stopped. A caller reads this to act on a failure instead of retrying the
+	 * same command: `conflicted`/`paused` integrations still stop at `integrate`.
+	 */
+	stage: runtimeTaskLandStageSchema.nullable(),
 	/** The commit on the branch that received the work, when it could be resolved. */
 	commitId: z.string().nullable(),
 	/** The branch that received the work: `baseRef` for a normal land, the feature branch otherwise. */

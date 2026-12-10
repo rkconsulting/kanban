@@ -4,7 +4,7 @@
 // these actions are what the `⇅` control in the top bar calls. Keeping the
 // mutations in one hook means the top bar and the settings path cannot disagree
 // about which strategy was used or what a failed hand-off left behind.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { showAppToast } from "@/components/app-toaster";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
@@ -23,6 +23,11 @@ export interface UseBaseBranchReconcileInput {
 	refreshGitHistory: () => void;
 	/** Resolve a conflicting rebase with an agent instead of leaving the branch diverged. */
 	agentAssistedBranchReconcile?: boolean;
+	/**
+	 * Token the autosync bumps when it needs the window this hook feeds. It is consumed exactly
+	 * once, and only while nothing else is running, so a request is never silently dropped.
+	 */
+	handoffRequestToken?: number;
 }
 
 export interface UseBaseBranchReconcileResult {
@@ -38,9 +43,11 @@ export function useBaseBranchReconcile({
 	currentProjectId,
 	refreshGitHistory,
 	agentAssistedBranchReconcile = true,
+	handoffRequestToken = 0,
 }: UseBaseBranchReconcileInput): UseBaseBranchReconcileResult {
 	const [isRunning, setIsRunning] = useState(false);
 	const [handoff, setHandoff] = useState<BranchReconcileHandoff | null>(null);
+	const consumedHandoffRequestTokenRef = useRef(0);
 
 	const prepareAgentHandoff = useCallback(async (): Promise<boolean> => {
 		if (!currentProjectId || isRunning) {
@@ -72,6 +79,21 @@ export function useBaseBranchReconcile({
 			setIsRunning(false);
 		}
 	}, [currentProjectId, isRunning, refreshGitHistory]);
+
+	// The autosync decides *when* a memory-only divergence needs an agent; this hook owns the
+	// dialog. Consuming the token here keeps that one decision point without a second store.
+	useEffect(() => {
+		if (!handoffRequestToken || handoffRequestToken === consumedHandoffRequestTokenRef.current) {
+			return;
+		}
+		// A reconcile may still be running: leave the token unconsumed so this effect runs
+		// again when it settles, instead of dropping the request.
+		if (isRunning) {
+			return;
+		}
+		consumedHandoffRequestTokenRef.current = handoffRequestToken;
+		void prepareAgentHandoff();
+	}, [handoffRequestToken, isRunning, prepareAgentHandoff]);
 
 	const reconcile = useCallback(
 		async (strategy: RuntimeBaseBranchReconcileStrategy) => {

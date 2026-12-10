@@ -60,6 +60,25 @@ describe("buildTaskWorktreeContract", () => {
 		expect(contract?.toLowerCase()).not.toContain("publish");
 	});
 
+	it("names a conflict as a paused rebase and teaches the shared resolution policy", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		// The paused framing is what makes the loop safe to follow: nothing was lost.
+		expect(text).toContain("PAUSED in this worktree");
+		expect(text).toContain("It resumes the integration and pushes");
+		expect(text).toContain("Never run git rebase --abort");
+		// The same policy the divergence hand-off uses.
+		expect(text).toContain("Keep both the incoming change and the local intent");
+		expect(text).toContain("take that version and re-apply your change on top");
+	});
+
+	it("tells the agent to write the commit message and pass it to land", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		expect(text).toContain("Commit your work yourself");
+		expect(text).toContain("kanban task land --message");
+	});
+
 	it("falls back to resolving the main checkout when the repo path is unknown", () => {
 		const contract = buildTaskWorktreeContract({
 			worktreePath: WORKTREE,

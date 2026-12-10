@@ -40,21 +40,26 @@ function Harness({
 	homeGitSummary,
 	refreshGitHistory,
 	autoRebaseDivergedBranch = false,
+	onAgentHandoffNeeded,
 }: {
 	homeGitSummary: RuntimeGitSyncSummary | null;
 	refreshGitHistory: () => void;
 	autoRebaseDivergedBranch?: boolean;
+	onAgentHandoffNeeded?: () => void;
 }): null {
 	useBaseBranchAutosync({
 		currentProjectId: PROJECT_ID,
 		homeGitSummary,
 		refreshGitHistory,
 		autoRebaseDivergedBranch,
+		...(onAgentHandoffNeeded ? { onAgentHandoffNeeded } : {}),
 	});
 	return null;
 }
 
-function createSyncMutation(overrides: { ok?: boolean; outcome?: string; message?: string; summary?: boolean } = {}) {
+function createSyncMutation(
+	overrides: { ok?: boolean; outcome?: string; message?: string; summary?: boolean; memoryOnly?: boolean } = {},
+) {
 	const ok = overrides.ok ?? true;
 	return vi.fn(async () => ({
 		ok,
@@ -65,9 +70,28 @@ function createSyncMutation(overrides: { ok?: boolean; outcome?: string; message
 		aheadCount: 0,
 		behindCount: 1,
 		preservedLocalEdits: false,
+		memoryOnly: overrides.memoryOnly ?? false,
 		stashRef: null,
 		summary: overrides.summary === false ? null : createSummary({ behindCount: 0 }),
 		message: overrides.message ?? "Updated main to origin.",
+	}));
+}
+
+function createReconcileMutation(overrides: { ok?: boolean; outcome?: string; message?: string } = {}) {
+	const ok = overrides.ok ?? true;
+	return vi.fn(async () => ({
+		ok,
+		outcome: overrides.outcome ?? "reconciled-rebase",
+		baseRef: "main",
+		path: "/tmp/repo",
+		branch: "main",
+		aheadCount: 1,
+		behindCount: 0,
+		preservedLocalEdits: false,
+		memoryOnly: true,
+		stashRef: null,
+		summary: createSummary({ behindCount: 0 }),
+		message: overrides.message ?? "Rebased 1 local commit(s) onto origin/main.",
 	}));
 }
 
@@ -201,6 +225,72 @@ describe("useBaseBranchAutosync", () => {
 
 		expect(reconcileMutate).toHaveBeenCalledWith({ baseRef: "main", strategy: "rebase" });
 		expect(refreshGitHistory).toHaveBeenCalledTimes(1);
+	});
+
+	it("asks for the agent hand-off when an automatic memory-only reconcile conflicts", async () => {
+		const mutate = createSyncMutation({
+			ok: false,
+			outcome: "diverged",
+			message: "main has 1 local commit(s) that are not on origin.",
+			summary: false,
+			memoryOnly: true,
+		});
+		const reconcileMutate = createReconcileMutation({
+			ok: false,
+			outcome: "reconcile-conflicted",
+			message: "main could not be rebased onto origin.",
+		});
+		getRuntimeTrpcClientMock.mockReturnValue({
+			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
+		});
+		const onAgentHandoffNeeded = vi.fn();
+
+		await act(async () => {
+			root.render(
+				<Harness
+					homeGitSummary={createSummary()}
+					refreshGitHistory={() => {}}
+					onAgentHandoffNeeded={onAgentHandoffNeeded}
+				/>,
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		// A memory conflict is Kanban's own bookkeeping, so the automatic path reaches the
+		// hand-off instead of stopping on a dead end.
+		expect(reconcileMutate).toHaveBeenCalledWith({ baseRef: "main", strategy: "rebase" });
+		expect(onAgentHandoffNeeded).toHaveBeenCalledTimes(1);
+		expect(showAppToastMock).not.toHaveBeenCalled();
+	});
+
+	it("reports a conflicting reconcile when no agent can take it", async () => {
+		const mutate = createSyncMutation({
+			ok: false,
+			outcome: "diverged",
+			message: "main has 1 local commit(s) that are not on origin.",
+			summary: false,
+			memoryOnly: true,
+		});
+		const reconcileMutate = createReconcileMutation({
+			ok: false,
+			outcome: "reconcile-conflicted",
+			message: "main could not be rebased onto origin.",
+		});
+		getRuntimeTrpcClientMock.mockReturnValue({
+			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
+		});
+
+		await act(async () => {
+			root.render(<Harness homeGitSummary={createSummary()} refreshGitHistory={() => {}} />);
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		// Silence used to make a broken reconcile look like "nothing happened".
+		expect(showAppToastMock).toHaveBeenCalledWith(expect.objectContaining({ intent: "warning" }));
 	});
 
 	it("does not retry the same branch and behind count", async () => {

@@ -31,11 +31,21 @@ export interface UseBaseBranchAutosyncInput {
 	autoRebaseDivergedBranch?: boolean;
 	/** Rebase a divergence whose only local commits are Kanban's own. On by default. */
 	autoRebaseMemoryOnlyDivergence?: boolean;
+	/**
+	 * Called when an automatic memory-only reconcile conflicts and an agent can resolve it.
+	 * The hand-off dialog lives in the top bar, so this only *asks* for it; without a callback
+	 * the failure is reported as a toast instead of disappearing.
+	 */
+	onAgentHandoffNeeded?: (() => void) | undefined;
 }
 
 /**
  * Outcomes that are not worth a toast: nothing changed, nothing to change, or a
  * divergence the board reports through its own control.
+ *
+ * `reconcile-conflicted` and `reconcile-blocked` are deliberately absent: a reconcile that could
+ * not finish used to be swallowed here, which is what made a broken memory-only reconcile look
+ * like "reconcile does not work" with no explanation anywhere.
  */
 const SILENT_OUTCOMES: ReadonlySet<RuntimeBaseBranchSyncOutcome> = new Set([
 	"up-to-date",
@@ -43,8 +53,6 @@ const SILENT_OUTCOMES: ReadonlySet<RuntimeBaseBranchSyncOutcome> = new Set([
 	"diverged",
 	"reconciled-rebase",
 	"reconciled-merge",
-	"reconcile-blocked",
-	"reconcile-conflicted",
 ]);
 
 export function useBaseBranchAutosync({
@@ -53,6 +61,7 @@ export function useBaseBranchAutosync({
 	refreshGitHistory,
 	autoRebaseDivergedBranch = false,
 	autoRebaseMemoryOnlyDivergence = true,
+	onAgentHandoffNeeded,
 }: UseBaseBranchAutosyncInput): void {
 	const attemptedSignaturesRef = useRef<Set<string>>(new Set());
 	const inFlightRef = useRef(false);
@@ -102,6 +111,13 @@ export function useBaseBranchAutosync({
 						refreshGitHistory();
 						return;
 					}
+					// A conflicting reconcile is what the agent hand-off exists for, and the
+					// worktree it needs is Kanban's own. Ask the top bar for it instead of
+					// reporting a dead end; without that option, say what happened.
+					if (reconciled.outcome === "reconcile-conflicted" && onAgentHandoffNeeded) {
+						onAgentHandoffNeeded();
+						return;
+					}
 					showAppToast({ intent: "warning", message: reconciled.message });
 					return;
 				}
@@ -135,6 +151,7 @@ export function useBaseBranchAutosync({
 		behindCount,
 		currentBranch,
 		currentProjectId,
+		onAgentHandoffNeeded,
 		refreshGitHistory,
 	]);
 }

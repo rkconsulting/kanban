@@ -964,6 +964,7 @@ async function landTaskCommand(input: {
 	projectPath?: string;
 	branch?: string;
 	abort?: boolean;
+	message?: string;
 }): Promise<JsonRecord> {
 	const { taskId, workspaceId } = await resolveTaskScope(
 		{ task: input.taskId, projectPath: input.projectPath },
@@ -971,11 +972,18 @@ async function landTaskCommand(input: {
 	);
 	const runtimeClient = createRuntimeTrpcClient(workspaceId);
 	const branch = input.branch?.trim();
+	const message = input.message?.trim();
 	const response = await runtimeClient.workspace.landTask.mutate({
 		taskId,
 		...(branch ? { branch } : {}),
 		...(input.abort ? { abort: true } : {}),
+		...(message ? { message } : {}),
 	});
+	// `ok: false` is still a normal response (a paused conflict, a rejected push), so a shell
+	// caller needs the exit code to tell it apart from a clean landing.
+	if (!response.ok) {
+		process.exitCode = 1;
+	}
 	return { ...response };
 }
 
@@ -1246,18 +1254,31 @@ export function registerTaskCommand(program: Command): void {
 			"Land on this new branch instead of the base branch. The base branch and your checkout are left untouched.",
 		)
 		.option("--abort", "Unwind a paused integration instead of landing.")
-		.action(async (options: { task?: string; projectPath?: string; branch?: string; abort?: boolean }) => {
-			await runTaskCommand(
-				async () =>
-					await landTaskCommand({
-						cwd: process.cwd(),
-						taskId: options.task,
-						projectPath: options.projectPath,
-						branch: options.branch,
-						...(options.abort ? { abort: true } : {}),
-					}),
-			);
-		});
+		.option(
+			"--message <text>",
+			"Commit message for work the land has to commit itself. Your own commit is kept as it is.",
+		)
+		.action(
+			async (options: {
+				task?: string;
+				projectPath?: string;
+				branch?: string;
+				abort?: boolean;
+				message?: string;
+			}) => {
+				await runTaskCommand(
+					async () =>
+						await landTaskCommand({
+							cwd: process.cwd(),
+							taskId: options.task,
+							projectPath: options.projectPath,
+							branch: options.branch,
+							message: options.message,
+							...(options.abort ? { abort: true } : {}),
+						}),
+				);
+			},
+		);
 
 	registerTaskHandoffCommand(task);
 }

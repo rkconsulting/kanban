@@ -31,6 +31,8 @@ export interface TaskLandIntegrationResult {
 	paused: boolean;
 	/** Files that still conflict, repository-relative. */
 	conflictFiles: string[];
+	/** Which sub-step stopped: fetching the base ref, or integrating it. Null when nothing failed. */
+	stage: "fetch" | "integrate" | null;
 	message: string;
 	error: string | null;
 }
@@ -54,9 +56,16 @@ function result(
 		rebased: fields.rebased ?? status === "rebased",
 		paused: fields.paused ?? status === "conflicted",
 		conflictFiles: fields.conflictFiles ?? [],
+		stage: fields.stage ?? (status === "failed" || status === "conflicted" ? "integrate" : null),
 		message,
 		error: fields.error ?? null,
 	};
+}
+
+/** git's wording when the replayed commit has nothing left to apply. */
+function isNoChangesToCommit(output: string): boolean {
+	const text = output.toLowerCase();
+	return text.includes("no changes") || text.includes("did you forget to use 'git add'");
 }
 
 /** A reboot in progress is a rebase we own; other operations are somebody else's problem. */
@@ -162,6 +171,18 @@ async function continueRebase(
 	if (continued.ok) {
 		return result("rebased", "Integrated the base branch into the task worktree.");
 	}
+	// A conflict resolved by taking the incoming version leaves that commit with no change at all.
+	// `git rebase --continue` then refuses ("No changes - did you forget to use 'git add'?"), and
+	// the only correct step is to skip a commit that is already applied upstream.
+	if (isNoChangesToCommit(`${continued.stdout}\n${continued.stderr}`) && attempt < MAX_INTEGRATION_ATTEMPTS) {
+		const skipped = await runGit(worktreePath, ["rebase", "--skip"], { env: NON_INTERACTIVE_ENV });
+		if (skipped.ok) {
+			return result(
+				"rebased",
+				"Integrated the base branch into the task worktree; a commit was already applied upstream and was skipped.",
+			);
+		}
+	}
 	const remaining = await listConflictFiles(worktreePath);
 	if (remaining.length > 0 && attempt < MAX_INTEGRATION_ATTEMPTS) {
 		return await continueRebase(worktreePath, deps, attempt + 1);
@@ -173,12 +194,19 @@ async function continueRebase(
 			rebased: false,
 		});
 	}
-	// The rebase stopped for a reason that is not a conflict: unwind rather than push a
-	// half-applied history.
-	await runGit(worktreePath, ["rebase", "--abort"]);
-	return result("failed", "The base branch could not be integrated; the task worktree was left as it was.", {
-		error: continued.stderr || continued.output || null,
-	});
+	// The rebase stopped for a reason that is not a conflict - every conflict was already staged
+	// and the agent may have resolved them. Never abort here: `git rebase --abort` would throw the
+	// agent's resolution away, which is exactly the "land lost my work" failure. Keep it paused and
+	// let the caller report how to finish it or to unwind it deliberately.
+	return result(
+		"failed",
+		"The rebase is paused in the task worktree and git could not continue it. Read the error, fix the cause, then run 'kanban task land' again; run 'kanban task land --abort' to unwind it instead.",
+		{
+			paused: true,
+			rebased: false,
+			error: continued.stderr || continued.output || null,
+		},
+	);
 }
 
 /** Resume a paused integration without fetching anything new. */
@@ -229,6 +257,7 @@ export async function integrateOntoOriginBase(options: {
 	}
 	if (!fetched.ok) {
 		return result("failed", `Could not fetch ${options.baseRef} from origin.`, {
+			stage: "fetch",
 			error: fetched.error ?? null,
 		});
 	}

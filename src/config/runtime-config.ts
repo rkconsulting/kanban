@@ -14,6 +14,7 @@ import type {
 } from "../core/api-contract";
 import { hasInvalidBranchNameCharacters } from "../core/api-validation";
 import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
+import { renderConflictResolutionPolicy } from "../prompts/conflict-resolution-policy";
 import { detectInstalledCommands } from "../terminal/agent-registry";
 import { DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE } from "./divergence-prompt";
 import { LEGACY_DEFAULT_PROMPT_TEMPLATES } from "./legacy-default-prompt-templates";
@@ -135,18 +136,22 @@ const COMPACT_AGGRESSIVENESS_VALUES: readonly RuntimeCompactAggressiveness[] = [
 	"aggressive",
 ];
 const COMPACTION_STRATEGY_VALUES: readonly RuntimeCompactionStrategy[] = ["basic", "agentic"];
-const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Land the task work with Kanban's own tool, then report the result.
+const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Commit the task work yourself, land it with Kanban's own tool, then report the result.
 
 Hard rules:
-- Land with 'kanban task land', run from this worktree. It commits the pending changes, integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
+- Write the commit message yourself: an imperative subject line that says what changed, plus a short body only when the change needs one. Kanban never invents it, so a message that means something is part of the task.
+- Land with 'kanban task land --message "<your subject>"', run from this worktree. It keeps your commit as it is, commits anything you left uncommitted under that message, integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
 - Landing from this worktree is not a perimeter violation: Kanban does the base-ref work, which is exactly why you do not do it by hand.
 - Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git fetch or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
 - Never force-push and never rewrite history that is already pushed.
 
 Steps:
-1. Run 'kanban task land' in this worktree.
+1. Commit the pending changes in this worktree, then run 'kanban task land --message "<your subject>"'.
    - If it reports an index.lock error, Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
-   - If it reports 'conflicted', the base branch has changes that overlap this work. Resolve every file it listed in this worktree, run 'git add <file>' for each, then run 'kanban task land' again: it resumes the integration and pushes.
+   - If it reports 'conflicted', that is the normal case when another task landed first: the rebase is PAUSED in this worktree, nothing was lost and nothing was pushed. Resolve every file it listed here (its message lists them too).
+${renderConflictResolutionPolicy("     ")}
+     Run 'git add <file>' for each resolved file, then run 'kanban task land' again: it resumes the integration and pushes. Never run 'git rebase --abort' and never rebuild the task branch.
+   - If it reports 'failed', read its 'stage' and 'error' fields: they name the step that stopped (commit, fetch, integrate, or push). Retry once when that is an index.lock clash; otherwise stop, report the exact error, and mark the task blocked. Do not loop on the same command.
    - If it reports 'aborted', a paused integration was unwound and the worktree is back to its own commits; nothing else is needed.
 2. Report, one short line each:
    - Commit: the commit id you created, as the bare hash that 'kanban task land' printed as commitId
@@ -510,7 +515,7 @@ function toRuntimeConfigState({
 			globalConfig?.clineRulesPromptTemplate,
 			DEFAULT_CLINE_RULES_PROMPT_TEMPLATE,
 		),
-		resolveDivergencePromptTemplate: normalizePromptTemplate(
+		resolveDivergencePromptTemplate: normalizePromptTemplateValue(
 			globalConfig?.resolveDivergencePromptTemplate,
 			DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
 		),
@@ -597,7 +602,10 @@ async function writeRuntimeGlobalConfigFile(
 	const resolveDivergencePromptTemplate =
 		config.resolveDivergencePromptTemplate === undefined
 			? DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE
-			: normalizePromptTemplate(config.resolveDivergencePromptTemplate, DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE);
+			: normalizePromptTemplateValue(
+					config.resolveDivergencePromptTemplate,
+					DEFAULT_RESOLVE_DIVERGENCE_PROMPT_TEMPLATE,
+				);
 	const autoRebaseDivergedBranch =
 		config.autoRebaseDivergedBranch === undefined
 			? hasOwnKey(existing, "autoRebaseDivergedBranch")
@@ -1244,8 +1252,8 @@ export async function updateGlobalRuntimeConfig(
 				nextConfig.openPrPromptTemplate !== current.openPrPromptTemplate ||
 				nextConfig.featurePromptTemplate !== current.featurePromptTemplate ||
 				nextConfig.projectMemoryPromptTemplate !== current.projectMemoryPromptTemplate ||
-				nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate;
-			nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate;
+				nextConfig.clineRulesPromptTemplate !== current.clineRulesPromptTemplate ||
+				nextConfig.resolveDivergencePromptTemplate !== current.resolveDivergencePromptTemplate;
 
 			if (!hasChanges) {
 				return current;
