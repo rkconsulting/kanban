@@ -1,75 +1,100 @@
 # Kanban — project memory
 
 ## Working agreements
-- **Plan first:** inspect code; give a concrete plan naming exact files/lines/invariants; stop for explicit approval. A short directive means **implement, don’t re-plan**.
-- **“Inspect only, no write tools” is absolute:** leave the worktree clean; state “no files have been modified” even on plan turns.
-- **Remote inspection is read-only:** `git log` / `gh api` only; no `git fetch`, remote mutation, or network during inspection.
-- **Report once, then wait.** Silence = awaiting approval, not approval. **Never re-emit a delivered plan, report, or completion summary** (see *Recorded deliveries*); trust the record. Verbatim re-sends are no-ops — don’t re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, re-inspect, touch files, or tally copies. If a nudge is needed: one short line only — “Still waiting on approval / go-ahead.” Never the body.
-- **Duplicated reports are the biggest noise source** — dozens of byte-identical copies can arrive in one batch; recent batches have been *nothing but* repeats of the two recorded deliveries (typical/earlier: 5× shell-timeout plan + 1× copy-buttons report; also seen: 4× plan + 1× report, 5× plan with no report; recent batches: 5× of the validated shell-timeout completion report, and one batch of ~10× that same report — byte-identical, zero new content/verdict/approval; earlier batches up to dozens). Assume “same batch, same payload” unless content differs; any repeat is zero-work, answered at most with a one-line status (plan: one line, report: nothing). Don’t keep copy counters — they drift and add no information.
-- Report landings as **one short line per item** (commit, pushed, local checkout, follow-up), not an essay.
-- **Task status protocol:** write the two required status marker lines as the **very last lines** of the final message each turn — see *Task status protocol* below.
-- **New plans:** expect design input beyond the literal ask; sketch what else belongs and converge, but don’t implement unasked extras. End **new** plans with an explicit yes/no behaviour-change list + numbered open questions for real design forks.
-- **On approval / docs are part of “done”:** follow *Delivery / docs checklist for “done”* below (update `IMPLEMENT.md`/`TODO.md` first, clear on ship, move to Shipped, update `AGENTS.md` + `STRUCTURE.md`, upstream-limitation notes under `docs/*.md`).
-- **`IMPLEMENT.md` may hold another workstream’s live plan** (cross-project handoff, phases 2–3 open). If yours doesn’t own it, do **not** overwrite it with “Empty.”/notes — record the work in `TODO.md` Shipped instead; never clobber it.
-- **Small-file rule:** split rather than grow past a hard line cap (some files have explicit caps, e.g. `cline-markdown-content.tsx` was 199 lines, now 127); extract a shared helper rather than copy a block a third time.
-- **Mutation-check new tests/guards** when practical: each must fail without its fix; restore files afterward and verify (diff + grep). Preferred proof for a bug fix: revert the fix, watch the test fail, restore, re-verify.
-- **Verification baseline:** `npx tsc --noEmit` clean; `npm run lint` (`biome check`, ~673 files) / `biome check` clean on touched files; runtime suite green (114 unit files + 8 integration files); for web-ui work `vitest run` green (105 files / 739 tests). Also `tsc --noEmit` and `biome check` clean on touched web-ui files.
-- **Runtime changes need a rebuild:** code under `src/workspace`, `src/trpc`, `src/commands` runs inside the installed CLI, so new flags/endpoints (e.g. `kanban task land --status`) only exist after `npm run build` + a `kanban` restart. Say so in the completion summary.
+- **Plan first:** inspect code, then a concrete plan naming exact files/lines/invariants; stop for explicit approval. A short directive means **implement, don't re-plan**.
+- **"Inspect only, no write tools" is absolute:** leave the worktree clean; state "no files have been modified" even on plan turns.
+- **Remote inspection is read-only:** `git log` / `git cat-file -e` / `gh api` / `gh pr list` only; no `git fetch`, remote-mutating commands, or network.
+- **Landing workflow:** commit on feature branch, integrate, push, then fast-forward local checkout. Report resulting commit hash. Report landings as **one short line per item**. Never fast-forward the local checkout when it has local commits not on origin — leave it untouched and say so.
+- **Report once, then wait.** Silence = awaiting approval, not approval. **Never re-emit a delivered plan/report/completion summary** (see *Recorded deliveries*). Verbatim re-sends are no-ops — don't re-derive, re-plan, re-report, re-trace, reformat, re-paste, re-inspect, or touch files. If nudged: one short line only. Never the body.
+- **Duplicated reports are the biggest noise source (still recurring).** Past repeat payloads: the per-task nudge-disable completion report (multiple byte-identical batches, most recent batch of 3), the auto-continue badge completion report (A–D plan and landed report both recurred; landed report arrived as a dozen-plus byte-identical copies), chat-copy completion report, fork-only-citation correction, `432da28` assessment, shell-timeout completion report. Verify novelty before assuming a repeat; any repeat is zero-work, at most one-line status. **Don't count, maintain, or re-derive copy counters.**
+- **New plans:** expect design input beyond the literal ask; sketch what else belongs and converge, but don't implement unasked extras. End **new** plans with explicit yes/no behaviour-change list + numbered open questions for real design forks.
+- **On approval / docs are part of "done":** follow *Docs & delivery checklist*.
+- **`IMPLEMENT.md` may hold another workstream's live plan** (cross-project handoff, phases 2–3 open). If not yours, do **not** edit/overwrite/clobber it — record in `TODO.md` Shipped instead.
+- **Small-file rule:** split rather than grow past hard line cap (≈199 lines; e.g. `cline-markdown-content.tsx` 199 → 127); extract shared helper rather than copy a block a third time.
+- **Mutation-check new tests/guards** when practical: each must fail without its fix; restore files and verify (diff + grep). Preferred bug-fix proof: revert fix, watch test fail, restore, re-verify.
 
 ## Task status protocol
-- As the **very last lines** of the final message each turn, write exactly one word per marker:
+- As the **very last lines** of each final message, write exactly one word per marker:
   `GIT_STATUS: <uncommitted|committed|pushed>` and `KANBAN_STATUS: <complete|partial|blocked>`.
-- `uncommitted` unless *this very turn* committed or pushed; `partial` when work remains and the next step is known — keep working, don’t ask permission. Never echo the placeholder lines.
+- `uncommitted` unless *this very turn* committed or pushed; `partial` when work remains and next step known — keep working, don't ask permission. Never echo placeholder lines.
 
-## Delivery / docs checklist for “done”
-- On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Clear `IMPLEMENT.md` when shipped; move the item to Shipped in `TODO.md` (newest on top).
-- Never clobber another workstream’s `IMPLEMENT.md` plan (see *Working agreements*); if you don’t own it, record the work in `TODO.md` Shipped instead.
-- Docs are part of done: `AGENTS.md` (conventions/tribal facts), `STRUCTURE.md` (modules + invariants), `TODO.md` Shipped entry, `IMPLEMENT.md` cleared; substantial upstream-limitation findings get a `docs/*.md` note **plus an entry in the “Upstream limitations” index in `docs/README.md`**.
-- Satisfy the **small-file rule** and **mutation-check** expectations from *Working agreements* before calling it shipped.
+## Verification baseline
+- `npx tsc --noEmit` (root **and** web-ui) / `npm run typecheck` clean.
+- `biome check` (repo ~689 files; ~465 on touched-file runs) clean on touched files.
+- Runtime suite green: **116 files / 1163 tests**.
+- Web-ui work: `vitest run` green (**108 files / 765 tests**) + `npm --prefix web-ui run typecheck` + `biome check` on touched files.
 
-## The 30 s shell timeout — upstream, not Kanban
-- The 30 s cut-off on shell commands is the **Cline SDK’s shell-tool budget**, not a Kanban timeout: `@clinebot/core` `bashTimeoutMs ?? 30000`, and on expiry it SIGKILLs the whole process group (`detached: !win32`, `process.kill(-pid, "SIGKILL")`).
-  - Source of truth: `node_modules/@clinebot/core/dist/extensions/tools/executors/bash.d.ts:13-17` (`timeoutMs?: number /** @default 30000 */`); the race + kill live in the bundled `dist/index.js` (~offset 94 228: `T9(f,$={}){let W=$.bashTimeoutMs??30000,…}`).
-- **Two upstream defects** (diagnosis posted to [cline/kanban#90](https://github.com/cline/kanban/issues/90), comment 7617540060 — a new issue would have been a duplicate; the issue is tagged `bug` + `sdk`, the maintainer is already engaged, “will look into this”):
-  1. `RunCommandsInputSchema` is `{ commands: string[] }` with `$strip`, so a per-call `timeout` argument is **discarded** before the runner sees it.
-  2. `CoreSessionConfig` (`dist/types/config.d.ts:118-190`) exposes `extraTools`, `compaction`, `checkpoint` — **no** `executorOptions`/`bashTimeoutMs`. That seam exists only on `createBuiltinTools`, which the SDK invokes internally.
-- **How to fix it upstream:** bounded per-call `timeoutMs` + `CoreSessionConfig.executorOptions`, 30 s default kept. Written up in `docs/shell-tool-timeout-upstream.md`.
-- **Rejected local pinning** (don’t revisit): `patch-package` on the minified `dist/index.js` (new dep + lockfile + postinstall, breaks on every SDK bump, machine-wide); replacing the tool via `extraTools` (core *appends*, giving two `run_commands`; suppressing the builtin needs the SDK’s global `disabledTools`); vendoring a fork. The fix class is upstream — do **not** monkey-patch `node_modules` or hide it with retry loops.
-- A `Command timed out after 30000ms` while running `kanban task land` is **not a land failure**: the CLI only *calls* the mutation (`src/commands/task.ts:961-988`), the land runs as a server-side runtime job (`src/trpc/workspace-api.ts:397-430` → `landTaskWork`, `src/workspace/task-land.ts:97-289`) and continues to completion (commit, push, fast-forward of the checkout). Never mark a task `blocked` for it; check where the work actually stands (e.g. `kanban task land --status`) and report from that.
-- 30 s is also too short for this repo’s own `npm run web:test` / `npm run lint` / builds — the whole “killed mid-command” class is upstream.
+## Web UI conventions
+- **File length cap ≈ 199 lines.** Near cap, extract focused subcomponent + helper module (e.g. markdown block rendering split into `cline-code-block.tsx` and `cline-code-highlight.ts`).
+- **Never use `ui/tooltip` in virtualized rows or single-component tests** — no `TooltipProvider` there. Use native `title` + `aria-label` (same as `base-ref-label`).
+- **Scroll containers:** never place overlay controls (copy buttons, actions) inside an `overflow-x-auto`/scrolling element — they scroll away. Anchor to non-scrolling wrapper `div`.
+- **Markdown rendering:** react-markdown emits `pre > code`. Block-vs-inline ownership belongs in the **`pre` override**, which reads child `<code>`'s language and raw source. A `code` override produces nested scrollers and misclassifies untagged fences as inline.
+- Chat transcripts strip `GIT_STATUS` / `KANBAN_STATUS` trailer before display; copy affordances copy markdown **as shown** (trailer already removed).
+- **Pill geometry invariant:** one geometry lives in `web-ui/src/components/ui/pill.tsx` (`PILL_BASE_CLASS` = `inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs`, ≈22 px tall). Cost pill, auto-continue badges and the `Nudges off` chip render through it; never reintroduce per-component height overrides (`h-7` on the composer badge was the bug — 28 px).
+- **Card rows stay O(1):** card badges are plain hover-only chips (no popover, no buttons). Interactive badge affordances live only in the composer.
 
-## Land pipeline (where things live)
-- CLI: `src/commands/task.ts` (`landTaskCommand`, ~961-988) → `runtimeClient.workspace.landTask.mutate(...)`.
-- Route: `src/trpc/app-router.ts` → `src/trpc/workspace-api.ts` (~397-430) → `landTaskWork` in `src/workspace/task-land.ts` (~97-289, inside the runtime process). `task-land.ts` is back to ~303 lines after the `--status` work (new code lives in its own modules); response shaping is the natural next extraction.
-- Serialisation: `kanban-task-land.lock` (`task-land.ts:97-117`); lock retry budget ≈ 3 min (`2400 × 50–100 ms`, see `src/workspace/base-branch-sync-git.ts:94-112`). A retry after a timeout queues behind the agent’s own still-running land and times out again — looks like a hang. Only an `index.lock` clash justifies a retry; otherwise stop and report the exact error.
-- A land legitimately exceeds 30 s: fetch + rebase + pre-commit hooks + push + a second fetch in `syncBaseBranchCheckout`, plus a **model call** when `.kanban/memory.md` conflicts (`runSdkOneShotCompletion`).
-- `.kanban/memory.md` conflicts are auto-merged by `src/memory/project-memory-merge.ts` (via `src/workspace/task-land-integration.ts:114-122`) and are **never** handed to the agent — that file must not appear in a conflict report or trigger a blocked status.
-- On client timeout all actionable output dies with the client: `outcome`, `stage`, `commitId`, `conflictFiles`, `gitStatus` are never printed — hence the probe below.
+## Shared UI primitives
+- `web-ui/src/components/ui/pill.tsx` — `PILL_BASE_CLASS`, `PillTone = neutral|warning|error`, `pillClassName(tone, className?)`, `Pill` span with `title`. Colour only; layout comes from the base class.
+- `web-ui/src/utils/clipboard.ts` — `copyTextToClipboard()` prefers `navigator.clipboard.writeText`, falls back to hidden textarea + `execCommand` (only API outside secure context, e.g. plain-http LAN/tunnel). Returns `false` instead of throwing.
+- `web-ui/src/components/ui/copy-button.tsx` — icon-only `Button`, `Copy` → `Check` for 1.6 s, timer cleared on unmount, disabled when nothing to copy.
+- `cline-chat-message-item.tsx` — assistant messages get hover/focus-revealed "Copy response" button, always visible below `md`, with `pr-8` reserving corner. User/tool/reasoning/system messages untouched.
+- `shared/cost-pill.tsx`, `shared/auto-continue-pill.tsx`, `detail-panels/auto-continue-diagnostics.tsx` — render through `Pill`; `auto-continue-diagnostics` has a test (3 cases incl. geometry guard against `h-7`).
 
-## `kanban task land --status` probe (implemented, uncommitted)
-- **Read-only query:** `workspace.getTaskLandStatus` (`app-router.ts`, `workspace-api.ts`), schemas `runtimeTaskLandStatusRequest/ResponseSchema` in `src/core/api-contract.ts`, `parseTaskLandStatusRequest` in `src/core/api-validation.ts` (taskId trim, mirrors `parseTaskLandRequest`).
-- `src/workspace/task-land-status.ts`: reports worktree, `headCommit`, ahead/behind, dirty, paused integration + conflict files, lands in flight, derived `GIT_STATUS`, last land result. Only `rev-parse` / `rev-list --left-right --count` / `status --porcelain` / `readInProgressGitOperation`. **Must not take the land lock** — read lockfile existence/mtime instead (otherwise the probe queues behind a 3-minute land).
-- `src/workspace/task-land-result-store.ts`: `~/.cline/kanban/task-land-results/<taskId>.json`, written on **every** `landTaskWork` return path before returning (mirrors `task-worktree-state.ts`). Turns “timed out, unknown” into “landed, <sha>”.
-- `src/workspace/task-land-inflight.ts`: in-process `Map<taskId, Promise<…>>` — a second land for the **same task** joins the running one and returns its real result instead of queueing ~3 min on the file lock; `--abort` never joins. Cross-task serialisation stays on the file lock, and the lock-busy message now says the other land belongs to a *different* task (and points at `--status`).
-- `--status` flag branches in `landTaskCommand` (`src/commands/task.ts` ~1245-1281) before the mutation.
-- Tests: `test/runtime/workspace/task-land-status.test.ts` (7 cases, real git via `createGitTestEnv`: clean/dirty/ahead/missing/feature-branch/paused-conflict/recorded-result); the join-in-flight test is mutation-checked (without the join, the second call waits ~15 s on the lock).
+## Auto-continue architecture (durable)
+- Gate: `src/auto-continue/decide-auto-continue.ts` is fail-closed. No `KANBAN_STATUS` marker → `{ action: "stop", reason: "missing_status" }` at :110-113, **before** stall gate, budget gate, and tier 1 — judge never asked about marker-less turn.
+- Tier-0 stop → `toStop(reason, "heuristic")` with `error: null` (`auto-continue-service.ts:93-95`), stamped as clean stop in `auto-continue-record.ts:54-69`. Silence = *stop with no error*, not config error/outage.
+- Real error states worth red: `evaluate_failed` (`auto-continue-evaluate-handler.ts:94-99`), `judge_failed: …` (`auto-continue-service.ts:121-126`), delivery failure (`auto-continue-record.ts:80-98`, `delivery: "failed"` + `deliveryError`).
+- Invariant: **an LLM opinion may only downgrade a continue into a stop, never the reverse** (`evaluateAutoContinue` consults judge only after tier-0 `continue`). Letting Jev judge a marker-less turn would invert this and risks false positives (PTY agents, older sessions that skip the trailer).
+- Judge payload (`jev-auto-continue-judge.ts:42-50`) sends `task_title`, `task_prompt`, `final_message`, one `noul` — technically runs without the marker, but the gate blocks it first.
+- Missing judge key is **not** per-task error: `createAutoContinueJudge` returns `null` (`auto-continue-service.ts:97-109`), tier 0 decides alone and nudges still happen; Settings → Activity says so. Deferred idea: one-shot "report the two marker lines" re-ask, parked at `TODO.md:854`, default off.
+- **Display resolver** `web-ui/src/utils/auto-continue.ts`: `resolveAutoContinueDisplay(summary)` has three states — muted `Nudges off` (per-task `disabled_by_user`), red `Nudge failed` (`decision.error !== null` or `delivery === "failed"`), amber `Auto-continue ×N` (`autoContinueCount > 0`). Precedence **disabled > error > count**; count stays in tooltip. `AutoContinueDisplayOptions`/`includeQuietStops` and the `stopped` tone are gone.
+- Quiet outcomes (`missing_status`, `plan_mode`, `status_complete`, `status_blocked`, `stalled`, `budget_exhausted`, global `disabled`, judge verdicts) render **nothing** on card and composer. A non-nudge stays silent by design; no error invented for silence. Per-task `disabled_by_user` is *not* quiet — it shows `Nudges off`.
+- Icons: `TriangleAlert` for errors (`ShieldAlert` read as "blocked").
+- `describeAutoContinueDecision` / `describeAutoContinueReason` feed tooltips (judge score, delivery, error). Pills are the only notification surface — no toasts. Settings → Activity aggregate panel unchanged (deliberate: aggregate, not notification).
 
-## Prompt defaults & migration
-- Default prompts live in `src/config/runtime-config.ts` (`DEFAULT_COMMIT_PROMPT_TEMPLATE` ~139-161, `DEFAULT_FEATURE_PROMPT_TEMPLATE` ~181-213); the always-injected contract block is `src/prompts/task-worktree-contract.ts` (~95-101; survives turns where git isn’t mentioned).
-- All three now state: the 30 s cut-off is the harness, a timed-out land is still landing, never mark `blocked` for it, use `--status`. (Previously the commit prompt (~line 154) said an index.lock clash justifies a retry, otherwise stop/report/mark `blocked` — a literal reading turned a timed-out-but-successful land into `blocked`; that is the trap the wording fixes.)
-- **Invariant:** when a default prompt text changes, register the old text in `src/config/legacy-default-prompt-templates.ts` so an existing `~/.cline/kanban/config.json` migrates on load; user-customised prompts are left alone. There are now both commit and feature lists (`LEGACY_DEFAULT_FEATURE_PROMPT_TEMPLATES`).
-- Guards: `test/runtime/config/runtime-config.test.ts`, `test/runtime/prompts/task-worktree-contract.test.ts`.
+## Per-task nudge disable (durable)
+- Flag `RuntimeTaskSessionSummary.autoContinueDisabled`, set through `runtime.setTaskAutoContinueDisabled` on whichever session owns the task (native Cline or PTY).
+- Summary-backed by design, **never browser- or card-local**: survives reload, a second browser, runtime restart, and summary rebuild — `session-summary-carry.ts` carries it so restoring a card can't silently re-enable nudges.
+- **Two enforcement points on purpose:** `useAutoContinue` skips a switched-off task entirely (no decision call, no Jev call); tier 0 also stops with `disabled_by_user` *ahead of* plan-mode/budget, so a stale tab can't restart a stopped loop and the recorded reason is the user's instruction.
+- Re-enabling applies from the **next** finished turn: the vetoed turn is recorded as handled, so flipping back doesn't instantly nudge the step just stopped.
+- Composer: clicking the auto-continue badge opens a popover with **"Don't nudge this task"** (+ explanatory one-liner: *"Stops Kanban from nudging this task; other tasks keep their own setting."*); after the click the composer badge becomes the muted `Nudges off` chip and the button reads **"Allow nudges again"**. Card badge remains a plain hover-only chip.
 
-## Web UI — chat transcript copy buttons (shipped, `72b0d474` on `rkc-custom`)
-- Shared primitives: `web-ui/src/utils/clipboard.ts` (`copyTextToClipboard`, prefers `navigator.clipboard.writeText`, falls back to hidden textarea + `execCommand` because `navigator.clipboard` only exists in a secure context — e.g. plain-http LAN host/tunnel — and returns `false` rather than throwing) and `web-ui/src/components/ui/copy-button.tsx` (icon-only, `Copy`→`Check` for 1.6 s, timer cleared on unmount, disabled when nothing to copy).
-- **No `ui/tooltip` in transcript rows:** use native `title`/`aria-label` — there is no `TooltipProvider` in virtualized rows or single-component tests (same rationale as `base-ref-label`).
-- Assistant messages (`cline-chat-message-item.tsx`) carry a hover/focus-revealed “Copy response” button (always visible below `md`, `pr-8` reserves the corner). It copies the markdown **as shown**, i.e. with the `GIT_STATUS`/`KANBAN_STATUS` trailer stripped. User/tool/reasoning/system messages untouched.
-- Code-block copy lives in extracted `cline-code-block.tsx` + `cline-code-highlight.tsx` (props threaded through the markdown renderer rather than a second copy of the block markup); `cline-markdown-content.tsx` dropped 199 → 127 lines.
-- **Markdown gotcha:** react-markdown emits `pre > code`, so block ownership belongs in the `pre` override (it reads the child `<code>`’s language + raw source). Owning blocks in the `code` override causes nested scrollers and renders **untagged** fences as inline code. The copy button must anchor to the wrapper `div`, not the `<pre>` — a child of an `overflow-x-auto` scroller scrolls away.
-- **Dogfood gotcha:** the running runtime serves the **built** bundle, so `npm run web:build` + reload is needed to see UI changes; a task worktree has no `web-ui/dist` of its own.
-- Test baseline: web-ui `vitest run` = 105 files / 739 tests; `tsc --noEmit` and `biome check` clean.
+## Build / run gotchas
+- Running runtime serves **built** bundle: dogfooding web-ui change needs `npm run web:build` + page reload. A task worktree has no `web-ui/dist` of its own, so dev loop must build from main checkout.
+- **Runtime changes need rebuild:** code under `src/workspace`, `src/trpc`, `src/commands` runs inside installed CLI, so new flags/endpoints (e.g. `kanban task land --status`, `setTaskAutoContinueDisabled`) only exist after `npm run build` + `kanban` restart. Say so in completion summary.
+- Web-ui-only change needs *no* runtime build/restart — `npm run web:build` + reload only.
+- Feature touching both (e.g. per-task nudge disable) needs **both** builds + restart.
 
-## Storage conventions
-- Non-git Kanban state lives under `~/.cline/kanban/`: `config.json`, per-task worktree state (`src/workspace/task-worktree-state.ts` is the pattern), and `task-land-results/<taskId>.json` written on every `landTaskWork` return path.
-- Read-only probes must **not** take `kanban-task-land.lock` — check the lockfile’s existence/mtime instead; otherwise the probe queues behind a 3-minute land.
-- Read-only status APIs are tRPC **queries**, not mutations (`workspace.getTaskLandStatus`); validation lives in
+## Docs & delivery checklist for "done"
+- Order on approval: update `IMPLEMENT.md`/`TODO.md` first, then implement.
+- `TODO.md` — "Shipped" entry per landed feature, newest on top; record forward-looking follow-ups there too.
+- `IMPLEMENT.md` — cross-project handoff workstream's open plan (phases 2–3 open); cleared when that workstream ships; never clobber another workstream's plan (record in `TODO.md` Shipped instead).
+- `STRUCTURE.md` — architecture/feature sections (auto-continue readout states + both enforcement points, pill-geometry invariant), modules + invariants.
+- `AGENTS.md` — tribal facts/gotchas/conventions (badge bullets: quiet stops deliberately silent; per-task disable is summary-backed, never browser-local; the muted chip *is* the affordance; why a marker-less turn never reaches Jev; `Pill` in UI-primitives list).
+- Substantial upstream-limitation findings get `docs/*.md` note **plus** "Upstream limitations" index entry in `docs/README.md`.
+- Satisfy **small-file rule** and **mutation-check** before calling shipped.
+
+## State
+- **Latest landed work:** `177327ae` `[REF] per-task "Don't nudge this task" toggle` on `rkc-custom` — composer popover toggle, `autoContinueDisabled` on the session summary (`session-summary-carry.ts`), tier-0 `disabled_by_user` ahead of plan-mode/budget, muted `Nudges off` display state outranking error/count. Rebased over two intervening log-fix commits, pushed. New coverage: decision gate + precedence, judge skipped when off, suppression patch, carry, display precedence, hook skip + "re-enable waits for next turn", popover button both ways. Deploy: `npm run build` + `kanban` restart **and** `npm run web:build` + reload. Local `rkc-custom` checkout was **not** fast-forwarded (it has 1 local commit not on origin) — left untouched deliberately.
+- **Previous landed:** `ee4aad04` auto-continue badge two-state display (`Nudge failed`, quiet stops silent, shared `ui/pill.tsx`, `h-7` removal, geometry mutation check); before that `72b0d474` chat-transcript copy buttons. Both on `rkc-custom`.
+- **Shell-timeout upstream work:** phases 1–4 implemented and validated but **uncommitted**, left in a worktree for review, including docs/`TODO`/`AGENTS.md`/`STRUCTURE.md` edits **and** #90 comment/doc corrections; landing is user's call. If nudged: one line — still awaiting go-ahead on review/landing.
+
+## Upstream vs fork — topology & citation rules
+- **`kanban task land` is fork-only.** Verified both ways: `git cat-file -e origin/main:src/workspace/task-land.ts` and `…upstream/main:…` → MISSING; no `command("land")` in upstream `src/commands/task.ts`. Never cite fork behaviour on an upstream issue/proposal as product behaviour.
+- Guardrail (in `AGENTS.md` **and** `docs/shell-tool-timeout-upstream.md`): **an upstream issue may only cite stock behaviour**, with a repro a stock user can run. If an earlier comment violated this, edit in place and add one-line correction rather than filing anew (`TODO.md` records edit).
+- Fork cadence (last inspection): `upstream/main` = `98c73738` "security(desktop): electron ^41.10.7 (#679)" (2026-11-06); `origin/main` = `b0569b99` "Merge upstream main (dependency security bumps)" (2026-12-02); fork ahead by ~329 commits. Re-inspect with `git rev-list --left-right --count upstream/main...origin/main` before making freshness claims; never fetch during read-only inspection.
+
+## Recorded deliveries (do not re-emit)
+- **Per-task nudge-disable completion report** (composer popover behaviour, why the flag is summary-backed, two enforcement points, re-enable-next-turn semantics, validation table, deploy note, `177327ae`, not-fast-forwarded note) — landed; zero-work on repeat. Repeats keep arriving (latest: 3 byte-identical copies); treat any further copy as zero-work.
+- **Auto-continue badge completion report** (sizing fix, `Nudge failed`, picks 1a/2 Settings-only/3 label/4 unchanged) — landed as `ee4aad04`; zero-work on repeat. Historically most-repeated payload.
+- **Auto-continue badge plan** (A–D + open questions 1–4) — approved and implemented; do not re-emit.
+- **Chat-transcript copy-buttons completion report** — landed as `72b0d474`; zero-work on repeat.
+- **Shell-timeout initial plan** (upstream diagnosis + phased plan: prompt wording, `--status` probe, in-flight join, docs) — delivered.
+- **Shell-timeout completion report** (phases 1–4 shipped + validation table + "nothing committed, landing is your call", "Question 4: upstream, nothing worth pinning", issue-comment link) — delivered.
+- **Fork-only-citation correction report** + **`432da28` assessment report** ("it doesn't fix #90") — delivered.
+
+## Open items
+- **#90 note:** pending user's pick — post a one-paragraph factual note on #90 now vs. on their PR once opened (recommendation: post it).
+- Shell-timeout worktree: awaiting user go-ahead on review/landing (uncommitted).
+- Deferred auto-continue idea (default off): one-shot "report the two marker lines" re-ask on `missing_status`, parked at `TODO.md:854`.
+- Per-task disable follow-ups (recorded in `TODO.md`, not built): pre-emptive affordance in the new-task dialog/sidebar; possible project-level default.
