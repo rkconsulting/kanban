@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyClineSessionEvent } from "../../../src/cline-sdk/cline-event-adapter";
 import {
 	type ClineTaskMessage,
@@ -1605,5 +1605,126 @@ describe("applyClineSessionEvent", () => {
 		expect(streamingPass.turnSettledCount).toBe(0);
 		expect(donePass.turnSettledCount).toBe(0);
 		expect(endedPass.turnSettledCount).toBe(1);
+	});
+});
+
+describe("applyClineSessionEvent output rate", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const iterationStart = () => ({
+		type: "agent_event",
+		payload: { sessionId: "session-1", event: { type: "iteration_start", iteration: 1 } },
+	});
+	const textDelta = () => ({
+		type: "agent_event",
+		payload: {
+			sessionId: "session-1",
+			event: { type: "content_start", contentType: "text", text: "hi", accumulated: "hi" },
+		},
+	});
+	const usage = (outputTokens: number) => ({
+		type: "agent_event",
+		payload: {
+			sessionId: "session-1",
+			event: {
+				type: "usage",
+				inputTokens: 1_000,
+				outputTokens,
+				totalInputTokens: 1_000,
+				totalOutputTokens: outputTokens,
+			},
+		},
+	});
+
+	it("publishes tokens/sec measured over the request's own streamed span", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(10_000);
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(12_000);
+		applyEvent({ entry, event: textDelta() });
+		vi.setSystemTime(12_500);
+		applyEvent({ entry, event: textDelta() });
+		vi.setSystemTime(13_000);
+		applyEvent({ entry, event: textDelta() });
+		const result = applyEvent({ entry, event: usage(200) });
+
+		// 200 tokens over the 1 s the chunks arrived in — the 2 s wait for the first token is not
+		// throughput, so the request bracket must not be used while a stream exists.
+		expect(result.summaries.at(-1)?.outputRate).toEqual({
+			value: 200,
+			outputTokens: 200,
+			windowMs: 1_000,
+			at: 13_000,
+		});
+	});
+
+	it("measures the whole request when the provider never streams a chunk", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(1_000);
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(3_000);
+		const result = applyEvent({ entry, event: usage(100) });
+
+		expect(result.summaries.at(-1)?.outputRate).toEqual({
+			value: 50,
+			outputTokens: 100,
+			windowMs: 2_000,
+			at: 3_000,
+		});
+	});
+
+	it("keeps the previous reading when a request reports no output tokens", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(1_000);
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(3_000);
+		const measured = applyEvent({ entry, event: usage(100) });
+
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(6_000);
+		const noSample = applyEvent({ entry, event: usage(0) });
+
+		// A request with no output tokens cannot produce a rate, so the earlier sample stands rather
+		// than the readout blanking (or reading as 0 tok/s).
+		expect(noSample.summaries.at(-1)?.outputRate).toEqual(measured.summaries.at(-1)?.outputRate);
+		expect(entry.summary.outputRate?.at).toBe(3_000);
+	});
+
+	it("never lets one request's span reach the next one", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(1_000);
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(2_000);
+		applyEvent({ entry, event: textDelta() });
+		applyEvent({ entry, event: usage(100) });
+		// A provider that answers the next request without streaming must be measured from its own
+		// bracket, not from the first request's chunk.
+		expect(entry.generationWindow).toBeUndefined();
+
+		vi.setSystemTime(10_000);
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(12_000);
+		const secondRequest = applyEvent({ entry, event: usage(100) });
+
+		expect(secondRequest.summaries.at(-1)?.outputRate).toEqual({
+			value: 50,
+			outputTokens: 100,
+			windowMs: 2_000,
+			at: 12_000,
+		});
 	});
 });

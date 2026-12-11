@@ -9,6 +9,12 @@ import {
 	formatContextOverflowMessageWithDetail,
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
+import {
+	beginGenerationIteration,
+	type GenerationWindow,
+	markGenerationDelta,
+	resolveOutputRate,
+} from "./cline-generation-rate";
 import { extractProviderErrorDetail, preferProviderErrorDetail } from "./cline-provider-error";
 import { describeProviderFailure } from "./cline-provider-failure-message";
 import {
@@ -318,18 +324,41 @@ function accumulateUsage(
 
 /**
  * `contextTokens` stays the per-call prompt size — that is the context size the meter wants — while
- * `usage` accumulates into the task's running session totals.
+ * `usage` accumulates into the task's running session totals and `outputRate` records how fast this
+ * one request generated its output. The request's own `outputTokens` delta is the numerator, so the
+ * figure is per request and never a session average.
  */
 function buildUsageSummaryPatch(
 	agentEvent: RawClineSdkAgentEvent,
 	previousUsage: RuntimeTaskSessionUsage | null | undefined,
+	generationWindow: GenerationWindow | undefined,
 ): Partial<RuntimeTaskSessionSummary> {
 	const record = asRecord(agentEvent);
+	const at = now();
 	const contextTokens = readNonNegativeNumber(record, "inputTokens");
 	const patch: Partial<RuntimeTaskSessionSummary> =
-		contextTokens === null ? {} : { contextTokens: Math.floor(contextTokens), contextTokensAt: now() };
+		contextTokens === null ? {} : { contextTokens: Math.floor(contextTokens), contextTokensAt: at };
 	const usage = accumulateUsage(previousUsage, record);
-	return usage === null ? patch : { ...patch, usage };
+	const outputRate = resolveOutputRate({
+		window: generationWindow,
+		outputTokens: readNonNegativeNumber(record, "outputTokens"),
+		at,
+	});
+	return {
+		...patch,
+		...(!usage ? {} : { usage }),
+		// A sample too small to trust keeps the previous reading instead of blanking or faking one.
+		...(!outputRate ? {} : { outputRate }),
+	};
+}
+
+/**
+ * Stamps one streamed chunk so the request's own span can be measured. Cheap by design: the adapter
+ * already reads `now()` several times per chunk, and this adds no summary patch — the rate is only
+ * published on the `usage` event, i.e. once per model request.
+ */
+function stampGenerationDelta(entry: ClineTaskSessionEntry): void {
+	entry.generationWindow = markGenerationDelta(entry.generationWindow, now());
 }
 
 /**
@@ -461,8 +490,18 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	const endedEvent = readEndedEvent(event);
 	const statusEvent = readStatusEvent(event);
 
+	if (agentEvent?.type === "iteration_start") {
+		// Opens the bracket the fallback measurement uses when a provider streams nothing. Dropped
+		// afterwards: a window must never span two requests.
+		entry.generationWindow = beginGenerationIteration(now());
+		return;
+	}
+
 	if (agentEvent?.type === "usage") {
-		const usagePatch = buildUsageSummaryPatch(agentEvent, entry.summary.usage);
+		const usagePatch = buildUsageSummaryPatch(agentEvent, entry.summary.usage, entry.generationWindow);
+		// This request is finished, so its stream span is spent. The next one opens its own bracket
+		// on `iteration_start` or on its first chunk, whichever arrives.
+		entry.generationWindow = undefined;
 		if (Object.keys(usagePatch).length > 0) {
 			emitSummary(input, usagePatch);
 		}
@@ -563,6 +602,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "assistant-text-delta") {
+		stampGenerationDelta(entry);
 		const accumulated = typeof agentEvent.accumulatedText === "string" ? agentEvent.accumulatedText : null;
 		const text = typeof agentEvent.text === "string" ? agentEvent.text : null;
 		if (typeof accumulated === "string") {
@@ -578,6 +618,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "content_start" && agentEvent.contentType === "text") {
+		stampGenerationDelta(entry);
 		const accumulated = typeof agentEvent.accumulated === "string" ? agentEvent.accumulated : null;
 		const text = typeof agentEvent.text === "string" ? agentEvent.text : null;
 		if (typeof accumulated === "string") {
@@ -714,6 +755,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "assistant-reasoning-delta") {
+		stampGenerationDelta(entry);
 		const reasoning = typeof agentEvent.text === "string" ? agentEvent.text : null;
 		if (reasoning && reasoning.length > 0) {
 			input.emitMessage(taskId, appendReasoningChunk(entry, taskId, reasoning));
@@ -751,6 +793,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "content_start" && agentEvent.contentType === "reasoning") {
+		stampGenerationDelta(entry);
 		const reasoning = typeof agentEvent.reasoning === "string" ? agentEvent.reasoning : null;
 		if (reasoning && reasoning.length > 0) {
 			input.emitMessage(taskId, appendReasoningChunk(entry, taskId, reasoning));

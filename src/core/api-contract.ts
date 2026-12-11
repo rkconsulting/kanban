@@ -495,6 +495,26 @@ export const runtimeTaskSessionUsageSchema = z.object({
 export type RuntimeTaskSessionUsage = z.infer<typeof runtimeTaskSessionUsageSchema>;
 
 /**
+ * Generation speed of one completed model request, as measured by the runtime.
+ *
+ * The SDK reports token counts without any duration (`AgentUsageEvent` carries no timing), so the
+ * window is measured here: from the first streamed chunk of the request to its last one. The
+ * numerator is that request's own `outputTokens` delta, which includes reasoning and tool-call
+ * tokens — it is "tokens generated per second", not "visible words per second".
+ */
+export const runtimeTaskOutputRateSchema = z.object({
+	/** Output tokens per second over `windowMs`. */
+	value: z.number().nonnegative(),
+	/** The request's output token delta — the numerator, kept so the readout can explain itself. */
+	outputTokens: z.number().int().nonnegative(),
+	/** Measured window in milliseconds: the request's streamed span, or the whole request if it never streamed. */
+	windowMs: z.number().int().positive(),
+	/** When the request finished, i.e. when this figure was measured. */
+	at: z.number(),
+});
+export type RuntimeTaskOutputRate = z.infer<typeof runtimeTaskOutputRateSchema>;
+
+/**
  * What the agent reported about the task's work in git, from the `GIT_STATUS:` line of the
  * task status protocol (`task-status-marker.ts`). This is a self-report, not a git probe:
  * `pushed` means the agent says it pushed, so a card badge built from it can be stale or wrong
@@ -576,6 +596,14 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	 * "you are over the model limit" signal the board can show.
 	 */
 	contextLimitHit: z.object({ limit: z.number().int().positive(), at: z.number() }).nullable().optional(),
+	/**
+	 * Generation speed of the last request that completed — what "tokens/sec" means for this task.
+	 * Measured by the runtime from the streamed chunks of that one request, so it lags by exactly the
+	 * request in flight and stays null for agents that never report usage (PTY CLIs). The UI only
+	 * shows it when the user turns the readout on (Settings → Appearance), and carries it across a
+	 * summary rebuild so opening a card does not blank it.
+	 */
+	outputRate: runtimeTaskOutputRateSchema.nullable().optional(),
 	/**
 	 * The task's running session totals. The SDK reports `usage` per agent run (a fresh agent
 	 * runtime per turn, so its `totalCost` / `totalInputTokens` restart every turn); Kanban

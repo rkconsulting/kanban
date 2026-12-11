@@ -23,6 +23,7 @@ import {
 import { ClineChatErrorRow } from "@/components/detail-panels/cline-chat-error-row";
 import { ClineChatModelSelector } from "@/components/detail-panels/cline-chat-model-selector";
 import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
+import { ClineOutputRateMeter } from "@/components/detail-panels/cline-output-rate-meter";
 import { type InlineCompletionItem, InlineCompletionPicker } from "@/components/inline-completion-picker";
 import type { SearchSelectOption } from "@/components/search-select-dropdown";
 import { TaskCostPill } from "@/components/shared/task-cost-pill";
@@ -39,6 +40,7 @@ import type {
 	RuntimeTaskSessionMode,
 	RuntimeTaskSessionSummary,
 } from "@/runtime/types";
+import { useOutputRateMeterEnabled } from "@/stores/output-rate-meter-store";
 import type { TaskImage } from "@/types";
 import { isMacPlatform } from "@/utils/platform";
 import { useDebouncedEffect } from "@/utils/react-use";
@@ -116,6 +118,9 @@ export function ClineChatComposer({
 	/** Drives the task cost readout beside the send button; same figure as the card. */
 	summary?: RuntimeTaskSessionSummary | null;
 }): ReactElement {
+	// Display-only preference (Settings → Appearance, off by default). One shared store, so a switch
+	// reaches this already-mounted composer without a reload.
+	const showOutputRateMeter = useOutputRateMeterEnabled();
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const mentionSearchRequestIdRef = useRef(0);
 	const slashCommandsRequestIdRef = useRef(0);
@@ -545,6 +550,9 @@ export function ClineChatComposer({
 					contextTokensAt={summary?.contextTokensAt ?? null}
 					contextLimitHit={summary?.contextLimitHit ?? null}
 				/>
+				{showOutputRateMeter ? (
+					<ClineOutputRateMeter className="ml-2" outputRate={summary?.outputRate ?? null} />
+				) : null}
 				<div className="ml-auto flex shrink-0 items-end gap-2">
 					{showModeToggle ? (
 						<Tooltip

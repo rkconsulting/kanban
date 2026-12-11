@@ -24,6 +24,7 @@ export enum LocalStorageKey {
 	TabVisibilityPresence = "kanban.tab-visibility-presence.v1",
 	Theme = "kanban.theme",
 	ComposerDrafts = "kanban.composer-drafts.v1",
+	OutputRateMeterEnabled = "kanban.output-rate-meter-enabled",
 }
 
 export const LAYOUT_CUSTOMIZATION_LOCAL_STORAGE_KEYS = [

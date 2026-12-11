@@ -58,6 +58,8 @@ to import `@clinebot/*` directly. Everything else talks to:
 - `cline-turn-settle.ts` — tracks whether an interrupted turn actually stopped
 - `cline-compaction-settings.ts` — aggressiveness presets → SDK `CoreCompactionConfig`
 - `cline-compaction-resolver.ts` — runtime config + catalog context window → compaction config
+- `cline-generation-rate.ts` — output tokens/sec for one finished request, measured from the
+  streamed chunks it saw (the SDK reports token counts without any duration)
 - `cline-task-session-service.ts` — task-oriented facade used by `runtime-api.ts`
 - `task-spend-carry.ts` — keeps a task's already-incurred spend when its summary is rebuilt
 - `session-summary-carry.ts` — keeps the agent's last report, activity line, warning, context
@@ -975,8 +977,10 @@ SDK usage agent event (one agent run: per-call deltas + that run's totals)
                               usage           <- accumulated from cost / inputTokens /
                                                  outputTokens / cacheReadTokens / cacheWriteTokens
                                                  (run totals only as a monotonic fallback)
-   -> task session summary    (usage + carriedCostUsd + autoContinueCostUsd / autoContinueCount)
+   -> task session summary    (usage + carriedCostUsd + autoContinueCostUsd / autoContinueCount
+                               + outputRate  <- streamed span of that one request)
    -> ClineChatComposer       ClineContextUsageMeter  (context window bar)
+                              ClineOutputRateMeter    (tok/s, opt-in, right of the context meter)
                               TaskCostPill            (task total, left of Send)
    -> BoardCard               TaskCostPill            (same task total, card corner)
 ```
@@ -995,6 +999,18 @@ Key invariants:
 - A rebuilt summary (restore from Done, rebind after a restart, `/clear`) starts `usage` from nothing
   and carries the earlier spend as `carriedCostUsd` (`src/cline-sdk/task-spend-carry.ts`), which
   `utils/task-cost.ts` adds on top: task total = carried + session `usage` + auto-continue.
+- `outputRate` is **one request's** generation speed, not a session average. The SDK reports token
+  counts with no duration, so `cline-generation-rate.ts` measures the window itself — first streamed
+  chunk to last, falling back to the `iteration_start` bracket only when a provider streams nothing.
+  The window resets per request (`generationWindow` on the session entry is dropped on `usage` and on
+  turn end), so a long tool pause can never dilute the next reading, and a sample under 250 ms or
+  with no output tokens is dropped rather than shown (the previous figure stands).
+- The composer's tok/s readout is **opt-in** (`Settings → Appearance`, default off), stored as a
+  browser preference in `stores/output-rate-meter-store.ts` (`useSyncExternalStore` + a `storage`
+  listener). It is not runtime config: it is display-only, and one shared snapshot is what lets a
+  save reach the already-mounted composer. `components/detail-panels/cline-meter-box.ts` holds the
+  footer-row class both meters share with the model chip (`h-6`, 11px, tertiary) — a private copy per
+  meter drifts the row.
 - Shared display formatting lives in `web-ui/src/utils/format-usage.ts`
   (`formatTokenCount`, `formatCostUsd`, `formatCostUsdDetailed`); the task cost derivation and its
   tooltip live in `web-ui/src/utils/task-cost.ts` (`resolveTaskCostDisplay`).

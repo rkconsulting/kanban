@@ -30,6 +30,7 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		warningMessage: "The worktree was rebuilt.",
 		contextTokens: 21_000,
 		contextWindowTokens: 200_000,
+		outputRate: { value: 48.5, outputTokens: 970, windowMs: 20_000, at: 1 },
 		latestTurnCheckpoint: { turn: 3, ref: "refs/kanban/turn-3", commit: "abc1234", createdAt: 1 },
 		previousTurnCheckpoint: { turn: 2, ref: "refs/kanban/turn-2", commit: "def5678", createdAt: 1 },
 		...overrides,
@@ -46,6 +47,7 @@ describe("resolveCarriedSummaryPatch", () => {
 		expect(patch.warningMessage).toBe("The worktree was rebuilt.");
 		expect(patch.contextTokens).toBe(21_000);
 		expect(patch.contextWindowTokens).toBe(200_000);
+		expect(patch.outputRate?.value).toBe(48.5);
 		expect(patch.latestTurnCheckpoint?.turn).toBe(3);
 		expect(patch.previousTurnCheckpoint?.turn).toBe(2);
 	});

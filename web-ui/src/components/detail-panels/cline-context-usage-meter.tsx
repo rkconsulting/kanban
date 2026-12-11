@@ -1,6 +1,7 @@
 // Compact readout of how much of the model's context window a Cline session has used.
 // Both values arrive on the task session summary: `contextTokens` from SDK usage events
 // and `contextWindowTokens` from the resolved catalog entry (or the settings override).
+import { CLINE_METER_BOX_CLASS } from "@/components/detail-panels/cline-meter-box";
 import { cn } from "@/components/ui/cn";
 import { formatTokenCount } from "@/utils/format-usage";
 
@@ -22,12 +23,6 @@ export interface ClineContextUsageMeterProps {
 
 const WARNING_UTILIZATION = 0.7;
 const DANGER_UTILIZATION = 0.9;
-
-// The meter is a caption-sized readout sitting beside the composer's model chip, so it takes the
-// chip's control height (`Button size="xs"` is `h-6`) instead of hugging its own text line. With
-// equal-height boxes the composer row's `items-end` lands both bottom edges on one line and the two
-// 11px runs of text share a centre line; without it the readout drifted below the chip.
-const METER_BOX_CLASS = "flex h-6 shrink-0 items-center whitespace-nowrap text-[11px] text-text-tertiary";
 
 function getUtilizationBarClassName(utilization: number): string {
 	if (utilization >= DANGER_UTILIZATION) {
@@ -65,7 +60,7 @@ export function ClineContextUsageMeter({
 	if (windowTokens === null) {
 		return (
 			<span
-				className={cn(METER_BOX_CLASS, limitHit && "text-status-red", className)}
+				className={cn(CLINE_METER_BOX_CLASS, limitHit && "text-status-red", className)}
 				title={limitHit ? `Context usage unknown${measuredNote}${rejectionNote}` : undefined}
 			>
 				{formatTokenCount(usedTokens)} tokens
@@ -83,7 +78,7 @@ export function ClineContextUsageMeter({
 
 	return (
 		<div
-			className={cn(METER_BOX_CLASS, "gap-1.5", className)}
+			className={cn(CLINE_METER_BOX_CLASS, "gap-1.5", className)}
 			title={`${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} context tokens used (${percent}%)${measuredNote}${rejectionNote}`}
 		>
 			<div

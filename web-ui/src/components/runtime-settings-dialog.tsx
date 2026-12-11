@@ -73,6 +73,7 @@ import type {
 	RuntimeProjectShortcut,
 } from "@/runtime/types";
 import { useRuntimeConfig } from "@/runtime/use-runtime-config";
+import { readOutputRateMeterEnabled, setOutputRateMeterEnabled } from "@/stores/output-rate-meter-store";
 import {
 	type BrowserNotificationPermission,
 	getBrowserNotificationPermission,
@@ -487,6 +488,10 @@ export function RuntimeSettingsDialog({
 	const [contextWindowOverride, setContextWindowOverride] = useState<number | null>(null);
 	const [initialThemeId, setInitialThemeId] = useState<ThemeId>(readStoredThemeId);
 	const [draftThemeId, setDraftThemeId] = useState<ThemeId>(readStoredThemeId);
+	// Browser preference (not runtime config), drafted like the theme so Save/Cancel mean the same
+	// thing everywhere in this dialog. Off by default: the composer's tok/s readout is opt-in.
+	const [initialOutputRateMeterEnabled, setInitialOutputRateMeterEnabled] = useState(readOutputRateMeterEnabled);
+	const [outputRateMeterEnabled, setOutputRateMeterEnabledDraft] = useState(readOutputRateMeterEnabled);
 	const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationPermission>("unsupported");
 	const [shortcuts, setShortcuts] = useState<RuntimeProjectShortcut[]>([]);
 	const [worktreeSetupCommand, setWorktreeSetupCommand] = useState("");
@@ -653,6 +658,9 @@ export function RuntimeSettingsDialog({
 		if (draftThemeId !== initialThemeId) {
 			return true;
 		}
+		if (outputRateMeterEnabled !== initialOutputRateMeterEnabled) {
+			return true;
+		}
 		if (!areRuntimeProjectShortcutsEqual(shortcuts, initialShortcuts)) {
 			return true;
 		}
@@ -686,6 +694,7 @@ export function RuntimeSettingsDialog({
 		initialCompactAggressiveness,
 		initialCompactionStrategy,
 		initialContextWindowOverride,
+		initialOutputRateMeterEnabled,
 		initialReadyForReviewNotificationsEnabled,
 		initialSelectedAgentId,
 		initialShortcuts,
@@ -745,6 +754,9 @@ export function RuntimeSettingsDialog({
 		const persistedThemeId = readStoredThemeId();
 		setInitialThemeId(persistedThemeId);
 		setDraftThemeId(persistedThemeId);
+		const persistedOutputRateMeterEnabled = readOutputRateMeterEnabled();
+		setInitialOutputRateMeterEnabled(persistedOutputRateMeterEnabled);
+		setOutputRateMeterEnabledDraft(persistedOutputRateMeterEnabled);
 	}, [open]);
 
 	useEffect(() => {
@@ -926,6 +938,11 @@ export function RuntimeSettingsDialog({
 		if (draftThemeId !== initialThemeId) {
 			saveThemeId(draftThemeId);
 			setInitialThemeId(draftThemeId);
+		}
+		if (outputRateMeterEnabled !== initialOutputRateMeterEnabled) {
+			// Writes through the shared store, so a mounted composer picks it up immediately.
+			setOutputRateMeterEnabled(outputRateMeterEnabled);
+			setInitialOutputRateMeterEnabled(outputRateMeterEnabled);
 		}
 		onSaved?.();
 		handleDialogOpenChange(false);
@@ -1264,6 +1281,28 @@ export function RuntimeSettingsDialog({
 								</RadixSelect.Portal>
 							</RadixSelect.Root>
 						</div>
+
+						<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary mt-5 mb-2">
+							Composer
+						</h6>
+						<div className="flex items-center gap-2">
+							<RadixSwitch.Root
+								checked={outputRateMeterEnabled}
+								disabled={controlsDisabled}
+								onCheckedChange={(checked) => setOutputRateMeterEnabledDraft(checked === true)}
+								className="relative h-5 w-9 rounded-full bg-surface-4 data-[state=checked]:bg-accent cursor-pointer disabled:opacity-40"
+							>
+								<RadixSwitch.Thumb className="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform translate-x-0.5 data-[state=checked]:translate-x-[18px]" />
+							</RadixSwitch.Root>
+							<span className="text-[13px] text-text-primary">
+								Show output tokens/sec beside the context meter
+							</span>
+						</div>
+						<p className="text-text-secondary text-[13px] mt-2 mb-0">
+							Measured over the streamed output of the last completed request, so it describes the model rather
+							than the turn. Counts reasoning and tool-call tokens. Only the native Cline agent reports the usage
+							it needs, so CLI agents show nothing.
+						</p>
 
 						<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary mt-5 mb-2">
 							Layout

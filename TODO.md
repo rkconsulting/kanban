@@ -1,5 +1,34 @@
 # TODO
 
+## Shipped — a tokens/sec readout, measured rather than guessed
+
+Answers "how fast is this model, and does Kanban cost me throughput?" in the composer, without a
+second tool — and it turned out to be free: the measurement is two `Date.now()` calls per streamed
+chunk, the value is published once per request, and nothing new is broadcast.
+
+- [x] `src/cline-sdk/cline-generation-rate.ts` — pure measurement: the request's own streamed span
+      (first chunk → last chunk), `iteration_start` bracket only when a provider streams nothing,
+      samples under 250 ms or without output tokens dropped so the previous figure stands
+- [x] `cline-event-adapter.ts` — `generationWindow` on the session entry, stamped in the four
+      streaming branches and cleared on `usage` / turn end, so one request's span never leaks into
+      the next; `outputRate` rides the existing usage summary patch
+- [x] `api-contract.ts` — `outputRate: { value, outputTokens, windowMs, at }`, carried across a
+      summary rebuild by `session-summary-carry.ts`
+- [x] `web-ui/src/components/detail-panels/cline-output-rate-meter.tsx` right of the context meter,
+      sharing `cline-meter-box.ts` with it (the composer's `items-end` baseline), rendering nothing
+      when unmeasured
+- [x] Settings → Appearance switch, **default off**, through `stores/output-rate-meter-store.ts`
+      (one `useSyncExternalStore` snapshot + a `storage` listener) so a save reaches the
+      already-mounted composer — `react-use`'s `useLocalStorage` keeps a copy per component
+- [x] Tests: generation-rate maths, adapter wiring (incl. the cross-request reset, mutation-checked),
+      carry, meter render/hide, store default off and cross-tab sync
+- [x] Docs: `AGENTS.md` metric + preference rules, `STRUCTURE.md` usage-readout section
+- [x] `npx tsc --noEmit` (root + web-ui), `biome check`, `npm run test:fast` (1145), web-ui vitest (736)
+
+The runtime measures always (the cost is negligible); only the readout is gated, so turning it on
+shows the last completed request immediately instead of waiting for a new turn. Web-UI change, so
+the dogfood app needs `npm run web:build` and a reload.
+
 ## Shipped — copy a reply, copy a code block
 
 Two comfort features in the chat transcript: an assistant reply can be copied whole, and a fenced
@@ -27,6 +56,7 @@ code block has a copy button in its top-right corner.
       facts), web-ui tests (153 across the touched suites), `tsc --noEmit`, `biome check` clean
 
 No new dependency. Web-UI only, so the dogfood app needs `npm run web:build` and a reload.
+
 
 ## Shipped — Open PR wears the same outline as Open Feature Branch
 

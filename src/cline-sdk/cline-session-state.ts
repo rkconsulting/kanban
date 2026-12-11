@@ -2,6 +2,7 @@
 // This module owns the in-memory summary and message shape plus the low-level
 // mutations shared by the event adapter and the message repository.
 import type { RuntimeTaskImage, RuntimeTaskSessionSummary } from "../core/api-contract";
+import type { GenerationWindow } from "./cline-generation-rate";
 
 const CLINE_USER_ATTENTION_TOOL_NAMES = new Set(["ask_followup_question", "plan_mode_respond"]);
 
@@ -46,6 +47,12 @@ export interface ClineTaskSessionEntry {
 	activeReasoningMessageId: string | null;
 	toolMessageIdByToolCallId: Map<string, string>;
 	toolInputByToolCallId: Map<string, unknown>;
+	/**
+	 * Adapter-owned timing for the request in flight, used to measure output tokens/sec. Never
+	 * persisted and never part of the summary: it is dropped when the turn settles, and a completed
+	 * request resets it, so a stale bracket cannot inflate the next reading.
+	 */
+	generationWindow?: GenerationWindow;
 }
 
 export interface ClineTaskMessage {
@@ -104,6 +111,7 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		warningMessage: null,
 		contextTokens: null,
 		contextWindowTokens: null,
+		outputRate: null,
 		usage: null,
 		carriedCostUsd: null,
 		autoContinueCount: 0,
@@ -212,6 +220,7 @@ export function clearActiveTurnState(entry: ClineTaskSessionEntry): void {
 	entry.activeReasoningMessageId = null;
 	entry.toolMessageIdByToolCallId.clear();
 	entry.toolInputByToolCallId.clear();
+	entry.generationWindow = undefined;
 }
 
 export function appendAssistantChunk(entry: ClineTaskSessionEntry, taskId: string, chunk: string): ClineTaskMessage {
