@@ -5,6 +5,7 @@ import {
 	describeAutoContinueDecision,
 	describeAutoContinueReason,
 	resolveAutoContinueDisplay,
+	resolveAutoContinueError,
 } from "@/utils/auto-continue";
 
 function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): RuntimeTaskSessionSummary {
@@ -38,26 +39,80 @@ function stopDecision(overrides: Partial<RuntimeTaskSessionSummary["lastAutoCont
 	};
 }
 
+type AutoContinueDecisionSummary = NonNullable<RuntimeTaskSessionSummary["lastAutoContinueDecision"]>;
+
+function continueDecision(overrides: Partial<AutoContinueDecisionSummary> = {}): AutoContinueDecisionSummary {
+	return {
+		action: "continue",
+		reason: "status_partial",
+		source: "judge",
+		at: 1,
+		error: null,
+		...overrides,
+	};
+}
+
 describe("resolveAutoContinueDisplay", () => {
-	it("keeps quiet stops off the card", () => {
+	it("keeps a clean stop off the badge", () => {
 		const summary = createSummary({ reportedKanbanStatus: "complete", lastAutoContinueDecision: stopDecision() });
 		expect(resolveAutoContinueDisplay(summary)).toBeNull();
 	});
 
-	it("shows every stop in the composer diagnostics", () => {
-		const summary = createSummary({ reportedKanbanStatus: "complete", lastAutoContinueDecision: stopDecision() });
-		expect(resolveAutoContinueDisplay(summary, { includeQuietStops: true })).toMatchObject({
-			label: "Not nudged",
-			tone: "stopped",
-		});
+	it("stays quiet when the agent reported no status at all", () => {
+		// `missing_status` is a stop with no error: the agent skipped the trailer, which is the
+		// expected case for a clean turn, not a loop failure the user should be told about.
+		const summary = createSummary({ lastAutoContinueDecision: stopDecision({ reason: "missing_status" }) });
+		expect(resolveAutoContinueDisplay(summary)).toBeNull();
 	});
 
-	it("still prefers the nudge count", () => {
+	it("shows the nudge count", () => {
 		const summary = createSummary({
 			autoContinueCount: 2,
 			lastAutoContinueDecision: stopDecision(),
 		});
-		expect(resolveAutoContinueDisplay(summary, { includeQuietStops: true })?.label).toBe("Auto-continue ×2");
+		expect(resolveAutoContinueDisplay(summary)).toMatchObject({ label: "Auto-continue ×2", tone: "nudged" });
+	});
+
+	it("reports a judge outage in red instead of as a quiet stop", () => {
+		const summary = createSummary({
+			reportedKanbanStatus: "partial",
+			lastAutoContinueDecision: stopDecision({
+				reason: "judge_failed: Decisions request failed (403)",
+				source: "judge",
+				error: "Decisions request failed (403)",
+			}),
+		});
+
+		const display = resolveAutoContinueDisplay(summary);
+		expect(display).toMatchObject({ label: "Nudge failed", tone: "error" });
+		expect(display?.tooltip).toContain("The judge could not be reached");
+	});
+
+	it("reports an undelivered nudge even though the nudge count moved", () => {
+		const summary = createSummary({
+			autoContinueCount: 1,
+			lastAutoContinueDecision: continueDecision({
+				delivery: "failed",
+				deliveryError: "Task session is not running.",
+			}),
+		});
+
+		// The error outranks the count: the count is still in the tooltip.
+		expect(resolveAutoContinueDisplay(summary)).toMatchObject({ label: "Nudge failed", tone: "error" });
+	});
+});
+
+describe("resolveAutoContinueError", () => {
+	it("treats a clean stop as expected, not as a failure", () => {
+		expect(resolveAutoContinueError(stopDecision({ reason: "missing_status" }))).toBeNull();
+	});
+
+	it("surfaces the delivery error when the nudge never landed", () => {
+		expect(
+			resolveAutoContinueError(
+				continueDecision({ delivery: "failed", deliveryError: "Task session is not running." }),
+			),
+		).toBe("Task session is not running.");
 	});
 });
 

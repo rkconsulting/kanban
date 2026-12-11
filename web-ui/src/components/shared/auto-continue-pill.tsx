@@ -1,13 +1,13 @@
 // Auto-continue readout for a task, rendered identically on the board card (which is also the
-// detail sidebar) and in the detail action row.
+// detail sidebar) and beside the chat composer's send button.
 //
-// It shows two different things on purpose: the amber "Kanban nudged this N×" pill, and a muted
-// "No nudge" pill for the case that used to be invisible — the agent said work remained and
-// Kanban did not nudge it. The hover text carries the recorded reason.
-import { RotateCcw, ShieldAlert } from "lucide-react";
+// It speaks only when Kanban acted or failed to act: an amber "Kanban nudged this N×" pill, or a red
+// "Nudge failed" pill when the loop meant to nudge and could not. A clean stop renders nothing. The
+// hover text carries the recorded reason, the judge score and the delivery outcome.
+import { RotateCcw, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { cn } from "@/components/ui/cn";
+import { Pill } from "@/components/ui/pill";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { resolveAutoContinueDisplay } from "@/utils/auto-continue";
 
@@ -21,20 +21,12 @@ export function AutoContinuePill({ summary, className }: AutoContinuePillProps):
 	if (!display) {
 		return null;
 	}
-	const Icon = display.tone === "nudged" ? RotateCcw : ShieldAlert;
+	const isNudge = display.tone === "nudged";
+	const Icon = isNudge ? RotateCcw : TriangleAlert;
 	return (
-		<span
-			title={display.tooltip}
-			className={cn(
-				"inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs",
-				display.tone === "nudged"
-					? "border-status-orange/30 bg-status-orange/10 text-status-orange"
-					: "border-border bg-surface-1 text-text-tertiary",
-				className,
-			)}
-		>
+		<Pill tone={isNudge ? "warning" : "error"} title={display.tooltip} className={className}>
 			<Icon size={12} className="shrink-0" />
 			<span>{display.label}</span>
-		</span>
+		</Pill>
 	);
 }

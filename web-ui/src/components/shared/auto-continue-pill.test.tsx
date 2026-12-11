@@ -87,7 +87,8 @@ describe("AutoContinuePill", () => {
 		expect(container.textContent).toBe("");
 	});
 
-	it("surfaces the case that used to be invisible: work left, but no nudge", () => {
+	it("stays quiet when the agent said work remained but Kanban chose not to nudge", () => {
+		// A clean stop is the expected case: "no nudge" on every finished card was noise.
 		render(
 			createSummary({
 				reportedKanbanStatus: "partial",
@@ -95,20 +96,36 @@ describe("AutoContinuePill", () => {
 			}),
 		);
 
-		expect(container.textContent).toBe("No nudge");
-		const title = container.querySelector("[title]")?.getAttribute("title");
-		expect(title).toContain("did not nudge");
-		expect(title).toContain("Agent reported: work left (partial)");
-		expect(title).toContain("the agent only produced a plan");
+		expect(container.textContent).toBe("");
 	});
 
-	it("passes an unrecognised reason through rather than hiding it", () => {
+	it("turns a failed judge into a red badge instead of a silent stop", () => {
 		render(
 			createSummary({
 				reportedKanbanStatus: "partial",
 				lastAutoContinueDecision: {
 					action: "stop",
-					reason: "Jev P(finished)=0.850 >= 0.7.",
+					reason: "judge_failed: Decisions request failed (403)",
+					source: "judge",
+					at: 1,
+					error: "Decisions request failed (403)",
+				},
+			}),
+		);
+
+		expect(container.textContent).toBe("Nudge failed");
+		const badge = container.querySelector("[title]");
+		expect(badge?.className).toContain("text-status-red");
+		expect(badge?.className).not.toContain("text-status-orange");
+	});
+
+	it("passes an unrecognised reason through rather than hiding it", () => {
+		render(
+			createSummary({
+				autoContinueCount: 1,
+				lastAutoContinueDecision: {
+					action: "continue",
+					reason: "Jev P(finished)=0.310 < 0.7.",
 					source: "judge",
 					at: 1,
 					error: null,
@@ -117,6 +134,6 @@ describe("AutoContinuePill", () => {
 		);
 
 		const title = container.querySelector("[title]")?.getAttribute("title");
-		expect(title).toContain("Jev P(finished)=0.850 >= 0.7. (judge)");
+		expect(title).toContain("Jev P(finished)=0.310 < 0.7. (judge)");
 	});
 });

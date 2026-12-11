@@ -1,5 +1,44 @@
 # TODO
 
+## Shipped — the auto-continue badge only speaks when Kanban acted or failed
+
+Two complaints about the same badge. It stood a full control-height (`h-7`, 28 px) proud of the $0.42
+cost pill beside it in the composer, and it reported *inaction*: a muted `No nudge` on the card and
+`Not nudged` for **every** quiet stop in the composer. "No nudging happened" is not news. "Kanban
+meant to nudge and could not" is.
+
+- [x] `web-ui/src/components/ui/pill.tsx` — one geometry (`PILL_BASE_CLASS`) and three tones
+      (`neutral` / `warning` / `error`) for every small readout chip, with `pillClassName` for a call
+      site that has to be its own element (the composer's popover trigger button). `CostPill` and the
+      auto-continue badges all render through it, so they cannot drift apart again.
+- [x] `components/detail-panels/auto-continue-diagnostics.tsx` — `h-7` removed; the badge is now the
+      cost pill's box (~22 px) on the composer's shared `items-end` baseline.
+- [x] `utils/auto-continue.ts` — `resolveAutoContinueDisplay` has exactly two states: amber
+      `Auto-continue ×N` for a real nudge, red `Nudge failed` when the loop tried and could not
+      (`resolveAutoContinueError`: a `evaluate_failed` / `judge_failed: …` `error`, or
+      `delivery: "failed"`). The error outranks the count, which stays in the tooltip. The
+      `includeQuietStops` option and the `stopped` tone are gone: a clean stop — `complete`,
+      `blocked`, **no marker at all**, plan mode, a judge verdict, a spent budget — renders nothing on
+      either surface.
+- [x] Both badges use `TriangleAlert` for the failure (the old `ShieldAlert` read as "blocked").
+- [x] Tests: `auto-continue` utils (clean stop + `missing_status` silent, count amber, judge outage
+      red, undelivered nudge red with a non-zero count, `resolveAutoContinueError`), the card pill
+      (quiet stop renders nothing, failure renders `text-status-red`), and a new
+      `auto-continue-diagnostics.test.tsx` that pins the geometry (no `h-7`, cost-pill padding) and
+      the red tone. The geometry guard was mutation-checked: re-adding `h-7` fails it.
+- [x] Docs: `AGENTS.md` (the badge's two states, why a marker-less turn never reaches Jev, the `Pill`
+      primitive), `STRUCTURE.md` (auto-continue readout, the pill geometry invariant)
+- [x] `npm --prefix web-ui run typecheck`, web-ui vitest (108 files / 757 tests), `biome check` and
+      `npm run lint` clean
+
+Not done, deliberately: letting Jev judge a **marker-less** turn. `missing_status` returns before
+tier 1 by design (fail-closed), and the judge can only guess from the prompt + final message — a wrong
+`continue` burns a turn on work that may already be finished. The cheaper route is the already-deferred
+`missing_status` re-ask further down this file.
+
+Note: web-UI only, so the dogfood app needs `npm run web:build` and a reload (a task worktree has no
+`web-ui/dist`; use `npm run web:dev` from the worktree to see it there).
+
 ## Shipped — a land that outlives its caller is no longer a mystery
 
 An agent reported "the `kanban task land` CLI call timed out at 30 s, but the operation kept running

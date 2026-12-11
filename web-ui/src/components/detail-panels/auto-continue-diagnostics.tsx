@@ -1,13 +1,14 @@
 // Auto-continue readout for the chat composer.
 //
-// The board card only has room for a one-line pill and deliberately hides quiet stops. The
-// composer is where "why was my agent not nudged?" gets a full answer: the recorded decision,
-// the agent's own claim, the judge's probability, and whether the nudge was delivered.
+// Same two states as the card (an actual nudge, or a nudge that failed) and the same box as the cost
+// pill beside it — it is a badge, not a panel. What makes it worth a click here is the detail: the
+// recorded decision, the agent's own claim, the judge's probability, and whether the nudge landed.
 import * as RadixPopover from "@radix-ui/react-popover";
-import { RotateCcw, ShieldAlert } from "lucide-react";
+import { RotateCcw, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 
 import { cn } from "@/components/ui/cn";
+import { pillClassName } from "@/components/ui/pill";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { describeAutoContinueDecision, resolveAutoContinueDisplay } from "@/utils/auto-continue";
 
@@ -17,12 +18,13 @@ export interface AutoContinueDiagnosticsProps {
 }
 
 export function AutoContinueDiagnostics({ summary, className }: AutoContinueDiagnosticsProps): ReactElement | null {
-	const display = resolveAutoContinueDisplay(summary, { includeQuietStops: true });
+	const display = resolveAutoContinueDisplay(summary);
 	if (!summary || !display) {
 		return null;
 	}
 	const lines = describeAutoContinueDecision(summary).split("\n");
-	const Icon = display.tone === "nudged" ? RotateCcw : ShieldAlert;
+	const isNudge = display.tone === "nudged";
+	const Icon = isNudge ? RotateCcw : TriangleAlert;
 
 	return (
 		<RadixPopover.Root>
@@ -32,13 +34,7 @@ export function AutoContinueDiagnostics({ summary, className }: AutoContinueDiag
 					aria-label="Auto-continue details"
 					data-testid="auto-continue-diagnostics"
 					title={display.tooltip}
-					className={cn(
-						"inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-xs hover:cursor-pointer",
-						display.tone === "nudged"
-							? "border-status-orange/30 bg-status-orange/10 text-status-orange"
-							: "border-border bg-surface-1 text-text-tertiary hover:bg-surface-3",
-						className,
-					)}
+					className={pillClassName(isNudge ? "warning" : "error", cn("hover:cursor-pointer", className))}
 				>
 					<Icon size={12} className="shrink-0" />
 					<span>{display.label}</span>
