@@ -1,5 +1,48 @@
 # TODO
 
+## Shipped — the log stops lying, and tests stop writing to it
+
+A pasted log burst showed `providerId: "cline"` with `modelId: "claude-sonnet-4-6"` and
+`"Model not found"` for `taskId: "task-1"`, on a machine whose `providers.json` has no `cline`
+provider and whose `lastUsedProvider` is `openrouter`. Reproducing it took one command: running the
+repo's own tests with `CLINE_LOG_ENABLED=1` and an isolated `CLINE_LOG_PATH` emitted byte-identical
+lines. Tests mount `InMemoryClineSessionRuntime` with a **fake** SDK host and then call the captured
+logger by hand with canned provider failures — with `CLINE_LOG_ENABLED` exported in the shell,
+`vitest` inherits it and every one of those fixtures was appended to the **runtime's own**
+`~/.cline/data/logs/kanban.log`, i.e. fabricated "Model not found" / context-window errors mixed
+into the real traffic of the running app.
+
+- [x] `cline-runtime-logger.ts` — `resolveLogDestination` (pure): an explicit `CLINE_LOG_PATH`
+      always wins, a test run (VITEST / `NODE_ENV=test`) with no explicit path gets `null`, so a
+      suite can never touch the runtime's log again
+- [x] `resolveSeverityLevel` (pure) — a `severity: "error"` line reported through `logger.log`
+      (how `@clinebot/llms` reports `streamText` failures) is logged at `error`, not `info`
+- [x] `src/cline-sdk/cline-log-serializer.ts` — `toLoggableValue`: an `Error` serialized by
+      `JSON.stringify` is `{}`, which is why the one line that mattered read `"error":{}`. Errors
+      keep name / message / `statusCode` / `responseBody` / `data` / `cause`, including the
+      non-enumerable `message` an API-call error class carries only on the prototype; cycles are
+      marked `[circular]`, depth capped at 4
+- [x] Tests: `cline-log-serializer.test.ts` (6), plus destination / severity / end-to-end line
+      output in `cline-runtime-logger.test.ts`. All three guards mutation-checked — restoring the
+      old severity mapping, the old destination rule or the raw `metadata` each fails its case
+- [x] Docs: `STRUCTURE.md` module list, `AGENTS.md`
+- [x] `npm run typecheck`, the two touched suites (17 passed), `biome check` on the four files
+
+No configuration was reset and no model was mis-selected: `claude-sonnet-4-6` is the **Anthropic**
+provider's catalog id (the `cline` provider's default is `anthropic/claude-sonnet-4.6`), and it
+appears in the repo only as test fixture data. Runtime code, so the dogfood app needs
+`npm run build` + a `kanban` restart.
+
+Future improvements:
+- The same trap exists for any future test that reaches a real log sink; a lint/CI guard that fails
+  when `~/.cline/data/logs/kanban.log` grows during `npm test` would catch it earlier than a reader
+  noticing impossible task ids.
+- A resolved launch config still never cross-checks that its model belongs to its provider
+  (`resolveLaunchConfig` reads the two independently), and
+  `applyTaskDetailClineSettingsChange` fills a missing provider/model half from the workspace
+  defaults. Not the cause here — a card can only get such a pair if a picker ever sends half a
+  selection — but it is the shape that would produce a genuine "Model not found" on a real card.
+
 ## Shipped — the auto-continue badge only speaks when Kanban acted or failed
 
 Two complaints about the same badge. It stood a full control-height (`h-7`, 28 px) proud of the $0.42

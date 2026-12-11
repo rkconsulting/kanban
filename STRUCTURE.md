@@ -52,7 +52,13 @@ to import `@clinebot/*` directly. Everything else talks to:
   OpenAI-compatible provider drops the in-stream upstream body), names the provider and model
   and points at the log instead of echoing "Provider returned error"
 - `cline-runtime-logger.ts` — SDK log sink; its `onError` observer is the only place the raw
-  provider error object is still intact
+  provider error object is still intact. Writes are gated by `CLINE_LOG_ENABLED`, land in
+  `resolveClineSdkDataDir()/logs/kanban.log`, and a **test run** (VITEST / `NODE_ENV=test`) only
+  writes when `CLINE_LOG_PATH` is set explicitly — tests mount the runtime with a fake host and
+  then call its logger by hand with canned provider failures
+- `cline-log-serializer.ts` — JSON-safe view of a log value: an `Error` keeps its name / message /
+  `statusCode` / `responseBody` / `data` / `cause` (and its non-enumerable `message`) instead of
+  collapsing to `{}`, with cycles marked and depth capped
 - `cline-tool-history-repair.ts` — drops a `tool_use` with no `tool_result` (and an orphan
   `tool_result`) from persisted history, plus the failure predicate and the two notices
 - `cline-turn-settle.ts` — tracks whether an interrupted turn actually stopped

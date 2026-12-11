@@ -1,6 +1,13 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { extractProviderErrorDetail, preferProviderErrorDetail } from "../../../src/cline-sdk/cline-provider-error";
-import { createKanbanClineLogger } from "../../../src/cline-sdk/cline-runtime-logger";
+import {
+	createKanbanClineLogger,
+	resolveLogDestination,
+	resolveSeverityLevel,
+} from "../../../src/cline-sdk/cline-runtime-logger";
 
 describe("createKanbanClineLogger", () => {
 	it("reports the raw error value to the observer", () => {
@@ -86,5 +93,64 @@ describe("createKanbanClineLogger", () => {
 		const detail = extractProviderErrorDetail(observed[0]);
 		expect(detail).toContain("context window");
 		expect(preferProviderErrorDetail("Provider returned error", detail)).toBe(detail);
+	});
+});
+
+describe("resolveSeverityLevel", () => {
+	it("files a stream failure reported through log() as an error", () => {
+		expect(resolveSeverityLevel("error")).toBe("error");
+	});
+
+	it("keeps warn as warn and silence as info", () => {
+		expect(resolveSeverityLevel("warn")).toBe("warn");
+		expect(resolveSeverityLevel(undefined)).toBe("info");
+		expect(resolveSeverityLevel("debug")).toBe("info");
+	});
+});
+
+describe("resolveLogDestination", () => {
+	it("never appends to the runtime log from a test run", () => {
+		expect(resolveLogDestination({ isTestRun: true })).toBeNull();
+	});
+
+	it("honours an explicit path even in a test run", () => {
+		expect(resolveLogDestination({ configuredPath: "  /tmp/kanban-test.log ", isTestRun: true })).toBe(
+			"/tmp/kanban-test.log",
+		);
+	});
+
+	it("uses the runtime log outside a test run", () => {
+		expect(resolveLogDestination({ configuredPath: "   ", isTestRun: false })).toMatch(/[\\/]logs[\\/]kanban\.log$/);
+	});
+});
+
+describe("log line output", () => {
+	it("writes a readable error at error level", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "kanban-cline-log-"));
+		const logPath = join(directory, "kanban.log");
+		const previousEnabled = process.env.CLINE_LOG_ENABLED;
+		const previousPath = process.env.CLINE_LOG_PATH;
+		process.env.CLINE_LOG_ENABLED = "1";
+		process.env.CLINE_LOG_PATH = logPath;
+		try {
+			const logger = createKanbanClineLogger({ taskId: "task-1" });
+			logger.log?.("[ai-sdk] stream error: Something else", { severity: "error" });
+			logger.error?.("[ai-sdk] stream error", { error: new Error("Model not found") });
+
+			const lines = (await readFile(logPath, "utf8"))
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line) as { level: string; metadata?: { error?: unknown } });
+
+			expect(lines.map((line) => line.level)).toEqual(["error", "error"]);
+			// The whole point of the line is the failure, so it must not serialize as `{}`.
+			expect(lines[1]?.metadata?.error).toEqual({ name: "Error", message: "Model not found" });
+		} finally {
+			if (previousEnabled === undefined) delete process.env.CLINE_LOG_ENABLED;
+			else process.env.CLINE_LOG_ENABLED = previousEnabled;
+			if (previousPath === undefined) delete process.env.CLINE_LOG_PATH;
+			else process.env.CLINE_LOG_PATH = previousPath;
+			await rm(directory, { recursive: true, force: true });
+		}
 	});
 });
