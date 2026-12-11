@@ -52,7 +52,13 @@ to import `@clinebot/*` directly. Everything else talks to:
   OpenAI-compatible provider drops the in-stream upstream body), names the provider and model
   and points at the log instead of echoing "Provider returned error"
 - `cline-runtime-logger.ts` — SDK log sink; its `onError` observer is the only place the raw
-  provider error object is still intact
+  provider error object is still intact. Writes are gated by `CLINE_LOG_ENABLED`, land in
+  `resolveClineSdkDataDir()/logs/kanban.log`, and a **test run** (VITEST / `NODE_ENV=test`) only
+  writes when `CLINE_LOG_PATH` is set explicitly — tests mount the runtime with a fake host and
+  then call its logger by hand with canned provider failures
+- `cline-log-serializer.ts` — JSON-safe view of a log value: an `Error` keeps its name / message /
+  `statusCode` / `responseBody` / `data` / `cause` (and its non-enumerable `message`) instead of
+  collapsing to `{}`, with cycles marked and depth capped
 - `cline-tool-history-repair.ts` — drops a `tool_use` with no `tool_result` (and an orphan
   `tool_result`) from persisted history, plus the failure predicate and the two notices
 - `cline-turn-settle.ts` — tracks whether an interrupted turn actually stopped
@@ -815,14 +821,28 @@ Key invariants:
   panel). Per-hook `useState` meant enabling the feature in Settings never reached the running
   board until a reload.
 - The readout is `components/shared/auto-continue-pill.tsx`, driven by
-  `utils/auto-continue.ts::resolveAutoContinueDisplay`: an amber `Auto-continue ×N` once Kanban
-  nudged, and a muted `No nudge` **only** when the agent reported `partial` and Kanban still did not
-  nudge. That second state is the one that used to be invisible — the nudge it replaces did nothing
-  and said nothing — so it is deliberately narrow: showing "no nudge" on every completed card would
-  bury it. `resolveAutoContinueDisplay(summary, { includeQuietStops: true })` is the composer's
-  variant: `components/detail-panels/auto-continue-diagnostics.tsx` renders every stop (including
-  `complete`, `blocked` and `missing_status`) beside `TaskCostPill`, with the full decision lines
-  from `describeAutoContinueDecision` (claim, reason, judge score, delivery, error).
+  `utils/auto-continue.ts::resolveAutoContinueDisplay`, and it has three states: a muted
+  `Nudges off` while the user's own per-task switch is on, an amber `Auto-continue ×N` once Kanban
+  nudged, and a red `Nudge failed` when the loop meant to act and could not
+  (`resolveAutoContinueError` — a `evaluate_failed` / `judge_failed: …` `error`, or a
+  `delivery: "failed"`). A clean stop renders **nothing** on either surface: the agent reported
+  `complete` / `blocked`, reported no marker at all (`missing_status`), plan mode, a judge verdict, a
+  spent budget. The record behind it still covers every outcome, and Settings → Auto-continue →
+  Activity is where "how often does the loop stop?" is answered. The composer's
+  `components/detail-panels/auto-continue-diagnostics.tsx` shows the same states in the same box and
+  adds a popover with the full decision lines from `describeAutoContinueDecision` (claim, reason,
+  judge score, delivery, error) plus the switch. Both take their geometry from
+  `components/ui/pill.tsx` (`PILL_BASE_CLASS`), the same box as `TaskCostPill` — a chip is never
+  allowed its own height, because the composer footer aligns on one `items-end` baseline.
+- The per-task switch is `RuntimeTaskSessionSummary.autoContinueDisabled`, set from that popover
+  (`runtime.setTaskAutoContinueDisabled` → `ClineTaskSessionService` / `SessionManager`
+  `setAutoContinueDisabled`). It lives on the summary rather than in the browser or on the card
+  because it is a **standing instruction**: it has to survive a reload, a second browser, a runtime
+  restart and a summary rebuild (`session-summary-carry.ts` carries it). Two enforcement points, on
+  purpose — `useAutoContinue` skips the task (no decision call, no judge call) and tier 0 stops with
+  `disabled_by_user` ahead of every heuristic, so a stale browser cannot restart a loop the user
+  stopped. The muted chip stays visible so the switch can be found and undone; re-enabling applies
+  from the **next** finished turn, because the turn the user vetoed is recorded as handled.
 
 ## Web UI (`web-ui/src/`)
 
@@ -869,8 +889,10 @@ Key invariants:
   surface it goes darker in the dark theme and lighter in the light theme, which is the muted
   reading in both. A solid token would need a per-theme override.
 - The card corner and the chat composer row align their children with `items-end`, so every corner
-  pill shares one bottom baseline. Heights may differ (the bordered cost pill is the tall one); do
-  not reintroduce a `top-[…]` nudge to fake a centre alignment. In the composer footer the model chip
+  pill shares one bottom baseline. The git chip is deliberately shorter than the bordered cost pill;
+  every chip built from `ui/pill.tsx` (cost, auto-continue) is the same box, so a new one must not
+  carry its own height, and never reintroduce a `top-[…]` nudge to fake a centre alignment. In the
+  composer footer the model chip
   and `ClineContextUsageMeter` both occupy the `h-6` control height (`METER_BOX_CLASS`), so their
   bottom edges and their text centres line up; the chip's wrapper is a **flex** row because an
   inline-flex button inside a block wrapper adds baseline strut under itself and lifts the chip off

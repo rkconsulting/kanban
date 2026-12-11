@@ -27,6 +27,7 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		},
 		reportedGitStatus: "pushed",
 		reportedKanbanStatus: "complete",
+		autoContinueDisabled: true,
 		warningMessage: "The worktree was rebuilt.",
 		contextTokens: 21_000,
 		contextWindowTokens: 200_000,
@@ -44,6 +45,8 @@ describe("resolveCarriedSummaryPatch", () => {
 		expect(patch.latestHookActivity?.finalMessage).toBe("landed the fix");
 		expect(patch.reportedGitStatus).toBe("pushed");
 		expect(patch.reportedKanbanStatus).toBe("complete");
+		// Restoring a card must not quietly turn a switch the user flipped back on.
+		expect(patch.autoContinueDisabled).toBe(true);
 		expect(patch.warningMessage).toBe("The worktree was rebuilt.");
 		expect(patch.contextTokens).toBe(21_000);
 		expect(patch.contextWindowTokens).toBe(200_000);

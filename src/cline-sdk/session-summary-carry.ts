@@ -30,6 +30,9 @@ export function resolveCarriedSummaryPatch(
 		reportedGitStatus: previousSummary.reportedGitStatus ?? null,
 		reportedKanbanStatus: previousSummary.reportedKanbanStatus ?? null,
 		lastAutoContinueDecision: previousSummary.lastAutoContinueDecision ?? null,
+		// The user's own "don't nudge this card again". Restoring a card, rebinding a persisted
+		// session or `/clear` must not quietly turn the loop back on.
+		autoContinueDisabled: previousSummary.autoContinueDisabled ?? null,
 		contextTokens: previousSummary.contextTokens ?? null,
 		contextWindowTokens: previousSummary.contextWindowTokens ?? null,
 		contextTokensAt: previousSummary.contextTokensAt ?? null,

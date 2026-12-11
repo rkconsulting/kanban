@@ -1,15 +1,29 @@
 // Auto-continue readout for a task, rendered identically on the board card (which is also the
-// detail sidebar) and in the detail action row.
+// detail sidebar) and beside the chat composer's send button.
 //
-// It shows two different things on purpose: the amber "Kanban nudged this N×" pill, and a muted
-// "No nudge" pill for the case that used to be invisible — the agent said work remained and
-// Kanban did not nudge it. The hover text carries the recorded reason.
-import { RotateCcw, ShieldAlert } from "lucide-react";
+// It speaks only when there is something to say: an amber "Kanban nudged this N×" chip, a red
+// "Nudge failed" chip when the loop meant to nudge and could not, or a muted "Nudges off" chip while
+// the user's own per-task switch is on. A clean stop renders nothing. The hover text carries the
+// recorded reason, the judge score and the delivery outcome.
+import { BellOff, RotateCcw, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { cn } from "@/components/ui/cn";
+import { Pill } from "@/components/ui/pill";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
-import { resolveAutoContinueDisplay } from "@/utils/auto-continue";
+import { type AutoContinueDisplay, resolveAutoContinueDisplay } from "@/utils/auto-continue";
+
+/**
+ * One table decides how each state looks, so the card and the composer can never drift apart.
+ * `disabled` is neutral on purpose: it is the user's own setting, not an alarm.
+ */
+export const TONE_PRESENTATION: Record<
+	AutoContinueDisplay["tone"],
+	{ pillTone: "warning" | "error" | "neutral"; Icon: typeof RotateCcw }
+> = {
+	nudged: { pillTone: "warning", Icon: RotateCcw },
+	error: { pillTone: "error", Icon: TriangleAlert },
+	disabled: { pillTone: "neutral", Icon: BellOff },
+};
 
 export interface AutoContinuePillProps {
 	summary: RuntimeTaskSessionSummary | null | undefined;
@@ -21,20 +35,11 @@ export function AutoContinuePill({ summary, className }: AutoContinuePillProps):
 	if (!display) {
 		return null;
 	}
-	const Icon = display.tone === "nudged" ? RotateCcw : ShieldAlert;
+	const { pillTone, Icon } = TONE_PRESENTATION[display.tone];
 	return (
-		<span
-			title={display.tooltip}
-			className={cn(
-				"inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs",
-				display.tone === "nudged"
-					? "border-status-orange/30 bg-status-orange/10 text-status-orange"
-					: "border-border bg-surface-1 text-text-tertiary",
-				className,
-			)}
-		>
+		<Pill tone={pillTone} title={display.tooltip} className={className}>
 			<Icon size={12} className="shrink-0" />
 			<span>{display.label}</span>
-		</span>
+		</Pill>
 	);
 }

@@ -164,6 +164,8 @@ export interface ClineTaskSessionService {
 	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null;
 	/** Records whether the nudge actually reached the session. */
 	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
+	/** The user's per-task "don't nudge this card again" switch. */
+	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
 	/**
 	 * Records an informational warning on the task summary (a rebuilt worktree, say) so the
 	 * composer can say what happened. Call it **after** the start/send it belongs to: dispatching
@@ -1487,6 +1489,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null {
 		const summary = this.messageRepository.markAutoContinueDelivery(taskId, update);
+		if (!summary) {
+			return null;
+		}
+		this.emitSummary(summary);
+		return summary;
+	}
+
+	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null {
+		const summary = this.messageRepository.setAutoContinueDisabled(taskId, disabled);
 		if (!summary) {
 			return null;
 		}

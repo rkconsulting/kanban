@@ -1,8 +1,9 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { toLoggableValue } from "./cline-log-serializer.js";
 import { type ClineSdkBasicLogger as BasicLogger, resolveClineSdkDataDir } from "./sdk-runtime-boundary.js";
 
-type LogLevel = "debug" | "info" | "warn" | "error";
+export type LogLevel = "debug" | "info" | "warn" | "error";
 
 const LOG_LEVEL_PRIORITY: Record<LogLevel, number> = {
 	debug: 10,
@@ -22,9 +23,53 @@ function normalizeLogLevel(value: string | undefined): LogLevel {
 	return "info";
 }
 
-function normalizeLogPath(): string {
-	const configured = process.env.CLINE_LOG_PATH?.trim();
-	return configured && configured.length > 0 ? configured : DEFAULT_LOG_PATH;
+/**
+ * `@clinebot/llms` reports its `streamText` failures through `logger.log`, tagging them with
+ * `severity`. A `severity: "error"` line filed as `info` reads as harmless chatter, which is
+ * exactly how a stream failure gets skimmed past.
+ */
+export function resolveSeverityLevel(severity: string | undefined): LogLevel {
+	if (severity === "error") {
+		return "error";
+	}
+	if (severity === "warn" || severity === "warning") {
+		return "warn";
+	}
+	return "info";
+}
+
+/**
+ * True when the process is a test runner. Tests mount the session runtime with a fake SDK
+ * host and then call its logger by hand with canned provider failures, so writing them to
+ * the default path would drop fabricated "Model not found" / context-window errors into the
+ * log of the Kanban instance the developer is running — indistinguishable from a real turn.
+ */
+function isTestRun(): boolean {
+	const vitest = process.env.VITEST?.trim().toLowerCase();
+	if (vitest !== undefined && vitest !== "" && vitest !== "0" && vitest !== "false") {
+		return true;
+	}
+	return process.env.NODE_ENV === "test";
+}
+
+/**
+ * Where a log line goes. An explicit `CLINE_LOG_PATH` always wins (a test that wants a log
+ * asks for one), and a test run with no explicit path gets `null` so it cannot touch the
+ * runtime's own file.
+ */
+export function resolveLogDestination(input: {
+	configuredPath?: string | undefined;
+	isTestRun: boolean;
+}): string | null {
+	const configured = input.configuredPath?.trim();
+	if (configured && configured.length > 0) {
+		return configured;
+	}
+	return input.isTestRun ? null : DEFAULT_LOG_PATH;
+}
+
+function currentLogDestination(): string | null {
+	return resolveLogDestination({ configuredPath: process.env.CLINE_LOG_PATH, isTestRun: isTestRun() });
 }
 
 function isLoggingEnabled(): boolean {
@@ -43,10 +88,13 @@ function writeLogLine(level: LogLevel, message: string, metadata?: Record<string
 		ts: new Date().toISOString(),
 		level,
 		message,
-		...(metadata ? { metadata } : {}),
+		...(metadata ? { metadata: toLoggableValue(metadata) } : {}),
 	});
+	const destination = currentLogDestination();
+	if (!destination) {
+		return;
+	}
 	try {
-		const destination = normalizeLogPath();
 		mkdirSync(dirname(destination), { recursive: true });
 		appendFileSync(destination, `${line}\n`, "utf8");
 	} catch {
@@ -108,11 +156,7 @@ export function createKanbanClineLogger(
 		debug: (message: string, metadata?: Record<string, unknown>) => emit("debug", message, metadata),
 		log: (message: string, metadata?: Record<string, unknown>) => {
 			const severity = (metadata as { severity?: string } | undefined)?.severity;
-			if (severity === "warn") {
-				emit("warn", message, metadata);
-			} else {
-				emit("info", message, metadata);
-			}
+			emit(resolveSeverityLevel(severity), message, metadata);
 		},
 		error: (message: string, metadata?: Record<string, unknown>) => {
 			reportError(metadata);

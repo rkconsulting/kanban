@@ -672,6 +672,13 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	/** What those nudges cost, summed into the task's total spend alongside `usage.totalCostUsd`. */
 	autoContinueCostUsd: z.number().nonnegative().nullable().optional(),
 	/**
+	 * The user switched auto-continue off **for this task** from the composer's badge. A standing
+	 * instruction, not a decision: it outlives turns, the nudge counter and a summary rebuild, and
+	 * both the browser hook and the runtime honour it, so a second browser cannot restart a loop the
+	 * user stopped. Optional so previously persisted summaries stay valid.
+	 */
+	autoContinueDisabled: z.boolean().nullable().optional(),
+	/**
 	 * The agent's last `GIT_STATUS:` report: is this task's work committed / pushed? Recorded
 	 * runtime-side at turn end from the final message so every surface reads one field instead of
 	 * re-parsing the transcript. Optional so previously persisted summaries stay valid, and null
@@ -1648,6 +1655,17 @@ export const runtimeAutoContinueNudgeAckRequestSchema = z.object({
 	error: z.string().nullable().optional(),
 });
 export type RuntimeAutoContinueNudgeAckRequest = z.infer<typeof runtimeAutoContinueNudgeAckRequestSchema>;
+
+/**
+ * Turns auto-continue off (or back on) for **one task**. The flag lives on the task's session
+ * summary, so it survives a reload, a runtime restart and a second browser — and the runtime
+ * enforces it as well as the browser hook.
+ */
+export const runtimeTaskAutoContinueSuppressionRequestSchema = z.object({
+	taskId: z.string().min(1),
+	disabled: z.boolean(),
+});
+export type RuntimeTaskAutoContinueSuppressionRequest = z.infer<typeof runtimeTaskAutoContinueSuppressionRequestSchema>;
 
 export const runtimeTaskSessionStartRequestSchema = z.object({
 	taskId: z.string(),

@@ -35,6 +35,8 @@ export interface AutoContinueSessionLike {
 	planOnlyTurn?: boolean;
 	/** Nudges the runtime has already recorded for this task. */
 	autoContinueCount?: number;
+	/** The user switched nudges off for this task from the composer's badge. */
+	autoContinueDisabled?: boolean | null;
 	/** Last decision the runtime recorded, so a non-nudge can say why. */
 	lastAutoContinueDecision?: { action: string; reason: string } | null;
 }
@@ -135,6 +137,11 @@ export function useAutoContinue({
 		if (!session || !FINISHED_TURN_STATES.includes(session.state)) {
 			return;
 		}
+		if (session.autoContinueDisabled === true) {
+			// The user said "not this one". The runtime enforces it too; skipping here keeps the
+			// decision call — and a judge call — from happening at all.
+			return;
+		}
 		// Auto-continue only applies where the board still considers the task live.
 		const selection = findCardSelection(boardRef.current, taskId);
 		if (!selection || !AUTO_CONTINUE_COLUMNS.includes(selection.column.id)) {
@@ -196,6 +203,12 @@ export function useAutoContinue({
 			}
 			if (!FINISHED_TURN_STATES.includes(session.state)) {
 				seenRunningTaskIdsRef.current.add(taskId);
+				continue;
+			}
+			if (session.autoContinueDisabled === true) {
+				// Record this turn as handled rather than skipping it outright: re-enabling the switch
+				// should apply from the next turn, not nudge the turn the user just vetoed.
+				lastTurnKeyByTaskIdRef.current[taskId] = turnKey(session);
 				continue;
 			}
 			if (!seenRunningTaskIdsRef.current.has(taskId)) {

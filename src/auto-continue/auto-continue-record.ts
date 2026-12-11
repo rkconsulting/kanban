@@ -71,6 +71,17 @@ export function buildAutoContinueSummaryPatch(
 }
 
 /**
+ * Patch for the per-task "don't nudge this card again" switch.
+ *
+ * A separate field rather than a decision, because it is a standing instruction: it survives
+ * turns, the nudge counter and every recorded decision, and it is the user's rather than the
+ * loop's. `null` clears it back to "nudges allowed".
+ */
+export function buildAutoContinueSuppressionPatch(disabled: boolean): Partial<RuntimeTaskSessionSummary> {
+	return { autoContinueDisabled: disabled };
+}
+
+/**
  * Patch that records whether the nudge actually reached the session.
  *
  * The decision is recorded at evaluation time, so a failed send used to look exactly like a

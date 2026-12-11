@@ -1,5 +1,129 @@
 # TODO
 
+## Shipped — "don't nudge this task"
+
+Auto-continue did its job on a task the user wanted to run step by step: one nudge, and the agent
+zoomed through the rest of the plan. The fix is a switch for **one task**, not for the feature.
+
+- [x] `RuntimeTaskSessionSummary.autoContinueDisabled` — a standing instruction that lives on the
+      summary, so it survives a reload, a second browser, a runtime restart and a summary rebuild
+      (`session-summary-carry.ts` carries it). Never browser-local, never global.
+- [x] `runtime.setTaskAutoContinueDisabled` (`runtimeTaskAutoContinueSuppressionRequestSchema`) →
+      `setAutoContinueDisabled` on both session owners (`ClineTaskSessionService` via the message
+      repository, and `SessionManager` for PTY), each emitting the patched summary.
+- [x] Tier 0 stops with `disabled_by_user` **ahead of every heuristic**
+      (`decide-auto-continue.ts` takes `userDisabled`; `auto-continue-service.ts` reads it off the
+      summary), so the recorded reason is the user's own instruction, not "plan mode" or "budget".
+- [x] `useAutoContinue` skips a switched-off task entirely — no decision call, no judge call — and
+      records the vetoed turn as handled, so turning the switch back on applies from the **next**
+      turn instead of nudging the turn the user just stopped.
+- [x] `utils/auto-continue.ts` gains a third state: muted `Nudges off` (order: switch → failure →
+      count). The chip is the way back, so it must stay visible while suppressed; the
+      `disabled_by_user` reason is labelled for the tooltip.
+- [x] A **Don't nudge this task / Allow nudges again** button in the composer badge's popover
+      (`AutoContinueDiagnostics` gets `onSetNudgeDisabled` + saving/error props; the status/error
+      logic is `hooks/use-auto-continue-suppression.ts`, wired in `cline-chat-composer`). The card
+      badge keeps its `title` only — it has no popover and no button, and cards stay O(1).
+- [x] Tests: decision gate + precedence, service skip without a judge call, suppression patch, carry,
+      web display precedence + muted chip, hook skip + "re-enable waits for the next turn", and the
+      popover button both ways (label swap + handler argument).
+- [x] Docs: `AGENTS.md` (the switch is per-task and summary-backed; the muted chip is the affordance),
+      `STRUCTURE.md` (readout states + the switch's two enforcement points)
+- [x] `npx tsc --noEmit` (root + web-ui), runtime auto-continue/trpc suites, web-ui vitest,
+      `biome check` clean
+
+Note: this is runtime code, so the dogfood app needs `npm run build` + a `kanban` restart; the
+composer button additionally needs `npm run web:build` and a reload.
+
+Future improvements:
+- Pre-emptive switching needs a nudge first: the only entry point is the composer badge, which
+  appears once there is something to say. A per-task "no nudges" affordance in the new-task dialog or
+  the detail sidebar would let a plan-heavy task start quiet.
+- The switch is per task; "this project's tasks usually need step-by-step review" would want a
+  project-level default (`auto-continue.json` is machine-wide today).
+
+## Shipped — the log stops lying, and tests stop writing to it
+
+A pasted log burst showed `providerId: "cline"` with `modelId: "claude-sonnet-4-6"` and
+`"Model not found"` for `taskId: "task-1"`, on a machine whose `providers.json` has no `cline`
+provider and whose `lastUsedProvider` is `openrouter`. Reproducing it took one command: running the
+repo's own tests with `CLINE_LOG_ENABLED=1` and an isolated `CLINE_LOG_PATH` emitted byte-identical
+lines. Tests mount `InMemoryClineSessionRuntime` with a **fake** SDK host and then call the captured
+logger by hand with canned provider failures — with `CLINE_LOG_ENABLED` exported in the shell,
+`vitest` inherits it and every one of those fixtures was appended to the **runtime's own**
+`~/.cline/data/logs/kanban.log`, i.e. fabricated "Model not found" / context-window errors mixed
+into the real traffic of the running app.
+
+- [x] `cline-runtime-logger.ts` — `resolveLogDestination` (pure): an explicit `CLINE_LOG_PATH`
+      always wins, a test run (VITEST / `NODE_ENV=test`) with no explicit path gets `null`, so a
+      suite can never touch the runtime's log again
+- [x] `resolveSeverityLevel` (pure) — a `severity: "error"` line reported through `logger.log`
+      (how `@clinebot/llms` reports `streamText` failures) is logged at `error`, not `info`
+- [x] `src/cline-sdk/cline-log-serializer.ts` — `toLoggableValue`: an `Error` serialized by
+      `JSON.stringify` is `{}`, which is why the one line that mattered read `"error":{}`. Errors
+      keep name / message / `statusCode` / `responseBody` / `data` / `cause`, including the
+      non-enumerable `message` an API-call error class carries only on the prototype; cycles are
+      marked `[circular]`, depth capped at 4
+- [x] Tests: `cline-log-serializer.test.ts` (6), plus destination / severity / end-to-end line
+      output in `cline-runtime-logger.test.ts`. All three guards mutation-checked — restoring the
+      old severity mapping, the old destination rule or the raw `metadata` each fails its case
+- [x] Docs: `STRUCTURE.md` module list, `AGENTS.md`
+- [x] `npm run typecheck`, the two touched suites (17 passed), `biome check` on the four files
+
+No configuration was reset and no model was mis-selected: `claude-sonnet-4-6` is the **Anthropic**
+provider's catalog id (the `cline` provider's default is `anthropic/claude-sonnet-4.6`), and it
+appears in the repo only as test fixture data. Runtime code, so the dogfood app needs
+`npm run build` + a `kanban` restart.
+
+Future improvements:
+- The same trap exists for any future test that reaches a real log sink; a lint/CI guard that fails
+  when `~/.cline/data/logs/kanban.log` grows during `npm test` would catch it earlier than a reader
+  noticing impossible task ids.
+- A resolved launch config still never cross-checks that its model belongs to its provider
+  (`resolveLaunchConfig` reads the two independently), and
+  `applyTaskDetailClineSettingsChange` fills a missing provider/model half from the workspace
+  defaults. Not the cause here — a card can only get such a pair if a picker ever sends half a
+  selection — but it is the shape that would produce a genuine "Model not found" on a real card.
+
+## Shipped — the auto-continue badge only speaks when Kanban acted or failed
+
+Two complaints about the same badge. It stood a full control-height (`h-7`, 28 px) proud of the $0.42
+cost pill beside it in the composer, and it reported *inaction*: a muted `No nudge` on the card and
+`Not nudged` for **every** quiet stop in the composer. "No nudging happened" is not news. "Kanban
+meant to nudge and could not" is.
+
+- [x] `web-ui/src/components/ui/pill.tsx` — one geometry (`PILL_BASE_CLASS`) and three tones
+      (`neutral` / `warning` / `error`) for every small readout chip, with `pillClassName` for a call
+      site that has to be its own element (the composer's popover trigger button). `CostPill` and the
+      auto-continue badges all render through it, so they cannot drift apart again.
+- [x] `components/detail-panels/auto-continue-diagnostics.tsx` — `h-7` removed; the badge is now the
+      cost pill's box (~22 px) on the composer's shared `items-end` baseline.
+- [x] `utils/auto-continue.ts` — `resolveAutoContinueDisplay` has exactly two states: amber
+      `Auto-continue ×N` for a real nudge, red `Nudge failed` when the loop tried and could not
+      (`resolveAutoContinueError`: a `evaluate_failed` / `judge_failed: …` `error`, or
+      `delivery: "failed"`). The error outranks the count, which stays in the tooltip. The
+      `includeQuietStops` option and the `stopped` tone are gone: a clean stop — `complete`,
+      `blocked`, **no marker at all**, plan mode, a judge verdict, a spent budget — renders nothing on
+      either surface.
+- [x] Both badges use `TriangleAlert` for the failure (the old `ShieldAlert` read as "blocked").
+- [x] Tests: `auto-continue` utils (clean stop + `missing_status` silent, count amber, judge outage
+      red, undelivered nudge red with a non-zero count, `resolveAutoContinueError`), the card pill
+      (quiet stop renders nothing, failure renders `text-status-red`), and a new
+      `auto-continue-diagnostics.test.tsx` that pins the geometry (no `h-7`, cost-pill padding) and
+      the red tone. The geometry guard was mutation-checked: re-adding `h-7` fails it.
+- [x] Docs: `AGENTS.md` (the badge's two states, why a marker-less turn never reaches Jev, the `Pill`
+      primitive), `STRUCTURE.md` (auto-continue readout, the pill geometry invariant)
+- [x] `npm --prefix web-ui run typecheck`, web-ui vitest (108 files / 757 tests), `biome check` and
+      `npm run lint` clean
+
+Not done, deliberately: letting Jev judge a **marker-less** turn. `missing_status` returns before
+tier 1 by design (fail-closed), and the judge can only guess from the prompt + final message — a wrong
+`continue` burns a turn on work that may already be finished. The cheaper route is the already-deferred
+`missing_status` re-ask further down this file.
+
+Note: web-UI only, so the dogfood app needs `npm run web:build` and a reload (a task worktree has no
+`web-ui/dist`; use `npm run web:dev` from the worktree to see it there).
+
 ## Shipped — a land that outlives its caller is no longer a mystery
 
 An agent reported "the `kanban task land` CLI call timed out at 30 s, but the operation kept running

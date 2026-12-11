@@ -26,6 +26,7 @@ export type AutoContinueProvenance = "kanban" | "external";
 
 export type AutoContinueStopReason =
 	| "disabled"
+	| "disabled_by_user"
 	| "cancelled"
 	| "external_session"
 	| "plan_mode"
@@ -43,6 +44,12 @@ export type AutoContinueDecision =
 export interface DecideAutoContinueInput {
 	/** Feature flag. Auto-continue ships off and is opt-in per runtime config. */
 	enabled: boolean;
+	/**
+	 * The user switched auto-continue off for **this task** from the composer's badge. A standing
+	 * instruction, so it outranks every heuristic below — including the plan-mode and budget gates,
+	 * which would otherwise be the reason recorded for the stop.
+	 */
+	userDisabled: boolean;
 	provenance: AutoContinueProvenance;
 	/** True when the user stopped the session or a newer turn superseded this one (epoch bump). */
 	cancelled: boolean;
@@ -86,6 +93,11 @@ export function renderAutoContinuePrompt(input: { attempt: number; nudgeBudget: 
 export function decideAutoContinue(input: DecideAutoContinueInput): AutoContinueDecision {
 	if (!input.enabled) {
 		return { action: "stop", reason: "disabled" };
+	}
+	if (input.userDisabled) {
+		// The user's own "not this one" is the most specific instruction there is, so it stops here
+		// and is the reason recorded — ahead of the plan-mode / budget gates it would otherwise hit.
+		return { action: "stop", reason: "disabled_by_user" };
 	}
 	if (input.cancelled) {
 		return { action: "stop", reason: "cancelled" };

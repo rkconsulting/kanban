@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useAutoContinueSuppression } from "@/hooks/use-auto-continue-suppression";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import type {
 	RuntimeClineReasoningEffort,
@@ -121,6 +122,9 @@ export function ClineChatComposer({
 	// Display-only preference (Settings → Appearance, off by default). One shared store, so a switch
 	// reaches this already-mounted composer without a reload.
 	const showOutputRateMeter = useOutputRateMeterEnabled();
+	// The per-task "don't nudge this card again" switch. The flag itself lives on the session
+	// summary (runtime-side), so the badge re-renders from the stream — this only owns the click.
+	const autoContinueSuppression = useAutoContinueSuppression({ workspaceId, taskId });
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const mentionSearchRequestIdRef = useRef(0);
 	const slashCommandsRequestIdRef = useRef(0);
@@ -606,7 +610,12 @@ export function ClineChatComposer({
 							</div>
 						</Tooltip>
 					) : null}
-					<AutoContinueDiagnostics summary={summary} />
+					<AutoContinueDiagnostics
+						summary={summary}
+						onSetNudgeDisabled={workspaceId ? autoContinueSuppression.setDisabled : undefined}
+						isSavingNudgeToggle={autoContinueSuppression.isSaving}
+						nudgeToggleError={autoContinueSuppression.error}
+					/>
 					<TaskCostPill summary={summary} />
 					<Button
 						variant="default"

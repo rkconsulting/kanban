@@ -6,6 +6,7 @@ import {
 	type AutoContinueRecord,
 	buildAutoContinueDeliveryPatch,
 	buildAutoContinueSummaryPatch,
+	buildAutoContinueSuppressionPatch,
 } from "../auto-continue/auto-continue-record";
 import type {
 	RuntimeTaskHookActivity,
@@ -951,6 +952,22 @@ export class TerminalSessionManager implements TerminalSessionService {
 			return cloneSummary(entry.summary);
 		}
 		const summary = updateSummary(entry, patch);
+		for (const listener of entry.listeners.values()) {
+			listener.onState?.(cloneSummary(summary));
+		}
+		this.emitSummary(summary);
+		return cloneSummary(summary);
+	}
+
+	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		if ((entry.summary.autoContinueDisabled ?? false) === disabled) {
+			return cloneSummary(entry.summary);
+		}
+		const summary = updateSummary(entry, buildAutoContinueSuppressionPatch(disabled));
 		for (const listener of entry.listeners.values()) {
 			listener.onState?.(cloneSummary(summary));
 		}

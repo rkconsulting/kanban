@@ -176,6 +176,21 @@ describe("evaluateAutoContinue", () => {
 		expect(result.action).toBe("continue");
 	});
 
+	it("stops without a judge call while the user has nudges switched off for the task", async () => {
+		const judge = judgeStub(true);
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary({ autoContinueDisabled: true }),
+			enabled: true,
+			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
+			judge,
+		});
+
+		expect(result).toEqual({ action: "stop", reason: "disabled_by_user", source: "heuristic", error: null });
+		expect(judge.judge).not.toHaveBeenCalled();
+	});
+
 	it("does not judge a turn that is still running", async () => {
 		const judge = judgeStub(true);
 		const result = await evaluateAutoContinue({
