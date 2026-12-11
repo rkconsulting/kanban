@@ -3,42 +3,71 @@
 ## Working agreements
 - **Plan first:** inspect code, then a concrete plan naming exact files/lines/invariants; stop for explicit approval. A short directive means **implement, don't re-plan**.
 - **"Inspect only, no write tools" is absolute:** leave the worktree clean; state "no files have been modified" even on plan turns.
-- **Remote inspection is read-only:** `git log` / `git cat-file -e` / `gh api` / `gh pr list` only; no `git fetch`, no remote-mutating commands, no network.
-- **Landing workflow:** commit on the feature branch, integrate, push, then fast-forward the local checkout. Report the resulting commit hash. Report landings as **one short line per item**.
-- **Report once, then wait.** Silence = awaiting approval, not approval. **Never re-emit a delivered plan/report/completion summary** (see *Recorded deliveries*). Verbatim re-sends are no-ops — don't re-derive, re-plan, re-report, re-trace, reformat, re-paste, re-inspect, or touch files. If nudged: one short line only ("Still waiting on approval / go-ahead"). Never the body.
-- **Duplicated reports are the biggest noise source.** Historically every batch between `72b0d474` and the later stretch was *entirely* verbatim repeats of the **chat-transcript copy-buttons completion report** ("Done — landed and pushed" re `clipboard.ts` / `copy-button.tsx` / the `pre`-override); nothing newer than `72b0d474` landed in that stretch. The newest repeat payload is the **auto-continue badge plan (A–D)** — verify novelty before assuming a repeat. Recorded counts (historical, they drift): copy-buttons latest ~16 verbatim copies (one concurrent reading ~6+; earlier ~12–14); badge plan — 4+ identical copies in one batch; earlier payloads — fork-only-citation correction (~15/batch), `432da28` assessment (~3×), shell-timeout completion report (~8–10×). Any repeat is zero-work, answered at most with one-line status (plan: one line; report: nothing). **Don't count, maintain, or re-derive copy counters.**
+- **Remote inspection is read-only:** `git log` / `git cat-file -e` / `gh api` / `gh pr list` only; no `git fetch`, no remote-mutating commands, no network during inspection.
+- **Landing workflow:** commit on the feature branch, integrate, push, then fast-forward the local checkout. Report the resulting commit hash. Report landings as **one short line per item** (commit, pushed, local checkout, follow-up), not an essay.
+- **Report once, then wait.** Silence = awaiting approval, not approval. **Never re-emit a delivered plan, report, or completion summary** (see *Recorded deliveries*); trust the record. Verbatim re-sends are no-ops — don't re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, re-inspect, touch files, or tally copies. If a nudge is needed: one short line only — "Still waiting on approval / go-ahead." Never the body.
+- **Duplicated reports are the biggest noise source** — dozens of byte-identical copies can arrive in one batch. Historically every batch between `72b0d474` and a later stretch was *entirely* verbatim repeats of the **chat-transcript copy-buttons completion report**; nothing newer than `72b0d474` landed in that stretch. The **newest repeat payload is the auto-continue badge plan (A–D)** — verify novelty before assuming a repeat. Recorded counts (historical only, they drift): copy-buttons latest ~16 verbatim copies (one concurrent reading ~6+; earlier ~12–14); badge plan 4+ identical copies in one batch; earlier payloads — fork-only-citation correction (~15/batch), `432da28` assessment (~3×), shell-timeout completion report (~8–10×). Assume "same batch, same payload"; any repeat is zero-work, answered at most with one-line status (plan: one line; report: nothing). **Don't count, maintain, or re-derive copy counters** — they drift and add nothing.
 - **New plans:** expect design input beyond the literal ask; sketch what else belongs and converge, but don't implement unasked extras. End **new** plans with an explicit yes/no behaviour-change list + numbered open questions for real design forks.
-- **On approval / docs are part of "done":** follow *Docs & delivery checklist*.
-- **`IMPLEMENT.md` may hold another workstream's live plan** (cross-project handoff, phases 2–3 open). If not yours, do **not** edit, overwrite, or clobber it — record in `TODO.md` Shipped instead.
-- **Small-file rule:** split rather than grow past a hard line cap (see *Web UI conventions*, ≈199 lines; e.g. `cline-markdown-content.tsx` 199 → 127); extract a shared helper rather than copy a block a third time.
-- **Mutation-check new tests/guards** when practical: each must fail without its fix; restore files and verify (diff + grep). Preferred bug-fix proof: revert fix, watch test fail, restore, re-verify. When adding a test guard, mutation-check it before shipping.
-- Verify changes before reporting done — see *Verification baseline*.
+- **On approval / docs are part of "done":** follow *Delivery / docs checklist for "done"* below.
+- **`IMPLEMENT.md` may hold another workstream's live plan** (cross-project handoff, phases 2–3 open). If yours doesn't own it, do **not** edit, overwrite, or clobber it — record the work in `TODO.md` Shipped instead; never clobber it with "Empty."/notes.
+- **Small-file rule:** split rather than grow past a hard line cap (see *Web UI conventions*, ≈199 lines; some files have explicit caps, e.g. `cline-markdown-content.tsx` was 199 lines, now 127); extract a shared helper rather than copy a block a third time.
+- **Mutation-check new tests/guards** when practical: each must fail without its fix; restore files afterward and verify (diff + grep). Preferred proof for a bug fix: revert the fix, watch the test fail, restore, re-verify. Mutation-check a new guard before shipping.
+- Keep changes verified before reporting done — see *Verification baseline*.
 
 ## Task status protocol
-- As the **very last lines** of each final message, write exactly one word per marker:
+- As the **very last lines** of the final message each turn, write exactly one word per marker:
   `GIT_STATUS: <uncommitted|committed|pushed>` and `KANBAN_STATUS: <complete|partial|blocked>`.
-- `uncommitted` unless *this very turn* committed or pushed; `partial` when work remains and next step known — keep working, don't ask permission. Never echo the placeholder lines.
+- `uncommitted` unless *this very turn* committed or pushed; `partial` when work remains and the next step is known — keep working, don't ask permission. Never echo the placeholder lines.
 
 ## Verification baseline
 - `npx tsc --noEmit` clean.
 - `npm run lint` (`biome check`, ~673 files) / `biome check src test web-ui/src` clean on touched files.
-- Runtime suite green: 114 unit + 8 integration files.
-- Web-ui work: `vitest run` green + `tsc --noEmit` + `biome check` on touched files. Baseline after copy-buttons: **105 test files / 739 tests** green.
+- Runtime suite green: 114 unit files + 8 integration files.
+- Web-ui work: `vitest run` green + `tsc --noEmit` + `biome check` on touched web-ui files. Baseline after copy-buttons: **105 test files / 739 tests** green.
 - Web-ui package also exposes `npm --prefix web-ui run typecheck` (same gate as `tsc --noEmit`).
 
-## Web UI conventions
-- **File length cap ≈ 199 lines.** When a component nears it, extract a focused subcomponent + helper module (e.g. markdown block rendering split into `cline-code-block.tsx` and `cline-code-highlight.ts`; `cline-markdown-content.tsx` 199 → 127).
-- **Never use `ui/tooltip` in virtualized rows or single-component tests** — no `TooltipProvider` there. Use native `title` + `aria-label` (same convention as `base-ref-label`).
-- **Scroll containers:** never place overlay controls (copy buttons, actions) inside an `overflow-x-auto`/scrolling element — they scroll away. Anchor them to the non-scrolling wrapper `div`.
-- **Markdown rendering:** react-markdown emits `pre > code`. Block-vs-inline ownership belongs in the **`pre` override**, which reads the child `<code>`'s language and raw source. A `code` override produces nested scrollers and misclassifies untagged fences as inline.
-- Chat transcripts strip the `GIT_STATUS` / `KANBAN_STATUS` trailer before display; copy affordances copy the markdown **as shown** (trailer already removed).
-- **Pill geometry:** canonical box is the cost pill's `px-1.5 py-0.5 text-xs` (≈22 px tall, `shared/cost-pill.tsx:18`). The composer auto-continue trigger used `h-7` (28 px) — that `h-7` is the known sizing bug. Plan: one `web-ui/src/components/ui/pill.tsx` exporting `PILL_BASE_CLASS`, `PillTone = neutral|warning|error`, `pillClassName(tone, className?)`, `<Pill>`; consumed by `cost-pill` (neutral, appearance unchanged) and `auto-continue-pill` (warning/error, `TriangleAlert` replacing `ShieldAlert`).
+## Delivery / docs checklist for "done"
+- Order on approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Clear `IMPLEMENT.md` when shipped; move the item to Shipped in `TODO.md` (newest on top).
+- `TODO.md` — a "Shipped" entry per landed feature, newest on top.
+- `IMPLEMENT.md` — holds the cross-project handoff workstream's open plan (phases 2–3 open); cleared when that workstream ships; never clobber another workstream's plan (record in `TODO.md` Shipped instead).
+- `STRUCTURE.md` — architecture/feature sections (e.g. "Chat transcript copy buttons"), modules + invariants (auto-continue readout paragraph at ~:817-825).
+- `AGENTS.md` — tribal facts / gotchas / conventions worth repeating (incl. the "a non-nudge must say why" bullet and the `resolveAutoContinueDisplay(..., { includeQuietStops: true })` note, both slated for rewrite; UI-primitives list to gain `Pill`).
+- Substantial upstream-limitation findings get a `docs/*.md` note **plus** an entry in the "Upstream limitations" index in `docs/README.md`.
+- Satisfy the **small-file rule** and **mutation-check** expectations before calling it shipped.
 
-## Shared UI primitives
-- `web-ui/src/utils/clipboard.ts` — `copyTextToClipboard()` prefers `navigator.clipboard.writeText`, falls back to hidden textarea + `execCommand` (only API available outside a secure context, e.g. plain-http LAN/tunnel). Returns `false` instead of throwing.
-- `web-ui/src/components/ui/copy-button.tsx` — icon-only `Button`, `Copy` → `Check` for 1.6 s, timer cleared on unmount, disabled when nothing to copy.
-- `cline-chat-message-item.tsx` — assistant messages get a hover/focus-revealed "Copy response" button, always visible below `md`, with `pr-8` reserving the corner. User/tool/reasoning/system messages untouched.
-- `shared/cost-pill.tsx`, `shared/auto-continue-pill.tsx`, `detail-panels/auto-continue-diagnostics.tsx` — pills/readouts; `auto-continue-diagnostics.tsx` has **no test** today (how `h-7` slipped in). Card pill already matches cost-pill geometry; only the composer is oversized.
+## The 30 s shell timeout — upstream, not Kanban
+- The 30 s cut-off is the **Cline SDK's shell-tool budget**, not a Kanban timeout: `@clinebot/core` `bashTimeoutMs ?? 30000`; on expiry it SIGKILLs the whole process group (`detached: !win32`, `process.kill(-pid, "SIGKILL")`).
+  - Source of truth: `node_modules/@clinebot/core/dist/extensions/tools/executors/bash.d.ts:13-17` (`timeoutMs?: number /** @default 30000 */`); the race + kill live in the bundled `dist/index.js` (~offset 94 228: `T9(f,$={}){let W=$.bashTimeoutMs??30000,…}`).
+- **Two upstream defects** (diagnosis posted to [cline/kanban#90](https://github.com/cline/kanban/issues/90), comment 7617540060 — a new issue would have been a duplicate; the issue is tagged `bug` + `sdk`, the maintainer is already engaged, "will look into this". The comment was later **edited in place** to stand on stock behaviour + a `run_commands` `sleep 36` / `timeout: 600000` repro, ending with a one-line note that the earlier `task land` framing was our fork's):
+  1. `RunCommandsInputSchema` is `{ commands: string[] }` with `$strip`, so a per-call `timeout` argument is **discarded** before the runner sees it.
+  2. `CoreSessionConfig` (`dist/types/config.d.ts:118-190`) exposes `extraTools`, `compaction`, `checkpoint` — **no** `executorOptions`/`bashTimeoutMs`. That seam exists only on `createBuiltinTools`, which the SDK invokes internally.
+- **Upstream fix class:** bounded per-call `timeoutMs` + `CoreSessionConfig.executorOptions`, 30 s default kept. Written up in `docs/shell-tool-timeout-upstream.md`.
+- **Rejected local pinning** (don't revisit): `patch-package` on the minified `dist/index.js` (new dep + lockfile + postinstall, breaks on every SDK bump, machine-wide); replacing the tool via `extraTools` (core *appends*, giving two `run_commands`; suppressing the builtin needs the SDK's global `disabledTools`); vendoring a fork. The fix class is upstream — do **not** monkey-patch `node_modules` or hide it with retry loops.
+- SDK in play: `@clinebot/core@0.0.38` — the two defects are a **dependency** problem Cline can fix without the kanban app, hence `cline/kanban#90` (`bug` + `sdk`) is the right venue.
+- A `Command timed out after 30000ms` while running `kanban task land` is **not a land failure**: the CLI only *calls* the mutation (`src/commands/task.ts:961-988`), the land runs as a server-side runtime job (`src/trpc/workspace-api.ts:397-430` → `landTaskWork`, `src/workspace/task-land.ts:97-289`) and continues to completion (commit, push, fast-forward of the checkout). Never mark a task `blocked` for it; check where the work actually stands (e.g. `kanban task land --status`) and report from that.
+- 30 s is also too short for this repo's own `npm run web:test` / `npm run lint` / builds — the whole "killed mid-command" class is upstream.
+
+## Land pipeline (where things live)
+- CLI: `src/commands/task.ts` (`landTaskCommand`, ~961-988) → `runtimeClient.workspace.landTask.mutate(...)`.
+- Route: `src/trpc/app-router.ts` → `src/trpc/workspace-api.ts` (~397-430) → `landTaskWork` in `src/workspace/task-land.ts` (~97-289, inside the runtime process). `task-land.ts` is back to ~303 lines after the `--status` work (new code lives in its own modules); response shaping is the natural next extraction.
+- Serialisation: `kanban-task-land.lock` (`task-land.ts:97-117`); lock retry budget ≈ 3 min (`2400 × 50–100 ms`, see `src/workspace/base-branch-sync-git.ts:94-112`). A retry after a timeout queues behind the agent's own still-running land and times out again — looks like a hang. Only an `index.lock` clash justifies a retry; otherwise stop and report the exact error.
+- A land legitimately exceeds 30 s: fetch + rebase + pre-commit hooks + push + a second fetch in `syncBaseBranchCheckout`, plus a **model call** when `.kanban/memory.md` conflicts (`runSdkOneShotCompletion`).
+- `.kanban/memory.md` conflicts are auto-merged by `src/memory/project-memory-merge.ts` (via `src/workspace/task-land-integration.ts:114-122`) and are **never** handed to the agent — that file must not appear in a conflict report or trigger a blocked status.
+- On client timeout all actionable output dies with the client: `outcome`, `stage`, `commitId`, `conflictFiles`, `gitStatus` are never printed — hence the probe below.
+
+## `kanban task land --status` probe (implemented, uncommitted)
+- **Read-only query:** `workspace.getTaskLandStatus` (`app-router.ts`, `workspace-api.ts`), schemas `runtimeTaskLandStatusRequest/ResponseSchema` in `src/core/api-contract.ts`, `parseTaskLandStatusRequest` in `src/core/api-validation.ts` (taskId trim, mirrors `parseTaskLandRequest`).
+- `src/workspace/task-land-status.ts`: reports worktree, `headCommit`, ahead/behind, dirty, paused integration + conflict files, lands in flight, derived `GIT_STATUS`, last land result. Only `rev-parse` / `rev-list --left-right --count` / `status --porcelain` / `readInProgressGitOperation`. **Must not take the land lock** — read lockfile existence/mtime instead (otherwise the probe queues behind a 3-minute land).
+- `src/workspace/task-land-result-store.ts`: `~/.cline/kanban/task-land-results/<taskId>.json`, written on **every** `landTaskWork` return path before returning (mirrors `task-worktree-state.ts`). Turns "timed out, unknown" into "landed, <sha>".
+- `src/workspace/task-land-inflight.ts`: in-process `Map<taskId, Promise<…>>` — a second land for the **same task** joins the running one and returns its real result instead of queueing ~3 min on the file lock; `--abort` never joins. Cross-task serialisation stays on the file lock, and the lock-busy message now says the other land belongs to a *different* task (and points at `--status`).
+- `--status` flag branches in `landTaskCommand` (`src/commands/task.ts` ~1245-1281) before the mutation.
+- Tests: `test/runtime/workspace/task-land-status.test.ts` (7 cases, real git via `createGitTestEnv`: clean/dirty/ahead/missing/feature-branch/paused-conflict/recorded-result); the join-in-flight test is mutation-checked (without the join, the second call waits ~15 s on the lock).
+
+## Prompt defaults & migration
+- Default prompts live in `src/config/runtime-config.ts` (`DEFAULT_COMMIT_PROMPT_TEMPLATE` ~139-161, `DEFAULT_FEATURE_PROMPT_TEMPLATE` ~181-213); the always-injected contract block is `src/prompts/task-worktree-contract.ts` (~95-101; survives turns where git isn't mentioned).
+- All three now state: the 30 s cut-off is the harness, a timed-out land is still landing, never mark `blocked` for it, use `--status`. (Previously the commit prompt (~line 154) said an index.lock clash justifies a retry, otherwise stop/report/mark `blocked` — a literal reading turned a timed-out-but-successful land into `blocked`; that is the trap the wording fixes.)
+- **Invariant:** when a default prompt text changes, register the old text in `src/config/legacy-default-prompt-templates.ts` so an existing `~/.cline/kanban/config.json` migrates on load; user-customised prompts are left alone. There are now both commit and feature lists (`LEGACY_DEFAULT_FEATURE_PROMPT_TEMPLATES`).
+- Guards: `test/runtime/config/runtime-config.test.ts`, `test/runtime/prompts/task-worktree-contract.test.ts`.
 
 ## Auto-continue architecture (durable)
 - Gate: `src/auto-continue/decide-auto-continue.ts` is fail-closed. No `KANBAN_STATUS` marker → `{ action: "stop", reason: "missing_status" }` at :110-113, **before** the stall gate, budget gate, and tier 1 — the judge is never asked about a marker-less turn.
@@ -50,41 +79,6 @@
 - Display resolver `web-ui/src/utils/auto-continue.ts`: `resolveAutoContinueDisplay(summary, { includeQuietStops })`, tones `nudged|stopped`; `describeAutoContinueDecision` / `describeAutoContinueReason` feed the tooltip (judge score, delivery, error). Card pill shows muted `No nudge` when `reportedKanbanStatus === "partial"`; composer shows `Not nudged` for every stop. Pills are the only notification surface — no toasts.
 - Pending plan simplifies this to: amber = nudged, red = "should have nudged and couldn't", quiet stops render **nothing**; drop `AutoContinueDisplayOptions`/`includeQuietStops` and the `stopped` tone.
 
-## Build / run gotchas
-- The running runtime serves the **built** bundle: dogfooding a web-ui change needs `npm run web:build` + page reload. A task worktree has no `web-ui/dist` of its own, so the dev loop must build from the main checkout.
-- **Runtime changes need a rebuild:** code under `src/workspace`, `src/trpc`, `src/commands` runs inside the installed CLI, so new flags/endpoints (e.g. `kanban task land --status`) only exist after `npm run build` + `kanban` restart. Say so in the completion summary.
-- Web-ui-only change (like the auto-continue pill plan) needs *no* runtime build/restart — `npm run web:build` + reload only.
-
-## Docs & delivery checklist for "done"
-- Order on approval: update `IMPLEMENT.md`/`TODO.md` first, then implement.
-- `TODO.md` — a "Shipped" entry per landed feature, newest on top.
-- `IMPLEMENT.md` — holds the cross-project handoff workstream's open plan (phases 2–3 open); cleared when that workstream ships; never clobber another workstream's plan (record in `TODO.md` Shipped instead).
-- `STRUCTURE.md` — architecture/feature sections (e.g. "Chat transcript copy buttons"), modules + invariants (auto-continue readout paragraph at ~:817-825).
-- `AGENTS.md` — tribal facts / gotchas / conventions worth repeating (incl. the "a non-nudge must say why" bullet and the `resolveAutoContinueDisplay(..., { includeQuietStops: true })` note, both slated for rewrite; UI-primitives list to gain `Pill`).
-- Substantial upstream-limitation findings get a `docs/*.md` note **plus** an entry in the "Upstream limitations" index in `docs/README.md`.
-- Satisfy **small-file rule** and **mutation-check** before calling shipped.
-
-## State
-- **Latest landed work:** chat transcript copy buttons (per-message + per-code-block) shipped as `72b0d474` on `rkc-custom` (committed, integrated, pushed, checkout fast-forwarded). Includes the `pre`-override rendering fix for untagged fences/nested scrollers, 4 new/extended suites (18 cases in touched files), both new guards mutation-checked; docs/`AGENTS.md`/`STRUCTURE.md`/`TODO.md` updated; `IMPLEMENT.md` untouched. Web-ui baseline at that point: 105 test files / 739 tests green. **Nothing newer has landed.**
-- **Open (awaiting approval):** auto-continue badge plan (A–D below) — delivered (and re-sent many times); needs picks on open questions 1–4. No files written yet.
-- Shell-timeout upstream work: phases 1–4 implemented and validated but **uncommitted**, left in a worktree for review, including docs/`TODO`/`AGENTS.md`/`STRUCTURE.md` edits **and** the #90 comment/doc corrections; landing is the user's call. If nudged: one line — still awaiting go-ahead on review/landing.
-
 ## Pending plan — auto-continue badge (not yet implemented)
 - **A.** New `ui/pill.tsx` primitive; `cost-pill` renders through it (API/appearance unchanged, proves shared geometry); `auto-continue-pill` uses tone `warning|error` with `TriangleAlert`; `auto-continue-diagnostics` trigger keeps its button + Radix popover but takes `pillClassName(tone)` and **loses `h-7`** (28 → ~22 px).
-- **B.** Delete `AutoContinueDisplayOptions`/`includeQuietStops`; `tone: "nudged"|"error"`; new `resolveAutoContinueError(decision)` (`decision.error !== null` or `delivery === "failed"`); resolution order: error → `autoContinueCount > 0` (`Auto-continue ×2`) → `null`. Red outranks amber. Quiet reasons (`missing_status`, `plan_mode`, `status_complete`, `status_blocked`, `stalled`, `budget_exhausted`, `disabled`) render nothing — no error invented for silence. `describeAutoContinue*` unchanged (tooltip keeps count/score/delivery/error).
-- **C.** Rewrite `utils/auto-continue.test.ts` display block; update `shared/auto-continue-pill.test.tsx`; **new** `detail-panels/auto-continue-diagnostics.test.tsx` (no `h-7`, shares cost-pill padding, silent on quiet stop, red on failure) — mutation-check by re-adding `h-7`; confirm `board-card.test.tsx:906` amber assertion still passes. Gates: web-ui typecheck, `vitest run`, `biome check` on touched files.
-- **D.** Docs: `AGENTS.md` (rewrite non-nudge-must-say-why + `includeQuietStops` bullets, add `Pill`), `STRUCTURE.md:817-825` readout paragraph, `TODO.md` Shipped entry, `IMPLEMENT.md` untouched.
-- **Behaviour changes — yes:** composer badge shrinks to cost-pill box (28 → ~22 px); card/composer stop rendering "No nudge"/"Not nudged"; failed last decision renders a red badge on both surfaces and outranks the amber count. **No:** no change to when Kanban nudges (no judge on a marker-less turn), no change to `autoContinueCount`/`autoContinueCostUsd`/summary schema, no change to Settings Activity, no change to `TaskCostPill`/`GitStatusPill`/card corner.
-- **Open questions:** (1) marker-less turn — leave silent [rec, ships now] / deferred `missing_status` re-ask / let Jev judge; (2) missing judge key — Settings-only [rec] vs per-task red badge; (3) error wording (`Auto-continue error` [rec] / `Nudge failed` / `Error`), no `×N` in label; (4) keep Settings Activity `stops` counter [rec] or drop.
-
-## Recorded deliveries (do not re-emit)
-- **Auto-continue badge plan** (inspection findings: missing-marker ≠ error, Jev-can't-judge rationale, error-state table, `h-7` sizing bug, plan A–D, yes/no behaviour changes, open questions 1–4) — **delivered and re-sent verbatim many times** (4+ identical copies in one batch). Awaiting approval + picks 1–4; one-line status only if nudged.
-- **Chat-transcript copy-buttons completion report** — landed as `72b0d474` on `rkc-custom`; historically the most-repeated payload (many all-verbatim batches: latest ~16, one reading ~6+, earlier ~12–14). Zero-work on repeat; respond with nothing (or one line if a status was asked).
-- **Shell-timeout initial plan** (upstream diagnosis + phased plan: prompt wording, `--status` probe, in-flight join, docs) — delivered.
-- **Shell-timeout completion report** (phases 1–4 shipped + validation table + "nothing committed, landing is your call", the "Question 4: upstream, nothing worth pinning" answer, issue-comment link) — delivered; earlier batches repeated ~8–10×.
-- **Fork-only-citation correction report** ("You caught a real error" + edited #90 comment + upstream/fork ref table + 329-commits-ahead) — delivered; repeated ~15/batch previously.
-- **`432da28` assessment report** ("it doesn't fix #90", layer/comparison table, three reasons, "nothing posted this time") — delivered (~3 repeats); ends with a **pending choice**: post a one-paragraph factual note on #90 vs. on their PR once opened (recommendation: post it; await user's pick).
-
-## Upstream vs fork — topology & citation rules
-- **`kanban task land` is fork-only.** Verified both ways: `git cat-file -e origin/main:src/workspace/task-land.ts` and `…upstream/main:…` → MISSING; no `command("land")` in upstream `src/commands/task.ts`. Never cite fork behaviour on an upstream issue/proposal as product behaviour.
-- Guardrail (in `AGENTS.md` **and** `docs/shell-tool-timeout-upstream.md`): **an upstream issue may only cite stock behaviour**, with a repro a stock user can run. If an earlier comment violated this, edit in place and add a one-line correction rather than filing anew (`TODO.md`
+- **B.** Delete `AutoContinueDisplayOptions`/`includeQuietStops`; `tone: "nudged"|"error"`; new `resolveAutoContinueError(decision)` (`decision.error !== null` or `delivery === "failed"`); resolution order: error → `autoContinueCount > 0` (`Auto-continue ×2`) → `null`. Red outranks amber. Quiet reasons (`missing_status`,
