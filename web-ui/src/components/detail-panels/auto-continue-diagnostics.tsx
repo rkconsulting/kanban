@@ -1,12 +1,14 @@
 // Auto-continue readout for the chat composer.
 //
-// Same two states as the card (an actual nudge, or a nudge that failed) and the same box as the cost
-// pill beside it — it is a badge, not a panel. What makes it worth a click here is the detail: the
-// recorded decision, the agent's own claim, the judge's probability, and whether the nudge landed.
+// Same states as the card and the same box as the cost pill beside it — it is a badge, not a panel.
+// What makes it worth a click here is the detail: the recorded decision, the agent's own claim, the
+// judge's probability, whether the nudge landed — and the one control this feature needs, "don't
+// nudge this task again", so a task that should run undisturbed can be switched off in a click.
 import * as RadixPopover from "@radix-ui/react-popover";
-import { RotateCcw, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 
+import { TONE_PRESENTATION } from "@/components/shared/auto-continue-pill";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { pillClassName } from "@/components/ui/pill";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
@@ -15,16 +17,26 @@ import { describeAutoContinueDecision, resolveAutoContinueDisplay } from "@/util
 export interface AutoContinueDiagnosticsProps {
 	summary: RuntimeTaskSessionSummary | null | undefined;
 	className?: string;
+	/** Turns nudges off (or back on) for this task. Omit where there is no runtime to call. */
+	onSetNudgeDisabled?: (disabled: boolean) => void;
+	isSavingNudgeToggle?: boolean;
+	nudgeToggleError?: string | null;
 }
 
-export function AutoContinueDiagnostics({ summary, className }: AutoContinueDiagnosticsProps): ReactElement | null {
+export function AutoContinueDiagnostics({
+	summary,
+	className,
+	onSetNudgeDisabled,
+	isSavingNudgeToggle = false,
+	nudgeToggleError = null,
+}: AutoContinueDiagnosticsProps): ReactElement | null {
 	const display = resolveAutoContinueDisplay(summary);
 	if (!summary || !display) {
 		return null;
 	}
 	const lines = describeAutoContinueDecision(summary).split("\n");
-	const isNudge = display.tone === "nudged";
-	const Icon = isNudge ? RotateCcw : TriangleAlert;
+	const { pillTone, Icon } = TONE_PRESENTATION[display.tone];
+	const isNudgingOff = summary.autoContinueDisabled === true;
 
 	return (
 		<RadixPopover.Root>
@@ -34,7 +46,7 @@ export function AutoContinueDiagnostics({ summary, className }: AutoContinueDiag
 					aria-label="Auto-continue details"
 					data-testid="auto-continue-diagnostics"
 					title={display.tooltip}
-					className={pillClassName(isNudge ? "warning" : "error", cn("hover:cursor-pointer", className))}
+					className={pillClassName(pillTone, cn("hover:cursor-pointer", className))}
 				>
 					<Icon size={12} className="shrink-0" />
 					<span>{display.label}</span>
@@ -53,6 +65,27 @@ export function AutoContinueDiagnostics({ summary, className }: AutoContinueDiag
 							<li key={`${index}-${line}`}>{line}</li>
 						))}
 					</ul>
+					{onSetNudgeDisabled ? (
+						<div className="mt-3 border-t border-border pt-2.5">
+							<Button
+								variant="default"
+								size="xs"
+								fill
+								disabled={isSavingNudgeToggle}
+								onClick={() => onSetNudgeDisabled(!isNudgingOff)}
+							>
+								{isNudgingOff ? "Allow nudges again" : "Don't nudge this task"}
+							</Button>
+							<p className="mt-1.5 mb-0 text-[11px] text-text-tertiary">
+								{isNudgingOff
+									? "Kanban will leave this task alone until you turn it back on."
+									: "Stops Kanban from nudging this task; other tasks keep their own setting."}
+							</p>
+							{nudgeToggleError ? (
+								<p className="mt-1.5 mb-0 text-[11px] text-status-red">{nudgeToggleError}</p>
+							) : null}
+						</div>
+					) : null}
 				</RadixPopover.Content>
 			</RadixPopover.Portal>
 		</RadixPopover.Root>

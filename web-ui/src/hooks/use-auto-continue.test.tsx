@@ -137,6 +137,27 @@ describe("useAutoContinue", () => {
 		expect(acknowledgeNudge).toHaveBeenCalledWith("task-1", true, null, 123);
 	});
 
+	it("does not evaluate a task whose nudges the user switched off", async () => {
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderFinishedTurn({ session: createSession({ autoContinueDisabled: true }), evaluate, sendPrompt });
+
+		expect(evaluate).not.toHaveBeenCalled();
+		expect(sendPrompt).not.toHaveBeenCalled();
+	});
+
+	it("does not nudge the turn that finished while the switch was off, after it is turned back on", async () => {
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		await renderFinishedTurn({ session: createSession({ autoContinueDisabled: true }), evaluate, sendPrompt });
+		// Re-enabling applies from the next turn: the one the user vetoed is already handled.
+		await renderHarness({ session: createSession({ autoContinueDisabled: false }), evaluate, sendPrompt });
+
+		expect(evaluate).not.toHaveBeenCalled();
+	});
+
 	it("does nothing while the feature is disabled", async () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);

@@ -6,6 +6,7 @@ import {
 	type AutoContinueRecord,
 	buildAutoContinueDeliveryPatch,
 	buildAutoContinueSummaryPatch,
+	buildAutoContinueSuppressionPatch,
 } from "../auto-continue/auto-continue-record";
 import type { RuntimeTaskImage, RuntimeTaskSessionSummary, RuntimeTaskTurnCheckpoint } from "../core/api-contract";
 import type { ClinePersistedTaskSessionSnapshot } from "./cline-session-runtime";
@@ -49,6 +50,8 @@ export interface ClineMessageRepository {
 	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null;
 	/** Records whether the nudge actually reached the session. */
 	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
+	/** The user's per-task "don't nudge this card again" switch. */
+	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
 	dispose(): void;
 }
 
@@ -249,6 +252,17 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 		}
 		const patch = buildAutoContinueDeliveryPatch(entry.summary, update);
 		return Object.keys(patch).length > 0 ? updateSummary(entry, patch) : entry.summary;
+	}
+
+	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		if ((entry.summary.autoContinueDisabled ?? false) === disabled) {
+			return entry.summary;
+		}
+		return updateSummary(entry, buildAutoContinueSuppressionPatch(disabled));
 	}
 
 	dispose(): void {

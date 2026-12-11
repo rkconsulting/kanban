@@ -119,6 +119,16 @@ describe("AutoContinuePill", () => {
 		expect(badge?.className).not.toContain("text-status-orange");
 	});
 
+	it("shows the user's own switch as a muted chip, not as an alarm", () => {
+		render(createSummary({ autoContinueDisabled: true, autoContinueCount: 2 }));
+
+		expect(container.textContent).toBe("Nudges off");
+		const badge = container.querySelector("[title]");
+		expect(badge?.className).toContain("text-text-secondary");
+		expect(badge?.className).not.toContain("text-status-orange");
+		expect(badge?.className).not.toContain("text-status-red");
+	});
+
 	it("passes an unrecognised reason through rather than hiding it", () => {
 		render(
 			createSummary({

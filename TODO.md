@@ -1,5 +1,47 @@
 # TODO
 
+## Shipped — "don't nudge this task"
+
+Auto-continue did its job on a task the user wanted to run step by step: one nudge, and the agent
+zoomed through the rest of the plan. The fix is a switch for **one task**, not for the feature.
+
+- [x] `RuntimeTaskSessionSummary.autoContinueDisabled` — a standing instruction that lives on the
+      summary, so it survives a reload, a second browser, a runtime restart and a summary rebuild
+      (`session-summary-carry.ts` carries it). Never browser-local, never global.
+- [x] `runtime.setTaskAutoContinueDisabled` (`runtimeTaskAutoContinueSuppressionRequestSchema`) →
+      `setAutoContinueDisabled` on both session owners (`ClineTaskSessionService` via the message
+      repository, and `SessionManager` for PTY), each emitting the patched summary.
+- [x] Tier 0 stops with `disabled_by_user` **ahead of every heuristic**
+      (`decide-auto-continue.ts` takes `userDisabled`; `auto-continue-service.ts` reads it off the
+      summary), so the recorded reason is the user's own instruction, not "plan mode" or "budget".
+- [x] `useAutoContinue` skips a switched-off task entirely — no decision call, no judge call — and
+      records the vetoed turn as handled, so turning the switch back on applies from the **next**
+      turn instead of nudging the turn the user just stopped.
+- [x] `utils/auto-continue.ts` gains a third state: muted `Nudges off` (order: switch → failure →
+      count). The chip is the way back, so it must stay visible while suppressed; the
+      `disabled_by_user` reason is labelled for the tooltip.
+- [x] A **Don't nudge this task / Allow nudges again** button in the composer badge's popover
+      (`AutoContinueDiagnostics` gets `onSetNudgeDisabled` + saving/error props; the status/error
+      logic is `hooks/use-auto-continue-suppression.ts`, wired in `cline-chat-composer`). The card
+      badge keeps its `title` only — it has no popover and no button, and cards stay O(1).
+- [x] Tests: decision gate + precedence, service skip without a judge call, suppression patch, carry,
+      web display precedence + muted chip, hook skip + "re-enable waits for the next turn", and the
+      popover button both ways (label swap + handler argument).
+- [x] Docs: `AGENTS.md` (the switch is per-task and summary-backed; the muted chip is the affordance),
+      `STRUCTURE.md` (readout states + the switch's two enforcement points)
+- [x] `npx tsc --noEmit` (root + web-ui), runtime auto-continue/trpc suites, web-ui vitest,
+      `biome check` clean
+
+Note: this is runtime code, so the dogfood app needs `npm run build` + a `kanban` restart; the
+composer button additionally needs `npm run web:build` and a reload.
+
+Future improvements:
+- Pre-emptive switching needs a nudge first: the only entry point is the composer badge, which
+  appears once there is something to say. A per-task "no nudges" affordance in the new-task dialog or
+  the detail sidebar would let a plan-heavy task start quiet.
+- The switch is per task; "this project's tasks usually need step-by-step review" would want a
+  project-level default (`auto-continue.json` is machine-wide today).
+
 ## Shipped — the log stops lying, and tests stop writing to it
 
 A pasted log burst showed `providerId: "cline"` with `modelId: "claude-sonnet-4-6"` and

@@ -10,6 +10,7 @@ import {
 function createInput(overrides: Partial<DecideAutoContinueInput> = {}): DecideAutoContinueInput {
 	return {
 		enabled: true,
+		userDisabled: false,
 		provenance: "kanban",
 		cancelled: false,
 		planMode: false,
@@ -26,6 +27,22 @@ function createInput(overrides: Partial<DecideAutoContinueInput> = {}): DecideAu
 describe("decideAutoContinue gates", () => {
 	it("stops when the feature is disabled, even for a partial turn", () => {
 		expect(decideAutoContinue(createInput({ enabled: false }))).toEqual({ action: "stop", reason: "disabled" });
+	});
+
+	it("stops when the user switched nudges off for this task", () => {
+		expect(decideAutoContinue(createInput({ userDisabled: true }))).toEqual({
+			action: "stop",
+			reason: "disabled_by_user",
+		});
+	});
+
+	it("reports the user's switch ahead of the gates it would otherwise hit", () => {
+		// The recorded reason is what the UI shows, so the user's own instruction has to win over
+		// "plan mode" / "budget exhausted" even when both are also true.
+		expect(decideAutoContinue(createInput({ userDisabled: true, planMode: true, nudgesUsed: 9 }))).toEqual({
+			action: "stop",
+			reason: "disabled_by_user",
+		});
 	});
 
 	it("stops when the turn was cancelled or superseded", () => {

@@ -230,6 +230,23 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 			}
 			return false;
 		},
+		// One task, not the feature. The flag lives on the session summary, so it survives a reload,
+		// a restart and a second browser — and `evaluateAutoContinue` reads it back as a stop gate.
+		setTaskAutoContinueDisabled: async (workspaceScope, input) => {
+			if (!workspaceScope) {
+				return false;
+			}
+			const owners = [
+				await deps.getScopedClineTaskSessionService(workspaceScope),
+				await deps.getScopedTerminalManager(workspaceScope),
+			];
+			for (const owner of owners) {
+				if (owner.setAutoContinueDisabled(input.taskId, input.disabled)) {
+					return true;
+				}
+			}
+			return false;
+		},
 		evaluateAutoContinue: async (workspaceScope, input) => {
 			if (!workspaceScope) {
 				return {

@@ -66,3 +66,18 @@ export async function acknowledgeAutoContinueNudge(
 ): Promise<boolean> {
 	return await getRuntimeTrpcClient(projectId).runtime.acknowledgeAutoContinueNudge.mutate(request);
 }
+
+/**
+ * The user's "don't nudge this card again" switch, for one task.
+ *
+ * The flag lives on the task's session summary (runtime-side), not in this browser: a reload, a
+ * second browser or a runtime restart must not re-enable a loop the user stopped. Resolves false
+ * when the task has no session for the runtime to stamp.
+ */
+export async function setTaskAutoContinueDisabled(
+	projectId: string | null,
+	taskId: string,
+	disabled: boolean,
+): Promise<boolean> {
+	return await getRuntimeTrpcClient(projectId).runtime.setTaskAutoContinueDisabled.mutate({ taskId, disabled });
+}

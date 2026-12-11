@@ -102,6 +102,7 @@ import type {
 	RuntimeShellSessionStartRequest,
 	RuntimeShellSessionStartResponse,
 	RuntimeSlashCommandsResponse,
+	RuntimeTaskAutoContinueSuppressionRequest,
 	RuntimeTaskChatAbortRequest,
 	RuntimeTaskChatAbortResponse,
 	RuntimeTaskChatCancelRequest,
@@ -241,6 +242,7 @@ import {
 	runtimeShellSessionStartRequestSchema,
 	runtimeShellSessionStartResponseSchema,
 	runtimeSlashCommandsResponseSchema,
+	runtimeTaskAutoContinueSuppressionRequestSchema,
 	runtimeTaskChatAbortRequestSchema,
 	runtimeTaskChatAbortResponseSchema,
 	runtimeTaskChatCancelRequestSchema,
@@ -306,6 +308,11 @@ export interface RuntimeTrpcContext {
 		acknowledgeAutoContinueNudge: (
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeAutoContinueNudgeAckRequest,
+		) => Promise<boolean>;
+		/** Turns auto-continue off (or back on) for one task; the flag rides the session summary. */
+		setTaskAutoContinueDisabled: (
+			scope: RuntimeTrpcWorkspaceScope | null,
+			input: RuntimeTaskAutoContinueSuppressionRequest,
 		) => Promise<boolean>;
 		saveClineProviderSettings: (
 			scope: RuntimeTrpcWorkspaceScope | null,
@@ -648,6 +655,12 @@ export const runtimeAppRouter = t.router({
 			.output(z.boolean())
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.acknowledgeAutoContinueNudge(ctx.workspaceScope, input);
+			}),
+		setTaskAutoContinueDisabled: workspaceProcedure
+			.input(runtimeTaskAutoContinueSuppressionRequestSchema)
+			.output(z.boolean())
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.setTaskAutoContinueDisabled(ctx.workspaceScope, input);
 			}),
 		saveClineProviderSettings: t.procedure
 			.input(runtimeClineProviderSettingsSaveRequestSchema)

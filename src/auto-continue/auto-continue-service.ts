@@ -77,6 +77,9 @@ function toStop(
 export async function evaluateAutoContinue(input: EvaluateAutoContinueInput): Promise<EvaluateAutoContinueResult> {
 	const tierZero: AutoContinueDecision = decideAutoContinue({
 		enabled: input.enabled,
+		// Read from the summary, not the request: "don't nudge this task" is runtime state, and the
+		// browser's copy of it can lag behind the click that set it.
+		userDisabled: input.summary?.autoContinueDisabled === true,
 		// Every task session the runtime launches belongs to Kanban; a hand-typed session in a
 		// task terminal shows up as an interrupted/idle summary without our provenance.
 		provenance: "kanban",

@@ -821,18 +821,28 @@ Key invariants:
   panel). Per-hook `useState` meant enabling the feature in Settings never reached the running
   board until a reload.
 - The readout is `components/shared/auto-continue-pill.tsx`, driven by
-  `utils/auto-continue.ts::resolveAutoContinueDisplay`, and it has exactly **two** states: an amber
-  `Auto-continue ×N` once Kanban nudged, and a red `Nudge failed` when the loop meant to act and
-  could not (`resolveAutoContinueError` — a `evaluate_failed` / `judge_failed: …` `error`, or a
+  `utils/auto-continue.ts::resolveAutoContinueDisplay`, and it has three states: a muted
+  `Nudges off` while the user's own per-task switch is on, an amber `Auto-continue ×N` once Kanban
+  nudged, and a red `Nudge failed` when the loop meant to act and could not
+  (`resolveAutoContinueError` — a `evaluate_failed` / `judge_failed: …` `error`, or a
   `delivery: "failed"`). A clean stop renders **nothing** on either surface: the agent reported
   `complete` / `blocked`, reported no marker at all (`missing_status`), plan mode, a judge verdict, a
   spent budget. The record behind it still covers every outcome, and Settings → Auto-continue →
   Activity is where "how often does the loop stop?" is answered. The composer's
-  `components/detail-panels/auto-continue-diagnostics.tsx` shows the same two states in the same box
-  and adds a popover with the full decision lines from `describeAutoContinueDecision` (claim, reason,
-  judge score, delivery, error). Both take their geometry from `components/ui/pill.tsx`
-  (`PILL_BASE_CLASS`), the same box as `TaskCostPill` — a chip is never allowed its own height,
-  because the composer footer aligns on one `items-end` baseline.
+  `components/detail-panels/auto-continue-diagnostics.tsx` shows the same states in the same box and
+  adds a popover with the full decision lines from `describeAutoContinueDecision` (claim, reason,
+  judge score, delivery, error) plus the switch. Both take their geometry from
+  `components/ui/pill.tsx` (`PILL_BASE_CLASS`), the same box as `TaskCostPill` — a chip is never
+  allowed its own height, because the composer footer aligns on one `items-end` baseline.
+- The per-task switch is `RuntimeTaskSessionSummary.autoContinueDisabled`, set from that popover
+  (`runtime.setTaskAutoContinueDisabled` → `ClineTaskSessionService` / `SessionManager`
+  `setAutoContinueDisabled`). It lives on the summary rather than in the browser or on the card
+  because it is a **standing instruction**: it has to survive a reload, a second browser, a runtime
+  restart and a summary rebuild (`session-summary-carry.ts` carries it). Two enforcement points, on
+  purpose — `useAutoContinue` skips the task (no decision call, no judge call) and tier 0 stops with
+  `disabled_by_user` ahead of every heuristic, so a stale browser cannot restart a loop the user
+  stopped. The muted chip stays visible so the switch can be found and undone; re-enabling applies
+  from the **next** finished turn, because the turn the user vetoed is recorded as handled.
 
 ## Web UI (`web-ui/src/`)
 

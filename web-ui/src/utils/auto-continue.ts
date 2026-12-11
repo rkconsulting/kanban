@@ -14,8 +14,11 @@ import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 
 export interface AutoContinueDisplay {
 	label: string;
-	/** `nudged` is the amber "Kanban stepped in" pill; `error` is the red "it tried and failed" one. */
-	tone: "nudged" | "error";
+	/**
+	 * `nudged` is the amber "Kanban stepped in" chip, `error` the red "it tried and failed" one, and
+	 * `disabled` the muted "you switched this off" one — shown so the switch can be found and undone.
+	 */
+	tone: "nudged" | "error" | "disabled";
 	tooltip: string;
 }
 
@@ -25,6 +28,7 @@ export interface AutoContinueDisplay {
  */
 const STOP_REASON_LABELS: Record<string, string> = {
 	disabled: "auto-continue is switched off",
+	disabled_by_user: "you switched nudges off for this task",
 	cancelled: "the turn was cancelled",
 	external_session: "the session is not one Kanban drove",
 	plan_mode: "the agent only produced a plan",
@@ -117,14 +121,21 @@ export function resolveAutoContinueError(
 	return decision.error ?? null;
 }
 
+/** Shown while the user's own per-task switch is on, so the switch stays findable and reversible. */
+export const AUTO_CONTINUE_DISABLED_LABEL = "Nudges off";
+
 /**
  * The badge's content, or null when there is nothing worth showing.
  *
- * Only two states render: an actual nudge (amber), and a nudge Kanban meant to send but could not
- * (red). A clean stop renders nothing at all on either surface — "no nudge" on every finished card
- * was noise, and the thorough version of that story belongs in Settings, not next to the send button.
- * An error outranks the count, because "it tried and failed" is the thing the badge exists for; the
- * tooltip still carries how many nudges went out before.
+ * Three states render: the user switched this task's nudges off (muted — it is their setting, and
+ * hiding it would leave no way back), an actual nudge (amber), and a nudge Kanban meant to send but
+ * could not (red). A clean stop renders nothing at all on either surface — "no nudge" on every
+ * finished card was noise, and the thorough version of that story belongs in Settings, not next to
+ * the send button.
+ *
+ * Order matters: the switch wins over an older failure (it is the user's current instruction, and
+ * the click that set it must be visible immediately), and a failure wins over the count because
+ * "it tried and failed" is the thing the badge exists for. The tooltip always carries the rest.
  */
 export function resolveAutoContinueDisplay(
 	summary: RuntimeTaskSessionSummary | null | undefined,
@@ -133,6 +144,9 @@ export function resolveAutoContinueDisplay(
 		return null;
 	}
 	const tooltip = describeAutoContinueDecision(summary);
+	if (summary.autoContinueDisabled === true) {
+		return { label: AUTO_CONTINUE_DISABLED_LABEL, tone: "disabled", tooltip };
+	}
 	if (resolveAutoContinueError(summary.lastAutoContinueDecision)) {
 		return { label: AUTO_CONTINUE_ERROR_LABEL, tone: "error", tooltip };
 	}

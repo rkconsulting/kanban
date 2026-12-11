@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	buildAutoContinueDeliveryPatch,
 	buildAutoContinueSummaryPatch,
+	buildAutoContinueSuppressionPatch,
 } from "../../../src/auto-continue/auto-continue-record";
 import type { RuntimeTaskSessionSummary } from "../../../src/core/api-contract";
 
@@ -50,6 +51,13 @@ describe("buildAutoContinueSummaryPatch", () => {
 			nudgeBudget: 3,
 			delivery: null,
 		});
+	});
+});
+
+describe("buildAutoContinueSuppressionPatch", () => {
+	it("writes the user's switch as its own field, leaving the decision and count alone", () => {
+		expect(buildAutoContinueSuppressionPatch(true)).toEqual({ autoContinueDisabled: true });
+		expect(buildAutoContinueSuppressionPatch(false)).toEqual({ autoContinueDisabled: false });
 	});
 });
 

@@ -88,6 +88,26 @@ describe("resolveAutoContinueDisplay", () => {
 		expect(display?.tooltip).toContain("The judge could not be reached");
 	});
 
+	it("shows the user's own switch, and lets it outrank an older failure", () => {
+		const summary = createSummary({
+			autoContinueDisabled: true,
+			reportedKanbanStatus: "partial",
+			lastAutoContinueDecision: stopDecision({
+				reason: "judge_failed: Decisions request failed (403)",
+				source: "judge",
+				error: "Decisions request failed (403)",
+			}),
+		});
+
+		// The click that set the switch has to be visible immediately; the failure is history.
+		expect(resolveAutoContinueDisplay(summary)).toMatchObject({ label: "Nudges off", tone: "disabled" });
+	});
+
+	it("shows the switch even when an earlier turn was nudged", () => {
+		const summary = createSummary({ autoContinueDisabled: true, autoContinueCount: 2 });
+		expect(resolveAutoContinueDisplay(summary)?.label).toBe("Nudges off");
+	});
+
 	it("reports an undelivered nudge even though the nudge count moved", () => {
 		const summary = createSummary({
 			autoContinueCount: 1,

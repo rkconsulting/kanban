@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AutoContinueDiagnostics } from "@/components/detail-panels/auto-continue-diagnostics";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
@@ -29,6 +29,8 @@ const NUDGED = createSummary({
 	autoContinueCount: 2,
 	lastAutoContinueDecision: { action: "continue", reason: "status_partial", source: "judge", at: 1, error: null },
 });
+
+const SWITCHED_OFF = createSummary({ autoContinueCount: 1, autoContinueDisabled: true });
 
 const JUDGE_FAILED = createSummary({
 	reportedKanbanStatus: "partial",
@@ -113,5 +115,57 @@ describe("AutoContinueDiagnostics", () => {
 		expect(trigger()?.className).toContain("text-status-red");
 		expect(trigger()?.className).not.toContain("text-status-orange");
 		expect(trigger()?.getAttribute("title")).toContain("The judge could not be reached");
+	});
+
+	/** The popover renders into a portal on `document.body`, so buttons are searched there. */
+	function popoverButton(label: string): HTMLButtonElement | undefined {
+		return Array.from(document.body.querySelectorAll("button")).find(
+			(candidate) => candidate.textContent?.trim() === label,
+		);
+	}
+
+	function renderWithSwitch(
+		summary: RuntimeTaskSessionSummary,
+		onSetNudgeDisabled = vi.fn(),
+	): typeof onSetNudgeDisabled {
+		act(() => {
+			root.render(<AutoContinueDiagnostics summary={summary} onSetNudgeDisabled={onSetNudgeDisabled} />);
+		});
+		act(() => {
+			trigger()?.click();
+		});
+		return onSetNudgeDisabled;
+	}
+
+	it("offers the per-task switch inside the popover", () => {
+		const onSetNudgeDisabled = renderWithSwitch(NUDGED);
+
+		const button = popoverButton("Don't nudge this task");
+		expect(button).toBeTruthy();
+		act(() => {
+			button?.click();
+		});
+		expect(onSetNudgeDisabled).toHaveBeenCalledWith(true);
+	});
+
+	it("offers the way back once nudges are off for the task", () => {
+		const onSetNudgeDisabled = renderWithSwitch(SWITCHED_OFF);
+
+		expect(trigger()?.textContent).toBe("Nudges off");
+		const button = popoverButton("Allow nudges again");
+		expect(button).toBeTruthy();
+		act(() => {
+			button?.click();
+		});
+		expect(onSetNudgeDisabled).toHaveBeenCalledWith(false);
+	});
+
+	it("hides the switch where there is no runtime handler to call", () => {
+		render(NUDGED);
+		act(() => {
+			trigger()?.click();
+		});
+
+		expect(popoverButton("Don't nudge this task")).toBeUndefined();
 	});
 });
