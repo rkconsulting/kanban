@@ -2,7 +2,7 @@ import { buildPlanModePrompt } from "@runtime-plan-mode-prompt";
 import { renderTaskStatusProtocol } from "@runtime-task-status-marker";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { ClineChatMessageItem } from "@/components/detail-panels/cline-chat-message-item";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
@@ -21,6 +21,7 @@ describe("ClineChatMessageItem", () => {
 	let container: HTMLDivElement;
 	let root: Root;
 	let previousActEnvironment: boolean | undefined;
+	let writeText: Mock<(value: string) => Promise<void>>;
 
 	beforeEach(() => {
 		previousActEnvironment = (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
@@ -29,11 +30,14 @@ describe("ClineChatMessageItem", () => {
 		container = document.createElement("div");
 		document.body.appendChild(container);
 		root = createRoot(container);
+		writeText = vi.fn<(value: string) => Promise<void>>(async () => {});
+		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
 	});
 
 	afterEach(() => {
 		act(() => root.unmount());
 		container.remove();
+		Reflect.deleteProperty(navigator, "clipboard");
 		(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
 			previousActEnvironment;
 	});
@@ -85,5 +89,34 @@ describe("ClineChatMessageItem", () => {
 		await renderMessage(createMessage({ role: "user", content: "Ship the endpoint." }));
 
 		expect(container.textContent).toBe("Ship the endpoint.");
+	});
+
+	it("copies the whole assistant reply without the status trailer", async () => {
+		await renderMessage(
+			createMessage({ content: "Shipped the endpoint.\n\nGIT_STATUS: pushed\nKANBAN_STATUS: complete" }),
+		);
+
+		const copyButton = container.querySelector<HTMLButtonElement>('button[aria-label="Copy response"]');
+		expect(copyButton).not.toBeNull();
+
+		await act(async () => {
+			copyButton?.click();
+		});
+
+		expect(writeText).toHaveBeenCalledTimes(1);
+		const copied = writeText.mock.calls[0]?.[0] ?? "";
+		expect(copied).toContain("Shipped the endpoint.");
+		expect(copied).not.toContain("GIT_STATUS");
+		expect(copied).not.toContain("KANBAN_STATUS");
+	});
+
+	it("offers no reply copy button on non-assistant messages", async () => {
+		const roles: ClineChatMessage["role"][] = ["user", "tool", "reasoning", "status"];
+
+		for (const role of roles) {
+			await renderMessage(createMessage({ role, content: "Something happened." }));
+
+			expect(container.querySelector('button[aria-label="Copy response"]')).toBeNull();
+		}
 	});
 });

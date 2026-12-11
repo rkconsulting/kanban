@@ -12,6 +12,7 @@ import {
 import { ClineMarkdownContent } from "@/components/detail-panels/cline-markdown-content";
 import { TaskImageStrip } from "@/components/task-image-strip";
 import { cn } from "@/components/ui/cn";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Spinner } from "@/components/ui/spinner";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 
@@ -209,8 +210,15 @@ export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 		// off the raw final message), so the transcript shows the prose without it.
 		const normalizedAssistantContent = stripTaskStatusMarkers(message.content.replace(/^\n+/, ""));
 		return (
-			<div className="min-w-0 w-full px-1.5 text-sm text-text-primary">
+			// `pr-8` reserves the corner the copy button appears in, so revealing it on hover
+			// never covers the first line of the reply.
+			<div className="group/message relative min-w-0 w-full pr-8 pl-1.5 text-sm text-text-primary">
 				<ClineMarkdownContent content={normalizedAssistantContent} />
+				<CopyButton
+					text={normalizedAssistantContent}
+					label="Copy response"
+					className="absolute right-0 top-0 transition-opacity opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+				/>
 			</div>
 		);
 	}

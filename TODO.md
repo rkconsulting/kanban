@@ -1,5 +1,33 @@
 # TODO
 
+## Shipped — copy a reply, copy a code block
+
+Two comfort features in the chat transcript: an assistant reply can be copied whole, and a fenced
+code block has a copy button in its top-right corner.
+
+- [x] `web-ui/src/components/ui/copy-button.tsx` + `web-ui/src/utils/clipboard.ts` — one icon
+      button (`Copy` → `Check` for 1.6 s) over a copy helper that prefers
+      `navigator.clipboard.writeText` and falls back to a hidden textarea + `execCommand`, so
+      copying also works when the UI is served over plain http from a LAN host or tunnel.
+- [x] `web-ui/src/components/detail-panels/cline-chat-message-item.tsx` — the assistant branch
+      copies the reply's markdown (trailer already stripped) and reserves its corner with `pr-8`.
+- [x] `web-ui/src/components/detail-panels/cline-code-block.tsx` +
+      `cline-code-highlight.ts` — the fenced-block frame (and its copy button) extracted out of
+      `cline-markdown-content.tsx`, which was at its 199-line cap.
+- [x] `cline-markdown-content.tsx` now owns the block frame in the **`pre` override**: react-markdown
+      emits `pre > code`, so a `code` side that returned its own `<pre>` nested two scrollers and
+      its `language-` check could not tell a block from inline code — an untagged fence rendered as
+      inline code and had no copy button.
+- [x] Tests: `copy-button.test.tsx` (copy + feedback + reset + execCommand fallback + blank),
+      `cline-code-highlight.test.ts`, `cline-markdown-content.test.tsx` (single scroller, untagged
+      fence, inline code untouched), `cline-chat-message-item.test.tsx` (trailer-free copy, no
+      button on other roles). Both guards mutation-checked (reverting the `pre` override fails 3
+      markdown cases; removing the reply button fails the message-item case).
+- [x] Docs: `STRUCTURE.md` "Chat transcript copy buttons", `AGENTS.md` (`pre`-override + CopyButton
+      facts), web-ui tests (153 across the touched suites), `tsc --noEmit`, `biome check` clean
+
+No new dependency. Web-UI only, so the dogfood app needs `npm run web:build` and a reload.
+
 ## Shipped — Open PR wears the same outline as Open Feature Branch
 
 `Open PR` was the last git landing still filled solid, so it read as a second primary next to

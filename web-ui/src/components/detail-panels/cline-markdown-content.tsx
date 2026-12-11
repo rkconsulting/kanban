@@ -1,75 +1,18 @@
-import Prism from "prismjs";
-import { memo, type ReactElement, type ReactNode } from "react";
-import "prismjs/components/prism-bash";
-import "prismjs/components/prism-c";
-import "prismjs/components/prism-clike";
-import "prismjs/components/prism-cpp";
-import "prismjs/components/prism-csharp";
-import "prismjs/components/prism-css";
-import "prismjs/components/prism-go";
-import "prismjs/components/prism-java";
-import "prismjs/components/prism-javascript";
-import "prismjs/components/prism-json";
-import "prismjs/components/prism-jsx";
-import "prismjs/components/prism-markdown";
-import "prismjs/components/prism-markup";
-import "prismjs/components/prism-markup-templating";
-import "prismjs/components/prism-php";
-import "prismjs/components/prism-python";
-import "prismjs/components/prism-ruby";
-import "prismjs/components/prism-rust";
-import "prismjs/components/prism-sql";
-import "prismjs/components/prism-swift";
-import "prismjs/components/prism-tsx";
-import "prismjs/components/prism-typescript";
-import "prismjs/components/prism-yaml";
+import { Children, isValidElement, memo, type ReactElement, type ReactNode } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { ClineCodeBlock } from "@/components/detail-panels/cline-code-block";
+import { highlightCode } from "@/components/detail-panels/cline-code-highlight";
 import { cn } from "@/components/ui/cn";
 
-const PRISM_LANGUAGE_ALIASES: Record<string, string> = {
-	bash: "bash",
-	c: "c",
-	cpp: "cpp",
-	cs: "csharp",
-	css: "css",
-	go: "go",
-	html: "markup",
-	java: "java",
-	js: "javascript",
-	json: "json",
-	jsx: "jsx",
-	md: "markdown",
-	mdx: "markdown",
-	php: "php",
-	py: "python",
-	rb: "ruby",
-	rs: "rust",
-	sh: "bash",
-	sql: "sql",
-	swift: "swift",
-	ts: "typescript",
-	tsx: "tsx",
-	typescript: "typescript",
-	xml: "markup",
-	yaml: "yaml",
-	yml: "yaml",
-	zsh: "bash",
-};
+const INLINE_CODE_CLASS =
+	"rounded bg-surface-2 px-1 py-0.5 font-mono text-xs whitespace-pre-wrap break-all text-text-primary";
 
-function normalizeLanguageTag(className: string | undefined): string | null {
-	if (!className) {
-		return null;
-	}
-	const match = /language-([A-Za-z0-9_-]+)/.exec(className);
-	if (!match?.[1]) {
-		return null;
-	}
-	const requestedLanguage = match[1].toLowerCase();
-	const resolvedLanguage = PRISM_LANGUAGE_ALIASES[requestedLanguage] ?? requestedLanguage;
-	return Prism.languages[resolvedLanguage] ? resolvedLanguage : null;
+interface CodeElementProps {
+	className?: string;
+	children?: ReactNode;
 }
 
 function toCodeString(children: ReactNode): string {
@@ -148,40 +91,24 @@ const markdownComponents: Components = {
 			{...props}
 		/>
 	),
-	code: ({ className, children, ...props }) => {
-		const code = toCodeString(children);
-		const isInline = !className || !className.includes("language-");
-		if (isInline) {
-			return (
-				<code
-					className={cn(
-						"rounded bg-surface-2 px-1 py-0.5 font-mono text-xs whitespace-pre-wrap break-all text-text-primary",
-						className,
-					)}
-					{...props}
-				>
-					{code}
-				</code>
-			);
+	// Inline code only: `pre` below owns every fenced block.
+	code: ({ className, children, ...props }) => (
+		<code className={cn(INLINE_CODE_CLASS, className)} {...props}>
+			{toCodeString(children)}
+		</code>
+	),
+	// react-markdown always emits `pre > code` for a fence, and that `<code>` child's props
+	// carry both the language class and the raw source. Owning the block frame here - rather
+	// than in `code` - is what renders an *untagged* fence as a block too: it has no class at
+	// all, so a `code`-side `language-` check reads it as inline code.
+	pre: ({ children }) => {
+		const codeChild = Children.toArray(children)[0];
+		if (!isValidElement<CodeElementProps>(codeChild)) {
+			return <>{children}</>;
 		}
-
-		const prismLanguage = normalizeLanguageTag(className);
-		const prismGrammar = prismLanguage ? (Prism.languages[prismLanguage] ?? null) : null;
-		const highlighted = prismGrammar && prismLanguage ? Prism.highlight(code, prismGrammar, prismLanguage) : null;
-
-		if (highlighted) {
-			return (
-				<pre className="my-0.5 overflow-x-auto rounded-md border border-border bg-surface-1 px-2 py-1.5 text-xs leading-5 text-text-primary">
-					<code className={`language-${prismLanguage}`} dangerouslySetInnerHTML={{ __html: highlighted }} />
-				</pre>
-			);
-		}
-
-		return (
-			<pre className="my-0.5 overflow-x-auto rounded-md border border-border bg-surface-1 px-2 py-1.5 text-xs leading-5 text-text-primary">
-				<code className={cn("font-mono", className)}>{code}</code>
-			</pre>
-		);
+		const code = toCodeString(codeChild.props.children);
+		const highlighted = highlightCode(code, codeChild.props.className);
+		return <ClineCodeBlock code={code} language={highlighted.language} html={highlighted.html} />;
 	},
 };
 
