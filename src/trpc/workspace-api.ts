@@ -15,6 +15,7 @@ import type {
 	RuntimeLinkedCheckoutPublishResult,
 	RuntimeLinkedCheckoutsResponse,
 	RuntimeTaskLandResponse,
+	RuntimeTaskLandStatusResponse,
 	RuntimeTaskSessionSummary,
 	RuntimeWorkspaceChangesMode,
 	RuntimeWorkspaceFileSearchResponse,
@@ -25,6 +26,7 @@ import {
 	parseBaseBranchSyncRequest,
 	parseGitCheckoutRequest,
 	parseTaskLandRequest,
+	parseTaskLandStatusRequest,
 	parseWorktreeDeleteRequest,
 	parseWorktreeEnsureRequest,
 } from "../core/api-validation";
@@ -56,6 +58,8 @@ import { getLinkedCheckoutStatuses, resolveLinkedCheckoutGrants } from "../works
 import { searchWorkspaceFiles } from "../workspace/search-workspace-files";
 import { landTaskWork } from "../workspace/task-land";
 import { buildTaskLandCommitSubject } from "../workspace/task-land-message";
+import { recordTaskLandResult } from "../workspace/task-land-result-store";
+import { probeTaskLandStatus } from "../workspace/task-land-status";
 import {
 	deleteTaskWorktree,
 	ensureTaskWorktreeIfDoesntExist,
@@ -423,10 +427,37 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 						prompt: taskCard.prompt,
 					}),
 			});
+			// Recorded before returning, so a caller that is killed before its response arrives (an
+			// agent shell cuts commands off at 30 s) can still read the outcome with --status.
+			await recordTaskLandResult(response);
 			if (response.ok && response.outcome === "landed") {
 				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
 			}
 			return response;
+		},
+		getTaskLandStatus: async (workspaceScope, input): Promise<RuntimeTaskLandStatusResponse> => {
+			const body = parseTaskLandStatusRequest(input);
+			const [context, taskCard] = await Promise.all([
+				loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null),
+				readTaskCard(workspaceScope.workspaceId, body.taskId),
+			]);
+			const status = await probeTaskLandStatus({
+				taskId: body.taskId,
+				worktreePath: getTaskWorktreePath(workspaceScope.workspacePath, body.taskId),
+				baseRef: taskCard.baseRef ?? context?.git.currentBranch ?? "",
+				...(body.branch ? { targetBranch: body.branch } : {}),
+			});
+			return {
+				...status,
+				taskId: body.taskId,
+				// Nothing is wrong with a report about a missing worktree; `ok` means "there was a worktree".
+				ok: status.worktreeAvailable,
+				baseRef: status.baseRef || null,
+				targetBranch: status.targetBranch || null,
+				lastResult: status.lastResult
+					? { recordedAt: status.lastResult.recordedAt, result: status.lastResult.result }
+					: null,
+			};
 		},
 		reconcileBaseBranch: async (workspaceScope, input): Promise<RuntimeBaseBranchSyncResponse> => {
 			const body = parseBaseBranchReconcileRequest(input);

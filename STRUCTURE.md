@@ -1335,6 +1335,20 @@ Key invariants:
   point agents at it and forbid hand-run git against a base checkout, so Kanban owns every base-ref
   change; the conflict policy they teach comes from `src/prompts/conflict-resolution-policy.ts`, the
   same block the divergence hand-off prompt renders.
+- **A land outlives its caller.** `kanban task land` is only a client; the work runs in
+  `landTaskWork` inside the runtime, so an agent shell that cuts commands off at 30 s kills the
+  report, not the land (`docs/shell-tool-timeout-upstream.md` explains that budget and why
+  `CoreSessionConfig` cannot change it). Three modules make the outcome recoverable:
+  `src/workspace/task-land-result-store.ts` records every response per task
+  (`~/.cline/kanban/task-land-results/<task>.json`) from `workspace-api.landTask` *before* it
+  returns; `src/workspace/task-land-status.ts` is the read-only probe behind
+  `kanban task land --status` (`workspace.getTaskLandStatus` — a query that takes **no** lock and
+  runs only reading git commands, so it can answer while a land is running); and
+  `task-land-inflight.ts` makes a second land for the same task *join* the first
+  instead of queueing ~3 minutes on `kanban-task-land.lock` and timing out again. An `--abort` never
+  joins, because it is a deliberate second operation. The probe also derives the `gitStatus` the
+  agent should report and names a paused integration's files, so "did my land work?" is a command
+  rather than a guess.
 - `kanban task land --branch <name>` lands the same work **without touching the base ref**: it commits
   the worktree, integrates `origin/<name>` when that branch already exists, and pushes
   `HEAD:refs/heads/<name>`, then skips `base-branch-sync` because the user's checkout does not sit on
@@ -1395,6 +1409,8 @@ Key invariants:
 - Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
 - Cross-project handoffs: `~/.cline/kanban/task-handoffs/<origin>__<target>.json` (local, never git) —
   which follow-up in another project blocks which task, written by `kanban task handoff`.
+- Last task land per task: `~/.cline/kanban/task-land-results/<task>.json` (local, never git) — what
+  `kanban task land --status` reads when the caller never received the response.
 - Global memory: `~/.cline/kanban/global-memory.md` (machine-wide, never committed) +
   `~/.cline/kanban/global-memory.json` (inject toggle, block size budget).
 - Global memory prompts: `~/.cline/kanban/memory-defaults.json` (Settings -> Memory).

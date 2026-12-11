@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	parseHookIngestRequest,
 	parseTaskLandRequest,
+	parseTaskLandStatusRequest,
 	parseTaskSessionLivenessRequest,
 	parseTaskSessionStartRequest,
 	parseWorkspaceFileSearchRequest,
@@ -111,6 +112,29 @@ describe("parseTaskLandRequest", () => {
 	it("bounds a pasted message instead of rejecting the land", () => {
 		const parsed = parseTaskLandRequest({ taskId: "task-1", message: "x".repeat(5000) });
 		expect(parsed.message).toHaveLength(2000);
+	});
+});
+
+describe("parseTaskLandStatusRequest", () => {
+	it("trims the task id and omits an absent branch", () => {
+		expect(parseTaskLandStatusRequest({ taskId: "  task-1 " })).toEqual({ taskId: "task-1" });
+	});
+
+	it("accepts the feature branch a land would target", () => {
+		expect(parseTaskLandStatusRequest({ taskId: "task-1", branch: " refs/heads/feature/x " })).toEqual({
+			taskId: "task-1",
+			branch: "feature/x",
+		});
+	});
+
+	it("refuses a branch name git would reject, like the land request does", () => {
+		expect(() => parseTaskLandStatusRequest({ taskId: "task-1", branch: "-force" })).toThrow(
+			/not a valid branch name/,
+		);
+	});
+
+	it("requires a task id", () => {
+		expect(() => parseTaskLandStatusRequest({ taskId: "   " })).toThrow(/task id/i);
 	});
 });
 

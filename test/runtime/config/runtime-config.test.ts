@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
 	LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES,
 	LEGACY_DEFAULT_DIVERGENCE_PROMPT_TEMPLATES,
+	LEGACY_DEFAULT_FEATURE_PROMPT_TEMPLATES,
 } from "../../../src/config/legacy-default-prompt-templates";
 import {
 	loadGlobalRuntimeConfig,
@@ -303,6 +304,55 @@ describe.sequential("runtime-config auto agent selection", () => {
 				// A terminal failure names its step instead of inviting a blind retry.
 				expect(commitPrompt).toContain("read its 'stage' and 'error' fields");
 				expect(commitPrompt).toContain("Do not loop on the same command");
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("tells the agent a shell timeout is not a land failure", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-land-timeout-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-land-timeout-",
+		);
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const current = await loadRuntimeConfig(tempProject);
+
+				for (const prompt of [current.commitPromptTemplateDefault, current.featurePromptTemplateDefault]) {
+					// The land runs inside Kanban; a killed caller says nothing about the work.
+					expect(prompt).toContain("Command timed out after 30000ms");
+					expect(prompt).toContain("keeps running inside Kanban");
+					expect(prompt).toContain("kanban task land --status");
+				}
+				// A cut-off land still has to be reported from, not guessed at.
+				expect(current.commitPromptTemplateDefault).toContain("Do not mark the task blocked because of it");
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
+	it("migrates a stored feature prompt that predates the timeout warning", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-feature-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir("kanban-project-runtime-config-feature-");
+
+		try {
+			const runtimeConfigDir = join(tempHome, ".cline", "kanban");
+			mkdirSync(runtimeConfigDir, { recursive: true });
+			writeFileSync(
+				join(runtimeConfigDir, "config.json"),
+				JSON.stringify({ featurePromptTemplate: LEGACY_DEFAULT_FEATURE_PROMPT_TEMPLATES[0] }),
+				"utf8",
+			);
+
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const migrated = await loadRuntimeConfig(tempProject);
+				expect(migrated.featurePromptTemplate).toBe(migrated.featurePromptTemplateDefault);
+				expect(migrated.featurePromptTemplate).toContain("keeps running inside Kanban");
 			});
 		} finally {
 			cleanupProject();

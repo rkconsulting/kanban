@@ -26,6 +26,7 @@ import {
 	type RuntimeTaskChatReloadRequest,
 	type RuntimeTaskChatSendRequest,
 	type RuntimeTaskLandRequest,
+	type RuntimeTaskLandStatusRequest,
 	type RuntimeTaskSessionInputRequest,
 	type RuntimeTaskSessionLivenessRequest,
 	type RuntimeTaskSessionStartRequest,
@@ -62,6 +63,7 @@ import {
 	runtimeTaskChatReloadRequestSchema,
 	runtimeTaskChatSendRequestSchema,
 	runtimeTaskLandRequestSchema,
+	runtimeTaskLandStatusRequestSchema,
 	runtimeTaskSessionInputRequestSchema,
 	runtimeTaskSessionLivenessRequestSchema,
 	runtimeTaskSessionStartRequestSchema,
@@ -216,6 +218,19 @@ export function parseTaskLandRequest(value: unknown): RuntimeTaskLandRequest {
 		...(branch ? { branch } : {}),
 		...(parsed.abort === true ? { abort: true } : {}),
 		...(message ? { message: message.slice(0, MAX_TASK_LAND_MESSAGE_LENGTH) } : {}),
+	};
+}
+
+export function parseTaskLandStatusRequest(value: unknown): RuntimeTaskLandStatusRequest {
+	const parsed = parseWithSchema(runtimeTaskLandStatusRequestSchema, value);
+	const taskId = parsed.taskId.trim();
+	if (!taskId) {
+		throw new Error("A task id is required to check a land.");
+	}
+	const branch = normalizeFeatureBranch(parsed.branch);
+	return {
+		taskId,
+		...(branch ? { branch } : {}),
 	};
 }
 

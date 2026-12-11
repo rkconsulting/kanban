@@ -965,6 +965,7 @@ async function landTaskCommand(input: {
 	branch?: string;
 	abort?: boolean;
 	message?: string;
+	status?: boolean;
 }): Promise<JsonRecord> {
 	const { taskId, workspaceId } = await resolveTaskScope(
 		{ task: input.taskId, projectPath: input.projectPath },
@@ -973,6 +974,15 @@ async function landTaskCommand(input: {
 	const runtimeClient = createRuntimeTrpcClient(workspaceId);
 	const branch = input.branch?.trim();
 	const message = input.message?.trim();
+	// A report about a land that outlived its caller. It never lands anything, so it never fails the
+	// shell's exit code: the answer may well be "nothing has run yet".
+	if (input.status) {
+		const status = await runtimeClient.workspace.getTaskLandStatus.query({
+			taskId,
+			...(branch ? { branch } : {}),
+		});
+		return { ...status };
+	}
 	const response = await runtimeClient.workspace.landTask.mutate({
 		taskId,
 		...(branch ? { branch } : {}),
@@ -1255,6 +1265,10 @@ export function registerTaskCommand(program: Command): void {
 		)
 		.option("--abort", "Unwind a paused integration instead of landing.")
 		.option(
+			"--status",
+			"Report where this task's work stands without landing anything. Use it after a land whose output you never saw (for example a shell timeout).",
+		)
+		.option(
 			"--message <text>",
 			"Commit message for work the land has to commit itself. Your own commit is kept as it is.",
 		)
@@ -1265,6 +1279,7 @@ export function registerTaskCommand(program: Command): void {
 				branch?: string;
 				abort?: boolean;
 				message?: string;
+				status?: boolean;
 			}) => {
 				await runTaskCommand(
 					async () =>
@@ -1275,6 +1290,7 @@ export function registerTaskCommand(program: Command): void {
 							branch: options.branch,
 							message: options.message,
 							...(options.abort ? { abort: true } : {}),
+							...(options.status ? { status: true } : {}),
 						}),
 				);
 			},

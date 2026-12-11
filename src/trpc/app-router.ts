@@ -114,6 +114,8 @@ import type {
 	RuntimeTaskChatSendResponse,
 	RuntimeTaskLandRequest,
 	RuntimeTaskLandResponse,
+	RuntimeTaskLandStatusRequest,
+	RuntimeTaskLandStatusResponse,
 	RuntimeTaskSessionInputRequest,
 	RuntimeTaskSessionInputResponse,
 	RuntimeTaskSessionLivenessRequest,
@@ -251,6 +253,8 @@ import {
 	runtimeTaskChatSendResponseSchema,
 	runtimeTaskLandRequestSchema,
 	runtimeTaskLandResponseSchema,
+	runtimeTaskLandStatusRequestSchema,
+	runtimeTaskLandStatusResponseSchema,
 	runtimeTaskSessionInputRequestSchema,
 	runtimeTaskSessionInputResponseSchema,
 	runtimeTaskSessionLivenessRequestSchema,
@@ -420,6 +424,10 @@ export interface RuntimeTrpcContext {
 			input: RuntimeBaseBranchSyncRequest,
 		) => Promise<RuntimeBaseBranchSyncResponse>;
 		landTask: (scope: RuntimeTrpcWorkspaceScope, input: RuntimeTaskLandRequest) => Promise<RuntimeTaskLandResponse>;
+		getTaskLandStatus: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskLandStatusRequest,
+		) => Promise<RuntimeTaskLandStatusResponse>;
 		reconcileBaseBranch: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeBaseBranchReconcileRequest,
@@ -845,6 +853,14 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeTaskLandResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.landTask(ctx.workspaceScope, input);
+			}),
+		// Read-only: a land can outlive its caller, so the outcome has to be readable without
+		// starting another land.
+		getTaskLandStatus: workspaceProcedure
+			.input(runtimeTaskLandStatusRequestSchema)
+			.output(runtimeTaskLandStatusResponseSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.getTaskLandStatus(ctx.workspaceScope, input);
 			}),
 		// Explicit user action only: this is the one path allowed to move local commits.
 		reconcileBaseBranch: workspaceProcedure

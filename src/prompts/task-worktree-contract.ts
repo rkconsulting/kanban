@@ -99,6 +99,7 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		`- When the user asks for the work to arrive on a feature branch instead of ${baseRef}, land it with \`kanban task land --branch <branch-name>\`. That pushes the commit to the new branch and leaves ${baseRef} and the local checkout untouched.`,
 		`- Never run git push, git merge, git rebase, git fetch, git checkout, git switch, git reset, git stash or git clean against a base-branch checkout yourself. ${baseRef} is the user's checkout; only Kanban may move it, because it holds a lock, serialises base-ref changes and recovers safely. Doing it by hand causes conflicts and can lose work.`,
 		"- After `kanban task land` reports success, report a pushed git status for the turn (or committed if the push did not go through).",
+		"- Your shell commands are cut off after 30 seconds, but `kanban task land` is only their client: the land runs inside Kanban, so a `Command timed out after 30000ms` line is not a land failure and does not mean the work was not pushed. Never mark the task blocked because of it — run `kanban task land --status` for what actually happened, and report from that.",
 		...buildLinkedCheckoutLines(linkedCheckouts),
 		"- If a step seems to require touching a directory outside this perimeter, do not reach into it: work through a granted checkout, or hand the work off. Widening the perimeter is the user's decision, made once, in Kanban.",
 	].join("\n");

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { landTaskWork } from "../../../src/workspace/task-land";
+import { listInFlightLandTaskIds } from "../../../src/workspace/task-land-inflight";
 import { hasPausedIntegration } from "../../../src/workspace/task-land-integration";
 import { createGitTestEnv } from "../../utilities/git-env";
 import { createTempDir } from "../../utilities/temp-dir";
@@ -376,5 +377,23 @@ describe("landTaskWork", () => {
 		} finally {
 			rmSync(indexPathLock, { force: true });
 		}
+	});
+
+	it("joins a land already in flight for the same task instead of queueing on the lock", async () => {
+		writeFileSync(join(worktreePath, "feature.txt"), "task work\n", "utf8");
+
+		const options = { worktreePath, repoPath, baseRef: "main", taskId: TASK_ID, message: "task: add feature" };
+		const [first, second] = await Promise.all([landTaskWork(options), landTaskWork(options)]);
+
+		// A caller retrying after a shell timeout gets the first land's real result, not a second
+		// land that waits minutes on the repository lock.
+		expect(first).toMatchObject({ ok: true, outcome: "landed", commitId: expect.any(String) });
+		expect(second).toEqual(first);
+		expect(listInFlightLandTaskIds()).toEqual([]);
+		// Exactly one commit reached origin, so the work was not landed twice.
+		const landed = git(origin, ["log", "--format=%s", "main"])
+			.split("\n")
+			.filter((line) => line === "task: add feature");
+		expect(landed).toHaveLength(1);
 	});
 });

@@ -79,6 +79,17 @@ describe("buildTaskWorktreeContract", () => {
 		expect(text).toContain("kanban task land --message");
 	});
 
+	it("says the shell's 30-second cut-off is not a land failure", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		// The land runs inside Kanban, so a killed caller proves nothing about the work.
+		expect(text).toContain("cut off after 30 seconds");
+		expect(text).toContain("Command timed out after 30000ms");
+		expect(text).toContain("is not a land failure");
+		expect(text).toContain("Never mark the task blocked because of it");
+		expect(text).toContain("kanban task land --status");
+	});
+
 	it("falls back to resolving the main checkout when the repo path is unknown", () => {
 		const contract = buildTaskWorktreeContract({
 			worktreePath: WORKTREE,

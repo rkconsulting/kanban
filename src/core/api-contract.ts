@@ -391,6 +391,52 @@ export const runtimeTaskLandResponseSchema = z.object({
 export type RuntimeTaskLandResponse = z.infer<typeof runtimeTaskLandResponseSchema>;
 
 /**
+ * `kanban task land --status`: where this task's work stands right now.
+ *
+ * Read-only, and deliberately not part of a land: a land can outlive its caller (the agent shell
+ * cuts commands off after 30 s while the land keeps running inside the runtime), so "did my land
+ * work?" has to be answerable without starting another land, which would only wait on its own lock.
+ */
+export const runtimeTaskLandStatusRequestSchema = z.object({
+	taskId: z.string(),
+	/** Check a feature landing's target instead of the base ref. */
+	branch: z.string().optional(),
+});
+export type RuntimeTaskLandStatusRequest = z.infer<typeof runtimeTaskLandStatusRequestSchema>;
+
+/** The last land, kept so a caller whose own request was cut off can still read its outcome. */
+export const runtimeTaskLandStatusLastResultSchema = z.object({
+	recordedAt: z.number(),
+	result: runtimeTaskLandResponseSchema,
+});
+export type RuntimeTaskLandStatusLastResult = z.infer<typeof runtimeTaskLandStatusLastResultSchema>;
+
+export const runtimeTaskLandStatusResponseSchema = z.object({
+	ok: z.boolean(),
+	taskId: z.string(),
+	worktreePath: z.string(),
+	/** False when the task worktree is gone; the git fields below are then null/empty. */
+	worktreeAvailable: z.boolean(),
+	baseRef: z.string().nullable(),
+	/** The branch a land would push to: the base ref, or the feature branch from `--branch`. */
+	targetBranch: z.string().nullable(),
+	headCommit: z.string().nullable(),
+	aheadOfTarget: z.number().nullable(),
+	behindTarget: z.number().nullable(),
+	dirty: z.boolean(),
+	/** A rebase is left paused in the worktree, so the next land resumes it. */
+	pausedIntegration: z.boolean(),
+	conflictFiles: z.array(z.string()),
+	/** Task ids whose land is running in this runtime right now. */
+	landsInFlight: z.array(z.string()),
+	/** The git status this worktree's state corresponds to, for the agent's own report. */
+	gitStatus: z.enum(["uncommitted", "committed", "pushed"]).nullable(),
+	lastResult: runtimeTaskLandStatusLastResultSchema.nullable(),
+	message: z.string(),
+});
+export type RuntimeTaskLandStatusResponse = z.infer<typeof runtimeTaskLandStatusResponseSchema>;
+
+/**
  * Agent-assisted conflict resolution. Kanban starts the rebase in a throwaway worktree,
  * an agent resolves the conflicts there, and Kanban lands the verified result on the
  * branch. The agent never touches the user's checkout.

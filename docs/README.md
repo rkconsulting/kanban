@@ -16,3 +16,15 @@ If you are new to the codebase, read these in order:
 This `docs/` folder should stand on its own for normal onboarding. Active plans and handoffs may still exist in `.plan/docs`, but a new engineer should not need those to understand the current architecture.
 
 When adding new engineering docs, prefer putting stable explanations here and linking them from this index.
+
+## Upstream limitations
+
+Places where Kanban is constrained by the Cline SDK or the AI SDK provider layer, with what Kanban
+does about it on its own side:
+
+- [`shell-tool-timeout-upstream.md`](./shell-tool-timeout-upstream.md) — the shell tool's fixed
+  30-second budget, why a land outlives its caller, and what is still upstream.
+- [`provider-stream-error-detail-upstream.md`](./provider-stream-error-detail-upstream.md) — an
+  in-stream provider failure loses its detail before Kanban sees it.
+- [`dangling-tool-call-upstream.md`](./dangling-tool-call-upstream.md) — a turn stopped mid-tool
+  leaves history the AI SDK refuses, and the SDK exposes no way to rewrite it.

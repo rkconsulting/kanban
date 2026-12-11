@@ -9,6 +9,8 @@
  * Any config still holding one of these verbatim is migrated to the current default on load; a
  * prompt the user edited is left alone.
  */
+import { renderConflictResolutionPolicy } from "../prompts/conflict-resolution-policy";
+
 export const LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES: readonly string[] = [
 	// Described the paused-rebase loop only in passing and left Kanban to invent the commit
 	// message. The current default asks the agent to commit with its own message, passes it to
@@ -166,6 +168,68 @@ Steps:
    - Pushed: the final commit id on {{base_ref}}, and whether it went in directly or via cherry-pick
    - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
    - Follow-up: anything a human still has to do, or "none"`,
+	// Said nothing about the shell's own 30-second cut-off, so a land that outlived its caller read
+	// as a failure and agents reported the task blocked after work that had actually been pushed.
+	`You are in a task worktree on a detached HEAD. Commit the task work yourself, land it with Kanban's own tool, then report the result.
+
+Hard rules:
+- Write the commit message yourself: an imperative subject line that says what changed, plus a short body only when the change needs one. Kanban never invents it, so a message that means something is part of the task.
+- Land with 'kanban task land --message "<your subject>"', run from this worktree. It keeps your commit as it is, commits anything you left uncommitted under that message, integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
+- Landing from this worktree is not a perimeter violation: Kanban does the base-ref work, which is exactly why you do not do it by hand.
+- Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git fetch or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
+- Never force-push and never rewrite history that is already pushed.
+
+Steps:
+1. Commit the pending changes in this worktree, then run 'kanban task land --message "<your subject>"'.
+   - If it reports an index.lock error, Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
+   - If it reports 'conflicted', that is the normal case when another task landed first: the rebase is PAUSED in this worktree, nothing was lost and nothing was pushed. Resolve every file it listed here (its message lists them too).
+${renderConflictResolutionPolicy("     ")}
+     Run 'git add <file>' for each resolved file, then run 'kanban task land' again: it resumes the integration and pushes. Never run 'git rebase --abort' and never rebuild the task branch.
+   - If it reports 'failed', read its 'stage' and 'error' fields: they name the step that stopped (commit, fetch, integrate, or push). Retry once when that is an index.lock clash; otherwise stop, report the exact error, and mark the task blocked. Do not loop on the same command.
+   - If it reports 'aborted', a paused integration was unwound and the worktree is back to its own commits; nothing else is needed.
+2. Report, one short line each:
+   - Commit: the commit id you created, as the bare hash that 'kanban task land' printed as commitId
+   - Pushed: the final commit id on {{base_ref}}
+   - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
+   - Follow-up: anything a human still has to do, or "none"
+`,
+];
+
+export const LEGACY_DEFAULT_FEATURE_PROMPT_TEMPLATES: readonly string[] = [
+	// Same gap as the commit prompt: nothing said the shell's 30-second cut-off is not a land failure.
+	`You are in a task worktree on a detached HEAD. Land this task's work on a NEW feature branch instead of {{base_ref}}.
+
+Why: {{base_ref}} is the user's integration branch. This change has to arrive as a reviewable feature branch, so {{base_ref}} and the user's checkout of it must stay untouched.
+
+Hard rules:
+- Do not commit or push to {{base_ref}} for this work.
+- Never run git checkout, git switch, git reset, git stash or git clean in this worktree, and never check out {{base_ref}} here.
+- Land with 'kanban task land --branch <branch-name>', run from this worktree. It commits the pending changes and pushes that commit to the new branch, and it leaves {{base_ref}} and the local checkout untouched.
+- Never force-push and never rewrite history that is already pushed.
+
+Steps:
+1. Choose the branch name.
+   - Follow the repository's own convention: look at the existing remote branches (git branch -r) and reuse its prefixes (feature/, feat/, fix/, kanban/...).
+   - When nothing is visible, use feature/<short-kebab-slug>. The slug names the feature, not the task id.
+2. Run 'kanban task land --branch <branch-name>' in this worktree.
+   - If it reports an index.lock error, Kanban's own git polling is holding it: wait a few seconds and retry a few times. Never delete the lock file and never bypass hooks with --no-verify.
+   - If the branch name is refused, choose another name and retry once.
+3. Document the feature. This is part of the work, not an optional extra.
+   - Find out whether this repository is a fork or a vendored copy of a public project (git remote -v, README, an upstream or customisation document, a patch series, .kanban/memory.md).
+   - If the repository already records the customisations applied to it, update that record: add this feature in the same place and in the same style.
+   - If there is no such record, create a separate, self-contained document for this feature (for example docs/<feature-slug>.md) stating what it does, why it exists, which upstream files it touches, how it is configured, and how to re-apply it on the next upstream sync (conflict hotspots, files that must not diverge from upstream).
+   - Keep the feature's own notes in that document instead of burying them in an unrelated README section.
+4. Version the feature when the repository versions its changes: follow its existing convention (SemVer in package.json or pyproject.toml, a CHANGELOG entry, a dated customisation revision). Never invent a new scheme, never rename an existing version, and record in the feature document which version first shipped it.
+5. Commit the documentation and any version bump on the same feature branch by running 'kanban task land --branch <branch-name>' again, so nothing is left uncommitted.
+6. Report, one short line each:
+   - Branch: the feature branch name
+   - Commit: the commit id 'kanban task land' printed as commitId, as a bare hash
+   - Pushed: the final commit id on the feature branch
+   - {{base_ref}}: untouched
+   - Docs: the document you created or updated, or "none" when the repository already covered it
+   - Version: the version this ships in, or "unchanged"
+   - Follow-up: anything a human still has to do (review, pull request, upstream sync), or "none"
+`,
 ];
 
 export const LEGACY_DEFAULT_OPEN_PR_PROMPT_TEMPLATES: readonly string[] = [
@@ -237,6 +301,7 @@ Report:
 
 export const LEGACY_DEFAULT_PROMPT_TEMPLATES: readonly string[] = [
 	...LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES,
+	...LEGACY_DEFAULT_FEATURE_PROMPT_TEMPLATES,
 	...LEGACY_DEFAULT_OPEN_PR_PROMPT_TEMPLATES,
 	...LEGACY_DEFAULT_DIVERGENCE_PROMPT_TEMPLATES,
 ];

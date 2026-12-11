@@ -18,6 +18,7 @@ import { syncBaseBranchCheckout } from "./base-branch-sync";
 import { getTaskLandLock } from "./base-branch-sync-git";
 import { runGit } from "./git-utils";
 import { commitTaskWork } from "./task-land-commit";
+import { withInFlightLand } from "./task-land-inflight";
 import {
 	abortIntegration,
 	continueIntegration,
@@ -95,6 +96,10 @@ function isLockBusyError(error: unknown): boolean {
  * name: the sync lock this land takes at the end is not reentrant.
  */
 export async function landTaskWork(options: LandTaskWorkOptions): Promise<RuntimeTaskLandResponse> {
+	return await withInFlightLand(options.abort ? null : options.taskId, async () => await withTaskLandLock(options));
+}
+
+async function withTaskLandLock(options: LandTaskWorkOptions): Promise<RuntimeTaskLandResponse> {
 	const lockSource = options.repoPath.trim() || options.worktreePath.trim();
 	const lock: LockRequest | null = lockSource ? await getTaskLandLock(lockSource).catch(() => null) : null;
 	if (!lock) {
@@ -109,7 +114,7 @@ export async function landTaskWork(options: LandTaskWorkOptions): Promise<Runtim
 				outcome: "failed",
 				gitStatus: null,
 				message:
-					"Another land is already running for this repository. Wait for it to finish, then run 'kanban task land' again.",
+					"Another task's land is already running for this repository. Wait for it to finish, then run 'kanban task land' again - or run 'kanban task land --status' to see where your own work stands. Your own work is unaffected.",
 			});
 		}
 		throw error;

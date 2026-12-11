@@ -1,5 +1,50 @@
 # TODO
 
+## Shipped — a land that outlives its caller is no longer a mystery
+
+An agent reported "the `kanban task land` CLI call timed out at 30 s, but the operation kept running
+and completed". Both halves were true. The 30 s is `@clinebot/core`'s `run_commands` budget
+(`bashTimeoutMs ?? 30000`), which SIGKILLs the command's whole process group; `CoreSessionConfig`
+exposes no way to raise it and a per-call `timeout` argument is stripped by
+`RunCommandsInputSchema`. The land itself runs **inside the runtime**, so killing the CLI killed only
+the report — the work committed, integrated and pushed. A land legitimately takes 1–3 minutes here: a
+commit through the pre-commit hook, a fetch, a rebase, a `.kanban/memory.md` merge (a model call), a
+push, and a second fetch for the base checkout.
+
+What made it survivable is that the outcome is now recoverable without starting another land:
+
+- [x] `src/workspace/task-land-result-store.ts` — every land response is recorded per task
+      (`~/.cline/kanban/task-land-results/<task>.json`) from `workspace-api.landTask` before it
+      returns, so a caller that dies mid-request can still read what happened.
+- [x] `src/workspace/task-land-status.ts` + `workspace.getTaskLandStatus` +
+      `kanban task land --status` — a read-only query (no lock, reading git commands only) reporting
+      the worktree, `gitStatus`, a paused integration's files, the last result and lands in flight;
+      it also works out the `GIT_STATUS` the agent should report, and whether a land is still running
+      for this task.
+- [x] `task-land-inflight.ts` — a second land for the same task joins the one
+      already running instead of queueing ~3 minutes on `kanban-task-land.lock` and timing out
+      again; `--abort` never joins. The lock-busy response also says the other land belongs to a
+      different task, so it cannot read as a failure of this work.
+- [x] The commit and feature prompt defaults and `task-worktree-contract.ts` say the shell's 30-second
+      cut-off is **not** a land failure, never to mark the task blocked for it, and to report from
+      `--status`; the retired texts went into `legacy-default-prompt-templates.ts` (a new
+      `LEGACY_DEFAULT_FEATURE_PROMPT_TEMPLATES` list, since the feature default grew the same bullet).
+- [x] Tests: the probe against a real git worktree (clean / dirty / ahead / missing / feature branch /
+      paused conflict / recorded result), joining an in-flight land (mutation-checked — without the
+      join the test fails and the second call waits 15 s on the lock), both prompt defaults, the
+      feature-prompt migration, and `parseTaskLandStatusRequest`.
+- [x] Upstream: the analysis is a comment on cline/kanban#90 ("run_commands tool ignores timeout
+      parameter", `bug` + `sdk`) and a `docs/shell-tool-timeout-upstream.md` note; the ask is a bounded
+      per-call `timeoutMs` and `CoreSessionConfig.executorOptions`. It is framed on stock behaviour
+      (`run_commands` with `sleep 36`) — the first version cited `kanban task land`, which exists only
+      in this fork, and had to be edited. No `node_modules` patch, no retry loop.
+- [x] Docs: `AGENTS.md` (the 30 s is the shell, not Kanban; the three pieces belong together),
+      `STRUCTURE.md` (land + `--status` invariants, the new local state path), `docs/README.md`
+      (upstream-limitations index)
+
+Not done, deliberately: making the land itself fit in 30 s by dropping the memory merge. That merge is
+what keeps project memory from blocking a push.
+
 ## Shipped — a tokens/sec readout, measured rather than guessed
 
 Answers "how fast is this model, and does Kanban cost me throughput?" in the composer, without a
@@ -141,8 +186,6 @@ Phase 5 — tests, docs, validation
 - [x] `AGENTS.md`, `STRUCTURE.md`, `IMPLEMENT.md` cleared
 
 Future improvements:
-- Give `kanban task land` a `--status` that reports a paused integration without touching anything,
-  so an agent resuming after a context loss does not have to run a full land to find out
 - Let the autosync's hand-off request also cover a *non*-memory divergence when
   `autoRebaseDivergedBranch` is on, instead of only when the user clicks `⇅`
 - Measure the metadata poll with several real worktrees and consider an adaptive interval (1 s for
