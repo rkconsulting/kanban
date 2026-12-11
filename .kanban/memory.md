@@ -10,9 +10,10 @@
 - **Task status protocol:** write the two required status marker lines as the **very last lines** of the final message each turn — see *Task status protocol* below.
 - **New plans:** expect design input beyond the literal ask; sketch what else belongs and converge, but don’t implement unasked extras. End **new** plans with an explicit yes/no behaviour-change list + numbered open questions for real design forks.
 - **On approval / docs are part of “done”:** follow *Delivery / docs checklist for “done”* below (update `IMPLEMENT.md`/`TODO.md` first, clear on ship, move to Shipped, update `AGENTS.md` + `STRUCTURE.md`, upstream-limitation notes under `docs/*.md`).
-- **`IMPLEMENT.md` may hold another workstream’s live plan** (currently cross-project handoff, phases 2–3 open). If yours doesn’t own it, do **not** overwrite it with “Empty.”/notes — record the work in `TODO.md` Shipped instead.
-- **Small-file rule:** split rather than grow past a hard line cap (some files have explicit caps, e.g. `cline-markdown-content.tsx` at 199 lines); extract a shared helper rather than copy a block a third time.
+- **`IMPLEMENT.md` may hold another workstream’s live plan** (cross-project handoff, phases 2–3 open). If yours doesn’t own it, do **not** overwrite it with “Empty.”/notes — record the work in `TODO.md` Shipped instead; never clobber it.
+- **Small-file rule:** split rather than grow past a hard line cap (some files have explicit caps, e.g. `cline-markdown-content.tsx` was 199 lines, now 127); extract a shared helper rather than copy a block a third time.
 - **Mutation-check new tests/guards** when practical: each must fail without its fix; restore files afterward and verify (diff + grep). Preferred proof for a bug fix: revert the fix, watch the test fail, restore, re-verify.
+- Verification baseline for web-ui work: `tsc --noEmit` clean, `vitest run` green, `biome check` clean on touched files.
 
 ## Task status protocol
 - As the **very last lines** of the final message each turn, write exactly one word per marker:
@@ -21,7 +22,7 @@
 
 ## Delivery / docs checklist for “done”
 - On approval: update `IMPLEMENT.md`/`TODO.md` first, then implement. Clear `IMPLEMENT.md` when shipped; move the item to Shipped in `TODO.md` (newest on top).
-- `IMPLEMENT.md` may hold another workstream’s live plan (currently cross-project handoff, phases 2–3 open). If yours doesn’t own it, do **not** overwrite it with “Empty.”/notes — record the work in `TODO.md` Shipped instead.
+- Never clobber another workstream’s `IMPLEMENT.md` plan (see *Working agreements*); if you don’t own it, record the work in `TODO.md` Shipped instead.
 - Docs are part of done: `AGENTS.md` (conventions/tribal facts), `STRUCTURE.md` (modules + invariants), `TODO.md` Shipped entry, `IMPLEMENT.md` cleared; substantial upstream-limitation findings get a `docs/*.md` note.
 - Satisfy the **small-file rule** and **mutation-check** expectations from *Working agreements* before calling it shipped.
 
@@ -42,8 +43,18 @@
 
 ## Prompt defaults & migration
 - Default prompts live in `src/config/runtime-config.ts` (`DEFAULT_COMMIT_PROMPT_TEMPLATE`, `DEFAULT_FEATURE_PROMPT_TEMPLATE`); the always-injected contract block is `src/prompts/task-worktree-contract.ts` (survives turns where git isn’t mentioned).
+- The commit prompt currently says an index.lock clash justifies a retry, otherwise stop/report/mark `blocked` — a literal reading turns a timed-out-but-successful land into `blocked` (the trap above).
 - When a default prompt text changes, register the old text in `src/config/legacy-default-prompt-templates.ts` so an existing `~/.cline/kanban/config.json` migrates on load; user-customised prompts are left alone.
 - Guards for this prompt family: `test/runtime/config/runtime-config.test.ts`, `test/runtime/prompts/task-worktree-contract.test.ts`.
+
+## Web UI — chat transcript copy buttons (shipped)
+- Shared primitive: `web-ui/src/utils/clipboard.ts` (`copyTextToClipboard`, prefers `navigator.clipboard.writeText`, falls back to hidden textarea + `execCommand` because `navigator.clipboard` only exists in a secure context — e.g. plain-http LAN host/tunnel — and returns `false` rather than throwing) and `web-ui/src/components/ui/copy-button.tsx` (icon-only, `Copy`→`Check` for 1.6 s, timer cleared on unmount, disabled when nothing to copy).
+- **No `ui/tooltip` in transcript rows:** use native `title`/`aria-label` — there is no `TooltipProvider` in virtualized rows or single-component tests (same rationale as `base-ref-label`).
+- Assistant messages (`cline-chat-message-item.tsx`) carry a hover/focus-revealed “Copy response” button (always visible below `md`, `pr-8` reserves the corner). It copies the markdown **as shown**, i.e. with the `GIT_STATUS`/`KANBAN_STATUS` trailer stripped. User/tool/reasoning/system messages untouched.
+- Code-block copy lives in extracted `cline-code-block.tsx` + `cline-code-highlight.ts`; `cline-markdown-content.tsx` dropped 199 → 127 lines.
+- **Markdown gotcha:** react-markdown emits `pre > code`, so block ownership belongs in the `pre` override (it reads the child `<code>`’s language + raw source). Owning blocks in the `code` override causes nested scrollers and renders **untagged** fences as inline code. The copy button must anchor to the wrapper `div`, not the `<pre>` — a child of an `overflow-x-auto` scroller scrolls away.
+- **Dogfood gotcha:** the running runtime serves the **built** bundle, so `npm run web:build` + reload is needed to see UI changes; a task worktree has no `web-ui/dist` of its own.
+- Test baseline: web-ui `vitest run` = 105 files / 739 tests; `tsc --noEmit` and `biome check` clean.
 
 ## Storage conventions
 - Non-git Kanban state lives under `~/.cline/kanban/`: `config.json`, per-task worktree state (`src/workspace/task-worktree-state.ts` is the pattern), and (planned) `task-land-results/<taskId>.json` written on every `landTaskWork` return path.
@@ -52,7 +63,7 @@
 - Git test harness: `createGitTestEnv` (used by `test/runtime/workspace/*`).
 
 ## Recorded deliveries
-- **Shell-timeout plan (delivered, awaiting approval; re-sent 5× in one batch as noise).** Phases:
+- **Shell-timeout plan (delivered; still awaiting approval — its repeated re-sends in later batches are duplicate noise, not new work). Do not re-emit.** Phases:
   1. Prompt + worktree-contract wording about the 30 s cut-off (commit prompt, feature prompt, contract) plus legacy-prompt migration and guard tests.
   2. `kanban task land --status` read-only probe: new `src/workspace/task-land-status.ts` (`rev-parse` / `rev-list --left-right --count` / `status --porcelain` / `readInProgressGitOperation` only) + `src/workspace/task-land-result-store.ts` + schemas in `api-contract.ts`/`api-validation.ts` + `workspace.getTaskLandStatus` query + `--status` flag in `landTaskCommand` + test file.
   3. In-flight land join per task in `task-land.ts` (`Map<taskId, Promise<…>>`; cross-task serialisation stays on the file lock) and reword the lock-busy message to point at `--status`.
@@ -60,3 +71,4 @@
   Recommendation: 1 + 2 now, 3 on request, 4 as doc + follow-up. Explicitly **not** doing: monkey-patching `node_modules`, a retry loop that hides the timeout, or skipping the memory merge to fit in 30 s. This is also the `TODO.md` future-improvements item about a land status probe.
 - **Open questions on that plan:** (1) include phase 3 (in-flight join) yes/no; (2) `--status` scope — git facts + paused state + last result, or also `linkedCheckouts` publish state; (3) put the 30 s line in both the commit prompt default and the worktree contract, or contract only; (4) upstream note only, or also file an issue/PR against `@clinebot/core`.
 - No files have been modified for that plan.
+- **Chat transcript copy buttons (shipped, `72b0d474` on `rkc-custom`; committed, integrated, pushed, checkout fast-forwarded; 4 new/extended suites, both new guards mutation-checked; `STRUCTURE.md` + `AGENTS.md` + `TODO.md` updated, `IMPLEMENT.md` deliberately untouched).** Durable facts are under *Web UI — chat transcript copy buttons*. Its completion report has been delivered — do not re-send.
