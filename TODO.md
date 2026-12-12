@@ -76,6 +76,12 @@ whose handler the runtime executes without a timer.
       include patterns without importing a test file: **125 files in 219 ms** on this repo, live
       rather than cached. Best-effort — a land never fails because the probe could not answer.
 
+- [x] A plan turn no longer moves its card to Review: the plan-only launch turn and a plan-mode
+      session settle as `idle` (`isPlanTurn` in the adapter), and the board asks
+      `shouldMoveSessionToReview` instead of moving on `awaiting_review` alone, so a persisted plan
+      summary is covered too. A plan presentation (`plan_mode_respond`) is not a review stop, and
+      auto-review stays land-only — a turn that wrote no commit has nothing to review.
+
 Next: an opt-in judge second opinion layered on the deterministic review (it may only add
 findings, never clear a `needs_fix`), and a browser notification when a land finishes.
 

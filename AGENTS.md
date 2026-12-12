@@ -220,6 +220,13 @@ Misc. tribal knowledge
   with "Another task's land is already running" while its work is perfectly fine. The stale
   window is 90 s (proper-lockfile refreshes a held lock every half window), so a leftover lock
   costs a retry, not a five-minute wait.
+- **A plan turn is not a review stop.** The plan-only launch turn (`startInPlanMode`) and a
+  plan-mode session both `done` with a plan to read, and settling them as `awaiting_review` moved
+  the card to Review, fired the ready-for-review notification and invited a review of nothing.
+  `cline-event-adapter`'s `isPlanTurn` settles those turns as `idle`, and `use-board-interactions`
+  asks `shouldMoveSessionToReview` (`web-ui/src/state/session-column-transitions.ts`) rather than
+  testing `awaiting_review` itself, so a persisted plan summary cannot move either. Auto-review is
+  land-only by design: a turn that produced no commit has nothing to review.
 - **The conflict policy has one home.** `src/prompts/conflict-resolution-policy.ts` is rendered into the task commit prompt, the worktree contract and the divergence hand-off prompt. Two conflict paths (task worktree, scratch reconcile worktree) teach the same rule, so an agent that learned one does not have to reconcile the other; change the wording there, not in one prompt.
 - **An upstream issue may only cite stock behaviour.** `kanban task land`, `--status` and everything else in `src/workspace/task-land*.ts` are this fork's own work — `upstream/main` has no `src/workspace/task-land.ts` — so a report against cline/kanban has to stand on something their product reproduces without us (for the shell timeout: `run_commands` with `sleep 36` and a `timeout` argument). Naming a fork-only command as "Kanban's own" on an upstream thread reads as fabricated and buries the real defect; the first version of the cline/kanban#90 comment did exactly that and had to be edited.
 - **The autosync is the trigger for an automatic memory-only reconcile; the divergence control owns the dialog.** `use-base-branch-autosync` decides *when* (it already has `memoryOnly` from `syncBaseBranch`), calls `onAgentHandoffNeeded` when the reconcile comes back `reconcile-conflicted`, and the top bar threads that as `branchReconcileHandoffToken` into `BaseBranchDivergenceControl` → `useBaseBranchReconcile`, which consumes the token once. Do not put the hand-off dialog in the autosync hook: it only knows about one project's sync, not about the control that already renders it. `reconcile-conflicted` / `reconcile-blocked` are deliberately **not** silent outcomes — swallowing them is what made a broken memory-only reconcile look like it did nothing.

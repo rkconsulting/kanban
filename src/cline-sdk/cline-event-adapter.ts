@@ -390,6 +390,18 @@ function resolveTurnReportability(entry: ClineTaskSessionEntry, input: ApplyClin
 }
 
 /**
+ * A plan turn produced a plan, not work to review.
+ *
+ * The plan-only launch turn (`startInPlanMode`) and a plan-mode session both stop so a human can
+ * read and approve a plan; moving the card to Review for that read as "the work is ready", fired a
+ * ready-for-review notification and invited a review of nothing. A plan turn therefore settles as
+ * `idle`, and the card stays where it is.
+ */
+function isPlanTurn(entry: ClineTaskSessionEntry, input: { planOnlyTurnTaskIds: Set<string> }): boolean {
+	return input.planOnlyTurnTaskIds.has(entry.summary.taskId) || entry.summary.mode === "plan";
+}
+
+/**
  * Patch that closes a turn. Both turn-end events (`run-finished`, `done`) build the same summary,
  * including the `GIT_STATUS:` / `KANBAN_STATUS:` markers the agent reported, so every surface can
  * say whether the work is committed / pushed and whether anything is left without re-parsing the
@@ -720,7 +732,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			...buildTurnFinishedSummaryPatch(entry, finalText, resolveTurnReportability(entry, input)),
 			...(status === "aborted"
 				? resolveAbortedTurnPatch(entry)
-				: { state: "awaiting_review", reviewReason: status === "failed" ? "error" : "hook" }),
+				: isPlanTurn(entry, input)
+					? { state: "idle", reviewReason: null }
+					: { state: "awaiting_review", reviewReason: status === "failed" ? "error" : "hook" }),
 		};
 
 		clearActiveTurnState(entry);
@@ -751,7 +765,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			...buildTurnFinishedSummaryPatch(entry, finalText, resolveTurnReportability(entry, input)),
 			...(doneReason === "aborted"
 				? resolveAbortedTurnPatch(entry)
-				: { state: "awaiting_review", reviewReason: doneReason === "error" ? "error" : "hook" }),
+				: isPlanTurn(entry, input)
+					? { state: "idle", reviewReason: null }
+					: { state: "awaiting_review", reviewReason: doneReason === "error" ? "error" : "hook" }),
 		};
 
 		clearActiveTurnState(entry);
@@ -853,7 +869,11 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 				source: "cline-sdk",
 			},
 		};
-		if (isUserAttentionTool && (entry.summary.state === "running" || entry.summary.state === "idle")) {
+		if (
+			isUserAttentionTool &&
+			!isPlanTurn(entry, input) &&
+			(entry.summary.state === "running" || entry.summary.state === "idle")
+		) {
 			summaryPatch.state = "awaiting_review";
 			summaryPatch.reviewReason = "hook";
 		} else if (!isUserAttentionTool && canReturnToRunning(entry.summary.reviewReason)) {
@@ -943,7 +963,11 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 				source: "cline-sdk",
 			},
 		};
-		if (isUserAttentionTool && (entry.summary.state === "running" || entry.summary.state === "idle")) {
+		if (
+			isUserAttentionTool &&
+			!isPlanTurn(entry, input) &&
+			(entry.summary.state === "running" || entry.summary.state === "idle")
+		) {
 			summaryPatch.state = "awaiting_review";
 			summaryPatch.reviewReason = "hook";
 		} else if (!isUserAttentionTool && canReturnToRunning(entry.summary.reviewReason)) {

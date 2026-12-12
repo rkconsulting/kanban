@@ -1728,3 +1728,69 @@ describe("applyClineSessionEvent output rate", () => {
 		});
 	});
 });
+
+function agentEvent(event: Record<string, unknown>) {
+	return { type: "agent_event", payload: { sessionId: "session-1", event } };
+}
+
+describe("plan turns", () => {
+	it("settles the plan-only launch turn as idle, so the card never moves to review", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({ type: "done", reason: "completed", text: "Plan: read the code, then change it." }),
+			planOnlyTurnTaskIds: new Set(["task-1"]),
+		});
+
+		expect(result.entry.summary.state).toBe("idle");
+		expect(result.entry.summary.reviewReason).toBeNull();
+		// The turn is still recorded as the plan-only turn, which is what suppresses a nudge.
+		expect(result.entry.summary.planOnlyTurn).toBe(true);
+	});
+
+	it("settles a plan-mode session's turn as idle too", () => {
+		const entry = createEntry("task-1");
+		entry.summary.mode = "plan";
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({ type: "done", reason: "completed", text: "Revised plan: …" }),
+		});
+
+		expect(result.entry.summary.state).toBe("idle");
+	});
+
+	it("does not treat a plan presentation as a review stop", () => {
+		const entry = createEntry("task-1");
+		entry.summary.mode = "plan";
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_start",
+				contentType: "tool",
+				toolName: "plan_mode_respond",
+				toolCallId: "call-1",
+				input: {},
+			}),
+		});
+
+		expect(result.entry.summary.state).not.toBe("awaiting_review");
+	});
+
+	it("still settles an ordinary finished turn as awaiting review", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({ type: "done", reason: "completed", text: "Implemented it." }),
+		});
+
+		expect(result.entry.summary.state).toBe("awaiting_review");
+	});
+});
