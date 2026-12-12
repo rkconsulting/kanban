@@ -86,3 +86,4 @@
 
 ## Recorded deliveries (do not re-emit)
 - **Per-task nudge opt-out completion report** (what you get, wiring/rationale, two enforcement points, re-enable semantics,
+- `ui/pill.tsx` now has two sizes: `default` (`px-1.5 py-0.5 text-xs`, about 22 px) and `compact` (`h-6 px-1.5 text-[11px]`, the composer footer row height). The composer footer reads readouts | centred `mx-auto` separator | actions: model chip, context meter, tok/s meter, then the task total as `TaskCostPill size="compact"`. The cost pill is never beside Send again. The old "pending pill geometry / h-7" plan is shipped.
