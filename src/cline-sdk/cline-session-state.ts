@@ -1,7 +1,7 @@
 // Pure state helpers for native Cline sessions.
 // This module owns the in-memory summary and message shape plus the low-level
 // mutations shared by the event adapter and the message repository.
-import type { RuntimeTaskImage, RuntimeTaskSessionSummary } from "../core/api-contract";
+import type { RuntimeTaskChatToolProgress, RuntimeTaskImage, RuntimeTaskSessionSummary } from "../core/api-contract";
 import type { GenerationWindow } from "./cline-generation-rate";
 
 const CLINE_USER_ATTENTION_TOOL_NAMES = new Set(["ask_followup_question", "plan_mode_respond"]);
@@ -69,6 +69,8 @@ export interface ClineTaskMessage {
 		messageKind?: string | null;
 		displayRole?: string | null;
 		reason?: string | null;
+		/** Live progress of a long tool call (the land), for the chat widget. */
+		toolProgress?: RuntimeTaskChatToolProgress | null;
 	} | null;
 }
 
@@ -321,6 +323,31 @@ export function createReasoningMessage(
 	entry.messages.push(message);
 	entry.activeReasoningMessageId = message.id;
 	return message;
+}
+
+/**
+ * Patch the live progress on an in-flight tool message.
+ *
+ * The land is a long tool call, so its widget needs a fact to tick on; the message itself is the
+ * only thing the transcript already streams to the browser, which is why progress rides on it
+ * instead of on a new broadcast channel.
+ */
+export function updateToolCallProgress(
+	entry: ClineTaskSessionEntry,
+	input: { toolCallId: string; progress: RuntimeTaskChatToolProgress },
+): ClineTaskMessage | null {
+	const messageId = entry.toolMessageIdByToolCallId.get(input.toolCallId);
+	if (!messageId) {
+		return null;
+	}
+	return updateMessageInEntry(entry, messageId, (currentMessage) => ({
+		...currentMessage,
+		meta: {
+			...(currentMessage.meta ?? {}),
+			toolCallId: input.toolCallId,
+			toolProgress: input.progress,
+		},
+	}));
 }
 
 export function startToolCallMessage(

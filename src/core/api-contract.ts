@@ -611,6 +611,25 @@ export const runtimeAutoContinueDecisionSummarySchema = z.object({
 });
 export type RuntimeAutoContinueDecisionSummary = z.infer<typeof runtimeAutoContinueDecisionSummarySchema>;
 
+/**
+ * The last land Kanban observed for this task.
+ *
+ * Recorded from the durable land result, not from the agent's own report, so the card's checks are
+ * a fact Kanban holds and survive a summary rebuild (restore from Done, a runtime restart, `/clear`).
+ */
+export const runtimeTaskLastLandSchema = z.object({
+	outcome: runtimeTaskLandOutcomeSchema,
+	pushed: z.boolean(),
+	committed: z.boolean(),
+	commitId: z.string().nullable(),
+	targetBranch: z.string().nullable(),
+	gitStatus: z.enum(["uncommitted", "committed", "pushed"]).nullable(),
+	message: z.string(),
+	/** Epoch ms of the land. */
+	at: z.number(),
+});
+export type RuntimeTaskLastLand = z.infer<typeof runtimeTaskLastLandSchema>;
+
 export const runtimeTaskSessionSummarySchema = z.object({
 	taskId: z.string(),
 	state: runtimeTaskSessionStateSchema,
@@ -705,6 +724,8 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	lastAutoContinueDecision: runtimeAutoContinueDecisionSummarySchema.nullable().optional(),
 	latestTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 	previousTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
+	/** What the last land did. Outranks `reportedGitStatus`, which is only the agent's claim. */
+	lastLand: runtimeTaskLastLandSchema.nullable().optional(),
 });
 export type RuntimeTaskSessionSummary = z.infer<typeof runtimeTaskSessionSummarySchema>;
 
@@ -1751,6 +1772,17 @@ export const runtimeTaskSessionInputResponseSchema = z.object({
 });
 export type RuntimeTaskSessionInputResponse = z.infer<typeof runtimeTaskSessionInputResponseSchema>;
 
+/** Live progress of a `task_land` call, carried on its tool message so the widget keeps ticking. */
+export const runtimeTaskChatToolProgressSchema = z.object({
+	phase: z.enum(["commit", "integrate", "push", "sync", "done"]),
+	label: z.string(),
+	elapsedMs: z.number(),
+	detail: z.string().optional(),
+	filesDone: z.number().optional(),
+	filesTotal: z.number().optional(),
+});
+export type RuntimeTaskChatToolProgress = z.infer<typeof runtimeTaskChatToolProgressSchema>;
+
 export const runtimeTaskChatMessageSchema = z.object({
 	id: z.string(),
 	role: z.enum(["user", "assistant", "system", "tool", "reasoning", "status"]),
@@ -1766,6 +1798,7 @@ export const runtimeTaskChatMessageSchema = z.object({
 			messageKind: z.string().nullable().optional(),
 			displayRole: z.string().nullable().optional(),
 			reason: z.string().nullable().optional(),
+			toolProgress: runtimeTaskChatToolProgressSchema.nullable().optional(),
 		})
 		.nullable()
 		.optional(),

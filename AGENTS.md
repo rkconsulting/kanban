@@ -200,6 +200,14 @@ Misc. tribal knowledge
   post-hoc result. Two consequences: the model supplies the human-facing sections as separate
   arguments, so a widget or an auto-review never parses prose; and `commitTaskWork` retries
   `index.lock` by time budget, because five attempts of a multi-minute hook is 25 minutes.
+- **A land's progress rides on its tool message, and its result outranks the agent's claim.** The
+  tool's `emitUpdate` reaches Kanban as a `tool-updated` agent event; `cline-event-adapter` patches
+  `meta.toolProgress` on the in-flight tool message rather than inventing a broadcast, because the
+  transcript is already the stream the browser has. The card's ✓✓ reads
+  `RuntimeTaskSessionSummary.lastLand` (recorded from the durable land result, rehydrated on a
+  rebuild) before `reportedGitStatus`: the agent's `GIT_STATUS:` is a claim, the land is an
+  observation. Do not re-derive the checks from the claim - that is how resurrection greyed them
+  out.
 - **The conflict policy has one home.** `src/prompts/conflict-resolution-policy.ts` is rendered into the task commit prompt, the worktree contract and the divergence hand-off prompt. Two conflict paths (task worktree, scratch reconcile worktree) teach the same rule, so an agent that learned one does not have to reconcile the other; change the wording there, not in one prompt.
 - **An upstream issue may only cite stock behaviour.** `kanban task land`, `--status` and everything else in `src/workspace/task-land*.ts` are this fork's own work — `upstream/main` has no `src/workspace/task-land.ts` — so a report against cline/kanban has to stand on something their product reproduces without us (for the shell timeout: `run_commands` with `sleep 36` and a `timeout` argument). Naming a fork-only command as "Kanban's own" on an upstream thread reads as fabricated and buries the real defect; the first version of the cline/kanban#90 comment did exactly that and had to be edited.
 - **The autosync is the trigger for an automatic memory-only reconcile; the divergence control owns the dialog.** `use-base-branch-autosync` decides *when* (it already has `memoryOnly` from `syncBaseBranch`), calls `onAgentHandoffNeeded` when the reconcile comes back `reconcile-conflicted`, and the top bar threads that as `branchReconcileHandoffToken` into `BaseBranchDivergenceControl` → `useBaseBranchReconcile`, which consumes the token once. Do not put the hand-off dialog in the autosync hook: it only knows about one project's sync, not about the control that already renders it. `reconcile-conflicted` / `reconcile-blocked` are deliberately **not** silent outcomes — swallowing them is what made a broken memory-only reconcile look like it did nothing.

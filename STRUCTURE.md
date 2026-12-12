@@ -1440,6 +1440,15 @@ Key invariants:
   `commitTaskWork` retries an `index.lock` clash by wall-clock budget (2 attempts, 2 min), because
   each attempt re-runs the hook. The sections travel with the recorded result
   (`task-land-result-store.ts`), which is what a widget or a card reads later.
+- The land's surface is the transcript: `task-land-widget.tsx` renders a `task_land` tool call as
+  a job (spinner → ✓✓ / error, border colour, phase stepper, elapsed, finished test files, and a
+  Summary modal with the agent's sections + the captured output). Its live data rides on the tool
+  message itself: the tool's `emitUpdate` becomes a `tool-updated` agent event, and
+  `cline-event-adapter` patches `meta.toolProgress` on the in-flight message
+  (`updateToolCallProgress`), which is already the stream the browser receives. The card's
+  committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the agent's
+  `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is what
+  keeps ✓✓ after a restore from Done.
 - Cross-project handoffs: `~/.cline/kanban/task-handoffs/<origin>__<target>.json` (local, never git) —
   which follow-up in another project blocks which task, written by `kanban task handoff`.
 - Last task land per task: `~/.cline/kanban/task-land-results/<task>.json` (local, never git) — what

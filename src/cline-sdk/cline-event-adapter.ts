@@ -2,7 +2,11 @@
 // Keep protocol-specific parsing here so the runtime and repository can stay
 // focused on lifecycle, storage, and task-facing orchestration.
 import { parseGitStatusMarker, parseTaskStatusMarker } from "../auto-continue/task-status-marker";
-import type { RuntimeTaskSessionSummary, RuntimeTaskSessionUsage } from "../core/api-contract";
+import type {
+	RuntimeTaskChatToolProgress,
+	RuntimeTaskSessionSummary,
+	RuntimeTaskSessionUsage,
+} from "../core/api-contract";
 import {
 	type ContextOverflowMessageVariant,
 	extractContextLimitTokens,
@@ -36,6 +40,7 @@ import {
 	setOrCreateReasoningMessage,
 	startToolCallMessage,
 	updateSummary,
+	updateToolCallProgress,
 } from "./cline-session-state";
 import { formatClineToolCallLabel, getClineToolCallDisplay } from "./cline-tool-call-display";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
@@ -859,6 +864,19 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		return;
 	}
 
+	if (agentEvent?.type === "tool-updated") {
+		const toolCall = asRecord(agentEvent.toolCall);
+		const toolCallId = typeof toolCall?.toolCallId === "string" ? toolCall.toolCallId : null;
+		const progress = readTaskLandProgress(agentEvent.update);
+		if (toolCallId && progress) {
+			const updated = updateToolCallProgress(entry, { toolCallId, progress });
+			if (updated) {
+				input.emitMessage(taskId, updated);
+			}
+		}
+		return;
+	}
+
 	if (agentEvent?.type === "tool-finished") {
 		const toolCall = asRecord(agentEvent.toolCall);
 		const toolName = typeof toolCall?.toolName === "string" ? toolCall.toolName : null;
@@ -1118,4 +1136,27 @@ function isLikelySerializedAgentEventChunk(chunk: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/** Narrow a tool's `emitUpdate` payload to the land's progress shape. */
+function readTaskLandProgress(update: unknown): RuntimeTaskChatToolProgress | null {
+	if (!update || typeof update !== "object") {
+		return null;
+	}
+	const record = update as Record<string, unknown>;
+	if (record.tool !== "task_land") {
+		return null;
+	}
+	const phase = record.phase;
+	if (phase !== "commit" && phase !== "integrate" && phase !== "push" && phase !== "sync" && phase !== "done") {
+		return null;
+	}
+	return {
+		phase,
+		label: typeof record.label === "string" ? record.label : phase,
+		elapsedMs: typeof record.elapsedMs === "number" ? record.elapsedMs : 0,
+		...(typeof record.detail === "string" ? { detail: record.detail } : {}),
+		...(typeof record.filesDone === "number" ? { filesDone: record.filesDone } : {}),
+		...(typeof record.filesTotal === "number" ? { filesTotal: record.filesTotal } : {}),
+	};
 }

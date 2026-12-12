@@ -6,6 +6,7 @@ import type { AutoContinueDeliveryUpdate, AutoContinueRecord } from "../auto-con
 import type {
 	RuntimeClineReasoningEffort,
 	RuntimeTaskImage,
+	RuntimeTaskLastLand,
 	RuntimeTaskSessionInputOrigin,
 	RuntimeTaskSessionMode,
 	RuntimeTaskSessionSummary,
@@ -17,6 +18,7 @@ import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-pro
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
 import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
+import { readTaskLandResult } from "../workspace/task-land-result-store";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import {
@@ -84,6 +86,7 @@ import {
 	resolveClineSdkSystemPrompt,
 } from "./sdk-runtime-boundary.js";
 import { resolveCarriedSummaryPatch } from "./session-summary-carry";
+import { toLastLand } from "./task-land-summary";
 import { readPersistedSessionCostUsd, resolveCarriedSpendPatch } from "./task-spend-carry";
 
 export type { ClineTaskMessage } from "./cline-session-state";
@@ -166,6 +169,8 @@ export interface ClineTaskSessionService {
 	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
 	/** The user's per-task "don't nudge this card again" switch. */
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
+	/** Records the last land Kanban observed for this task. */
+	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null;
 	/**
 	 * Records an informational warning on the task summary (a rebuilt worktree, say) so the
 	 * composer can say what happened. Call it **after** the start/send it belongs to: dispatching
@@ -898,6 +903,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// resume (opening a card after a restart) retired the agent's last report, its activity
 		// line and its warning, and the card looked like nothing had ever happened on it.
 		const carriedSummary = resolveCarriedSummaryPatch(previousSummary);
+		// A restored card used to lose its committed/pushed checks: the previous summary is gone after
+		// Done or a restart, so the durable land record is the fallback. Without this the chips went
+		// grey again on resurrection.
+		if (!carriedSummary.lastLand) {
+			const recordedLand = await readTaskLandResult(request.taskId).catch(() => null);
+			if (recordedLand) {
+				carriedSummary.lastLand = toLastLand(recordedLand.result, recordedLand.recordedAt);
+			}
+		}
 
 		const entry = persistedResumeSnapshot
 			? createTaskEntryFromPersistedSession(request.taskId, persistedResumeSnapshot.messages, {
@@ -1039,6 +1053,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					compaction: request.compaction,
 					...(request.workspacePath ? { workspacePath: request.workspacePath } : {}),
 					...(request.baseRef ? { baseRef: request.baseRef } : {}),
+					onTaskLandResult: (result) => {
+						this.setLastLand(request.taskId, toLastLand(result));
+					},
 				});
 				const warningMessage = formatStartWarnings(startResult.warnings);
 				if (warningMessage) {
@@ -1500,6 +1517,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null {
 		const summary = this.messageRepository.setAutoContinueDisabled(taskId, disabled);
+		if (!summary) {
+			return null;
+		}
+		this.emitSummary(summary);
+		return summary;
+	}
+
+	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null {
+		const summary = this.messageRepository.setLastLand(taskId, land);
 		if (!summary) {
 			return null;
 		}

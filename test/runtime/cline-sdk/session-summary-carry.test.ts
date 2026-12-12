@@ -34,6 +34,16 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		outputRate: { value: 48.5, outputTokens: 970, windowMs: 20_000, at: 1 },
 		latestTurnCheckpoint: { turn: 3, ref: "refs/kanban/turn-3", commit: "abc1234", createdAt: 1 },
 		previousTurnCheckpoint: { turn: 2, ref: "refs/kanban/turn-2", commit: "def5678", createdAt: 1 },
+		lastLand: {
+			outcome: "landed",
+			pushed: true,
+			committed: true,
+			commitId: "abc1234",
+			targetBranch: "main",
+			gitStatus: "pushed",
+			message: "Committed and pushed abc1234 to main.",
+			at: 1,
+		},
 		...overrides,
 	};
 }
@@ -53,6 +63,8 @@ describe("resolveCarriedSummaryPatch", () => {
 		expect(patch.outputRate?.value).toBe(48.5);
 		expect(patch.latestTurnCheckpoint?.turn).toBe(3);
 		expect(patch.previousTurnCheckpoint?.turn).toBe(2);
+		// The checks are Kanban's fact, so a rebuilt summary must not lose them.
+		expect(patch.lastLand?.gitStatus).toBe("pushed");
 	});
 
 	it("never carries the run state of the session being replaced", () => {

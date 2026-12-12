@@ -21,8 +21,18 @@ whose handler the runtime executes without a timer.
 - [x] The commit prompt and the worktree contract land through the tool; the retired default is in
       `legacy-default-prompt-templates.ts` so existing configs migrate.
 
-Next: the transcript widget (spinner → ✓✓/error, borders, summary modal), `lastLand` on the summary
-so ✓✓ survives a resurrection, and auto-review (deterministic checks first, judge behind a switch).
+- [x] `runtimeTaskChatToolProgress` on the tool message (`toolProgress`): the adapter turns the
+      tool's `tool-updated` event into a live meta patch, so the widget ticks without a new
+      broadcast channel. `task-land-widget.tsx` renders the call as a job — spinner → ✓✓ / error,
+      border colour, phase stepper, elapsed, finished-test-file count, and a Summary modal with the
+      agent's sections plus the captured output.
+- [x] `RuntimeTaskSessionSummary.lastLand` outranks the agent's `GIT_STATUS:` claim for the card's
+      checks, and a summary rebuild rehydrates it from the durable land record — the reason the ✓✓
+      used to disappear after a resurrection.
+
+Next: auto-review (deterministic checks first — `.only`/`.skip`, scope, tests-touched, version bump
+— with the judge behind its own switch), and the exact test-file denominator
+(`vitest list --filesOnly` with the hook's filters, measured at 117 files / 0.5 s).
 
 ## Shipped — "don't nudge this task"
 

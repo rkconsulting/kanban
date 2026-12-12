@@ -499,19 +499,23 @@ export const BoardCard = memo(function BoardCard({
 	// What the agent last said about committing / pushing this task's work; `null` when it never
 	// reported.
 	const reportedGitStatus = sessionSummary?.reportedGitStatus ?? null;
+	// The last land is a fact Kanban observed, so it outranks the agent's own claim; a rebuilt
+	// summary rehydrates it from the durable land record, which is what keeps the checks after a
+	// restore from Done.
+	const gitStatus = sessionSummary?.lastLand?.gitStatus ?? reportedGitStatus;
 	// Commit + Push / Open PR follow the agent's own report: an `uncommitted` claim is the call to
 	// action and a `committed` / `pushed` claim retires the buttons. A card whose agent never
 	// reported one (PTY agents, sessions from before the protocol) keeps the worktree heuristic it
 	// always had.
 	const hasWorktreeChanges = (reviewWorkspaceSnapshot?.changedFiles ?? 0) > 0;
 	const showReviewGitActions =
-		columnId === "review" && (reportedGitStatus === null ? hasWorktreeChanges : reportedGitStatus === "uncommitted");
+		columnId === "review" && (gitStatus === null ? hasWorktreeChanges : gitStatus === "uncommitted");
 	// Card accent: blue while the work is not committed, green once it is committed / pushed, and
 	// the neutral border when the agent has told us nothing.
 	const gitAccentClass =
-		reportedGitStatus === "uncommitted"
+		gitStatus === "uncommitted"
 			? "border-status-blue/50"
-			: reportedGitStatus === "committed" || reportedGitStatus === "pushed"
+			: gitStatus === "committed" || gitStatus === "pushed"
 				? "border-status-green/40"
 				: "border-border-bright";
 	// A rebuild in flight also blocks the git actions: committing against a half-built checkout is
@@ -528,8 +532,7 @@ export const BoardCard = memo(function BoardCard({
 	// The card corner shows the committed / pushed state next to the cost total; an uncommitted
 	// card shows the Commit + Push / Open PR buttons instead, so the two never compete for the
 	// pixels.
-	const cornerGitStatus =
-		reportedGitStatus === "committed" || reportedGitStatus === "pushed" ? reportedGitStatus : null;
+	const cornerGitStatus = gitStatus === "committed" || gitStatus === "pushed" ? gitStatus : null;
 	// Rows that would sit under the corner reserve room for whichever pills are there.
 	const cornerReserveClass = hasTaskCost ? (cornerGitStatus ? "pr-24" : "pr-16") : cornerGitStatus ? "pr-16" : "";
 	const cancelAutomaticActionLabel =

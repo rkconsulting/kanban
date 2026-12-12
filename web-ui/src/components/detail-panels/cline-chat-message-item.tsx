@@ -10,6 +10,7 @@ import {
 	parseToolOutput,
 } from "@/components/detail-panels/cline-chat-message-utils";
 import { ClineMarkdownContent } from "@/components/detail-panels/cline-markdown-content";
+import { TaskLandWidget } from "@/components/detail-panels/task-land-widget";
 import { TaskImageStrip } from "@/components/task-image-strip";
 import { cn } from "@/components/ui/cn";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -184,6 +185,10 @@ export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 	message: ClineChatMessage;
 }): ReactElement {
 	if (message.role === "tool") {
+		// The land is a job the app runs, not a one-line tool call: it gets its own widget.
+		if (parseToolMessageContent(message.content).toolName === "task_land") {
+			return <TaskLandWidget message={message} />;
+		}
 		return <ToolMessageBlock message={message} />;
 	}
 	if (message.role === "reasoning") {

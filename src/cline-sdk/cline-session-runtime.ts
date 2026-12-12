@@ -1,7 +1,12 @@
 // Owns the live SDK session host plus taskId to sessionId bindings.
 // This is the runtime-facing layer for starting, looking up, resuming, and
 // stopping native Cline sessions without exposing SDK details upstream.
-import type { RuntimeClineReasoningEffort, RuntimeTaskImage, RuntimeTaskSessionMode } from "../core/api-contract";
+import type {
+	RuntimeClineReasoningEffort,
+	RuntimeTaskImage,
+	RuntimeTaskLandResponse,
+	RuntimeTaskSessionMode,
+} from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { recordTaskLandResult } from "../workspace/task-land-result-store";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
@@ -101,6 +106,8 @@ export interface StartClineSessionRuntimeRequest {
 	workspacePath?: string;
 	/** Task base branch, for the land tool. */
 	baseRef?: string;
+	/** Called once per land the tool completes, for the summary the card reads. */
+	onTaskLandResult?: (result: RuntimeTaskLandResponse) => void;
 }
 
 export interface StartClineSessionRuntimeResult {
@@ -236,6 +243,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						baseRef: request.baseRef.trim(),
 						onResult: (result, report) => {
 							void recordTaskLandResult(result, report);
+							request.onTaskLandResult?.(result);
 						},
 					})
 				: null;

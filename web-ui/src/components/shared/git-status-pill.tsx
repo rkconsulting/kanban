@@ -36,6 +36,8 @@ function renderChecks(count: number): React.ReactElement[] {
 export interface GitStatusPillProps {
 	status: RuntimeTaskGitStatus | null | undefined;
 	className?: string;
+	/** Override the hover text when the status is not the agent's own report (a land). */
+	title?: string;
 }
 
 /**
@@ -47,14 +49,14 @@ export interface GitStatusPillProps {
  * dark theme and lighter in the light theme, which is the muted reading we want in both. A solid
  * token would need a per-theme override instead.
  */
-export function GitStatusPill({ status, className }: GitStatusPillProps): React.ReactElement | null {
+export function GitStatusPill({ status, className, title }: GitStatusPillProps): React.ReactElement | null {
 	if (status !== "committed" && status !== "pushed") {
 		return null;
 	}
 	const display = GIT_STATUS_DISPLAY[status];
 	return (
 		<span
-			title={display.title}
+			title={title ?? display.title}
 			className={cn(
 				"inline-flex items-center whitespace-nowrap rounded-md border-0 bg-transparent px-1 py-0.5",
 				"text-status-green/60",

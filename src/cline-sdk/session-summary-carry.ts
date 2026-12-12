@@ -38,6 +38,7 @@ export function resolveCarriedSummaryPatch(
 		contextTokensAt: previousSummary.contextTokensAt ?? null,
 		contextLimitHit: previousSummary.contextLimitHit ?? null,
 		outputRate: previousSummary.outputRate ?? null,
+		lastLand: previousSummary.lastLand ?? null,
 		latestTurnCheckpoint: previousSummary.latestTurnCheckpoint ?? null,
 		previousTurnCheckpoint: previousSummary.previousTurnCheckpoint ?? null,
 	};

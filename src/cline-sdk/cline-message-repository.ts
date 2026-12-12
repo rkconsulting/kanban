@@ -8,7 +8,12 @@ import {
 	buildAutoContinueSummaryPatch,
 	buildAutoContinueSuppressionPatch,
 } from "../auto-continue/auto-continue-record";
-import type { RuntimeTaskImage, RuntimeTaskSessionSummary, RuntimeTaskTurnCheckpoint } from "../core/api-contract";
+import type {
+	RuntimeTaskImage,
+	RuntimeTaskLastLand,
+	RuntimeTaskSessionSummary,
+	RuntimeTaskTurnCheckpoint,
+} from "../core/api-contract";
 import type { ClinePersistedTaskSessionSnapshot } from "./cline-session-runtime";
 import {
 	type ClineTaskMessage,
@@ -52,6 +57,8 @@ export interface ClineMessageRepository {
 	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
 	/** The user's per-task "don't nudge this card again" switch. */
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
+	/** The last land Kanban observed, so the card's checks survive a summary rebuild. */
+	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null;
 	dispose(): void;
 }
 
@@ -263,6 +270,14 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 			return entry.summary;
 		}
 		return updateSummary(entry, buildAutoContinueSuppressionPatch(disabled));
+	}
+
+	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		return updateSummary(entry, { lastLand: land });
 	}
 
 	dispose(): void {
