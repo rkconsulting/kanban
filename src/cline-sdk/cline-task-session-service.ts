@@ -1037,6 +1037,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					userInstructionService: runtimeSetup.userInstructionService,
 					requestToolApproval: runtimeSetup.requestToolApproval,
 					compaction: request.compaction,
+					...(request.workspacePath ? { workspacePath: request.workspacePath } : {}),
+					...(request.baseRef ? { baseRef: request.baseRef } : {}),
 				});
 				const warningMessage = formatStartWarnings(startResult.warnings);
 				if (warningMessage) {

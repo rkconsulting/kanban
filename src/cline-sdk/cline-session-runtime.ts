@@ -2,6 +2,8 @@
 // This is the runtime-facing layer for starting, looking up, resuming, and
 // stopping native Cline sessions without exposing SDK details upstream.
 import type { RuntimeClineReasoningEffort, RuntimeTaskImage, RuntimeTaskSessionMode } from "../core/api-contract";
+import { isHomeAgentSessionId } from "../core/home-agent-session";
+import { recordTaskLandResult } from "../workspace/task-land-result-store";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import { extractClineSessionId } from "./cline-event-adapter";
 import {
@@ -26,6 +28,7 @@ import {
 	type ClineSdkUserInstructionService,
 	createClineSdkSessionHost,
 } from "./sdk-runtime-boundary";
+import { createTaskLandTool } from "./task-land-tool";
 
 export { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
 
@@ -94,6 +97,10 @@ export interface StartClineSessionRuntimeRequest {
 	requestToolApproval?: (request: ClineSdkToolApprovalRequest) => Promise<ClineSdkToolApprovalResult>;
 	/** Proactive context compaction config forwarded to the SDK session (config.compaction). */
 	compaction?: KanbanClineCompactionConfig;
+	/** Canonical main repo root; the land tool fast-forwards this checkout. */
+	workspacePath?: string;
+	/** Task base branch, for the land tool. */
+	baseRef?: string;
 }
 
 export interface StartClineSessionRuntimeResult {
@@ -217,7 +224,23 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			}
 		}
 		this.replaceTaskMcpToolBundle(request.taskId, mcpToolBundle);
-		const hasMcpExtraTools = Boolean(mcpToolBundle && mcpToolBundle.tools.length > 0);
+		// The land tool is a Kanban-owned tool call, executed by the runtime with no shell budget, so a
+		// land can run the repository's checks for as long as they take. Home sidebar sessions have no
+		// task worktree and no base ref, so they never get it.
+		const landTool =
+			!isHomeAgentSessionId(request.taskId) && request.workspacePath?.trim() && request.baseRef?.trim()
+				? createTaskLandTool({
+						taskId: request.taskId,
+						worktreePath: request.cwd,
+						repoPath: request.workspacePath.trim(),
+						baseRef: request.baseRef.trim(),
+						onResult: (result, report) => {
+							void recordTaskLandResult(result, report);
+						},
+					})
+				: null;
+		const extraTools = [...(mcpToolBundle?.tools ?? []), ...(landTool ? [landTool] : [])];
+		const hasExtraTools = extraTools.length > 0;
 
 		// A turn cut off mid-tool leaves a `tool_use` with no `tool_result`, which the AI SDK refuses
 		// to build a request from. The stored session cannot be rewritten, so every copy Kanban hands
@@ -252,7 +275,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 					enableTools: true,
 					enableSpawnAgent: false,
 					enableAgentTeams: false,
-					...(hasMcpExtraTools ? { disableMcpSettingsTools: true } : {}),
+					...(hasExtraTools ? { disableMcpSettingsTools: true } : {}),
 					execution: {
 						maxConsecutiveMistakes: DEFAULT_CLINE_MAX_CONSECUTIVE_MISTAKES,
 					},
@@ -276,7 +299,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 							onError: (error: unknown) => this.reportProviderErrorDetail(request.taskId, error),
 						},
 					),
-					...(hasMcpExtraTools ? { extraTools: mcpToolBundle?.tools ?? [] } : {}),
+					...(hasExtraTools ? { extraTools } : {}),
 				},
 				...(request.requestToolApproval
 					? { capabilities: { requestToolApproval: request.requestToolApproval } }

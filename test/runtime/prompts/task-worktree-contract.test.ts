@@ -72,11 +72,12 @@ describe("buildTaskWorktreeContract", () => {
 		expect(text).toContain("take that version and re-apply your change on top");
 	});
 
-	it("tells the agent to write the commit message and pass it to land", () => {
+	it("tells the agent to land through the task_land tool with its sections", () => {
 		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
 
-		expect(text).toContain("Commit your work yourself");
-		expect(text).toContain("kanban task land --message");
+		expect(text).toContain("task_land");
+		expect(text).toContain("whatChanged");
+		expect(text).toContain("acceptance");
 	});
 
 	it("says the shell's 30-second cut-off is not a land failure", () => {

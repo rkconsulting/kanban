@@ -136,26 +136,28 @@ const COMPACT_AGGRESSIVENESS_VALUES: readonly RuntimeCompactAggressiveness[] = [
 	"aggressive",
 ];
 const COMPACTION_STRATEGY_VALUES: readonly RuntimeCompactionStrategy[] = ["basic", "agentic"];
-const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Commit the task work yourself, land it with Kanban's own tool, then report the result.
+const DEFAULT_COMMIT_PROMPT_TEMPLATE = `You are in a task worktree on a detached HEAD. Land the task work with the \`task_land\` tool, then report what it returned.
 
 Hard rules:
 - Write the commit message yourself: an imperative subject line that says what changed, plus a short body only when the change needs one. Kanban never invents it, so a message that means something is part of the task.
-- Land with 'kanban task land --message "<your subject>"', run from this worktree. It keeps your commit as it is, commits anything you left uncommitted under that message, integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
+- Land with the \`task_land\` tool, run from this worktree. It keeps an existing commit as it is, commits anything you left uncommitted (running the repository's own hooks), integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
+- Pass the four human-facing sections with the call, in your own words: \`headline\` (one line), \`subtitle\` (one or two lines), \`whatChanged\` (what you changed and why), \`nextSteps\` (what the operator might do next if this lands; \`none\` is allowed) and \`acceptance\` (how a reviewer can tell the work is done). They describe the work, so they are written before the outcome is known.
+- The tool has no 30-second shell limit: a repository whose pre-commit checks take minutes is normal. Do not run \`git commit\` or \`kanban task land\` in your shell instead.
 - Landing from this worktree is not a perimeter violation: Kanban does the base-ref work, which is exactly why you do not do it by hand.
 - Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git fetch or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
 - Never force-push and never rewrite history that is already pushed.
 
 Steps:
-1. Commit the pending changes in this worktree, then run 'kanban task land --message "<your subject>"'.
-   - If your shell reports that the command timed out (for example 'Command timed out after 30000ms'), that is your shell's own 30-second limit, NOT a land failure and NOT a 'failed' outcome: the land keeps running inside Kanban after your caller is gone, and it usually finishes. Do not mark the task blocked because of it, and do not conclude the work was not pushed. Wait a moment, then run 'kanban task land --status' to see what actually happened and report from that.
-   - If it reports an index.lock error, Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
-   - If it reports 'conflicted', that is the normal case when another task landed first: the rebase is PAUSED in this worktree, nothing was lost and nothing was pushed. Resolve every file it listed here (its message lists them too).
+1. Call \`task_land\` with \`message\` and the four sections.
+   - If it reports 'conflicted', that is the normal case when another task landed first: the rebase is PAUSED in this worktree, nothing was lost and nothing was pushed. Resolve every file it listed in \`conflictFiles\` here (its message lists them too).
 ${renderConflictResolutionPolicy("     ")}
-     Run 'git add <file>' for each resolved file, then run 'kanban task land' again: it resumes the integration and pushes. Never run 'git rebase --abort' and never rebuild the task branch.
-   - If it reports 'failed', read its 'stage' and 'error' fields: they name the step that stopped (commit, fetch, integrate, or push). Retry once when that is an index.lock clash; otherwise stop, report the exact error, and mark the task blocked. Do not loop on the same command.
+     Run 'git add <file>' for each resolved file, then call \`task_land\` again: it resumes the integration and pushes. Never run 'git rebase --abort' and never rebuild the task branch.
+   - If it reports an index.lock error, Kanban's own git polling is probably holding it. Wait a few seconds and retry once. Never delete the lock file, and never bypass hooks with --no-verify.
+   - If it reports 'failed', read its 'stage' and 'error' fields (and 'outputTail'): they name the step that stopped. Fix the cause and call it again once; otherwise stop, report the exact error, and mark the task blocked. Do not loop on the same command.
+   - Without a \`task_land\` tool (a CLI agent outside Cline), use 'kanban task land --message "<your subject>"'. A 'Command timed out after 30000ms' line is expected there, not a failure: the land keeps running inside Kanban. Do not re-run it. Do not mark the task blocked because of it; run 'kanban task land --status' once and report from what it says. Never bypass hooks with --no-verify.
    - If it reports 'aborted', a paused integration was unwound and the worktree is back to its own commits; nothing else is needed.
-2. Report, one short line each (take the ids from 'kanban task land', or from 'kanban task land --status' when that call was cut off):
-   - Commit: the commit id you created, as the bare hash that 'kanban task land' printed as commitId
+2. Report, one short line each (take the ids from the \`task_land\` result, or from 'kanban task land --status' when you had to use the shell command):
+   - Commit: the commit id you created, as the bare hash the land returned as commitId
    - Pushed: the final commit id on {{base_ref}}
    - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
    - Follow-up: anything a human still has to do, or "none"
@@ -193,7 +195,7 @@ Steps:
 1. Choose the branch name.
    - Follow the repository's own convention: look at the existing remote branches (git branch -r) and reuse its prefixes (feature/, feat/, fix/, kanban/...).
    - When nothing is visible, use feature/<short-kebab-slug>. The slug names the feature, not the task id.
-2. Run 'kanban task land --branch <branch-name>' in this worktree.
+2. Call the \`task_land\` tool with \`branch: "<branch-name>"\`, \`message\` and the four sections. It commits and pushes to that branch and leaves {{base_ref}} and the local checkout untouched. Without the tool, run 'kanban task land --branch <branch-name>' in this worktree.
    - If your shell reports that the command timed out (for example 'Command timed out after 30000ms'), that is your shell's own 30-second limit, NOT a land failure: the land keeps running inside Kanban after your caller is gone. Run 'kanban task land --status' to see what actually happened before you retry or report anything.
    - If it reports an index.lock error, Kanban's own git polling is holding it: wait a few seconds and retry a few times. Never delete the lock file and never bypass hooks with --no-verify.
    - If the branch name is refused, choose another name and retry once.

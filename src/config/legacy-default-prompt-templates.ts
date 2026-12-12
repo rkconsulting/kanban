@@ -12,6 +12,34 @@
 import { renderConflictResolutionPolicy } from "../prompts/conflict-resolution-policy";
 
 export const LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES: readonly string[] = [
+	// Taught the flow as `kanban task land` from a shell, which cannot survive the 30-second
+	// command budget once a repository's pre-commit checks take minutes. The current default lands
+	// through the `task_land` tool, which the runtime executes without a timer, and asks for the
+	// four human-facing sections at the same time.
+	`You are in a task worktree on a detached HEAD. Commit the task work yourself, land it with Kanban's own tool, then report the result.
+
+Hard rules:
+- Write the commit message yourself: an imperative subject line that says what changed, plus a short body only when the change needs one. Kanban never invents it, so a message that means something is part of the task.
+- Land with 'kanban task land --message "<your subject>"', run from this worktree. It keeps your commit as it is, commits anything you left uncommitted under that message, integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
+- Landing from this worktree is not a perimeter violation: Kanban does the base-ref work, which is exactly why you do not do it by hand.
+- Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git fetch or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
+- Never force-push and never rewrite history that is already pushed.
+
+Steps:
+1. Commit the pending changes in this worktree, then run 'kanban task land --message "<your subject>"'.
+   - If your shell reports that the command timed out (for example 'Command timed out after 30000ms'), that is your shell's own 30-second limit, NOT a land failure and NOT a 'failed' outcome: the land keeps running inside Kanban after your caller is gone, and it usually finishes. Do not mark the task blocked because of it, and do not conclude the work was not pushed. Wait a moment, then run 'kanban task land --status' to see what actually happened and report from that.
+   - If it reports an index.lock error, Kanban's own background git polling is probably holding it. Wait a few seconds and retry, up to a few times. Never delete the lock file, and never bypass the commit with --no-verify to get around it.
+   - If it reports 'conflicted', that is the normal case when another task landed first: the rebase is PAUSED in this worktree, nothing was lost and nothing was pushed. Resolve every file it listed here (its message lists them too).
+${renderConflictResolutionPolicy("     ")}
+     Run 'git add <file>' for each resolved file, then run 'kanban task land' again: it resumes the integration and pushes. Never run 'git rebase --abort' and never rebuild the task branch.
+   - If it reports 'failed', read its 'stage' and 'error' fields: they name the step that stopped (commit, fetch, integrate, or push). Retry once when that is an index.lock clash; otherwise stop, report the exact error, and mark the task blocked. Do not loop on the same command.
+   - If it reports 'aborted', a paused integration was unwound and the worktree is back to its own commits; nothing else is needed.
+2. Report, one short line each (take the ids from 'kanban task land', or from 'kanban task land --status' when that call was cut off):
+   - Commit: the commit id you created, as the bare hash that 'kanban task land' printed as commitId
+   - Pushed: the final commit id on {{base_ref}}
+   - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
+   - Follow-up: anything a human still has to do, or "none"
+`,
 	// Described the paused-rebase loop only in passing and left Kanban to invent the commit
 	// message. The current default asks the agent to commit with its own message, passes it to
 	// `kanban task land --message`, names the paused rebase explicitly, and shares its resolution

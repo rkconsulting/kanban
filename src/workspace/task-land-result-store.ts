@@ -11,6 +11,7 @@ import type { RuntimeTaskLandResponse } from "../core/api-contract";
 import { reportRuntimeWarning } from "../core/runtime-logger";
 import { lockedFileSystem } from "../fs/locked-file-system";
 import { getRuntimeHomePath } from "../state/workspace-state";
+import type { TaskLandReport } from "./task-land-report";
 import { normalizeTaskIdForWorktreePath } from "./task-worktree-path";
 
 const TASK_LAND_RESULTS_DIR_NAME = "task-land-results";
@@ -21,6 +22,8 @@ export interface TaskLandResultRecord {
 	/** Epoch ms of the land this record describes. */
 	recordedAt: number;
 	result: RuntimeTaskLandResponse;
+	/** The agent-written sections, when the landing came through the `task_land` tool. */
+	report?: TaskLandReport;
 }
 
 function resolveTaskLandResultPath(taskId: string): string {
@@ -37,11 +40,12 @@ function resolveTaskLandResultPath(taskId: string): string {
  * Failing to record must never fail the land: the work is already committed and pushed by then, so
  * this reports a warning and returns.
  */
-export async function recordTaskLandResult(result: RuntimeTaskLandResponse): Promise<void> {
+export async function recordTaskLandResult(result: RuntimeTaskLandResponse, report?: TaskLandReport): Promise<void> {
 	const record: TaskLandResultRecord = {
 		taskId: result.taskId,
 		recordedAt: Date.now(),
 		result,
+		...(report ? { report } : {}),
 	};
 	try {
 		await lockedFileSystem.writeJsonFileAtomic(resolveTaskLandResultPath(result.taskId), record);

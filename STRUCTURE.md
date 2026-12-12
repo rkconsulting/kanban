@@ -1429,6 +1429,17 @@ Key invariants:
   Both features share that one file through `config/project-config.ts`, which merges a writer's
   own keys instead of replacing the document.
 - Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
+- `task_land` (`src/cline-sdk/task-land-tool.ts`) is the Cline-session path to a landing: the
+  runtime executes an `extraTools` handler with **no timeout**, so a land can run the repository's
+  pre-commit checks for minutes. The tool takes the human-facing sections as separate arguments
+  (`headline`, `subtitle`, `whatChanged`, `nextSteps`, `acceptance`, validated by
+  `src/workspace/task-land-report.ts`) plus `message`/`branch`, streams progress (`git-stream.ts`
+  runs git line by line; `task-land-progress.ts` derives phase, elapsed, latest line and finished
+  test files), and returns the facts, the sections and a bounded `outputTail` to the model. It is
+  advertised only for task sessions; home sessions and CLI agents keep `kanban task land`.
+  `commitTaskWork` retries an `index.lock` clash by wall-clock budget (2 attempts, 2 min), because
+  each attempt re-runs the hook. The sections travel with the recorded result
+  (`task-land-result-store.ts`), which is what a widget or a card reads later.
 - Cross-project handoffs: `~/.cline/kanban/task-handoffs/<origin>__<target>.json` (local, never git) —
   which follow-up in another project blocks which task, written by `kanban task handoff`.
 - Last task land per task: `~/.cline/kanban/task-land-results/<task>.json` (local, never git) — what

@@ -1,5 +1,29 @@
 # TODO
 
+## Shipped — `task_land`: landing as a tool call
+
+A land runs the repository's pre-commit checks, and the agent's shell kills every command at 30
+seconds, so `kanban task land` could never be observed: the caller died, the land finished unwatched,
+and agents retried until they declared the task blocked. Cline sessions now get a Kanban-owned tool
+whose handler the runtime executes without a timer.
+
+- [x] `src/cline-sdk/task-land-tool.ts` — `task_land` with the four human-facing sections
+      (`headline`, `subtitle`, `whatChanged`, `nextSteps`, `acceptance`) plus `message`/`branch`,
+      validated strictly (`task-land-report.ts`); returns the land facts, the sections and a
+      bounded `outputTail` to the model, which can then recover from a conflict in the same turn.
+- [x] Registered through `extraTools` for task sessions only (`cline-session-runtime.ts`); home
+      sessions and CLI agents keep `kanban task land`, whose shell path is unchanged.
+- [x] `src/workspace/git-stream.ts` streams the commit's hook output, and `task-land-progress.ts`
+      turns it into phase + elapsed + latest line + a finished-test-file count (ANSI-stripped),
+      reported through the tool's `emitUpdate`.
+- [x] `commitTaskWork` retries a busy `index.lock` by **time** (2 attempts, 2 min), not by five
+      attempts that would each re-run a multi-minute hook.
+- [x] The commit prompt and the worktree contract land through the tool; the retired default is in
+      `legacy-default-prompt-templates.ts` so existing configs migrate.
+
+Next: the transcript widget (spinner → ✓✓/error, borders, summary modal), `lastLand` on the summary
+so ✓✓ survives a resurrection, and auto-review (deterministic checks first, judge behind a switch).
+
 ## Shipped — "don't nudge this task"
 
 Auto-continue did its job on a task the user wanted to run step by step: one nudge, and the agent
