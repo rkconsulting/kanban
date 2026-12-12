@@ -17,6 +17,8 @@ export interface TaskLandProgress {
 	detail?: string;
 	/** Test files the hook has finished, when its output carries per-file lines. */
 	filesDone?: number;
+	/** How many test files the run will cover, probed from the project before it starts. */
+	filesTotal?: number;
 }
 
 export interface TaskLandProgressReporter {
@@ -24,6 +26,8 @@ export interface TaskLandProgressReporter {
 	/** Records an output line; returns the running test-file count when the line is one. */
 	noteLine: (line: string) => number | null;
 	filesDone: () => number;
+	/** Set once, before the run starts, so every later update carries the denominator. */
+	setFilesTotal: (total: number | null) => void;
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI colour codes arrive from test runners.
@@ -45,6 +49,7 @@ export function createTaskLandProgressReporter(
 ): TaskLandProgressReporter {
 	const startedAt = now();
 	let filesDone = 0;
+	let filesTotal: number | null = null;
 	const emit = (phase: TaskLandPhase, label: string, detail?: string) => {
 		onProgress?.({
 			phase,
@@ -52,6 +57,7 @@ export function createTaskLandProgressReporter(
 			elapsedMs: now() - startedAt,
 			...(detail ? { detail } : {}),
 			...(filesDone > 0 ? { filesDone } : {}),
+			...(filesTotal !== null ? { filesTotal } : {}),
 		});
 	};
 	return {
@@ -64,5 +70,8 @@ export function createTaskLandProgressReporter(
 			return filesDone;
 		},
 		filesDone: () => filesDone,
+		setFilesTotal: (total: number | null) => {
+			filesTotal = typeof total === "number" && total > 0 ? total : null;
+		},
 	};
 }

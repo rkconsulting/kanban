@@ -70,9 +70,14 @@ whose handler the runtime executes without a timer.
       lock every half window, so a leftover lock now costs a retry rather than a five-minute wait
       that reports `Another task's land is already running` (hit while landing this work).
 
-Next: the exact test-file denominator (`vitest list --filesOnly` with the hook's filters,
-measured at 117 files / 0.5 s) so the widget count becomes a bar, and an opt-in judge second
-opinion layered on the deterministic review (it may only add findings, never clear a `needs_fix`).
+- [x] The widget's progress bar has a real denominator: `task-land-test-count.ts` follows the
+      repository's own pre-commit hook (`npm run <script>` → `package.json` → `vitest run
+      <filters>`) and runs `vitest list --filesOnly` with those filters. It resolves the project's
+      include patterns without importing a test file: **125 files in 219 ms** on this repo, live
+      rather than cached. Best-effort — a land never fails because the probe could not answer.
+
+Next: an opt-in judge second opinion layered on the deterministic review (it may only add
+findings, never clear a `needs_fix`), and a browser notification when a land finishes.
 
 ## Shipped — "don't nudge this task"
 

@@ -1463,6 +1463,12 @@ Key invariants:
   (and in the tool result, so the widget's Summary lists the findings); the card shows a pill only
   for a non-`ok` verdict. A judge second opinion is a future opt-in layer that may only add
   findings, never clear a `needs_fix`.
+- The progress denominator comes from the project, not a cache: `src/workspace/task-land-test-count.ts`
+  follows the repository's pre-commit hook through `package.json` to its `vitest run <filters>` and
+  runs `vitest list --filesOnly` with the same filters (that command only resolves include
+  patterns — it imports no test file, ~0.2 s here). The tool sets `filesTotal` on the progress
+  reporter before the land starts, so the widget's bar is exact from the first finished file; a
+  failed probe simply leaves the count without a denominator.
 - Cross-project handoffs: `~/.cline/kanban/task-handoffs/<origin>__<target>.json` (local, never git) —
   which follow-up in another project blocks which task, written by `kanban task handoff`.
 - Last task land per task: `~/.cline/kanban/task-land-results/<task>.json` (local, never git) — what

@@ -15,6 +15,7 @@ import { type DeterministicReviewOptions, runDeterministicReview, type TaskRevie
 import { type LandTaskWorkOptions, landTaskWork } from "../workspace/task-land";
 import { createTaskLandProgressReporter, stripAnsi } from "../workspace/task-land-progress";
 import { parseTaskLandReport, type TaskLandReport } from "../workspace/task-land-report";
+import { type CountTestFilesOptions, countTestFiles } from "../workspace/task-land-test-count";
 
 export const TASK_LAND_TOOL_NAME = "task_land";
 
@@ -84,6 +85,8 @@ export interface CreateTaskLandToolOptions {
 	onResult?: (result: RuntimeTaskLandResponse, report: TaskLandReport, review?: TaskReviewResult) => void;
 	/** Injectable for tests; defaults to the deterministic review. */
 	review?: (options: DeterministicReviewOptions) => Promise<TaskReviewResult>;
+	/** Injectable for tests; defaults to the project probe. */
+	countTestFiles?: (options: CountTestFilesOptions) => Promise<number | null>;
 }
 
 function readDetail(line: string): string | null {
@@ -114,6 +117,7 @@ function createOutputTail(): { push: (line: string) => void; read: () => string[
 
 export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentTool {
 	const land = options.land ?? landTaskWork;
+	const countTestFilesForProject = options.countTestFiles ?? countTestFiles;
 	return {
 		name: TASK_LAND_TOOL_NAME,
 		description: TASK_LAND_TOOL_DESCRIPTION,
@@ -123,6 +127,9 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 		execute: async (input: unknown, context) => {
 			const parsed = parseTaskLandToolInput(input);
 			const outputTail = createOutputTail();
+			// A denominator for the progress bar: the project is asked how many test files its own check
+			// command covers. Best-effort, so a missing probe never affects the land itself.
+			const filesTotal = await countTestFilesForProject({ worktreePath: options.worktreePath }).catch(() => null);
 			let lastDetailAt = 0;
 			let lastPhase: string | null = null;
 			const progress = createTaskLandProgressReporter((update) => {
@@ -135,6 +142,7 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 				lastDetailAt = now;
 				context.emitUpdate?.({ tool: TASK_LAND_TOOL_NAME, ...update });
 			});
+			progress.setFilesTotal(filesTotal);
 			const result = await land({
 				taskId: options.taskId,
 				worktreePath: options.worktreePath,

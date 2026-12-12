@@ -108,6 +108,16 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 						})}
 						{files ? <span className="text-[11px] text-text-tertiary">{files}</span> : null}
 					</div>
+					{progress?.filesDone != null && progress.filesTotal ? (
+						<div className="h-1 w-full overflow-hidden rounded-sm bg-surface-3">
+							<div
+								className="h-full bg-status-green/50"
+								style={{
+									width: `${Math.min(100, Math.round((Math.min(progress.filesDone, progress.filesTotal) / progress.filesTotal) * 100))}%`,
+								}}
+							/>
+						</div>
+					) : null}
 					{progress?.label ? <div className="truncate text-xs text-text-secondary">{progress.label}</div> : null}
 					{progress?.detail ? (
 						<div className="truncate font-mono text-[11px] text-text-tertiary">{progress.detail}</div>
