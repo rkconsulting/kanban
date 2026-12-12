@@ -46,7 +46,7 @@ export function AutoContinueDiagnostics({
 					aria-label="Auto-continue details"
 					data-testid="auto-continue-diagnostics"
 					title={display.tooltip}
-					className={pillClassName(pillTone, cn("hover:cursor-pointer", className))}
+					className={pillClassName(pillTone, { className: cn("hover:cursor-pointer", className) })}
 				>
 					<Icon size={12} className="shrink-0" />
 					<span>{display.label}</span>

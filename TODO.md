@@ -1,5 +1,32 @@
 # TODO
 
+## Shipped — composer cost readout joins the telemetry group
+
+The chat composer showed the task's **total** spend beside the Send button, where it read as the
+price of the message about to be sent. It now closes the footer's readout group
+(model chip → context meter → tok/s → spend), on the meters' own line, with one centred separator
+between the readouts and the controls.
+
+- [x] `components/ui/pill.tsx` — `size="default" | "compact"`; `compact` is `h-6 px-1.5
+      text-[11px]` (the composer footer's control height) and a tone still only changes colour, so
+      the dark outline is kept. A `className` override could not do this: `cn` is a plain join, so
+      `text-[11px]` beside `text-xs` is decided by stylesheet order.
+- [x] `CostPill` / `TaskCostPill` forward `size`; the board card's corner chip keeps the default
+      geometry (`text-xs`, `py-0.5`, no `h-6`).
+- [x] `cline-chat-composer` — `<TaskCostPill size="compact">` after `ClineOutputRateMeter`, and one
+      `mx-auto` divider replacing the action cluster's `ml-auto`: the two auto margins split the
+      free space equally, so the separator is centred instead of hugging either group.
+- [x] Tests: compact vs default geometry/tooltip on `TaskCostPill`, and the composer footer asserts
+      the pill sits outside the action cluster, carries `h-6` + 11 px + the outline, and is followed
+      by the `mx-auto` separator. Both guards mutation-checked (drop `size="compact"`; move the pill
+      back into the action cluster).
+- [x] Docs: `AGENTS.md` (`Pill` size axis + the footer's `readouts | separator | actions` row),
+      `STRUCTURE.md` (footer alignment and spend-pill placement).
+- [x] Gates: `npm --prefix web-ui run typecheck`, web-ui vitest (108 files / 768 tests),
+      `biome check` on the touched files.
+
+Note: web-ui only — `npm run web:build` + reload; no runtime build or `kanban` restart.
+
 ## Shipped — `task_land`: landing as a tool call
 
 A land runs the repository's pre-commit checks, and the agent's shell kills every command at 30

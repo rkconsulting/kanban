@@ -1407,4 +1407,50 @@ describe("ClineAgentChatPanel", () => {
 		expect(meter?.classList.contains("items-center")).toBe(true);
 		expect(meter?.textContent).toContain("42k/200k");
 	});
+
+	it("closes the readout group with the compact cost pill, not beside Send", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("idle", null, {
+						contextTokens: 42_000,
+						contextWindowTokens: 200_000,
+						usage: {
+							inputTokens: 10,
+							outputTokens: 1,
+							cacheReadTokens: 0,
+							cacheWriteTokens: 0,
+							totalCostUsd: 0.42,
+						},
+					})}
+					onLoadMessages={async () => []}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const chip = container.querySelector("#cline-chat-model-picker");
+		const row = chip?.parentElement?.parentElement;
+		expect(row?.classList.contains("items-end")).toBe(true);
+
+		// The pill closes the readout group, on the meters' `h-6` line and with the outline kept.
+		const costPill = row?.querySelector<HTMLElement>('[title^="Task total:"]');
+		expect(costPill?.textContent).toBe("$0.42");
+		expect(costPill?.classList.contains("h-6")).toBe(true);
+		expect(costPill?.classList.contains("text-[11px]")).toBe(true);
+		expect(costPill?.classList.contains("border-border")).toBe(true);
+
+		// A single separator splits the free space equally, so the row reads
+		// "readouts | actions" instead of the action cluster owning an `ml-auto`.
+		const separator = costPill?.nextElementSibling;
+		expect(separator?.getAttribute("aria-hidden")).toBe("true");
+		expect(separator?.classList.contains("mx-auto")).toBe(true);
+		const actionCluster = separator?.nextElementSibling;
+		expect(actionCluster?.classList.contains("ml-auto")).toBe(false);
+		expect(actionCluster?.textContent).toContain("Send");
+		// The pill itself is outside that cluster.
+		expect(actionCluster?.querySelector('[title^="Task total:"]')).toBeNull();
+	});
 });

@@ -891,12 +891,16 @@ Key invariants:
 - The card corner and the chat composer row align their children with `items-end`, so every corner
   pill shares one bottom baseline. The git chip is deliberately shorter than the bordered cost pill;
   every chip built from `ui/pill.tsx` (cost, auto-continue) is the same box, so a new one must not
-  carry its own height, and never reintroduce a `top-[…]` nudge to fake a centre alignment. In the
-  composer footer the model chip
-  and `ClineContextUsageMeter` both occupy the `h-6` control height (`METER_BOX_CLASS`), so their
+  carry its own height outside that primitive's two sizes (`default` ≈22 px, `compact` `h-6`), and
+  never reintroduce a `top-[…]` nudge to fake a centre alignment. In the composer footer the model
+  chip, `ClineContextUsageMeter`, `ClineOutputRateMeter` and the cost pill
+  (`TaskCostPill size="compact"`) all occupy the `h-6` control height (`CLINE_METER_BOX_CLASS`;
+  `compact` matches it because the pill's border alone offsets the text on a 22 px box), so their
   bottom edges and their text centres line up; the chip's wrapper is a **flex** row because an
   inline-flex button inside a block wrapper adds baseline strut under itself and lifts the chip off
-  that shared line.
+  that shared line. The footer's right-hand action cluster carries no `ml-auto`: one `mx-auto`
+  divider between the readouts and the controls splits the free space equally, so the row reads
+  `readouts | actions` with the separator in the middle.
 - A chip can only come from a genuine report: see the protocol section — only a trailer line counts
   (quoted or fenced mentions do not), and a plan turn records no claim at all. A card showing
   `git ✓✓` therefore means some turn claimed it pushed, not that git was probed.
@@ -1043,7 +1047,9 @@ Key invariants:
   there; rows that would otherwise sit under it (Commit + Push / Open PR, the automatic-action
   cancel)
   reserve `cornerReserveClass` (`pr-16`, or `pr-24` once the git chip shares the corner) so the pills
-  never cover a button.
+  never cover a button. In the composer the pill is a **readout, not an action**: it closes the left
+  group (after the context and tok/s meters) as `size="compact"`, and a centred separator divides
+  that group from the controls, so the spend figure never reads as the price of pressing Send.
 
 ### Chat streaming (performance-sensitive)
 

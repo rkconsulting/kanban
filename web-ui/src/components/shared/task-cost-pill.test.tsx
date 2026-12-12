@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { TaskCostPill } from "@/components/shared/task-cost-pill";
+import { TaskCostPill, type TaskCostPillProps } from "@/components/shared/task-cost-pill";
 import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 
 function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): RuntimeTaskSessionSummary {
@@ -53,10 +53,20 @@ describe("TaskCostPill", () => {
 		}
 	});
 
-	function render(summary: RuntimeTaskSessionSummary | null): void {
+	function render(summary: RuntimeTaskSessionSummary | null, props: Partial<TaskCostPillProps> = {}): void {
 		act(() => {
-			root.render(<TaskCostPill summary={summary} />);
+			root.render(<TaskCostPill summary={summary} {...props} />);
 		});
+	}
+
+	function pricedSummary(): RuntimeTaskSessionSummary {
+		return createSummary({
+			usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalCostUsd: 0.42 },
+		});
+	}
+
+	function renderedPill(): HTMLElement | null {
+		return container.querySelector<HTMLElement>("[title]");
 	}
 
 	it("renders nothing for a task without a session summary", () => {
@@ -110,8 +120,7 @@ describe("TaskCostPill", () => {
 			}),
 		);
 
-		const pill = container.querySelector("[title]");
-		expect(pill?.getAttribute("title")).toBe(
+		expect(renderedPill()?.getAttribute("title")).toBe(
 			[
 				"Task total: $0.4221",
 				"This session: $0.4200",
@@ -120,5 +129,32 @@ describe("TaskCostPill", () => {
 				"Output: 3,500 tokens",
 			].join("\n"),
 		);
+	});
+
+	// The board card's corner chip is the default: 22 px, 12 px type. The composer asks for
+	// `compact` instead, and the two must not leak into each other.
+	it("keeps the default chip geometry when no size is asked for", () => {
+		render(pricedSummary());
+
+		const className = renderedPill()?.className ?? "";
+		expect(className).toContain("text-xs");
+		expect(className).toContain("py-0.5");
+		expect(className).not.toContain("h-6");
+	});
+
+	it("shares the composer footer's h-6 readout line in the compact size", () => {
+		render(pricedSummary(), { size: "compact" });
+
+		const pill = renderedPill();
+		const className = pill?.className ?? "";
+		expect(pill?.textContent).toBe("$0.42");
+		// Same box as `CLINE_METER_BOX_CLASS`, so the bordered chip's text lands on the meters' line.
+		expect(className).toContain("h-6");
+		expect(className).toContain("text-[11px]");
+		expect(className).not.toContain("text-xs");
+		expect(className).not.toContain("py-0.5");
+		// The dark outline is the point of the chip; only its size changes.
+		expect(className).toContain("border-border");
+		expect(className).toContain("bg-surface-1");
 	});
 });

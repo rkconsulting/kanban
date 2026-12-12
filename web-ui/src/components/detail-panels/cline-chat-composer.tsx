@@ -116,7 +116,7 @@ export function ClineChatComposer({
 	workspaceId?: string | null;
 	contextTokens?: number | null;
 	contextWindowTokens?: number | null;
-	/** Drives the task cost readout beside the send button; same figure as the card. */
+	/** Drives the task cost readout in the footer's readout group; same figure as the card. */
 	summary?: RuntimeTaskSessionSummary | null;
 }): ReactElement {
 	// Display-only preference (Settings → Appearance, off by default). One shared store, so a switch
@@ -521,9 +521,10 @@ export function ClineChatComposer({
 			) : null}
 			{/*
 				Bottom-aligned footer: `items-end` owns the bottom line for the model chip, the
-				context meter and the action cluster instead of centring them. The chip and the meter
-				are both control-height (`h-6`) boxes, so their bottom edges and their text centres
-				land together — do not reintroduce a nudge offset.
+				readouts and the action cluster instead of centring them. The chip, both meters and
+				the cost pill are all control-height (`h-6`) boxes — the pill through `size="compact"`
+				— so their bottom edges and their text centres land together; do not reintroduce a
+				nudge offset.
 			*/}
 			<div className="mt-2 flex min-w-0 items-end gap-2">
 				{/*
@@ -557,7 +558,22 @@ export function ClineChatComposer({
 				{showOutputRateMeter ? (
 					<ClineOutputRateMeter className="ml-2" outputRate={summary?.outputRate ?? null} />
 				) : null}
-				<div className="ml-auto flex shrink-0 items-end gap-2">
+				{/*
+					The task total closes the readout group, in the same `h-6` box as the meters
+					(`size="compact"`), so the row reads request-level numbers first and the
+					cumulative spend last. It is a readout, not an action: it does not belong beside
+					Send, and `ml-2` gives the bordered chip the same air the tok/s meter takes.
+				*/}
+				<TaskCostPill summary={summary} size="compact" className="ml-2" />
+				{/*
+					The row's one separator. `mx-auto` splits the free space equally on both sides,
+					so the line lands in the middle of the row rather than hugging the readouts or
+					the controls; `self-center` keeps it off the 28 px button that sets the row
+					height. It replaces the action cluster's `ml-auto`, which would otherwise compete
+					with those auto margins for the same free space.
+				*/}
+				<div aria-hidden="true" className="mx-auto h-4 w-px shrink-0 self-center bg-border" />
+				<div className="flex shrink-0 items-end gap-2">
 					{showModeToggle ? (
 						<Tooltip
 							side="top"
@@ -616,7 +632,6 @@ export function ClineChatComposer({
 						isSavingNudgeToggle={autoContinueSuppression.isSaving}
 						nudgeToggleError={autoContinueSuppression.error}
 					/>
-					<TaskCostPill summary={summary} />
 					<Button
 						variant="default"
 						size="sm"
