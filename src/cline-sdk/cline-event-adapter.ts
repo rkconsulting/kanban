@@ -14,6 +14,7 @@ import {
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
 import {
+	accumulateOutputRateAverage,
 	beginGenerationIteration,
 	type GenerationWindow,
 	markGenerationDelta,
@@ -329,13 +330,17 @@ function accumulateUsage(
 
 /**
  * `contextTokens` stays the per-call prompt size — that is the context size the meter wants — while
- * `usage` accumulates into the task's running session totals and `outputRate` records how fast this
- * one request generated its output. The request's own `outputTokens` delta is the numerator, so the
- * figure is per request and never a session average.
+ * `usage` accumulates into the task's running session totals.
+ *
+ * `outputRate` describes this one request: its own `outputTokens` delta over its own window.
+ * `outputRateAverage` is the separate task-level running total that request contributes to, so the
+ * readout can show both "how fast is it right now" and "how fast has this task been". A sample too
+ * small to trust reaches neither — the previous figures stand instead of blanking or diluting.
  */
 function buildUsageSummaryPatch(
 	agentEvent: RawClineSdkAgentEvent,
 	previousUsage: RuntimeTaskSessionUsage | null | undefined,
+	previousAverage: RuntimeTaskSessionSummary["outputRateAverage"],
 	generationWindow: GenerationWindow | undefined,
 ): Partial<RuntimeTaskSessionSummary> {
 	const record = asRecord(agentEvent);
@@ -349,11 +354,13 @@ function buildUsageSummaryPatch(
 		outputTokens: readNonNegativeNumber(record, "outputTokens"),
 		at,
 	});
+	const measurementPatch = outputRate
+		? { outputRate, outputRateAverage: accumulateOutputRateAverage(previousAverage, outputRate) }
+		: {};
 	return {
 		...patch,
 		...(!usage ? {} : { usage }),
-		// A sample too small to trust keeps the previous reading instead of blanking or faking one.
-		...(!outputRate ? {} : { outputRate }),
+		...measurementPatch,
 	};
 }
 
@@ -515,7 +522,12 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "usage") {
-		const usagePatch = buildUsageSummaryPatch(agentEvent, entry.summary.usage, entry.generationWindow);
+		const usagePatch = buildUsageSummaryPatch(
+			agentEvent,
+			entry.summary.usage,
+			entry.summary.outputRateAverage,
+			entry.generationWindow,
+		);
 		// This request is finished, so its stream span is spent. The next one opens its own bracket
 		// on `iteration_start` or on its first chunk, whichever arrives.
 		entry.generationWindow = undefined;

@@ -579,7 +579,11 @@ export function ClineChatComposer({
 					contextLimitHit={summary?.contextLimitHit ?? null}
 				/>
 				{showOutputRateMeter ? (
-					<ClineOutputRateMeter className="ml-2" outputRate={summary?.outputRate ?? null} />
+					<ClineOutputRateMeter
+						className="ml-2"
+						outputRate={summary?.outputRate ?? null}
+						taskAverage={summary?.outputRateAverage ?? null}
+					/>
 				) : null}
 				{/*
 					The task total closes the readout group, in the same `h-6` box as the meters

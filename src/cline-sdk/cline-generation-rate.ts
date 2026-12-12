@@ -8,7 +8,7 @@
 //
 // Every helper is pure and O(1). The adapter stamps one timestamp per streamed chunk and resolves
 // the rate once per `usage` event, so nothing on this path scales with prompt length or card count.
-import type { RuntimeTaskOutputRate } from "../core/api-contract";
+import type { RuntimeTaskOutputRate, RuntimeTaskOutputRateAverage } from "../core/api-contract";
 
 /**
  * Below this window a handful of tokens reads as a wild number (4 tokens in 20 ms is "200 tok/s"),
@@ -66,7 +66,7 @@ export function resolveOutputRate(input: {
 	if (windowMs === null || windowMs < MIN_OUTPUT_RATE_WINDOW_MS) {
 		return null;
 	}
-	const value = Math.round((outputTokens / (windowMs / 1000)) * 10) / 10;
+	const value = roundToOneDecimal(outputTokens / (windowMs / 1000));
 	if (!Number.isFinite(value) || value <= 0) {
 		return null;
 	}
@@ -95,4 +95,42 @@ function resolveWindowMs(window: GenerationWindow | undefined, at: number): numb
 		return at - iterationStartedAt;
 	}
 	return null;
+}
+
+/**
+ * Adds one accepted sample to the task's running average and returns the new total.
+ *
+ * The figure is `Σ outputTokens / Σ windowMs` — **weighted by generation time**, not a mean of the
+ * per-request rates. A mean would let a 4-token request count as much as a 4,000-token one, so the
+ * task average would swing on every short reply instead of describing throughput.
+ *
+ * A `null` sample — one `resolveOutputRate` rejected as too short or token-less — returns the
+ * previous total **untouched**. That is the whole correctness story: a request that cannot be
+ * measured must never dilute (or inflate) the average, exactly as it never replaces the live
+ * reading.
+ *
+ * The total is O(1) to maintain and lives on the summary, so it survives a reload, a restart and a
+ * card sitting in Done — that is what makes the readout reviewable historically.
+ */
+export function accumulateOutputRateAverage(
+	previous: RuntimeTaskOutputRateAverage | null | undefined,
+	sample: RuntimeTaskOutputRate | null,
+): RuntimeTaskOutputRateAverage | null {
+	if (!sample) {
+		return previous ?? null;
+	}
+	const outputTokens = (previous?.outputTokens ?? 0) + sample.outputTokens;
+	const windowMs = (previous?.windowMs ?? 0) + sample.windowMs;
+	return {
+		value: roundToOneDecimal(outputTokens / (windowMs / 1000)),
+		outputTokens,
+		windowMs,
+		samples: (previous?.samples ?? 0) + 1,
+		at: sample.at,
+	};
+}
+
+/** One decimal is what the readout shows, so the stored figure and the rendered one agree. */
+function roundToOneDecimal(value: number): number {
+	return Math.round(value * 10) / 10;
 }

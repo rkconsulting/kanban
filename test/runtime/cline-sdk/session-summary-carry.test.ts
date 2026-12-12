@@ -32,6 +32,7 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		contextTokens: 21_000,
 		contextWindowTokens: 200_000,
 		outputRate: { value: 48.5, outputTokens: 970, windowMs: 20_000, at: 1 },
+		outputRateAverage: { value: 46.2, outputTokens: 5_120, windowMs: 110_800, samples: 12, at: 1 },
 		latestTurnCheckpoint: { turn: 3, ref: "refs/kanban/turn-3", commit: "abc1234", createdAt: 1 },
 		previousTurnCheckpoint: { turn: 2, ref: "refs/kanban/turn-2", commit: "def5678", createdAt: 1 },
 		lastLand: {
@@ -61,6 +62,14 @@ describe("resolveCarriedSummaryPatch", () => {
 		expect(patch.contextTokens).toBe(21_000);
 		expect(patch.contextWindowTokens).toBe(200_000);
 		expect(patch.outputRate?.value).toBe(48.5);
+		// The task average is a task statistic like the spend: rebuilding the summary continues it.
+		expect(patch.outputRateAverage).toEqual({
+			value: 46.2,
+			outputTokens: 5_120,
+			windowMs: 110_800,
+			samples: 12,
+			at: 1,
+		});
 		expect(patch.latestTurnCheckpoint?.turn).toBe(3);
 		expect(patch.previousTurnCheckpoint?.turn).toBe(2);
 		// The checks are Kanban's fact, so a rebuilt summary must not lose them.

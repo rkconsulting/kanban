@@ -1411,8 +1411,10 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				...createDefaultSummary(taskId),
 				mode: existingEntry.summary.mode,
 				workspacePath: existingEntry.summary.workspacePath,
-				// `/clear` resets the conversation, not the money the task has already spent.
+				// `/clear` resets the conversation, not the money the task has already spent, nor how
+				// fast this task has been generating — the average is a task statistic, like the spend.
 				...resolveCarriedSpendPatch(existingEntry.summary),
+				outputRateAverage: existingEntry.summary.outputRateAverage ?? null,
 			},
 			messages: [],
 			activeAssistantMessageId: null,
@@ -1454,6 +1456,10 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			lastOutputAt: Number.isFinite(updatedAt) ? updatedAt : null,
 			warningMessage: existingEntry?.summary.warningMessage ?? null,
 			latestHookActivity: existingEntry?.summary.latestHookActivity ?? null,
+			// Both token-rate readings describe this task's generation, so the rebind continues them
+			// instead of blanking the composer's meter until the agent happens to run again.
+			outputRate: existingEntry?.summary.outputRate ?? null,
+			outputRateAverage: existingEntry?.summary.outputRateAverage ?? null,
 			latestTurnCheckpoint: existingEntry?.summary.latestTurnCheckpoint ?? null,
 			previousTurnCheckpoint: existingEntry?.summary.previousTurnCheckpoint ?? null,
 		});

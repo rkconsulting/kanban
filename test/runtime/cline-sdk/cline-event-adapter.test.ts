@@ -1727,6 +1727,65 @@ describe("applyClineSessionEvent output rate", () => {
 			at: 12_000,
 		});
 	});
+
+	it("accumulates the task average across requests, weighted by generation time", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(1_000);
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		// 100 tokens over the 1 s bracket of the first request.
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(2_000);
+		applyEvent({ entry, event: usage(100) });
+		expect(entry.summary.outputRateAverage).toEqual({
+			value: 100,
+			outputTokens: 100,
+			windowMs: 1_000,
+			samples: 1,
+			at: 2_000,
+		});
+
+		// Another 100 tokens over this request's own 2 s — 200 tokens in 3 s, not a mean of 100 and 50.
+		vi.setSystemTime(10_000);
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(12_000);
+		const second = applyEvent({ entry, event: usage(100) });
+
+		expect(second.summaries.at(-1)?.outputRateAverage).toEqual({
+			value: 66.7,
+			outputTokens: 200,
+			windowMs: 3_000,
+			samples: 2,
+			at: 12_000,
+		});
+	});
+
+	it("leaves the task average alone when a request cannot be measured", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(1_000);
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(2_000);
+		applyEvent({ entry, event: usage(100) });
+
+		// No output tokens means no sample, so the average must not gain a diluting zero.
+		vi.setSystemTime(5_000);
+		applyEvent({ entry, event: iterationStart() });
+		vi.setSystemTime(7_000);
+		const noSample = applyEvent({ entry, event: usage(0) });
+
+		expect(noSample.summaries.at(-1)?.outputRateAverage).toEqual({
+			value: 100,
+			outputTokens: 100,
+			windowMs: 1_000,
+			samples: 1,
+			at: 2_000,
+		});
+		expect(noSample.summaries.at(-1)?.outputRate).toEqual(entry.summary.outputRate);
+	});
 });
 
 function agentEvent(event: Record<string, unknown>) {

@@ -65,7 +65,8 @@ to import `@clinebot/*` directly. Everything else talks to:
 - `cline-compaction-settings.ts` — aggressiveness presets → SDK `CoreCompactionConfig`
 - `cline-compaction-resolver.ts` — runtime config + catalog context window → compaction config
 - `cline-generation-rate.ts` — output tokens/sec for one finished request, measured from the
-  streamed chunks it saw (the SDK reports token counts without any duration)
+  streamed chunks it saw (the SDK reports token counts without any duration), plus the
+  time-weighted task average that request contributes to
 - `cline-task-session-service.ts` — task-oriented facade used by `runtime-api.ts`
 - `task-spend-carry.ts` — keeps a task's already-incurred spend when its summary is rebuilt
 - `session-summary-carry.ts` — keeps the agent's last report, activity line, warning, context
@@ -1010,9 +1011,10 @@ SDK usage agent event (one agent run: per-call deltas + that run's totals)
                                                  outputTokens / cacheReadTokens / cacheWriteTokens
                                                  (run totals only as a monotonic fallback)
    -> task session summary    (usage + carriedCostUsd + autoContinueCostUsd / autoContinueCount
-                               + outputRate  <- streamed span of that one request)
+                               + outputRate        <- streamed span of that one request
+                               + outputRateAverage <- Σ tokens / Σ window over the whole task)
    -> ClineChatComposer       ClineContextUsageMeter  (context window bar)
-                              ClineOutputRateMeter    (tok/s, opt-in, right of the context meter)
+                              ClineOutputRateMeter    (tok/s (avg …), opt-in, right of the meter)
                               TaskCostPill            (task total, left of Send)
    -> BoardCard               TaskCostPill            (same task total, card corner)
 ```
@@ -1037,6 +1039,15 @@ Key invariants:
   The window resets per request (`generationWindow` on the session entry is dropped on `usage` and on
   turn end), so a long tool pause can never dilute the next reading, and a sample under 250 ms or
   with no output tokens is dropped rather than shown (the previous figure stands).
+- `outputRateAverage` is the **task-level** counterpart, and it is a running total, not a mean of the
+  per-request figures: `accumulateOutputRateAverage` adds each accepted sample's `outputTokens` and
+  `windowMs` and divides the sums, so a 100-token request cannot count as much as a 3,000-token one.
+  A dropped sample returns the previous total untouched, so an unmeasurable request neither dilutes
+  nor resets it. It lives on the summary — and therefore in `sessions.json` — which is what makes it
+  reviewable historically: reopening a card, even from Done or after a restart, shows the same task
+  average. `session-summary-carry.ts` carries it across a rebuild, and `/clear` keeps it next to the
+  carried spend, because both are statements about the task rather than about the cleared
+  conversation.
 - The composer's tok/s readout is **opt-in** (`Settings → Appearance`, default off), stored as a
   browser preference in `stores/output-rate-meter-store.ts` (`useSyncExternalStore` + a `storage`
   listener). It is not runtime config: it is display-only, and one shared snapshot is what lets a

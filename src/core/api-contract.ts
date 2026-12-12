@@ -561,6 +561,32 @@ export const runtimeTaskOutputRateSchema = z.object({
 export type RuntimeTaskOutputRate = z.infer<typeof runtimeTaskOutputRateSchema>;
 
 /**
+ * The task's average generation speed: a running total over every request the runtime could
+ * measure, kept on the summary so it survives a reload, a restart and a card sitting in Done.
+ *
+ * It is `Σ outputTokens / Σ windowMs`, i.e. **weighted by generation time**, not a mean of the
+ * per-request `outputRate` values — a mean would let a 4-token request count as much as a
+ * 4,000-token one. `outputTokens` and `windowMs` are the sums, kept so the readout can explain
+ * itself and so the total can only ever grow; `samples` is how many requests it covers.
+ *
+ * A sample the live reading discards (window under `MIN_OUTPUT_RATE_WINDOW_MS`, no output tokens)
+ * never enters these sums, exactly as it never replaces the live figure.
+ */
+export const runtimeTaskOutputRateAverageSchema = z.object({
+	/** Averaged output tokens per second across every measured request. */
+	value: z.number().nonnegative(),
+	/** Sum of the measured requests' output token deltas — the average's numerator. */
+	outputTokens: z.number().int().nonnegative(),
+	/** Sum of the measured requests' windows in milliseconds — the average's denominator. */
+	windowMs: z.number().int().positive(),
+	/** How many requests the average covers. */
+	samples: z.number().int().positive(),
+	/** When the newest sample was measured. */
+	at: z.number(),
+});
+export type RuntimeTaskOutputRateAverage = z.infer<typeof runtimeTaskOutputRateAverageSchema>;
+
+/**
  * What the agent reported about the task's work in git, from the `GIT_STATUS:` line of the
  * task status protocol (`task-status-marker.ts`). This is a self-report, not a git probe:
  * `pushed` means the agent says it pushed, so a card badge built from it can be stale or wrong
@@ -687,6 +713,15 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	 * summary rebuild so opening a card does not blank it.
 	 */
 	outputRate: runtimeTaskOutputRateSchema.nullable().optional(),
+	/**
+	 * The task's average generation speed — the running total of every request the runtime could
+	 * measure, not a session or turn figure. It is time-weighted (`Σ outputTokens / Σ windowMs`)
+	 * and skips the samples the live reading discards, so it only ever grows. It lives on the
+	 * summary (and therefore in `sessions.json`), which is what lets the readout be reviewed
+	 * historically: reopening a card — even from Done, even after a runtime restart — shows the
+	 * same task average instead of nothing.
+	 */
+	outputRateAverage: runtimeTaskOutputRateAverageSchema.nullable().optional(),
 	/**
 	 * The task's running session totals. The SDK reports `usage` per agent run (a fresh agent
 	 * runtime per turn, so its `totalCost` / `totalInputTokens` restart every turn); Kanban

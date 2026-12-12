@@ -716,6 +716,29 @@ describe("InMemoryClineTaskSessionService", () => {
 		);
 	});
 
+	it("keeps the task's measured output average across /clear", async () => {
+		const { service, runtime } = createTrackedService();
+		await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+		const sessionId = await waitForTaskSessionId(runtime, "task-1");
+		// A real 300 ms bracket, so the request is long enough to be measured at all (below
+		// `MIN_OUTPUT_RATE_WINDOW_MS` a sample is dropped rather than shown).
+		runtime.emitAgentEvent(sessionId, { type: "iteration_start", iteration: 1 });
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		runtime.emitAgentEvent(sessionId, { type: "usage", inputTokens: 1_000, outputTokens: 100 });
+		await vi.waitFor(() => {
+			expect(service.getSummary("task-1")?.outputRateAverage?.samples).toBe(1);
+		});
+		const measured = service.getSummary("task-1")?.outputRateAverage;
+
+		const cleared = await service.clearTaskSession("task-1");
+
+		// `/clear` resets the conversation, not what the task has already measured or spent —
+		// the average is a task statistic, so the readout does not start over.
+		expect(cleared?.outputRateAverage).toEqual(measured);
+		// The live figure, on the other hand, described the conversation that was just cleared.
+		expect(cleared?.outputRate).toBeNull();
+	});
+
 	it("clears hydrated persisted history even when no live task entry exists", async () => {
 		const { service, runtime } = createTrackedService();
 		runtime.readPersistedTaskSessionMock

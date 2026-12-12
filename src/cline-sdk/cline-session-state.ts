@@ -79,6 +79,8 @@ export function now(): number {
 }
 
 export function cloneSummary(summary: RuntimeTaskSessionSummary): RuntimeTaskSessionSummary {
+	// Shallow on purpose: the nested readings (`outputRate`, `outputRateAverage`, `contextLimitHit`)
+	// are only ever replaced whole, never mutated in place, so copying the references is safe.
 	return {
 		...summary,
 		latestHookActivity: summary.latestHookActivity ? { ...summary.latestHookActivity } : null,
@@ -114,6 +116,7 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		contextTokens: null,
 		contextWindowTokens: null,
 		outputRate: null,
+		outputRateAverage: null,
 		usage: null,
 		carriedCostUsd: null,
 		autoContinueCount: 0,

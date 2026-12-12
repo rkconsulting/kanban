@@ -90,6 +90,37 @@ between the readouts and the controls.
 
 Note: web-ui only — `npm run web:build` + reload; no runtime build or `kanban` restart.
 
+## Shipped — a tokens/sec readout with a task average beside it
+
+The composer's tok/s meter answers "how fast is it right now"; this adds "how fast has this task
+been", in parentheses, and keeps that figure with the task so it can be reviewed long after the turn
+that produced it.
+
+- [x] `cline-generation-rate.ts` — `accumulateOutputRateAverage(previous, sample)`: `Σ outputTokens /
+      Σ windowMs`, i.e. **weighted by generation time**, so a 4-token request cannot count as much as
+      a 4,000-token one (`samples` + `at` travel with it). A discarded sample returns the previous
+      total untouched, so an unmeasurable request never dilutes or resets the average.
+- [x] `api-contract.ts` — `outputRateAverage: { value, outputTokens, windowMs, samples, at }` on the
+      session summary. Ondisk that means `sessions.json`, which is the whole "review it historically"
+      answer: reopening a card — including from Done, or after a restart — shows the same figure.
+- [x] `cline-event-adapter.ts` — the average rides the existing usage patch (one broadcast per model
+      request, no new event, no timer); `cline-session-state.ts` defaults it to `null`.
+- [x] Carried across a summary rebuild (`session-summary-carry.ts`), across a restart rebind, and
+      across `/clear` — where it sits next to the carried spend, because it is a statement about the
+      task, not about the conversation being cleared. The rebind also carries the live `outputRate`
+      now, which used to blank the meter until the agent ran again.
+- [x] `cline-output-rate-meter.tsx` — `38.2 tok/s (avg 41.6)`, the parenthetical only once the average
+      covers ≥ 2 requests (one sample would just echo the live figure), with a tooltip that names the
+      request count, the summed tokens/time and the weighting.
+- [x] Tests: the weighted maths (and the null-sample short-circuit), the adapter accumulating across
+      two requests, a token-less request leaving the average alone, the carry, `/clear`, and the
+      meter's render rule. Each guard mutation-checked by reverting the fix.
+- [x] Docs: `AGENTS.md` (running total, never a mean of rates), `STRUCTURE.md` (usage-readout section)
+
+Runtime change, so the dogfood app needs `npm run build` + a restart, and `npm run web:build` + a
+reload. Existing cards show an average after their next measured request; nothing back-fills, because
+`sessions.json` has no per-request history to reconstruct it from.
+
 ## Shipped — `task_land`: landing as a tool call
 
 A land runs the repository's pre-commit checks, and the agent's shell kills every command at 30

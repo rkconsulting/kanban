@@ -38,9 +38,13 @@ export function resolveCarriedSummaryPatch(
 		contextTokensAt: previousSummary.contextTokensAt ?? null,
 		contextLimitHit: previousSummary.contextLimitHit ?? null,
 		outputRate: previousSummary.outputRate ?? null,
+
 		lastLand: previousSummary.lastLand ?? null,
 		lastAutoReview: previousSummary.lastAutoReview ?? null,
 		latestTurnCheckpoint: previousSummary.latestTurnCheckpoint ?? null,
 		previousTurnCheckpoint: previousSummary.previousTurnCheckpoint ?? null,
+		// The task average is a statement about the whole task, like its spend, so a rebuilt summary
+		// continues it instead of starting the readout over.
+		outputRateAverage: previousSummary.outputRateAverage ?? null,
 	};
 }
