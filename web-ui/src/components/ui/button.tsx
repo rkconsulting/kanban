@@ -2,7 +2,7 @@ import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 
 import { cn } from "@/components/ui/cn";
 
-export type ButtonVariant = "default" | "primary" | "accent" | "danger" | "ghost" | "subtle";
+export type ButtonVariant = "default" | "primary" | "accent" | "danger" | "ghost" | "subtle" | "floating";
 export type ButtonSize = "xs" | "sm" | "md";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -28,6 +28,11 @@ const variantStyles: Record<ButtonVariant, string> = {
 	// model picker) where `ghost` would disappear into the surrounding surface.
 	subtle:
 		"bg-surface-3 border border-border-bright text-text-secondary hover:bg-surface-4 hover:text-text-primary active:bg-surface-4",
+	// Chrome for an icon control that floats over content (the transcript's changes-pane toggle and
+	// its jump-to-top / jump-to-bottom buttons): a raised surface with a shadow so it reads as
+	// chrome rather than as part of the pane behind it.
+	floating:
+		"bg-surface-1 border border-border text-text-secondary shadow-md hover:bg-surface-3 hover:text-text-primary active:bg-surface-4",
 };
 
 const sizeStyles: Record<ButtonSize, string> = {

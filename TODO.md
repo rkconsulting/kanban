@@ -33,6 +33,37 @@ the card's bottom-right corner group, next to the `✓✓` git mark and the task
 - [x] Gates: `npm --prefix web-ui run typecheck`, web-ui vitest (110 files / 788 tests),
       `biome check` on the touched files.
 
+## Shipped — transcript jump controls and one control family
+
+A long transcript had no way back to its top except the wheel, and its clipboard buttons were three
+different shapes: a raised chip in every code block, an icon flush with the row's rim on every
+reply, and (for chrome) a `ghost` button dressed up with border and shadow through `className`.
+
+- [x] `components/ui/button.tsx` — `variant="floating"`: `bg-surface-1` + `border` + `shadow-md`,
+      the chrome a control needs when it sits *over* content. The changes-pane toggle uses it
+      instead of patching `ghost`, so `cn`'s stylesheet-order join no longer decides its look.
+- [x] `detail-panels/cline-transcript-scroll-buttons.tsx` — "Scroll to top" / "Scroll to bottom",
+      `variant="floating" size="sm"` (28 px box, 16 px icon), native `title`/`aria-label` (no
+      `ui/tooltip`: virtualized rows and provider-free tests). Top at `right-2 top-11`, which
+      reserves the changes toggle's `top-2` slot; bottom at `right-2 bottom-2`.
+- [x] `hooks/use-bottom-stick.ts` — publishes `atTop` / `atBottom` from the existing scroll
+      listener, with an equality guard so an edge that did not change never re-renders. A short
+      transcript shows neither control; only the way back that is needed is offered. Jumping down
+      pins first (following resumes); jumping up unpins through the scroll event the jump emits.
+- [x] `detail-panels/cline-chat-message-list.tsx` — both branches (virtuoso and the plain fallback)
+      wrap the scroller in a `relative` container and render the controls as its siblings, never
+      inside the scroller.
+- [x] Copy buttons join the same family one step smaller: `variant="ghost" size="xs"` (24 px box,
+      14 px icon). The code block loses its `subtle` chip; the reply button insets to `right-1`,
+      the code block's edge, instead of sitting on the row's rim.
+- [x] Tests: `useBottomStick` edges, controls rendered/hidden per edge, `scrollTo({ top: 0 })` and
+      the true end, the overlay living outside the scroller, plain-fallback `scrollTop` jumps, and
+      both copy styles. Mutation-checked: re-adding `subtle`, `right-0`, and always showing the top
+      control each fail their guard. Web suite 113 files / 810 tests; typecheck and `biome check`
+      clean.
+- [x] Docs: `AGENTS.md` (floating variant, the control family, the overlay rule), `STRUCTURE.md`
+      ("Chat transcript controls").
+
 Note: web-ui only — `npm run web:build` + reload; no runtime build or `kanban` restart.
 
 ## Shipped — composer Continue button

@@ -32,7 +32,6 @@ export function ClineCodeBlock({
 			<CopyButton
 				text={code}
 				label="Copy code"
-				variant="subtle"
 				className={cn(
 					"absolute right-1 top-1 transition-opacity",
 					"opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 max-md:opacity-100",

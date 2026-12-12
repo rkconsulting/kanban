@@ -17,15 +17,26 @@ export interface BottomStick {
 	isPinned: () => boolean;
 	/** Re-pin after a deliberate jump, e.g. when the user sends a message. */
 	pin: () => void;
+	/** Whether the scroller shows its oldest content; drives the jump-to-top control. */
+	atTop: boolean;
+	/** Whether the scroller shows its newest content; drives the jump-to-bottom control. */
+	atBottom: boolean;
 }
 
 function isNearBottom(element: HTMLElement, thresholdPx: number): boolean {
 	return element.scrollHeight - element.scrollTop - element.clientHeight <= thresholdPx;
 }
 
+function isNearTop(element: HTMLElement, thresholdPx: number): boolean {
+	return element.scrollTop <= thresholdPx;
+}
+
 export function useBottomStick(thresholdPx: number = BOTTOM_STICK_THRESHOLD_PX): BottomStick {
 	const pinnedRef = useRef(true);
 	const [scroller, setScroller] = useState<HTMLElement | null>(null);
+	// Same listener as the pin, published as state for the jump controls. The equality guard keeps
+	// a scroll event that changes no edge from re-rendering the transcript.
+	const [edges, setEdges] = useState({ atTop: true, atBottom: true });
 
 	const scrollerRef = useCallback((element: HTMLElement | Window | null) => {
 		setScroller(element instanceof HTMLElement ? element : null);
@@ -41,13 +52,20 @@ export function useBottomStick(thresholdPx: number = BOTTOM_STICK_THRESHOLD_PX):
 		if (!scroller) {
 			return;
 		}
-		const syncPinnedState = () => {
+		const syncScrollState = () => {
 			pinnedRef.current = isNearBottom(scroller, thresholdPx);
+			const nextAtTop = isNearTop(scroller, thresholdPx);
+			const nextAtBottom = isNearBottom(scroller, thresholdPx);
+			setEdges((previous) =>
+				previous.atTop === nextAtTop && previous.atBottom === nextAtBottom
+					? previous
+					: { atTop: nextAtTop, atBottom: nextAtBottom },
+			);
 		};
-		syncPinnedState();
-		scroller.addEventListener("scroll", syncPinnedState, { passive: true });
-		return () => scroller.removeEventListener("scroll", syncPinnedState);
+		syncScrollState();
+		scroller.addEventListener("scroll", syncScrollState, { passive: true });
+		return () => scroller.removeEventListener("scroll", syncScrollState);
 	}, [scroller, thresholdPx]);
 
-	return { scrollerRef, isPinned, pin };
+	return { scrollerRef, isPinned, pin, atTop: edges.atTop, atBottom: edges.atBottom };
 }

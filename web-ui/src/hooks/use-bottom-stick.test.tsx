@@ -12,6 +12,17 @@ function HookHarness({ onReady }: { onReady: (stick: BottomStick) => void }): Re
 	return <div data-testid="scroller" ref={stick.scrollerRef} />;
 }
 
+/** Renders the reactive edge flags, which a `BottomStick` snapshot cannot report. */
+function EdgesHarness(): ReactElement {
+	const stick = useBottomStick();
+	return (
+		<>
+			<div data-testid="scroller" ref={stick.scrollerRef} />
+			<span data-testid="edges">{`${String(stick.atTop)}:${String(stick.atBottom)}`}</span>
+		</>
+	);
+}
+
 function mockScrollMetrics(
 	element: HTMLElement,
 	initialValues: { scrollHeight: number; clientHeight: number; scrollTop: number },
@@ -128,6 +139,30 @@ describe("useBottomStick", () => {
 			metrics.scrollTo(760);
 		});
 		expect(stick.isPinned()).toBe(true);
+	});
+
+	it("reports the edges the jump controls follow", async () => {
+		await act(async () => {
+			root.render(<EdgesHarness />);
+			await Promise.resolve();
+		});
+		const metrics = mockScrollMetrics(getScroller(), { scrollHeight: 1200, clientHeight: 400, scrollTop: 800 });
+		const readEdges = () => container.querySelector('[data-testid="edges"]')?.textContent;
+
+		await act(async () => {
+			metrics.scrollTo(800);
+		});
+		expect(readEdges()).toBe("false:true");
+
+		await act(async () => {
+			metrics.scrollTo(300);
+		});
+		expect(readEdges()).toBe("false:false");
+
+		await act(async () => {
+			metrics.scrollTo(0);
+		});
+		expect(readEdges()).toBe("true:false");
 	});
 
 	it("re-pins on demand after a deliberate jump", async () => {

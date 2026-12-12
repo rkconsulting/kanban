@@ -56,6 +56,15 @@ describe("ClineMarkdownContent code blocks", () => {
 		expect(writeText).toHaveBeenCalledWith("const answer = 42;");
 	});
 
+	it("styles the copy control as a plain icon button, not a bordered chip", async () => {
+		await renderMarkdown("```ts\nconst answer = 42;\n```");
+
+		const className = getCopyButton()?.className ?? "";
+		expect(className).toMatch(/(^|\s)border-transparent(\s|$)/);
+		expect(className).not.toContain("border-border-bright");
+		expect(className).not.toMatch(/(^|\s)bg-surface-3(\s|$)/);
+	});
+
 	it("highlights a language it ships a grammar for", async () => {
 		await renderMarkdown("```ts\nconst answer = 42;\n```");
 

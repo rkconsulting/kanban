@@ -6,7 +6,8 @@ import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 
 import { ClineChatMessageItem } from "@/components/detail-panels/cline-chat-message-item";
 import { ClineTranscriptLoading } from "@/components/detail-panels/cline-transcript-loading";
-import { BOTTOM_STICK_THRESHOLD_PX, useBottomStick } from "@/hooks/use-bottom-stick";
+import { TranscriptScrollButtons } from "@/components/detail-panels/cline-transcript-scroll-buttons";
+import { BOTTOM_STICK_THRESHOLD_PX, type BottomStick, useBottomStick } from "@/hooks/use-bottom-stick";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 
 interface ClineChatMessageListProps {
@@ -16,8 +17,6 @@ interface ClineChatMessageListProps {
 	/** Render the loading placeholder in place of the transcript (history is being fetched). */
 	loading?: boolean;
 }
-
-type ScrollerRef = (element: HTMLElement | Window | null) => void;
 
 /*
 	Re-pins the transcript whenever its content changes height: new messages, growth of
@@ -29,8 +28,9 @@ function useStickToNewestContent(
 	messages: ClineChatMessage[],
 	scrollKey: string | undefined,
 	scrollToBottom: () => void,
-): ScrollerRef {
-	const { isPinned, pin, scrollerRef } = useBottomStick();
+): BottomStick {
+	const stick = useBottomStick();
+	const { isPinned, pin } = stick;
 	const newestRole = messages.at(-1)?.role;
 
 	useLayoutEffect(() => {
@@ -51,7 +51,7 @@ function useStickToNewestContent(
 		return () => cancelAnimationFrame(frame);
 	}, [isPinned, messages, newestRole, pin, scrollKey, scrollToBottom]);
 
-	return scrollerRef;
+	return stick;
 }
 
 function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineChatMessageListProps): ReactElement {
@@ -63,7 +63,14 @@ function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineCh
 		}
 		container.scrollTop = container.scrollHeight;
 	}, []);
-	const scrollerRef = useStickToNewestContent(messages, scrollKey, scrollToBottom);
+	const scrollToTop = useCallback(() => {
+		const container = containerRef.current;
+		if (!container) {
+			return;
+		}
+		container.scrollTop = 0;
+	}, []);
+	const { scrollerRef, pin, atTop, atBottom } = useStickToNewestContent(messages, scrollKey, scrollToBottom);
 	const attachScroller = useCallback(
 		(node: HTMLDivElement | null) => {
 			containerRef.current = node;
@@ -71,19 +78,31 @@ function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineCh
 		},
 		[scrollerRef],
 	);
+	const handleScrollToBottom = useCallback(() => {
+		pin();
+		scrollToBottom();
+	}, [pin, scrollToBottom]);
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 			{loading ? (
 				<ClineTranscriptLoading />
 			) : (
-				<div
-					ref={attachScroller}
-					className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-2 py-3"
-				>
-					{messages.map((message) => (
-						<ClineChatMessageItem key={message.id} message={message} />
-					))}
+				<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+					<div
+						ref={attachScroller}
+						className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-2 py-3"
+					>
+						{messages.map((message) => (
+							<ClineChatMessageItem key={message.id} message={message} />
+						))}
+					</div>
+					<TranscriptScrollButtons
+						showTop={!atTop}
+						showBottom={!atBottom}
+						onScrollToTop={scrollToTop}
+						onScrollToBottom={handleScrollToBottom}
+					/>
 				</div>
 			)}
 			<div className="shrink-0 px-2 pb-3">{footer}</div>
@@ -98,14 +117,21 @@ function VirtualizedMessageList({ messages, footer, scrollKey, loading }: ClineC
 		// end of the last item and would leave the footer below the fold.
 		virtuosoRef.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER });
 	}, []);
-	const scrollerRef = useStickToNewestContent(messages, scrollKey, scrollToBottom);
+	const scrollToTop = useCallback(() => {
+		virtuosoRef.current?.scrollTo({ top: 0 });
+	}, []);
+	const { scrollerRef, pin, atTop, atBottom } = useStickToNewestContent(messages, scrollKey, scrollToBottom);
+	const handleScrollToBottom = useCallback(() => {
+		pin();
+		scrollToBottom();
+	}, [pin, scrollToBottom]);
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 			{loading ? (
 				<ClineTranscriptLoading />
 			) : (
-				<div className="min-h-0 flex-1 overflow-hidden">
+				<div className="relative min-h-0 flex-1 overflow-hidden">
 					<Virtuoso
 						ref={virtuosoRef}
 						scrollerRef={scrollerRef}
@@ -121,6 +147,12 @@ function VirtualizedMessageList({ messages, footer, scrollKey, loading }: ClineC
 								<ClineChatMessageItem message={message} />
 							</div>
 						)}
+					/>
+					<TranscriptScrollButtons
+						showTop={!atTop}
+						showBottom={!atBottom}
+						onScrollToTop={scrollToTop}
+						onScrollToBottom={handleScrollToBottom}
 					/>
 				</div>
 			)}

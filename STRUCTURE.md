@@ -1149,30 +1149,48 @@ Key invariants:
   `RuntimeDisconnectedFallback` after a sustained outage (~2.5 s). Never map `isRuntimeDisconnected`
   straight to an early return — that unmount throws away the in-memory draft and transcript.
 
-### Chat transcript copy buttons
+### Chat transcript controls (copy, jump to top/bottom)
 
 ```text
-components/ui/copy-button.tsx        one icon-only button, Copy -> Check for 1.6 s
-   -> utils/clipboard.ts             navigator.clipboard.writeText, else a hidden textarea
+components/ui/button.tsx   variant "floating"  raised chrome for a control over content
+   -> card-detail-view.tsx                       "Show changes pane"  (right-2 top-2 z-30)
+   -> detail-panels/cline-transcript-scroll-buttons.tsx
+        "Scroll to top"     (right-2 top-11)   reserves the changes toggle's slot
+        "Scroll to bottom"  (right-2 bottom-2)
+
+components/ui/copy-button.tsx   one icon-only button, Copy -> Check for 1.6 s
+   -> utils/clipboard.ts        navigator.clipboard.writeText, else a hidden textarea
    -> detail-panels/cline-chat-message-item.tsx   assistant reply,  "Copy response"
    -> detail-panels/cline-code-block.tsx          fenced code,     "Copy code"
 ```
 
 Key invariants:
 
+- One control family: the floating controls are `variant="floating" size="sm"` (28 px box, 16 px
+  icon), the copy buttons are `variant="ghost" size="xs"` (24 px box, 14 px icon). Copy is a step
+  smaller and has no outline — a raised chip in a code-block corner competed with the code.
+  Both are real `Button` variants; never reproduce the chrome with a `className`, because `cn` is a
+  plain join and a repeated `bg-*`/`border-*` would resolve by stylesheet order.
 - react-markdown emits `pre > code` for every fence, so the **block frame is owned by the `pre`
   override** (the `<code>` child's props carry the language and the raw source). A `code`-side
   `language-` check cannot tell a block from inline code — an untagged fence has no class at all —
   and a `code` override that returns its own `<pre>` nests a second scroller.
 - The copy button anchors to the wrapper `div`, never to the `<pre>`: a child of an
   `overflow-x-auto` scroller scrolls away with the code it is meant to copy.
-- `CopyButton` labels itself with a native `title`/`aria-label`, not `ui/tooltip`, so it renders in
-  virtualized rows and in tests that mount the component without a provider (same reasoning as
-  `base-ref-label`).
+- The jump controls anchor to the scroller's **wrapper**, never inside the scroller, for the same
+  reason — an absolutely positioned child of a scrolling element travels with the content it is
+  meant to jump past. `showTop` / `showBottom` come from `useBottomStick`'s `atTop` / `atBottom`
+  (the same scroll listener that drives the pin), so a short transcript offers neither, and only
+  the way back that is actually needed is offered. Jumping down re-pins, so following resumes;
+  jumping up needs nothing — the resulting scroll event unpins.
+- `CopyButton` and the jump controls label themselves with a native `title`/`aria-label`, not
+  `ui/tooltip`, so they render in virtualized rows and in tests that mount the component without a
+  provider (same reasoning as `base-ref-label`).
 - Copy is a **response-level** affordance: an assistant reply copies the markdown that is on
   screen, i.e. with the `GIT_STATUS` / `KANBAN_STATUS` trailer already stripped.
-- The button reveals on `group-hover` / `focus-visible` and stays visible below `md` (touch has no
-  hover); the reply reserves its corner with `pr-8`, so revealing it never covers the first line.
+- The copy button reveals on `group-hover` / `focus-visible` and stays visible below `md` (touch has
+  no hover); the reply reserves its corner with `pr-8` and insets the button to `right-1`, the same
+  edge as the code-block control (`right-1`), so it does not sit on the row's rim.
 - `utils/clipboard.ts` falls back to `execCommand` because `navigator.clipboard` only exists in a
   secure context — an instance served over plain http from a LAN address or tunnel has none.
 

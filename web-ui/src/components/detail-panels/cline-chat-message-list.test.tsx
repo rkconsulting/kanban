@@ -108,6 +108,79 @@ describe("ClineChatMessageList (virtualized)", () => {
 		expect(container.textContent).toContain("Loading transcript…");
 		expect(container.textContent).toContain("Fetching this task's conversation history");
 		expect(container.querySelector('[data-testid="virtuoso-scroller"]')).toBeNull();
+		expect(container.querySelector('button[aria-label="Scroll to top"]')).toBeNull();
+	});
+
+	it("offers jump-to-top and jump-to-bottom controls once scrolled away from an edge", async () => {
+		await renderList(MESSAGES);
+		const scroller = getScroller();
+		mockScrollGeometry(scroller, { scrollHeight: 1000, viewportHeight: 400, scrollTop: 300 });
+		await act(async () => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+
+		const toTop = container.querySelector<HTMLButtonElement>('button[aria-label="Scroll to top"]');
+		const toBottom = container.querySelector<HTMLButtonElement>('button[aria-label="Scroll to bottom"]');
+		expect(toTop).not.toBeNull();
+		expect(toBottom).not.toBeNull();
+		// Outside the scroller: an overlay inside it would scroll away with the transcript.
+		expect(scroller.contains(toTop)).toBe(false);
+
+		scrollToSpy.mockClear();
+		await act(async () => {
+			toTop?.click();
+		});
+		expect(scrollToSpy.mock.calls.some(([options]) => options?.top === 0)).toBe(true);
+
+		await act(async () => {
+			toBottom?.click();
+		});
+		expect(scrollToSpy.mock.calls.at(-1)?.[0]?.top).toBeGreaterThanOrEqual(600);
+	});
+
+	it("shows only the way back that the transcript still needs", async () => {
+		await renderList(MESSAGES);
+		const scroller = getScroller();
+
+		mockScrollGeometry(scroller, { scrollHeight: 1000, viewportHeight: 400, scrollTop: 580 });
+		await act(async () => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+		expect(container.querySelector('button[aria-label="Scroll to top"]')).not.toBeNull();
+		expect(container.querySelector('button[aria-label="Scroll to bottom"]')).toBeNull();
+
+		mockScrollGeometry(scroller, { scrollHeight: 1000, viewportHeight: 400, scrollTop: 0 });
+		await act(async () => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+		expect(container.querySelector('button[aria-label="Scroll to top"]')).toBeNull();
+		expect(container.querySelector('button[aria-label="Scroll to bottom"]')).not.toBeNull();
+	});
+
+	it("jumps the plain fallback scroller to either end", async () => {
+		Reflect.deleteProperty(globalThis, "ResizeObserver");
+		await renderList(MESSAGES);
+		const scroller = container.querySelector<HTMLElement>("div.overflow-y-auto");
+		if (!scroller) {
+			throw new Error("Expected the plain scroller.");
+		}
+		mockScrollGeometry(scroller, { scrollHeight: 1000, viewportHeight: 400, scrollTop: 300 });
+		await act(async () => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+
+		await act(async () => {
+			container.querySelector<HTMLButtonElement>('button[aria-label="Scroll to top"]')?.click();
+		});
+		expect(scroller.scrollTop).toBe(0);
+
+		await act(async () => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+		await act(async () => {
+			container.querySelector<HTMLButtonElement>('button[aria-label="Scroll to bottom"]')?.click();
+		});
+		expect(scroller.scrollTop).toBe(1000);
 	});
 
 	it("scrolls the scroller to its true end when streamed content arrives", async () => {

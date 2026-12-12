@@ -110,6 +110,18 @@ describe("ClineChatMessageItem", () => {
 		expect(copied).not.toContain("KANBAN_STATUS");
 	});
 
+	it("styles the reply copy control like the other transcript icon buttons", async () => {
+		await renderMessage(createMessage({ content: "Shipped the endpoint." }));
+
+		const className =
+			container.querySelector<HTMLButtonElement>('button[aria-label="Copy response"]')?.className ?? "";
+		// Inset to the same edge as the code-block control rather than sitting on the row's rim,
+		// and with no raised chip around it.
+		expect(className).toMatch(/(^|\s)right-1(\s|$)/);
+		expect(className).toContain("border-transparent");
+		expect(className).not.toContain("border-border-bright");
+	});
+
 	it("offers no reply copy button on non-assistant messages", async () => {
 		const roles: ClineChatMessage["role"][] = ["user", "tool", "reasoning", "status"];
 

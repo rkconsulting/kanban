@@ -222,7 +222,7 @@ export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 				<CopyButton
 					text={normalizedAssistantContent}
 					label="Copy response"
-					className="absolute right-0 top-0 transition-opacity opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+					className="absolute right-1 top-0 transition-opacity opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
 				/>
 			</div>
 		);

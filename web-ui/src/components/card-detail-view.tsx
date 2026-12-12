@@ -805,13 +805,13 @@ export function CardDetailView({
 							{isChangesPaneHidden ? (
 								<div className="pointer-events-none absolute right-2 top-2 z-30">
 									<Button
-										variant="ghost"
+										variant="floating"
 										size="sm"
 										icon={<PanelRightOpen size={16} />}
 										onClick={handleShowChangesPane}
 										title="Show changes pane"
 										aria-label="Show changes pane"
-										className="pointer-events-auto border border-border bg-surface-1 shadow-md hover:bg-surface-3"
+										className="pointer-events-auto"
 									/>
 								</div>
 							) : null}
