@@ -134,11 +134,26 @@ Misc. tribal knowledge
   Pause when `summary.state` is `running`, so `promptActionsDisabled` greys out Commit /
   Open PR / knowledge prompts then too. Never gate `Move Card To Done` (or the
   automatic-action cancel) on that flag - they are the escape hatches while a turn runs.
-- The composer's action button only becomes Pause when there is **nothing to send**
-  (`primaryActionIsCancel = canCancel && !canSubmit`). A typed draft keeps it a Send button even
-  while the agent owns the turn: rendering Pause next to a non-empty draft made a click pause the
-  turn instead of delivering the text, which is half of the "my message mid-turn vanished" bug
-  (the other half is the delivery hint in `sendTaskSessionInput`). Escape still pauses.
+- The composer's action button is one control with three jobs, resolved once in
+  `components/detail-panels/cline-chat-composer-action.ts` in the order `send` → `cancel` →
+  `continue`. A typed draft (or an image) always sends; with nothing to send, a `running` session
+  shows **Stop** and an interrupted one shows **Continue**; otherwise it is a disabled Send. Pause
+  or Continue must never win over a draft: that made a click stop the turn instead of delivering
+  the text, which is half of the "my message mid-turn vanished" bug (the other half is the delivery
+  hint in `sendTaskSessionInput`). Escape still pauses.
+- **Continue** exists only for a session whose last turn ended without the agent finishing —
+  `idle` (what a Pause *and* a runtime restart settle to), `failed`, `interrupted` — **and** only
+  once there is a transcript: a fresh session and a `/clear`ed one are equally `idle`, with nothing
+  to continue. `utils/task-session-continue.ts` owns that table *and* the prompt text (`failed` gets
+  its own wording); `useClineChatPanelController` hands the panel one `continuePrompt` (or `null`),
+  so the label and the text cannot disagree. It is user-initiated, so the transcript records a
+  **user** message, unlike an auto-continue nudge (the system-note case). `awaiting_review` is
+  deliberately excluded — a finished turn is auto-continue's decision, not a manual Continue. The
+  composer focuses its textarea when history finishes loading, so Enter in the empty box fires the
+  same continue the button does.
+- The composer's action pill is one fixed box (`min-w-44` + `whitespace-nowrap`): Continue renders
+  ~23 px wider than Send at `px-12` (170 px vs 147 px in Chrome), so a content-sized pill jumped on
+  every state change. Do not give the labels their own widths.
 - A chat message typed while the agent owns the turn is **steered** into that turn
   (`prepareInputDelivery` in `cline-task-session-service.ts` → `CoreSessionConfig`'s
   `consumePendingUserMessage` → `PendingPromptsController.consumeSteer`), so the turn keeps

@@ -860,6 +860,198 @@ describe("ClineAgentChatPanel", () => {
 		expect(onCancelTurn).not.toHaveBeenCalled();
 	});
 
+	const interruptedTranscript: ClineChatMessage[] = [
+		{ id: "assistant-1", role: "assistant", content: "Stopped mid-edit.", createdAt: 1 },
+	];
+
+	it("offers Continue for an interrupted turn and sends the canned prompt", async () => {
+		const onSendMessage = vi.fn(async () => ({ ok: true }));
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("idle")}
+					onLoadMessages={async () => interruptedTranscript}
+					onSendMessage={onSendMessage}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const continueButton = container.querySelector('button[aria-label="Continue task"]');
+		expect(continueButton).toBeInstanceOf(HTMLButtonElement);
+		if (!(continueButton instanceof HTMLButtonElement)) {
+			throw new Error("Expected composer continue button");
+		}
+		expect(continueButton.textContent).toBe("Continue");
+		expect(continueButton.disabled).toBe(false);
+		// One fixed box for all three labels, so the pill cannot jump between states.
+		expect(continueButton.classList.contains("min-w-44")).toBe(true);
+
+		await act(async () => {
+			continueButton.click();
+			await Promise.resolve();
+		});
+
+		expect(onSendMessage).toHaveBeenCalledWith("task-1", "Continue pls, your last turn was interrupted", {
+			mode: "act",
+		});
+	});
+
+	it("continues on Enter from the empty composer, matching the button", async () => {
+		const onSendMessage = vi.fn(async () => ({ ok: true }));
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("idle")}
+					onLoadMessages={async () => interruptedTranscript}
+					onSendMessage={onSendMessage}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const textarea = container.querySelector("textarea");
+		expect(textarea).toBeInstanceOf(HTMLTextAreaElement);
+		if (!(textarea instanceof HTMLTextAreaElement)) {
+			throw new Error("Expected composer textarea");
+		}
+
+		await act(async () => {
+			textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+			await Promise.resolve();
+		});
+
+		expect(onSendMessage).toHaveBeenCalledWith("task-1", "Continue pls, your last turn was interrupted", {
+			mode: "act",
+		});
+	});
+
+	it("uses its own continue wording for a failed turn", async () => {
+		const onSendMessage = vi.fn(async () => ({ ok: true }));
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("failed")}
+					onLoadMessages={async () => interruptedTranscript}
+					onSendMessage={onSendMessage}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const continueButton = container.querySelector('button[aria-label="Continue task"]');
+		expect(continueButton).toBeInstanceOf(HTMLButtonElement);
+		if (!(continueButton instanceof HTMLButtonElement)) {
+			throw new Error("Expected composer continue button");
+		}
+
+		await act(async () => {
+			continueButton.click();
+			await Promise.resolve();
+		});
+
+		expect(onSendMessage).toHaveBeenCalledWith(
+			"task-1",
+			"Continue pls, your last turn failed — pick up where you stopped.",
+			{ mode: "act" },
+		);
+	});
+
+	it("turns the Continue button back into Send as soon as the user types", async () => {
+		const onSendMessage = vi.fn(async () => ({ ok: true }));
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("idle")}
+					onLoadMessages={async () => interruptedTranscript}
+					onSendMessage={onSendMessage}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const textarea = container.querySelector("textarea");
+		expect(textarea).toBeInstanceOf(HTMLTextAreaElement);
+		if (!(textarea instanceof HTMLTextAreaElement)) {
+			throw new Error("Expected composer textarea");
+		}
+
+		await act(async () => {
+			const valueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+			if (!valueSetter) {
+				throw new Error("Expected textarea value setter");
+			}
+			valueSetter.call(textarea, "Keep going with the tests");
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+			await Promise.resolve();
+		});
+
+		expect(container.querySelector('button[aria-label="Continue task"]')).toBeNull();
+		const sendButton = container.querySelector('button[aria-label="Send message"]');
+		expect(sendButton).toBeInstanceOf(HTMLButtonElement);
+		if (!(sendButton instanceof HTMLButtonElement)) {
+			throw new Error("Expected composer send button");
+		}
+
+		await act(async () => {
+			sendButton.click();
+			await Promise.resolve();
+		});
+
+		expect(onSendMessage).toHaveBeenCalledWith("task-1", "Keep going with the tests", { mode: "act" });
+	});
+
+	it("does not offer Continue for a finished turn or a session with no transcript", async () => {
+		const onSendMessage = vi.fn(async () => ({ ok: true }));
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("awaiting_review")}
+					onLoadMessages={async () => interruptedTranscript}
+					onSendMessage={onSendMessage}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(container.querySelector('button[aria-label="Continue task"]')).toBeNull();
+		const sendButton = container.querySelector('button[aria-label="Send message"]');
+		expect(sendButton).toBeInstanceOf(HTMLButtonElement);
+		expect((sendButton as HTMLButtonElement).disabled).toBe(true);
+
+		// A fresh session (or one right after `/clear`) is idle too, with nothing to continue.
+		// A different task id remounts the transcript, which is what a fresh session really is.
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-2"
+					summary={createSummary("idle", null, { taskId: "task-2" })}
+					onLoadMessages={async () => []}
+					onSendMessage={onSendMessage}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(container.querySelector('button[aria-label="Continue task"]')).toBeNull();
+	});
+
 	it("defaults the composer mode from the task and sends using the selected mode", async () => {
 		const onSendMessage = vi.fn(async () => ({
 			ok: true,

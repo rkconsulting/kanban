@@ -1051,6 +1051,33 @@ Key invariants:
   group (after the context and tok/s meters) as `size="compact"`, and a centred separator divides
   that group from the controls, so the spend figure never reads as the price of pressing Send.
 
+### Composer action button
+
+```text
+canSubmit  (draft or image)              -> Send       (always wins)
+canCancel  (summary.state === running)   -> Stop       (nothing to send)
+canContinue (continuePrompt !== null)    -> Continue   (nothing to send, last turn interrupted)
+none of the above                        -> Send, disabled
+```
+
+- `components/detail-panels/cline-chat-composer-action.ts` owns that precedence and the three
+  labels / accessible names, so the button's words and its click are decided together.
+- `utils/task-session-continue.ts` owns *when* Continue exists and what it sends. The states are
+  the ones a Pause, a runtime restart, a failure and a deliberate stop leave behind (`idle`,
+  `failed`, `interrupted`; `idle` is shared because a Pause and a restart both settle there), and
+  they are gated on a non-empty transcript because a fresh or `/clear`ed session is also `idle`.
+  `failed` gets its own wording. `awaiting_review` is deliberately excluded — a finished turn is
+  auto-continue's decision, not a manual Continue.
+- `useClineChatPanelController` exposes the resulting `continuePrompt` (or `null`), so the
+  affordance and its text cannot disagree. The panel sends it through the same
+  persist-model-settings-then-send path as a typed message, in the composer's current mode. It is
+  user-initiated, so the transcript records a **user** message — an auto-continue nudge is the
+  system-note case.
+- The composer focuses its textarea when history finishes loading, so Enter in the empty box fires
+  the same continue the button does; a dead Send stays dead.
+- All three labels share one fixed pill box (`min-w-44` + `whitespace-nowrap`): Continue renders
+  ~23 px wider than Send at `px-12`, and a content-sized pill jumped on every state change.
+
 ### Chat streaming (performance-sensitive)
 
 ```text

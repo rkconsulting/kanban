@@ -19,6 +19,7 @@ interface HookSnapshot {
 	lastMessageContent: string | null;
 	canSend: boolean;
 	canCancel: boolean;
+	continuePrompt: string | null;
 	showActionRow: boolean;
 	showAgentProgressIndicator: boolean;
 	showCancelAutomaticAction: boolean;
@@ -151,6 +152,7 @@ function HookHarness({
 			lastMessageContent: lastMessage?.content ?? null,
 			canSend: state.canSend,
 			canCancel: state.canCancel,
+			continuePrompt: state.continuePrompt,
 			showActionRow: state.showActionRow,
 			showAgentProgressIndicator: state.showAgentProgressIndicator,
 			showCancelAutomaticAction: state.showCancelAutomaticAction,
@@ -572,5 +574,67 @@ describe("useClineChatPanelController", () => {
 
 		expect(requireSnapshot(latestSnapshot).draft).toBe("");
 		expect(readComposerDraft("ws-1:task-1")).toBe("");
+	});
+
+	it("offers the continue prompt for an interrupted turn once its transcript is loaded", async () => {
+		let latestSnapshot: HookSnapshot | null = null;
+		const transcript = [
+			{ id: "assistant-1", role: "assistant" as const, content: "Stopped mid-edit.", createdAt: 2 },
+		];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={createSummary("idle")}
+					onSendMessage={async () => ({ ok: true })}
+					incomingMessages={transcript}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).continuePrompt).toBe("Continue pls, your last turn was interrupted");
+	});
+
+	it("withholds the continue prompt for a finished turn or an empty transcript", async () => {
+		let latestSnapshot: HookSnapshot | null = null;
+		const transcript = [{ id: "assistant-1", role: "assistant" as const, content: "Done and ready.", createdAt: 2 }];
+		const onSendMessage = async () => ({ ok: true });
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={createSummary("awaiting_review")}
+					onSendMessage={onSendMessage}
+					incomingMessages={transcript}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).continuePrompt).toBeNull();
+
+		// The same idle summary a fresh or `/clear`ed session reports, with nothing to continue.
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={createSummary("idle")}
+					onSendMessage={onSendMessage}
+					incomingMessages={[]}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).continuePrompt).toBeNull();
 	});
 });

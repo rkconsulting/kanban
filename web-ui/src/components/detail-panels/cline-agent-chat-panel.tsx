@@ -147,6 +147,7 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			isSending,
 			canSend,
 			canCancel,
+			continuePrompt,
 			isLoadingTranscript,
 			showActionRow: shouldShowActionRow,
 			showAgentProgressIndicator,
@@ -360,6 +361,16 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			[mode, persistModelSettingsThenSend],
 		);
 
+		// Continue is the same send path as a typed message: persist a pending model change first,
+		// then run the canned prompt in the composer's current mode. The transcript records it as a
+		// normal user turn — unlike an auto-continue nudge, which is Kanban talking and lands as a
+		// system note.
+		const handleContinueTurn = useCallback((): void => {
+			if (continuePrompt) {
+				void handleSendComposerText(continuePrompt);
+			}
+		}, [continuePrompt, handleSendComposerText]);
+
 		// Action-row prompts always act: writing memory or rules must not inherit a plan-mode composer.
 		const handleSendActionPrompt = useCallback(
 			async (prompt: string): Promise<boolean> => await persistModelSettingsThenSend(prompt, "act"),
@@ -431,8 +442,10 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 						showModeToggle={showComposerModeToggle}
 						canSend={canSend}
 						canCancel={canCancel}
+						canContinue={continuePrompt !== null}
 						onSend={handleComposerSend}
 						onCancel={handleCancelTurn}
+						onContinue={handleContinueTurn}
 						modelOptions={modelOptions}
 						recommendedModelIds={modelPickerOptions.recommendedModelIds}
 						pinSelectedModelToTop={modelPickerOptions.shouldPinSelectedModelToTop}

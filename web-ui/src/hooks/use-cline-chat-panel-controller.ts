@@ -9,6 +9,7 @@ import { useStableLoading } from "@/hooks/use-stable-loading";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode, RuntimeTaskSessionSummary } from "@/runtime/types";
 import { clearComposerDraft, readComposerDraft, writeComposerDraft } from "@/storage/composer-draft-store";
 import { useDebouncedEffect, useUnmount } from "@/utils/react-use";
+import { resolveContinueTurnPrompt } from "@/utils/task-session-continue";
 
 const COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS = 250;
 
@@ -46,6 +47,11 @@ interface UseClineChatPanelControllerResult {
 	isCanceling: boolean;
 	canSend: boolean;
 	canCancel: boolean;
+	/**
+	 * Prompt the composer's Continue button sends, or `null` when the last turn left nothing to
+	 * continue. The affordance and its text travel together, so they cannot disagree.
+	 */
+	continuePrompt: string | null;
 	/** True while the empty transcript should render its loading placeholder (debounced). */
 	isLoadingTranscript: boolean;
 	showAgentProgressIndicator: boolean;
@@ -119,6 +125,10 @@ export function useClineChatPanelController({
 	const isLoadingTranscript = useStableLoading(isLoadingHistory && messages.length === 0);
 	const canSend = Boolean(onSendMessage) && !isSending && !isCanceling;
 	const canCancel = Boolean(onCancelTurn) && summary?.state === "running" && !isCanceling;
+	// Continue is offered only for a task whose last turn ended without the agent finishing (a
+	// Pause, a restart, a failure, a deliberate stop), and only once there is a transcript to
+	// continue — a fresh or `/clear`ed session also reports `idle` with an empty one.
+	const continuePrompt = canSend ? resolveContinueTurnPrompt(summary, messages.length > 0) : null;
 	const showAgentProgressIndicator = summary?.state === "running";
 	// The action row is never hidden because a task happens to look clean: a commit or
 	// PR can also have been produced from the CLI, so the user decides when to fire.
@@ -165,6 +175,7 @@ export function useClineChatPanelController({
 		isCanceling,
 		canSend,
 		canCancel,
+		continuePrompt,
 		isLoadingTranscript,
 		showAgentProgressIndicator,
 		showActionRow,

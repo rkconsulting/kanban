@@ -1,4 +1,4 @@
-import { ArrowBigUp, Command, Pause, SendHorizontal } from "lucide-react";
+import { ArrowBigUp, Command, Pause, Play, SendHorizontal } from "lucide-react";
 import {
 	type ClipboardEvent,
 	type DragEvent,
@@ -12,6 +12,10 @@ import {
 	useState,
 } from "react";
 import { AutoContinueDiagnostics } from "@/components/detail-panels/auto-continue-diagnostics";
+import {
+	COMPOSER_PRIMARY_ACTION_PRESENTATION,
+	resolveComposerPrimaryAction,
+} from "@/components/detail-panels/cline-chat-composer-action";
 import {
 	type ActiveClineComposerToken,
 	applyClineComposerCompletion,
@@ -63,8 +67,10 @@ export function ClineChatComposer({
 	showModeToggle = true,
 	canSend,
 	canCancel,
+	canContinue = false,
 	onSend,
 	onCancel,
+	onContinue,
 	modelOptions,
 	recommendedModelIds = [],
 	pinSelectedModelToTop = true,
@@ -96,8 +102,11 @@ export function ClineChatComposer({
 	showModeToggle?: boolean;
 	canSend: boolean;
 	canCancel: boolean;
+	/** The last turn was interrupted and there is a transcript to continue; `onContinue` sends it. */
+	canContinue?: boolean;
 	onSend: () => void | Promise<void>;
 	onCancel: () => void;
+	onContinue?: () => void | Promise<void>;
 	modelOptions: readonly SearchSelectOption[];
 	recommendedModelIds?: readonly string[];
 	pinSelectedModelToTop?: boolean;
@@ -138,10 +147,15 @@ export function ClineChatComposer({
 	const [isMentionSearchLoading, setIsMentionSearchLoading] = useState(false);
 	const [isSlashSearchLoading, setIsSlashSearchLoading] = useState(false);
 	const canSubmit = canSend && !isModelSaving && (draft.trim().length > 0 || images.length > 0);
-	// While the agent owns the turn the action button pauses it — but only when there is nothing
-	// to send. With a draft (or images) pending it has to stay a send button, otherwise a message
-	// typed mid-turn turns into a Pause and never reaches the agent.
-	const primaryActionIsCancel = canCancel && !canSubmit;
+	// One button, three jobs — send, cancel, continue — resolved in one place so its words and its
+	// click cannot disagree. A draft or an image always sends; `onContinue` must exist for Continue
+	// to be offered at all.
+	const primaryAction = resolveComposerPrimaryAction({
+		canSubmit,
+		canCancel,
+		canContinue: canContinue && Boolean(onContinue),
+	});
+	const primaryActionPresentation = COMPOSER_PRIMARY_ACTION_PRESENTATION[primaryAction];
 
 	const activeToken = useMemo(() => detectActiveClineComposerToken(draft, cursorIndex), [cursorIndex, draft]);
 	const completionSuggestions = useMemo(() => {
@@ -430,6 +444,13 @@ export function ClineChatComposer({
 				return;
 			}
 			if (!canSubmit) {
+				// The composer focuses itself as soon as its history finishes loading, so Enter in an
+				// empty box has to do what the button does — continue an interrupted turn — or the two
+				// disagree. A dead Send stays dead.
+				if (primaryAction === "continue") {
+					event.preventDefault();
+					void onContinue?.();
+				}
 				return;
 			}
 			event.preventDefault();
@@ -442,8 +463,10 @@ export function ClineChatComposer({
 			canSubmit,
 			completionSuggestions,
 			onCancel,
+			onContinue,
 			onModeChange,
 			onSend,
+			primaryAction,
 			mode,
 			selectedCompletionIndex,
 			showCompletionPicker,
@@ -632,15 +655,25 @@ export function ClineChatComposer({
 						isSavingNudgeToggle={autoContinueSuppression.isSaving}
 						nudgeToggleError={autoContinueSuppression.error}
 					/>
+					{/*
+						One fixed box for all three labels. Continue measures ~23 px wider than Send
+						at `px-12`, so a content-sized pill jumped every time the state changed;
+						`min-w-44` (176 px) holds every label and `whitespace-nowrap` grows the box
+						rather than wrapping if a font substitution makes one wider.
+					*/}
 					<Button
 						variant="default"
 						size="sm"
-						className="h-7 rounded-full border-border-bright bg-surface-4 px-12 text-text-primary hover:bg-surface-3"
-						aria-label={primaryActionIsCancel ? "Cancel request" : "Send message"}
-						disabled={primaryActionIsCancel ? false : !canSubmit}
+						className="h-7 min-w-44 whitespace-nowrap rounded-full border-border-bright bg-surface-4 px-12 text-text-primary hover:bg-surface-3"
+						aria-label={primaryActionPresentation.ariaLabel}
+						disabled={primaryAction === "send" && !canSubmit}
 						onClick={() => {
-							if (primaryActionIsCancel) {
+							if (primaryAction === "cancel") {
 								onCancel();
+								return;
+							}
+							if (primaryAction === "continue") {
+								void onContinue?.();
 								return;
 							}
 							void onSend();
@@ -648,14 +681,16 @@ export function ClineChatComposer({
 						icon={
 							isSending ? (
 								<Spinner size={12} />
-							) : primaryActionIsCancel ? (
+							) : primaryAction === "cancel" ? (
 								<Pause size={14} />
+							) : primaryAction === "continue" ? (
+								<Play size={14} />
 							) : (
 								<SendHorizontal size={14} />
 							)
 						}
 					>
-						{primaryActionIsCancel ? "Stop" : "Send"}
+						{primaryActionPresentation.label}
 					</Button>
 				</div>
 			</div>

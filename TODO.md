@@ -1,5 +1,32 @@
 # TODO
 
+## Shipped — composer Continue button
+
+An empty composer on a task whose last turn was interrupted showed a dead Send button. It now
+offers **Continue**, which sends one canned prompt, and turns back into Send the moment the user
+types.
+
+- [x] `utils/task-session-continue.ts` — `resolveContinueTurnPrompt(summary, hasTranscript)`:
+  `idle` / `failed` / `interrupted` with a transcript, `null` for `running`, `awaiting_review`,
+  no summary or an empty transcript (a fresh or `/clear`ed session is also `idle`). `failed` has
+  its own wording; `idle` shares the interrupted one because a Pause and a restart both settle
+  there.
+- [x] `components/detail-panels/cline-chat-composer-action.ts` — `send` → `cancel` → `continue`
+  precedence plus the three labels/aria names, so the words cannot drift from the click.
+- [x] `useClineChatPanelController` returns one `continuePrompt`; `cline-agent-chat-panel` sends it
+  through the existing model-persist-then-send path in the composer's mode (normal user turn, not
+  a system note).
+- [x] `cline-chat-composer` — three-state button, Enter in the empty composer fires the same
+  continue (the composer focuses itself when history loads), one fixed pill box
+  (`min-w-44` + `whitespace-nowrap`; Continue measured 170 px vs Send 147 px at `px-12`).
+- [x] Tests: state/prompt table, action precedence, controller `continuePrompt`, and panel cases
+  for click, Enter, `failed` wording, typing back to Send, and the finished/empty-transcript
+  guards. All four guards mutation-checked; web suite 112 files / 799 tests.
+- [x] Docs: `AGENTS.md` (three-state button, Continue state table, transcript role, fixed pill),
+  `STRUCTURE.md` (“Composer action button”).
+
+Note: no runtime change — web-ui only (`npm run web:build` + reload).
+
 ## Shipped — composer cost readout joins the telemetry group
 
 The chat composer showed the task's **total** spend beside the Send button, where it read as the
