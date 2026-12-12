@@ -1,5 +1,40 @@
 # TODO
 
+## Shipped — auto-continue badge joins the card corner
+
+The badge was a full-width chip on its own metadata row (~115 px of 12 px type, plus a row of card
+height), sitting above the session-activity line and far away from the other readouts. It now closes
+the card's bottom-right corner group, next to the `✓✓` git mark and the task total:
+
+```text
+[ ↻ ×N ]  [ ✓✓ ]  [ $0.42 ]
+```
+
+- [x] `utils/auto-continue.ts` — `AutoContinueDisplay` gains `shortLabel`: `×N` for a nudge, and
+      the existing wording for `Nudge failed` / `Nudges off`, whose words are the whole meaning.
+      `label` is unchanged, so the composer keeps the full text.
+- [x] `components/ui/pill.tsx` — new `overlay` fill: an opaque `bg-surface-1` instead of the tone's
+      10 % tint. The corner is absolutely positioned over the worktree line, and a translucent fill
+      let that text show through. A `className` could not do it — `cn` is a plain join, so a second
+      `bg-*` is resolved by stylesheet order. Exactly one `bg-*` is emitted either way.
+- [x] `components/shared/auto-continue-pill.tsx` — `variant="full"|"short"` and `overlay` pass-through.
+- [x] `components/board-card.tsx` — the badge leaves the metadata row (that row now exists only for
+      the review pill, which also stops it rendering as an empty `mt-1` block on every card) and joins
+      the corner group in `badge | ✓✓ | cost` order. `hasAutoContinueBadge` opens the corner when
+      there is no cost or git chip, and `cornerReserveClass` is slot-counted (`pr-16` / `pr-24` /
+      `pr-36`) so the Commit + Push / Open PR row stays clear.
+- [x] Tests: short form + opaque fill on the pill (and the tint kept off-overlay), `shortLabel` per
+      tone, the corner order (`badge.nextElementSibling` is the git chip), the badge-only corner, and
+      the widened reserve. Four guards mutation-checked (full label under `variant="short"`, badge
+      dropped from the corner condition, `overlay` removed, reserve reverted).
+- [x] Docs: `AGENTS.md` (`Pill` `overlay`; the corner group and why both the short label and the
+      opaque fill are load-bearing), `STRUCTURE.md` (card git state, the corner baseline paragraph,
+      the reserve mapping).
+- [x] Gates: `npm --prefix web-ui run typecheck`, web-ui vitest (110 files / 788 tests),
+      `biome check` on the touched files.
+
+Note: web-ui only — `npm run web:build` + reload; no runtime build or `kanban` restart.
+
 ## Shipped — composer Continue button
 
 An empty composer on a task whose last turn was interrupted showed a dead Send button. It now
@@ -26,6 +61,7 @@ types.
   `STRUCTURE.md` (“Composer action button”).
 
 Note: no runtime change — web-ui only (`npm run web:build` + reload).
+
 
 ## Shipped — composer cost readout joins the telemetry group
 

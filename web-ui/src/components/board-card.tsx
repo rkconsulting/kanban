@@ -25,6 +25,7 @@ import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 import { useTaskWorkspaceSnapshotValue } from "@/stores/workspace-metadata-store";
 import type { BoardCard as BoardCardModel, BoardColumnId } from "@/types";
 import { getTaskAutoReviewCancelButtonLabel } from "@/types";
+import { resolveAutoContinueDisplay } from "@/utils/auto-continue";
 import { formatPathForDisplay } from "@/utils/path-display";
 import { useMeasure } from "@/utils/react-use";
 import { resolveTaskCostDisplay } from "@/utils/task-cost";
@@ -528,8 +529,9 @@ export const BoardCard = memo(function BoardCard({
 	// corner can reserve room for it.
 	const hasTaskCost = resolveTaskCostDisplay(sessionSummary) !== null;
 	// Nudges, and the case that used to be invisible: the agent said work remained and Kanban
-	// did not nudge. Resolved here so the card can render nothing when neither applies.
-	const autoContinuePill = <AutoContinuePill summary={sessionSummary} />;
+	// did not nudge. Resolved here as well as inside the pill because the corner only exists when
+	// it has something to hold, and the rows above it reserve room by slot count.
+	const hasAutoContinueBadge = resolveAutoContinueDisplay(sessionSummary) !== null;
 	// The review is quiet unless it wants something: a clean verdict adds no chip, which is the same
 	// rule the auto-continue badge follows.
 	const review = sessionSummary?.lastAutoReview ?? null;
@@ -543,8 +545,11 @@ export const BoardCard = memo(function BoardCard({
 	// card shows the Commit + Push / Open PR buttons instead, so the two never compete for the
 	// pixels.
 	const cornerGitStatus = gitStatus === "committed" || gitStatus === "pushed" ? gitStatus : null;
-	// Rows that would sit under the corner reserve room for whichever pills are there.
-	const cornerReserveClass = hasTaskCost ? (cornerGitStatus ? "pr-24" : "pr-16") : cornerGitStatus ? "pr-16" : "";
+	// Rows that would sit under the corner reserve room for whichever chips are there: the badge,
+	// the git mark and the cost pill can share it, and the padding tracks how many of them do.
+	const cornerSlotCount = (hasAutoContinueBadge ? 1 : 0) + (cornerGitStatus ? 1 : 0) + (hasTaskCost ? 1 : 0);
+	const cornerReserveClass =
+		cornerSlotCount >= 3 ? "pr-36" : cornerSlotCount === 2 ? "pr-24" : cornerSlotCount === 1 ? "pr-16" : "";
 	const cancelAutomaticActionLabel =
 		!isTrashCard && card.autoReviewEnabled ? getTaskAutoReviewCancelButtonLabel(card.autoReviewMode) : null;
 	const agentOverrideLabel = useMemo(
@@ -845,12 +850,7 @@ export const BoardCard = memo(function BoardCard({
 									</span>
 								</div>
 							) : null}
-							{autoContinuePill ? (
-								<div className="mt-1 flex flex-wrap items-center gap-1">
-									{autoContinuePill}
-									{reviewPill}
-								</div>
-							) : null}
+							{reviewPill ? <div className="mt-1 flex flex-wrap items-center gap-1">{reviewPill}</div> : null}
 							{sessionActivity ? (
 								<div
 									className="flex gap-1.5 items-start mt-[6px]"
@@ -979,12 +979,15 @@ export const BoardCard = memo(function BoardCard({
 								</div>
 							) : null}
 							{/*
-								Task total, pinned to the bottom-right corner so it hovers over whatever text
-								ends there, with the git status chip to its left. Rows that would otherwise
-								sit under them reserve the space (`cornerReserveClass`).
+								The task's readouts, pinned to the bottom-right corner so they hover over
+								whatever text ends there: the auto-continue badge, the git status mark and
+								the task total. The badge is the short form and fills opaquely because it
+								sits over card content. Rows that would otherwise sit under them reserve
+								the space (`cornerReserveClass`).
 							*/}
-							{hasTaskCost || cornerGitStatus ? (
+							{hasAutoContinueBadge || hasTaskCost || cornerGitStatus ? (
 								<div className="absolute right-1.5 bottom-1.5 flex items-end gap-1">
+									<AutoContinuePill summary={sessionSummary} variant="short" overlay className="shrink-0" />
 									<GitStatusPill status={cornerGitStatus} />
 									<TaskCostPill summary={sessionSummary} className="shadow-sm" />
 								</div>

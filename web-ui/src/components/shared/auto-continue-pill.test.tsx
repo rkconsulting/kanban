@@ -58,6 +58,26 @@ describe("AutoContinuePill", () => {
 		});
 	}
 
+	it("drops to the count alone in the card corner's short form", () => {
+		act(() => {
+			root.render(<AutoContinuePill summary={createSummary({ autoContinueCount: 2 })} variant="short" overlay />);
+		});
+
+		expect(container.textContent).toBe("×2");
+		// The corner hovers over card content, so the chip's fill has to be opaque; the translucent
+		// tone tint would let the worktree line behind it show through.
+		const badge = container.querySelector("[title]");
+		expect(badge?.className).toContain("bg-surface-1");
+		expect(badge?.className).not.toContain("bg-status-orange/10");
+		expect(badge?.className).toContain("text-status-orange");
+	});
+
+	it("keeps the tone tint when the chip does not hover over content", () => {
+		render(createSummary({ autoContinueCount: 2 }));
+
+		expect(container.querySelector("[title]")?.className).toContain("bg-status-orange/10");
+	});
+
 	it("renders nothing for a task auto-continue never touched", () => {
 		render(createSummary());
 

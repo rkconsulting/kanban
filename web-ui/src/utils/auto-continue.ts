@@ -15,6 +15,12 @@ import type { RuntimeTaskSessionSummary } from "@/runtime/types";
 export interface AutoContinueDisplay {
 	label: string;
 	/**
+	 * The same state in the fewest glyphs. The card corner shares its width with the `✓✓` git mark
+	 * and the cost pill, so only the count state needs shrinking — `Nudge failed` / `Nudges off` are
+	 * already the whole meaning and keep their wording.
+	 */
+	shortLabel: string;
+	/**
 	 * `nudged` is the amber "Kanban stepped in" chip, `error` the red "it tried and failed" one, and
 	 * `disabled` the muted "you switched this off" one — shown so the switch can be found and undone.
 	 */
@@ -144,15 +150,21 @@ export function resolveAutoContinueDisplay(
 		return null;
 	}
 	const tooltip = describeAutoContinueDecision(summary);
+	// The switch and the failure are already short words; only the count has a verbose form.
 	if (summary.autoContinueDisabled === true) {
-		return { label: AUTO_CONTINUE_DISABLED_LABEL, tone: "disabled", tooltip };
+		return {
+			label: AUTO_CONTINUE_DISABLED_LABEL,
+			shortLabel: AUTO_CONTINUE_DISABLED_LABEL,
+			tone: "disabled",
+			tooltip,
+		};
 	}
 	if (resolveAutoContinueError(summary.lastAutoContinueDecision)) {
-		return { label: AUTO_CONTINUE_ERROR_LABEL, tone: "error", tooltip };
+		return { label: AUTO_CONTINUE_ERROR_LABEL, shortLabel: AUTO_CONTINUE_ERROR_LABEL, tone: "error", tooltip };
 	}
 	const count = summary.autoContinueCount ?? 0;
 	if (count > 0) {
-		return { label: `Auto-continue ×${count}`, tone: "nudged", tooltip };
+		return { label: `Auto-continue ×${count}`, shortLabel: `×${count}`, tone: "nudged", tooltip };
 	}
 	return null;
 }

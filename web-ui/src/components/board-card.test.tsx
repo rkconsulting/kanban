@@ -897,15 +897,21 @@ describe("BoardCard", () => {
 		expect(costPill?.parentElement?.className).toContain("right-1.5");
 
 		// The pills hover over the card body, so the row that would sit under them reserves room.
+		// Two chips share this corner (the badge and the cost), so the reservation is a slot wider.
 		const openPrButton = Array.from(container.querySelectorAll("button")).find(
 			(button) => button.textContent?.trim() === "Open PR",
 		);
-		expect(openPrButton?.parentElement?.className).toContain("pr-16");
+		expect(openPrButton?.parentElement?.className).toContain("pr-24");
 
-		// The auto-continue badge stays in the metadata flow instead of moving into the corner.
+		// The auto-continue badge is a corner chip now, not a metadata row, and it is the short form
+		// so it shares the width with the cost pill.
 		const autoContinueBadge = container.querySelector<HTMLElement>('[title^="Kanban nudged"]');
-		expect(autoContinueBadge?.textContent).toContain("Auto-continue ×1");
-		expect(autoContinueBadge?.className).not.toContain("absolute");
+		expect(autoContinueBadge?.textContent).toBe("×1");
+		expect(autoContinueBadge?.parentElement?.className).toContain("absolute");
+		expect(autoContinueBadge?.parentElement?.className).toContain("bottom-1.5");
+		expect(autoContinueBadge?.parentElement?.className).toContain("right-1.5");
+		expect(autoContinueBadge?.className).toContain("bg-surface-1");
+		expect(container.textContent).not.toContain("Auto-continue ×1");
 	});
 
 	it("shows Commit + Push and Open PR only while the agent reports uncommitted work", async () => {
@@ -1041,6 +1047,61 @@ describe("BoardCard", () => {
 		// Uncommitted is carried by the buttons and the accent, so the corner stays clean.
 		await renderCard("uncommitted");
 		expect(findChip()).toBeNull();
+	});
+
+	it("orders the corner as nudge badge, git mark, cost — badge nearest the checks", async () => {
+		await act(async () => {
+			root.render(
+				<BoardCard
+					card={createCard()}
+					index={0}
+					columnId="review"
+					sessionSummary={createSummary("awaiting_review", {
+						reportedGitStatus: "pushed",
+						autoContinueCount: 2,
+						usage: {
+							inputTokens: 1_000,
+							outputTokens: 200,
+							cacheReadTokens: 0,
+							cacheWriteTokens: 0,
+							totalCostUsd: 0.42,
+						},
+					})}
+				/>,
+			);
+		});
+
+		const gitChip = container.querySelector<HTMLElement>('[title^="The agent reports the work"]');
+		const corner = gitChip?.parentElement;
+		const badge = container.querySelector<HTMLElement>('[title^="Kanban nudged"]');
+		const cost = container.querySelector<HTMLElement>('[title^="Task total:"]');
+
+		expect(badge?.parentElement).toBe(corner);
+		expect(cost?.parentElement).toBe(corner);
+		// Three chips share the corner, so the button rows reserve the widest slot.
+		expect(corner?.children).toHaveLength(3);
+		expect(badge?.nextElementSibling).toBe(gitChip);
+		expect(gitChip?.nextElementSibling).toBe(cost);
+		// The count reads alone in the corner; the full wording stays in the tooltip.
+		expect(badge?.textContent).toBe("×2");
+		expect(badge?.getAttribute("title")).toContain("Kanban nudged this task 2×");
+	});
+
+	it("opens the corner for a nudge badge even when there is no cost or git chip", async () => {
+		await act(async () => {
+			root.render(
+				<BoardCard
+					card={createCard()}
+					index={0}
+					columnId="review"
+					sessionSummary={createSummary("awaiting_review", { autoContinueCount: 1 })}
+				/>,
+			);
+		});
+
+		const badge = container.querySelector<HTMLElement>('[title^="Kanban nudged"]');
+		expect(badge?.parentElement?.className).toContain("absolute");
+		expect(badge?.parentElement?.children).toHaveLength(1);
 	});
 
 	it("accents the card border with the git state", async () => {

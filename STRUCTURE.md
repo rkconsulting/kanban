@@ -859,8 +859,9 @@ Key invariants:
 
 One `GIT_STATUS` report drives three signals on the board card, so an idle-looking card still says
 whether its work has been committed or pushed. The `committed` / `pushed` chip sits next to the
-cost pill; the `uncommitted` state is carried by the buttons and the accent instead, which keeps the
-corner quiet for the case that actually needs action.
+cost pill in the card's bottom-right corner group, with the auto-continue badge to its left; the
+`uncommitted` state is carried by the buttons and the accent instead, which keeps the corner quiet
+for the case that actually needs action.
 
 ```text
 summary.reportedGitStatus
@@ -889,8 +890,13 @@ Key invariants:
   surface it goes darker in the dark theme and lighter in the light theme, which is the muted
   reading in both. A solid token would need a per-theme override.
 - The card corner and the chat composer row align their children with `items-end`, so every corner
-  pill shares one bottom baseline. The git chip is deliberately shorter than the bordered cost pill;
-  every chip built from `ui/pill.tsx` (cost, auto-continue) is the same box, so a new one must not
+  pill shares one bottom baseline. The corner reads `auto-continue badge | ✓✓ | task total`: the
+  badge is the short form (`×N` rather than `Auto-continue ×N`, the full wording stays in its
+  tooltip) so it does not crowd out the marks beside it, and it renders with `overlay` — an opaque
+  `bg-surface-1` fill — because the group hovers over the worktree line and the warning tone's 10 %
+  tint would otherwise let that text show through. The git chip is deliberately shorter than the
+  bordered cost pill; every chip built from `ui/pill.tsx` (cost, auto-continue) is the same box, so a
+  new one must not
   carry its own height outside that primitive's two sizes (`default` ≈22 px, `compact` `h-6`), and
   never reintroduce a `top-[…]` nudge to fake a centre alignment. In the composer footer the model
   chip, `ClineContextUsageMeter`, `ClineOutputRateMeter` and the cost pill
@@ -1043,10 +1049,10 @@ Key invariants:
 - Every surface that shows spend renders `components/shared/task-cost-pill.tsx`: the board card, the
   detail sidebar (both `BoardCard`) and the chat composer. One component reading one summary is what
   keeps the composer and the card from quoting different numbers. On a card the pill sits in an
-  absolutely positioned bottom-right corner group, deliberately hovering over whatever text ends
-  there; rows that would otherwise sit under it (Commit + Push / Open PR, the automatic-action
-  cancel)
-  reserve `cornerReserveClass` (`pr-16`, or `pr-24` once the git chip shares the corner) so the pills
+  absolutely positioned bottom-right corner group next to the auto-continue badge and the git mark,
+  deliberately hovering over whatever text ends there; rows that would otherwise sit under it
+  (Commit + Push / Open PR, the automatic-action cancel) reserve `cornerReserveClass`, sized by how
+  many chips share the corner (`pr-16`, `pr-24`, or `pr-36` when all three are there) so the pills
   never cover a button. In the composer the pill is a **readout, not an action**: it closes the left
   group (after the context and tok/s meters) as `size="compact"`, and a centred separator divides
   that group from the controls, so the spend figure never reads as the price of pressing Send.

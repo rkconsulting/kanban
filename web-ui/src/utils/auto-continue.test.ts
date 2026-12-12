@@ -73,6 +73,31 @@ describe("resolveAutoContinueDisplay", () => {
 		expect(resolveAutoContinueDisplay(summary)).toMatchObject({ label: "Auto-continue ×2", tone: "nudged" });
 	});
 
+	it("keeps the count alone in the corner's short form", () => {
+		// The card corner shares its width with the git mark and the cost pill, so the verbose
+		// "Auto-continue" prefix lives in the tooltip rather than in the chip.
+		const summary = createSummary({ autoContinueCount: 12, lastAutoContinueDecision: stopDecision() });
+
+		const display = resolveAutoContinueDisplay(summary);
+		expect(display).toMatchObject({ label: "Auto-continue ×12", shortLabel: "×12" });
+	});
+
+	it("does not shorten the states whose wording is the whole meaning", () => {
+		const failed = createSummary({
+			lastAutoContinueDecision: stopDecision({ reason: "evaluate_failed", error: "boom" }),
+		});
+		expect(resolveAutoContinueDisplay(failed)).toMatchObject({
+			label: "Nudge failed",
+			shortLabel: "Nudge failed",
+		});
+
+		const switchedOff = createSummary({ autoContinueDisabled: true });
+		expect(resolveAutoContinueDisplay(switchedOff)).toMatchObject({
+			label: "Nudges off",
+			shortLabel: "Nudges off",
+		});
+	});
+
 	it("reports a judge outage in red instead of as a quiet stop", () => {
 		const summary = createSummary({
 			reportedKanbanStatus: "partial",
