@@ -1260,9 +1260,10 @@ editor, and it owns the textarea's height: `resize: none`, a `minHeight` / `maxH
 to both the auto-resize clamp and the inline style, and previews for `@file` mentions and dropped
 images.
 
-- The dialog is `!max-w-3xl` and passes a box scaled to keep the same height/width ratio as the
-  old `max-w-2xl` dialog (`92` / `230` for a 736 px-wide box). The prefix is required: the width
-  goes through `cn`, a plain join, so an unprefixed utility only wins by stylesheet order.
+- The dialog is `!max-w-3xl` and passes its own taller box (`152` / `290`): three extra line boxes
+  above the widened dialog's bounds, with the max raised too so the growth range is unchanged. The
+  prefix is required: the width goes through `cn`, a plain join, so an unprefixed utility only wins
+  by stylesheet order.
 - The backlog inline editor passes nothing and keeps the `80` / `200` defaults — its column is
   ~360 px, so a global bump would inflate the card instead of the dialog.
 

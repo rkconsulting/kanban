@@ -41,11 +41,13 @@ const AUTO_REVIEW_MODE_OPTIONS: Array<{ value: TaskAutoReviewMode; label: string
 ];
 
 /**
- * The dialog is wider than the backlog card it shares `TaskPromptComposer` with, so the prompt box
- * is scaled to keep its height/width ratio: 640x80/200 at max-w-2xl -> 736x92/230 at max-w-3xl.
+ * The dialog is wider than the backlog card it shares `TaskPromptComposer` with, so its prompt box
+ * gets more room than the default 80/200: three extra line boxes (~19.5 px each at the box's 13 px
+ * text) above the widened dialog's 92/230. Both bounds rise together, so the box keeps its growth
+ * range above the taller resting height.
  */
-const DIALOG_PROMPT_MIN_HEIGHT = 92;
-const DIALOG_PROMPT_MAX_HEIGHT = 230;
+const DIALOG_PROMPT_MIN_HEIGHT = 152;
+const DIALOG_PROMPT_MAX_HEIGHT = 290;
 
 type TaskCreateStartAction = "start" | "start_and_open";
 

@@ -148,6 +148,25 @@ whose handler the runtime executes without a timer.
 Next: an opt-in judge second opinion layered on the deterministic review (it may only add
 findings, never clear a `needs_fix`), and a browser notification when a land finishes.
 
+## Shipped — three more lines in the new-task prompt box
+
+The widened new-task dialog still only gave the prompt box ~3.5 resting lines, so a long task
+description had to be reviewed through a small window. The dialog's box now carries three extra
+lines; the backlog editor is untouched.
+
+- [x] `web-ui/src/components/task-create-dialog.tsx` — `DIALOG_PROMPT_MIN_HEIGHT` / `MAX_HEIGHT`
+      go from `92` / `230` to `152` / `290` (three ~19.5 px line boxes at the box's 13 px text).
+      Both bounds rise together, so the growth range above the new resting height is unchanged.
+- [x] `task-create-dialog.test.tsx` — pins the new `152px` / `290px` pair (mutation-checked: changing
+      either constant alone fails the test); `task-inline-create-card.test.tsx` still pins the
+      compact `80px` / `200px` backlog box.
+- [x] Docs: `STRUCTURE.md` "Task prompt box" and `AGENTS.md` describe the dialog's taller pair
+      instead of the old width-ratio scaling.
+- [x] `npx tsc --noEmit`, the two touched vitest files, `biome check` on the touched files
+
+Note: web-UI only, so the dogfood app needs `npm run web:build` + a reload (a task worktree has no
+`web-ui/dist`; `npm run web:dev` from the worktree works against the live runtime).
+
 ## Shipped — "don't nudge this task"
 
 Auto-continue did its job on a task the user wanted to run step by step: one nudge, and the agent

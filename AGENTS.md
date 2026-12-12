@@ -74,7 +74,7 @@ UI primitives (src/components/ui/)
 - `cn` from `@/components/ui/cn`: Utility for conditional className joining. It is a plain `join`, **not** `tailwind-merge`, so a `className` that repeats a preset's `bg-*` / `text-*` / `border-*` is resolved by stylesheet order rather than class order — the same utility can silently win or lose. Never override a `Button` variant that way: add a real variant (that is why `subtle` exists), or leave the preset alone.
 
 Task prompt box
-- `TaskPromptComposer` sizes its textarea from the `minHeight` / `maxHeight` props (defaults 80 / 200) in **both** the auto-resize clamp and the inline style — `resize: none` means the height is code-owned, so the two must carry the same value. The new-task dialog raises them for its wider box; the backlog inline editor must keep the compact defaults, because its column is ~360 px and a global bump inflates the card rather than the dialog.
+- `TaskPromptComposer` sizes its textarea from the `minHeight` / `maxHeight` props (defaults 80 / 200) in **both** the auto-resize clamp and the inline style — `resize: none` means the height is code-owned, so the two must carry the same value. The new-task dialog passes its own taller pair (`152` / `290` — the widened dialog's box plus three extra ~19.5 px lines) and raises both bounds together, so the growth range above the resting height is unchanged; the backlog inline editor must keep the compact defaults, because its column is ~360 px and a global bump inflates the card rather than the dialog.
 
 Icons
 - Use `lucide-react` for all icons. Import individual icons: `import { Settings, Plus, Play } from "lucide-react"`.

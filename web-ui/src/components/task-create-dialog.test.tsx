@@ -249,14 +249,14 @@ describe("TaskCreateDialog draft guard", () => {
 		expect(queryDiscardDialog()).toBeNull();
 	});
 
-	it("renders a prompt box scaled to the wider dialog", async () => {
+	it("gives the wider dialog three extra lines of prompt typing room", async () => {
 		await act(async () => {
 			root.render(renderDialog());
 		});
 
 		const textarea = queryTaskDialog()?.querySelector<HTMLTextAreaElement>("textarea");
-		expect(textarea?.style.minHeight).toBe("92px");
-		expect(textarea?.style.maxHeight).toBe("230px");
+		expect(textarea?.style.minHeight).toBe("152px");
+		expect(textarea?.style.maxHeight).toBe("290px");
 	});
 
 	it("only guards the edit dialog once its prompt actually changed", async () => {
