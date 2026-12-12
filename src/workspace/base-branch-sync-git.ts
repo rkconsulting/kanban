@@ -92,7 +92,11 @@ export async function getSyncLock(repoPath: string): Promise<LockRequest> {
 // push), so the retry budget is deliberately much longer than the sync's and the stale window
 // covers a slow hook.
 const TASK_LAND_LOCKFILE_NAME = "kanban-task-land.lock";
-const TASK_LAND_LOCK_STALE_MS = 5 * 60 * 1000;
+// `proper-lockfile` refreshes a held lock every `stale/2`, so a live land keeps this window fresh
+// while a lock left behind by a dead one is reclaimed in 90 s rather than five minutes. The retry
+// budget below (2400 x 50 ms) outlasts the window, so a stale lock is retried into rather than
+// reported as another task landing.
+const TASK_LAND_LOCK_STALE_MS = 90 * 1000;
 const TASK_LAND_LOCK_RETRIES: NonNullable<LockRequest["retries"]> = {
 	retries: 2400,
 	factor: 1,

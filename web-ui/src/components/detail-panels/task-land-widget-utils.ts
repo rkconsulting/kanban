@@ -21,6 +21,13 @@ export interface TaskLandOutcome {
 	error: string | null;
 	conflictFiles: string[];
 	outputTail: string[];
+	review: TaskLandReview | null;
+}
+
+export interface TaskLandReview {
+	verdict: string | null;
+	summary: string | null;
+	checks: Array<{ id: string; status: string; message: string }>;
 }
 
 export type TaskLandWidgetState = "running" | "landed" | "failed";
@@ -76,6 +83,18 @@ export function readTaskLandOutcome(
 	const outputTail = Array.isArray(record.outputTail)
 		? record.outputTail.filter((line): line is string => typeof line === "string")
 		: [];
+	const reviewRecord =
+		record.review && typeof record.review === "object" ? (record.review as Record<string, unknown>) : null;
+	const reviewChecks = Array.isArray(reviewRecord?.checks)
+		? reviewRecord.checks
+				.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+				.map((entry) => ({
+					id: readString(entry, "id") ?? "",
+					status: readString(entry, "status") ?? "",
+					message: readString(entry, "message") ?? "",
+				}))
+				.filter((entry) => entry.message.length > 0)
+		: [];
 	return {
 		outcome: readString(record, "outcome"),
 		message: readString(record, "message") ?? error ?? null,
@@ -87,6 +106,13 @@ export function readTaskLandOutcome(
 		error: readString(record, "error") ?? error ?? null,
 		conflictFiles,
 		outputTail,
+		review: reviewRecord
+			? {
+					verdict: readString(reviewRecord, "verdict"),
+					summary: readString(reviewRecord, "summary"),
+					checks: reviewChecks,
+				}
+			: null,
 	};
 }
 
@@ -101,6 +127,7 @@ const EMPTY_OUTCOME: TaskLandOutcome = {
 	error: null,
 	conflictFiles: [],
 	outputTail: [],
+	review: null,
 };
 
 export function resolveTaskLandState(outcome: TaskLandOutcome | null): TaskLandWidgetState {

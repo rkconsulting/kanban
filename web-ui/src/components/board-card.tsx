@@ -17,6 +17,7 @@ import { GitStatusPill } from "@/components/shared/git-status-pill";
 import { TaskCostPill } from "@/components/shared/task-cost-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { Pill } from "@/components/ui/pill";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TASK_GIT_ACTION_LABELS } from "@/git-actions/task-git-action-labels";
@@ -529,6 +530,15 @@ export const BoardCard = memo(function BoardCard({
 	// Nudges, and the case that used to be invisible: the agent said work remained and Kanban
 	// did not nudge. Resolved here so the card can render nothing when neither applies.
 	const autoContinuePill = <AutoContinuePill summary={sessionSummary} />;
+	// The review is quiet unless it wants something: a clean verdict adds no chip, which is the same
+	// rule the auto-continue badge follows.
+	const review = sessionSummary?.lastAutoReview ?? null;
+	const reviewPill =
+		review && review.verdict !== "ok" ? (
+			<Pill tone={review.verdict === "needs_fix" ? "error" : "warning"} title={review.summary}>
+				{review.verdict === "needs_fix" ? "Review: fix" : "Review: needs you"}
+			</Pill>
+		) : null;
 	// The card corner shows the committed / pushed state next to the cost total; an uncommitted
 	// card shows the Commit + Push / Open PR buttons instead, so the two never compete for the
 	// pixels.
@@ -836,7 +846,10 @@ export const BoardCard = memo(function BoardCard({
 								</div>
 							) : null}
 							{autoContinuePill ? (
-								<div className="mt-1 flex flex-wrap items-center gap-1">{autoContinuePill}</div>
+								<div className="mt-1 flex flex-wrap items-center gap-1">
+									{autoContinuePill}
+									{reviewPill}
+								</div>
 							) : null}
 							{sessionActivity ? (
 								<div

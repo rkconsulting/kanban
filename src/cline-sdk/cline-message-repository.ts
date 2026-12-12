@@ -11,6 +11,7 @@ import {
 import type {
 	RuntimeTaskImage,
 	RuntimeTaskLastLand,
+	RuntimeTaskReview,
 	RuntimeTaskSessionSummary,
 	RuntimeTaskTurnCheckpoint,
 } from "../core/api-contract";
@@ -59,6 +60,8 @@ export interface ClineMessageRepository {
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
 	/** The last land Kanban observed, so the card's checks survive a summary rebuild. */
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null;
+	/** The review of the last landed commit. */
+	setLastAutoReview(taskId: string, review: RuntimeTaskReview): RuntimeTaskSessionSummary | null;
 	dispose(): void;
 }
 
@@ -278,6 +281,14 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 			return null;
 		}
 		return updateSummary(entry, { lastLand: land });
+	}
+
+	setLastAutoReview(taskId: string, review: RuntimeTaskReview): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		return updateSummary(entry, { lastAutoReview: review });
 	}
 
 	dispose(): void {

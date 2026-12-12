@@ -113,6 +113,34 @@ describe("TaskLandWidget", () => {
 		expect(document.body.textContent).toContain("Test Files  117 passed");
 	});
 
+	it("shows the deterministic review in the summary", () => {
+		renderWidget(
+			createMessage({
+				output: {
+					outcome: "landed",
+					pushed: true,
+					committed: true,
+					message: "Committed and pushed abc1234 to main.",
+					conflictFiles: [],
+					outputTail: [],
+					review: {
+						verdict: "needs_human",
+						summary: "Source files changed but no test file did; check the change has coverage.",
+						checks: [
+							{ id: "tests-touched", status: "warn", message: "Source files changed but no test file did." },
+						],
+					},
+				},
+			}),
+		);
+
+		const summaryButton = findButton("Summary");
+		act(() => summaryButton?.click());
+
+		expect(document.body.textContent).toContain("Review");
+		expect(document.body.textContent).toContain("Source files changed but no test file did.");
+	});
+
 	it("shows the failure, its stage and the conflicted files", () => {
 		renderWidget(
 			createMessage({

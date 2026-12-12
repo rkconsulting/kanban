@@ -144,6 +144,24 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 					{sections?.acceptance ? (
 						<SummarySection title="How to tell it is done" body={sections.acceptance} />
 					) : null}
+					{outcome?.review ? (
+						<div className="space-y-1">
+							<div className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">Review</div>
+							<div className="text-sm text-text-secondary">{outcome.review.summary}</div>
+							{outcome.review.checks
+								.filter((entry) => entry.status !== "pass")
+								.map((entry) => (
+									<div
+										key={entry.id}
+										className={
+											entry.status === "fail" ? "text-xs text-status-red" : "text-xs text-status-orange"
+										}
+									>
+										{entry.message}
+									</div>
+								))}
+						</div>
+					) : null}
 					{outcome?.outputTail.length ? (
 						<div className="space-y-1">
 							<div className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">Output</div>

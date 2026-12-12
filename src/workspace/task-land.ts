@@ -23,6 +23,7 @@ import {
 } from "./task-land-integration";
 import { createTaskLandProgressReporter, type TaskLandProgress } from "./task-land-progress";
 import { pushTaskWork } from "./task-land-push";
+import { withTaskLandQueue } from "./task-land-queue";
 
 const MAX_PUSH_ATTEMPTS = 2;
 
@@ -95,7 +96,14 @@ function isLockBusyError(error: unknown): boolean {
  * name: the sync lock this land takes at the end is not reentrant.
  */
 export async function landTaskWork(options: LandTaskWorkOptions): Promise<RuntimeTaskLandResponse> {
-	return await withInFlightLand(options.abort ? null : options.taskId, async () => await withTaskLandLock(options));
+	// Queue before the repository lock: a same-runtime queue makes the second land wait its turn
+	// instead of burning its lock retries and reporting another task landing. `--abort` joins the
+	// queue too: it has to wait for whatever is landing before it can unwind a paused rebase.
+	const repositoryKey = options.repoPath.trim() || options.worktreePath.trim();
+	return await withInFlightLand(
+		options.abort ? null : options.taskId,
+		async () => await withTaskLandQueue(repositoryKey, async () => await withTaskLandLock(options)),
+	);
 }
 
 async function withTaskLandLock(options: LandTaskWorkOptions): Promise<RuntimeTaskLandResponse> {

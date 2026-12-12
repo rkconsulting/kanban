@@ -57,9 +57,22 @@ whose handler the runtime executes without a timer.
       checks, and a summary rebuild rehydrates it from the durable land record — the reason the ✓✓
       used to disappear after a resurrection.
 
-Next: auto-review (deterministic checks first — `.only`/`.skip`, scope, tests-touched, version bump
-— with the judge behind its own switch), and the exact test-file denominator
-(`vitest list --filesOnly` with the hook's filters, measured at 117 files / 0.5 s).
+- [x] Auto-review (`src/review/task-review.ts`): a landed commit is checked deterministically —
+      `.only` (fail, it silently disables the suite), `.skip`, source-without-test, a
+      `package.json` change without a version bump, `.kanban/`-only commits and debug leftovers
+      (warn). The verdict rides `lastAutoReview` on the summary; a non-`ok` verdict adds a
+      `Review: needs you` / `Review: fix` pill and the checks show in the widget's Summary.
+- [x] Lands on one repository are a FIFO inside the runtime (`task-land-queue.ts`): the second
+      land waits for the first instead of burning its lock retries and failing with `Another
+      task's land is already running` — the failure this work hit while landing itself, with three
+      tasks landing at once. Cross-process safety stays the file lock's job.
+- [x] The land lock's stale window is 90 s, not five minutes: `proper-lockfile` refreshes a held
+      lock every half window, so a leftover lock now costs a retry rather than a five-minute wait
+      that reports `Another task's land is already running` (hit while landing this work).
+
+Next: the exact test-file denominator (`vitest list --filesOnly` with the hook's filters,
+measured at 117 files / 0.5 s) so the widget count becomes a bar, and an opt-in judge second
+opinion layered on the deterministic review (it may only add findings, never clear a `needs_fix`).
 
 ## Shipped — "don't nudge this task"
 

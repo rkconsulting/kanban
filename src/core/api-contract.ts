@@ -611,6 +611,24 @@ export const runtimeAutoContinueDecisionSummarySchema = z.object({
 });
 export type RuntimeAutoContinueDecisionSummary = z.infer<typeof runtimeAutoContinueDecisionSummarySchema>;
 
+/** One deterministic (or later judge) auto-review finding for a landed task. */
+export const runtimeTaskReviewCheckSchema = z.object({
+	id: z.string(),
+	status: z.enum(["pass", "warn", "fail"]),
+	message: z.string(),
+});
+export type RuntimeTaskReviewCheck = z.infer<typeof runtimeTaskReviewCheckSchema>;
+
+/** The review Kanban ran on a landed task. Most verdicts are `needs_human`, by design. */
+export const runtimeTaskReviewSchema = z.object({
+	verdict: z.enum(["ok", "needs_human", "needs_fix"]),
+	checks: z.array(runtimeTaskReviewCheckSchema),
+	summary: z.string(),
+	source: z.enum(["deterministic", "judge"]),
+	at: z.number(),
+});
+export type RuntimeTaskReview = z.infer<typeof runtimeTaskReviewSchema>;
+
 /**
  * The last land Kanban observed for this task.
  *
@@ -726,6 +744,8 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	previousTurnCheckpoint: runtimeTaskTurnCheckpointSchema.nullable().optional(),
 	/** What the last land did. Outranks `reportedGitStatus`, which is only the agent's claim. */
 	lastLand: runtimeTaskLastLandSchema.nullable().optional(),
+	/** The review of the last landed commit. */
+	lastAutoReview: runtimeTaskReviewSchema.nullable().optional(),
 });
 export type RuntimeTaskSessionSummary = z.infer<typeof runtimeTaskSessionSummarySchema>;
 

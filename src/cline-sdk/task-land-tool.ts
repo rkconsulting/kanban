@@ -11,6 +11,7 @@
 import type { AgentTool } from "@clinebot/shared";
 
 import type { RuntimeTaskLandResponse } from "../core/api-contract";
+import { type DeterministicReviewOptions, runDeterministicReview, type TaskReviewResult } from "../review/task-review";
 import { type LandTaskWorkOptions, landTaskWork } from "../workspace/task-land";
 import { createTaskLandProgressReporter, stripAnsi } from "../workspace/task-land-progress";
 import { parseTaskLandReport, type TaskLandReport } from "../workspace/task-land-report";
@@ -80,7 +81,9 @@ export interface CreateTaskLandToolOptions {
 	/** Injectable for tests. */
 	land?: (options: LandTaskWorkOptions) => Promise<RuntimeTaskLandResponse>;
 	/** Called once with the outcome and the sections, for recording and the UI. */
-	onResult?: (result: RuntimeTaskLandResponse, report: TaskLandReport) => void;
+	onResult?: (result: RuntimeTaskLandResponse, report: TaskLandReport, review?: TaskReviewResult) => void;
+	/** Injectable for tests; defaults to the deterministic review. */
+	review?: (options: DeterministicReviewOptions) => Promise<TaskReviewResult>;
 }
 
 function readDetail(line: string): string | null {
@@ -148,7 +151,17 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 					}
 				},
 			});
-			options.onResult?.(result, parsed);
+			// A landed commit gets a review. It is deterministic and cheap (a file list plus a bounded
+			// `git show` per file), so it can run on every landing; a judge would be opt-in on top.
+			const landed = result.ok && (result.outcome === "landed" || result.outcome === "nothing-to-do");
+			const review =
+				landed && result.commitId
+					? await (options.review ?? runDeterministicReview)({
+							worktreePath: options.worktreePath,
+							commitId: result.commitId,
+						}).catch(() => null)
+					: null;
+			options.onResult?.(result, parsed, review ?? undefined);
 			return {
 				ok: result.ok,
 				outcome: result.outcome,
@@ -171,6 +184,7 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 					acceptance: parsed.acceptance,
 				},
 				outputTail: outputTail.read(),
+				...(review ? { review } : {}),
 			};
 		},
 	};

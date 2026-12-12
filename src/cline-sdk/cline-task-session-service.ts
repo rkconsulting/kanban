@@ -7,6 +7,7 @@ import type {
 	RuntimeClineReasoningEffort,
 	RuntimeTaskImage,
 	RuntimeTaskLastLand,
+	RuntimeTaskReview,
 	RuntimeTaskSessionInputOrigin,
 	RuntimeTaskSessionMode,
 	RuntimeTaskSessionSummary,
@@ -171,6 +172,8 @@ export interface ClineTaskSessionService {
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
 	/** Records the last land Kanban observed for this task. */
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null;
+	/** Records the review of the last landed commit. */
+	setLastAutoReview(taskId: string, review: RuntimeTaskReview): RuntimeTaskSessionSummary | null;
 	/**
 	 * Records an informational warning on the task summary (a rebuilt worktree, say) so the
 	 * composer can say what happened. Call it **after** the start/send it belongs to: dispatching
@@ -1056,6 +1059,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					onTaskLandResult: (result) => {
 						this.setLastLand(request.taskId, toLastLand(result));
 					},
+					onTaskLandReview: (review) => {
+						this.setLastAutoReview(request.taskId, review);
+					},
 				});
 				const warningMessage = formatStartWarnings(startResult.warnings);
 				if (warningMessage) {
@@ -1526,6 +1532,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null {
 		const summary = this.messageRepository.setLastLand(taskId, land);
+		if (!summary) {
+			return null;
+		}
+		this.emitSummary(summary);
+		return summary;
+	}
+
+	setLastAutoReview(taskId: string, review: RuntimeTaskReview): RuntimeTaskSessionSummary | null {
+		const summary = this.messageRepository.setLastAutoReview(taskId, review);
 		if (!summary) {
 			return null;
 		}

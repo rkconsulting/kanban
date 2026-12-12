@@ -5,6 +5,7 @@ import type {
 	RuntimeClineReasoningEffort,
 	RuntimeTaskImage,
 	RuntimeTaskLandResponse,
+	RuntimeTaskReview,
 	RuntimeTaskSessionMode,
 } from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
@@ -108,6 +109,8 @@ export interface StartClineSessionRuntimeRequest {
 	baseRef?: string;
 	/** Called once per land the tool completes, for the summary the card reads. */
 	onTaskLandResult?: (result: RuntimeTaskLandResponse) => void;
+	/** Called once per landed commit with its review. */
+	onTaskLandReview?: (review: RuntimeTaskReview) => void;
 }
 
 export interface StartClineSessionRuntimeResult {
@@ -241,9 +244,12 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						worktreePath: request.cwd,
 						repoPath: request.workspacePath.trim(),
 						baseRef: request.baseRef.trim(),
-						onResult: (result, report) => {
+						onResult: (result, report, review) => {
 							void recordTaskLandResult(result, report);
 							request.onTaskLandResult?.(result);
+							if (review) {
+								request.onTaskLandReview?.(review);
+							}
 						},
 					})
 				: null;

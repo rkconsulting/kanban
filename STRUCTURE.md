@@ -1455,6 +1455,14 @@ Key invariants:
   committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the agent's
   `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is what
   keeps ✓✓ after a restore from Done.
+- Auto-review (`src/review/task-review.ts`) runs on every landed commit, in the land tool before
+  it returns: it reads the commit's file list and a bounded `git show` per file, so it stays
+  cheap and model-free. A focused test (`.only`) is the one `fail` — it disables the suite — while
+  `.skip`, source-without-test, a `package.json` change without a version bump, `.kanban/`-only
+  commits and debug leftovers warn. The verdict is carried as `RuntimeTaskSessionSummary.lastAutoReview`
+  (and in the tool result, so the widget's Summary lists the findings); the card shows a pill only
+  for a non-`ok` verdict. A judge second opinion is a future opt-in layer that may only add
+  findings, never clear a `needs_fix`.
 - Cross-project handoffs: `~/.cline/kanban/task-handoffs/<origin>__<target>.json` (local, never git) —
   which follow-up in another project blocks which task, written by `kanban task handoff`.
 - Last task land per task: `~/.cline/kanban/task-land-results/<task>.json` (local, never git) — what
