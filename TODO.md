@@ -1,5 +1,32 @@
 # TODO
 
+## Shipped — the sidebar says how many tasks are actually working
+
+In Progress was not the question: a native Cline card stays `in_progress` while its agent waits in
+review, so the column could never tell "still working" from "your turn". The sidebar header now
+shows a spinner plus the number of tasks with a turn in flight, and nothing at all when every task
+is waiting for the user.
+
+- [x] `utils/running-task-count.ts` — `countRunningTaskSessions` counts session summaries in
+      `running` and skips the synthetic ids that share that map: the home agent chat
+      (`isHomeAgentSessionId`) and the shell terminals (a shell is `running` for its whole life, so
+      counting one would light the badge forever).
+- [x] `terminal/shell-session-task-id.ts` — one home for `__home_terminal__` /
+      `__detail_terminal__:<taskId>`, `getDetailTerminalTaskId` and `isShellSessionTaskId`, moved out
+      of `use-terminal-panels` (and imported from there by the backlog actions + their test).
+- [x] `components/shared/running-task-indicator.tsx` — spinner + mono count, `role="status"` with a
+      native `title`/`aria-label` (no `ui/tooltip`, matching `base-ref-label`), renders nothing at
+      zero, `layout="stacked"` for the collapsed rail.
+- [x] `components/project-navigation-panel.tsx` — `runningTaskCount` prop, right-aligned in the
+      Cline-logo header row, and at the foot of the collapsed rail (which has no header).
+- [x] `App.tsx` — one `useMemo(() => countRunningTaskSessions(sessions), [sessions])` handed to the
+      panel, so neither surface derives its own number.
+- [x] Tests: `utils/running-task-count.test.ts` (running vs. awaiting/idle/failed, the two synthetic
+      id families, the empty map) plus three panel cases (header shows the count, hides at 0, rail).
+      115 web-ui files / 837 tests green; typecheck + `biome check` clean.
+- [x] Docs: `STRUCTURE.md` (project sidebar), `AGENTS.md` (count session state, skip synthetic ids),
+      this file.
+
 ## Shipped — a restored task keeps its transcript, and its rebuild notice is said once
 
 Restoring a card from Done showed the transcript, then blanked it a few seconds later. Two

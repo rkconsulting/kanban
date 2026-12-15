@@ -1029,6 +1029,32 @@ Key invariants:
   ("Show beta notice & shortcuts"), so the wording always matches what is actually hidden. A new
   dismissible sidebar card registers in the hook's id list and that label map.
 
+The sidebar header (the Cline-logo row) carries one app-wide readout, right-aligned:
+`components/shared/running-task-indicator.tsx` renders a spinner plus the number of tasks with an
+agent turn in flight.
+
+```text
+App                       runningTaskCount = countRunningTaskSessions(sessions)   (useMemo)
+ProjectNavigationPanel
+   header row            RunningTaskIndicator count={…}          (right of "Cline v… RKC")
+   collapsed rail        RunningTaskIndicator count={…} layout="stacked"  (foot of the rail)
+RunningTaskIndicator      0 -> renders nothing; role="status" + native title (no TooltipProvider)
+```
+
+Key invariants:
+
+- The count comes from **session state**, not from the columns: `utils/running-task-count.ts` counts
+  summaries whose `state` is `running` (`awaiting_review` is the state the user is waiting on, and a
+  native Cline card stays `in_progress` while its agent rests in review).
+- It must skip the synthetic task ids that share the same summary map: the home agent chat
+  (`__home_agent__:<workspace>:<agent>`, `isHomeAgentSessionId`) is not a card, and the shell
+  terminals (`__home_terminal__`, `__detail_terminal__:<taskId>` — `terminal/shell-session-task-id.ts`,
+  `isShellSessionTaskId`) report `running` for their whole life, so counting one would leave the
+  readout lit forever after a terminal was opened.
+- Zero renders nothing, which is the point: the chrome disappears the moment every task is waiting
+  for the user. One `runningTaskCount` is computed in `App` and handed to both surfaces, so the
+  header and the rail cannot disagree.
+
 ### Session usage readout
 
 ```text

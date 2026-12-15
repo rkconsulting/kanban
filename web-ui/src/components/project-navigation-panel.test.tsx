@@ -216,6 +216,32 @@ describe("ProjectNavigationPanel width persistence", () => {
 		expect(container.textContent).toContain("RKC");
 	});
 
+	it("shows how many tasks are running in the sidebar header", () => {
+		renderPanel({ runningTaskCount: 2 });
+
+		const indicator = container.querySelector('[data-testid="running-task-indicator"]');
+		expect(indicator).not.toBeNull();
+		expect(indicator?.textContent).toBe("2");
+		expect(indicator?.getAttribute("title")).toBe("2 tasks are running");
+		// It shares the Cline-logo header row, so it is visible above the project list.
+		expect(indicator?.parentElement?.parentElement?.textContent).toContain("Cline");
+	});
+
+	it("hides the running readout once every task is waiting for the user", () => {
+		renderPanel({ runningTaskCount: 0 });
+		expect(container.querySelector('[data-testid="running-task-indicator"]')).toBeNull();
+	});
+
+	it("keeps the running readout visible in the collapsed rail", () => {
+		localStorage.setItem(LocalStorageKey.ProjectNavigationPanelCollapsed, "true");
+		renderPanel({ runningTaskCount: 3 });
+
+		const aside = getSidebar(container);
+		// No header in the rail, so the readout moves to its foot and stacks vertically.
+		expect(aside.querySelector('[data-testid="running-task-indicator"]')?.textContent).toBe("3");
+		expect(aside.textContent).not.toContain("Cline");
+	});
+
 	it("dismisses the beta notice and persists the dismissal", () => {
 		renderPanel();
 		expect(container.textContent).toContain("Kanban is in beta.");
