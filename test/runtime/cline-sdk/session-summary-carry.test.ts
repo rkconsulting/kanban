@@ -31,6 +31,7 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		warningMessage: "The worktree was rebuilt.",
 		contextTokens: 21_000,
 		contextWindowTokens: 200_000,
+		contextBudgetTokens: 136_000,
 		outputRate: { value: 48.5, outputTokens: 970, windowMs: 20_000, at: 1 },
 		outputRateAverage: { value: 46.2, outputTokens: 5_120, windowMs: 110_800, samples: 12, at: 1 },
 		latestTurnCheckpoint: { turn: 3, ref: "refs/kanban/turn-3", commit: "abc1234", createdAt: 1 },
@@ -61,6 +62,8 @@ describe("resolveCarriedSummaryPatch", () => {
 		expect(patch.warningMessage).toBe("The worktree was rebuilt.");
 		expect(patch.contextTokens).toBe(21_000);
 		expect(patch.contextWindowTokens).toBe(200_000);
+		// The prompt budget is what the meter divides by; a rebuilt summary must keep it.
+		expect(patch.contextBudgetTokens).toBe(136_000);
 		expect(patch.outputRate?.value).toBe(48.5);
 		// The task average is a task statistic like the spend: rebuilding the summary continues it.
 		expect(patch.outputRateAverage).toEqual({

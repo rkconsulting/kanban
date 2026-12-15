@@ -56,6 +56,17 @@ export function resolveContextWindowTokens(
 }
 
 /**
+ * Floor for the derived prompt budget, as a fraction of the model's window.
+ *
+ * A catalog `maxTokens` is a *capability* figure — some models advertise 90 % of their window as
+ * maximum output — not the reservation a request actually asks for. Subtracting it wholesale hands
+ * compaction a budget no conversation could ever fit under (104 k of a 1 M window), which would
+ * compact on every single turn. Keeping at least half the window as prompt budget is the honest
+ * middle: still tighter than the raw window, never absurd.
+ */
+const MIN_PROMPT_BUDGET_FRACTION = 0.5;
+
+/**
  * The prompt budget a request can actually fill: a provider counts the prompt **plus** the output it
  * reserves per call against the model's window. Comparing compaction against the raw window is what
  * left a 916 k-token prompt at 87 % of a 1 M window rejected with `context_length_exceeded`.
@@ -68,7 +79,28 @@ export function resolveEffectiveContextWindowTokens(
 		return contextWindowTokens;
 	}
 	const effective = contextWindowTokens - maxOutputTokens;
-	return effective > 0 ? effective : contextWindowTokens;
+	const floor = Math.floor(contextWindowTokens * MIN_PROMPT_BUDGET_FRACTION);
+	return effective >= floor ? effective : contextWindowTokens;
+}
+
+/**
+ * The measured prompt size at which compaction should happen. Kanban's own guard uses this so it
+ * answers to the number a provider actually reported instead of the SDK's `chars / 4` estimate.
+ */
+export function resolveCompactionTriggerTokens(
+	promptBudgetTokens: number | null,
+	thresholdRatio: number | null,
+): number | null {
+	if (promptBudgetTokens === null || thresholdRatio === null) {
+		return null;
+	}
+	if (!Number.isFinite(promptBudgetTokens) || promptBudgetTokens <= 0) {
+		return null;
+	}
+	if (!Number.isFinite(thresholdRatio) || thresholdRatio <= 0) {
+		return null;
+	}
+	return Math.max(1, Math.floor(promptBudgetTokens * Math.min(1, thresholdRatio)));
 }
 
 export function buildKanbanCompactionConfig(input: BuildKanbanCompactionConfigInput): KanbanClineCompactionConfig {

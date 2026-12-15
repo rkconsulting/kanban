@@ -26,6 +26,7 @@ import {
 } from "@/components/detail-panels/cline-chat-composer-completion";
 import { ClineChatErrorRow } from "@/components/detail-panels/cline-chat-error-row";
 import { ClineChatModelSelector } from "@/components/detail-panels/cline-chat-model-selector";
+import { ClineContextCompactButton } from "@/components/detail-panels/cline-context-compact-button";
 import { ClineContextUsageMeter } from "@/components/detail-panels/cline-context-usage-meter";
 import { ClineOutputRateMeter } from "@/components/detail-panels/cline-output-rate-meter";
 import { type InlineCompletionItem, InlineCompletionPicker } from "@/components/inline-completion-picker";
@@ -575,8 +576,22 @@ export function ClineChatComposer({
 					className="ml-1"
 					contextTokens={contextTokens}
 					contextWindowTokens={contextWindowTokens}
+					contextBudgetTokens={summary?.contextBudgetTokens ?? null}
 					contextTokensAt={summary?.contextTokensAt ?? null}
 					contextLimitHit={summary?.contextLimitHit ?? null}
+				/>
+				{/*
+					The manual escape hatch sits beside the readout it belongs to: once the meter is
+					warm, one click drops the older history instead of waiting for a provider refusal.
+				*/}
+				<ClineContextCompactButton
+					taskId={taskId}
+					workspaceId={workspaceId}
+					contextTokens={contextTokens}
+					contextWindowTokens={contextWindowTokens}
+					contextBudgetTokens={summary?.contextBudgetTokens ?? null}
+					contextLimitHit={summary?.contextLimitHit ?? null}
+					isRunning={summary?.state === "running"}
 				/>
 				{showOutputRateMeter ? (
 					<ClineOutputRateMeter

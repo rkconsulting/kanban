@@ -5,6 +5,7 @@
 import type { AutoContinueDeliveryUpdate, AutoContinueRecord } from "../auto-continue/auto-continue-record";
 import type {
 	RuntimeClineReasoningEffort,
+	RuntimeTaskContextCompactResponse,
 	RuntimeTaskImage,
 	RuntimeTaskLastLand,
 	RuntimeTaskReview,
@@ -21,7 +22,7 @@ import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
 import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { readTaskLandResult } from "../workspace/task-land-result-store";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
-import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
+import { type KanbanClineCompactionConfig, resolveCompactionTriggerTokens } from "./cline-compaction-settings";
 import {
 	compactPersistedMessagesForContextOverflow,
 	extractContextLimitTokens,
@@ -127,6 +128,12 @@ export interface StartClineTaskSessionRequest {
 	 */
 	contextWindowTokens?: number | null;
 	/**
+	 * The prompt budget a request can actually fill (`contextWindowTokens` minus the reserved
+	 * output), derived by `resolveKanbanCompactionConfig`. The meter divides by this, so a measured
+	 * prompt is compared with what the provider will really accept.
+	 */
+	contextBudgetTokens?: number | null;
+	/**
 	 * Last Kanban summary known for this task. A cold start (no live entry after a runtime restart)
 	 * uses it to carry the task's already-incurred spend into the replaced summary.
 	 */
@@ -150,6 +157,12 @@ export interface ClineTaskSessionService {
 	reloadTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null>;
 	clearTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null>;
 	rebindPersistedTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null>;
+	/**
+	 * Drops the older half of this task's conversation so the next request fits the model's prompt
+	 * budget, on the user's click. Restarts the session on the compacted history and reports why
+	 * nothing happened when it did nothing.
+	 */
+	compactTaskSession(taskId: string): Promise<RuntimeTaskContextCompactResponse>;
 	/**
 	 * Is this task's SDK session still bound to a live agent runtime?
 	 *
@@ -256,6 +269,18 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private readonly modelIdByTaskId = new Map<string, string>();
 	/** Raw provider text the SDK logger reported, per task, for the current turn. */
 	private readonly providerErrorDetailByTaskId = new Map<string, string>();
+	/**
+	 * The resolved compaction config per task.
+	 *
+	 * The SDK's own pre-turn hook estimates a conversation as `chars / 4` of the messages alone — no
+	 * system prompt, no tool schemas — so a code-heavy prompt reads 10–20 % smaller than the provider
+	 * counts it, and a prompt can overflow while that estimate sits below the trigger. This map is
+	 * what lets Kanban answer to the *measured* prompt size instead (see
+	 * `compactBeforeDispatchIfOverBudget`).
+	 */
+	private readonly compactionByTaskId = new Map<string, KanbanClineCompactionConfig>();
+	/** Tasks already given their one compaction-and-retry for the current failure. */
+	private readonly overflowRecoveredTaskIds = new Set<string>();
 	private readonly sessionRuntime: ClineSessionRuntime;
 	private readonly messageRepository: ClineMessageRepository;
 	private readonly watcherRegistry: ClineWatcherRegistry;
@@ -376,6 +401,72 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			this.startInterruptedToolCallRecovery(taskId, entry, entry.summary.warningMessage);
 			return;
 		}
+		// An overflow that arrived as a *resolved* run failure never passes through the dispatch's
+		// rejection path, which is where compaction used to live — so the turn simply ended. Both
+		// shapes are handled here instead, once per failure.
+		if (isContextOverflowMessage(errorMessage) && !this.overflowRecoveredTaskIds.has(taskId)) {
+			// Background: the caller is a synchronous failure path. A recovery that cannot be started
+			// reports the failure itself, so nothing is lost if this promise never settles.
+			void this.startContextOverflowRecovery(taskId, entry, {
+				context,
+				sdkErrorMessage,
+				providerDetail,
+			}).catch(() => undefined);
+			return;
+		}
+		this.recordTaskFailure(taskId, entry, context, errorMessage);
+	}
+
+	/**
+	 * Compacts and re-dispatches the turn the provider refused for context size.
+	 *
+	 * The prompt is the one Kanban last dispatched: the turn is already over by the time the failure
+	 * is reported, so nothing else still remembers the text. When there is nothing to compact (a short
+	 * conversation, a session that cannot be restarted) the failure is recorded as it always was.
+	 */
+	private async startContextOverflowRecovery(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		failure: { context: "start" | "send"; sdkErrorMessage: string; providerDetail: string | null },
+	): Promise<void> {
+		this.overflowRecoveredTaskIds.add(taskId);
+		const prompt = this.lastDispatchedPromptByTaskId.get(taskId)?.trim() ?? "";
+		const canRecover =
+			prompt.length > 0 &&
+			this.compactionByTaskId.get(taskId)?.enabled === true &&
+			this.sessionRuntime.canRestartTaskSession(taskId);
+		if (!canRecover) {
+			const errorMessage = preferProviderErrorDetail(failure.sdkErrorMessage, failure.providerDetail);
+			this.recordTaskFailure(taskId, entry, failure.context, errorMessage ?? failure.sdkErrorMessage);
+			return;
+		}
+		const mode: RuntimeTaskSessionMode = entry.summary.mode ?? "act";
+		clearActiveTurnState(entry);
+		this.markTaskSessionRunning(entry, mode);
+		try {
+			const recovered = await this.compactTaskConversation(taskId, entry, {
+				prompt,
+				mode,
+				reason: "overflow",
+			});
+			if (recovered) {
+				return;
+			}
+		} catch {
+			// Fall through: the failure is reported below, exactly as a turn that cannot fit.
+		}
+		clearActiveTurnState(entry);
+		const errorMessage = preferProviderErrorDetail(failure.sdkErrorMessage, failure.providerDetail);
+		this.recordTaskFailure(taskId, entry, failure.context, errorMessage ?? failure.sdkErrorMessage);
+	}
+
+	/** Records one failed turn: the transcript note, the warning and the summary patch. */
+	private recordTaskFailure(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		context: "start" | "send",
+		errorMessage: string,
+	): void {
 		const creditLimitError = this.isClineProviderForTask(taskId) && isCreditLimitError(errorMessage);
 		// A rejected request reports no usage, so the provider's stated ceiling is the only honest
 		// "you are over the limit" fact the meter can show for this turn.
@@ -761,18 +852,26 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.emitSummary(summary);
 	}
 
-	/** Dispatches one input, recovering from a context-overflow failure the same way for every path. */
+	/** Dispatches one input, compacting first when it cannot fit and recovering if it still cannot. */
 	private async dispatchTaskInputAfterOverflowRetry(input: {
 		taskId: string;
 		prompt: string;
 		mode: RuntimeTaskSessionMode;
 		images?: RuntimeTaskImage[];
 		delivery?: ClineSdkPromptDelivery;
+		/**
+		 * The caller saw no turn in flight when it decided to send, so the history may be rewritten
+		 * first. A steer joins a running turn and can never qualify.
+		 */
+		preCompact?: boolean;
 	}): Promise<{ result: unknown; warnings?: string[] }> {
+		if (input.preCompact) {
+			await this.compactBeforeDispatchIfOverBudget(input.taskId);
+		}
 		try {
 			return await this.dispatchResolvedTaskInput(input);
 		} catch (error) {
-			const recovered = await this.retryAfterContextOverflow({
+			const recovered = await this.recoverFromContextOverflow({
 				taskId: input.taskId,
 				prompt: input.prompt,
 				mode: input.mode,
@@ -784,6 +883,39 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			}
 			throw error;
 		}
+	}
+
+	/**
+	 * Compacts **before** the request goes out when the last measured prompt is already past the
+	 * trigger.
+	 *
+	 * The SDK's pre-turn compaction cannot be relied on for this: it weighs `chars / 4` of the
+	 * messages alone, ignoring the system prompt and the tool schemas the provider also charges, so a
+	 * prompt that is really at 98 % of its budget can estimate well under a 85 % trigger. The one
+	 * number Kanban trusts is the prompt size the provider itself reported last time, so that is what
+	 * this guard answers to. A failed compaction attempt is not fatal — the turn is dispatched
+	 * unchanged and the overflow recovery takes it from there.
+	 */
+	private async compactBeforeDispatchIfOverBudget(taskId: string): Promise<void> {
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		const compaction = this.compactionByTaskId.get(taskId);
+		if (!entry || !compaction?.enabled) {
+			return;
+		}
+		// The caller decides whether a turn may be interrupted (see `preCompact`): by now the summary
+		// already reads `running` for the input being dispatched.
+		const measured = entry.summary.contextTokens;
+		if (typeof measured !== "number") {
+			return;
+		}
+		const trigger = resolveCompactionTriggerTokens(
+			compaction.contextWindowTokens ?? null,
+			compaction.thresholdRatio ?? null,
+		);
+		if (trigger === null || measured < trigger) {
+			return;
+		}
+		await this.compactTaskConversation(taskId, entry, { prompt: "", reason: "proactive" });
 	}
 
 	private async dispatchResolvedTaskInput(input: {
@@ -829,7 +961,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		};
 	}
 
-	private async retryAfterContextOverflow(input: {
+	/**
+	 * Recovers a turn the provider refused for context size by compacting and retrying it once.
+	 *
+	 * Both overflow shapes reach here: a dispatch that rejected, and — the shape that used to be
+	 * missed — a dispatch that *resolved* with the failure, because the AI SDK reports an interactive
+	 * run failure either way. Without the second path an overflow simply ended the turn.
+	 */
+	private async recoverFromContextOverflow(input: {
 		taskId: string;
 		prompt: string;
 		mode: RuntimeTaskSessionMode;
@@ -839,25 +978,99 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (!isContextOverflowError(input.error)) {
 			return null;
 		}
+		const entry = this.messageRepository.getTaskEntry(input.taskId);
+		if (!entry) {
+			return null;
+		}
+		return await this.compactTaskConversation(input.taskId, entry, {
+			prompt: input.prompt,
+			mode: input.mode,
+			images: input.images,
+			reason: "overflow",
+		});
+	}
 
-		const persistedSnapshot = await this.sessionRuntime.readPersistedTaskSession(input.taskId).catch(() => null);
-		const compactedMessages = compactPersistedMessagesForContextOverflow(persistedSnapshot?.messages ?? []);
+	/**
+	 * Rewrites a task's persisted conversation into its compacted tail and restarts the session on it.
+	 *
+	 * Shared by the pre-flight guard, the overflow recovery and the "Compact now" button, so all three
+	 * drop history the same way and say the same thing. `prompt` is the turn the caller wanted to run
+	 * (empty for a plain compaction); it rides on the restarted session as its input.
+	 */
+	private async compactTaskConversation(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		input: {
+			prompt: string;
+			mode?: RuntimeTaskSessionMode;
+			images?: RuntimeTaskImage[];
+			reason: "proactive" | "overflow" | "manual";
+		},
+	): Promise<{ result: unknown; warnings?: string[] } | null> {
+		const snapshot = await this.sessionRuntime.readPersistedTaskSession(taskId).catch(() => null);
+		const target = this.resolveCompactionTargetTokens(taskId);
+		const compactedMessages = compactPersistedMessagesForContextOverflow(snapshot?.messages ?? [], {
+			...(target === null ? {} : { maxRetainedTokens: target }),
+		});
 		if (!compactedMessages) {
 			return null;
 		}
 
-		await this.sessionRuntime.stopTaskSession(input.taskId).catch(() => null);
+		const mode: RuntimeTaskSessionMode = input.mode ?? entry.summary.mode ?? "act";
+		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		const restartedSession = await this.sessionRuntime.restartTaskSession({
-			taskId: input.taskId,
+			taskId,
 			prompt: input.prompt,
-			mode: input.mode,
-			images: input.images,
+			mode,
+			...(input.images ? { images: input.images } : {}),
 			initialMessages: compactedMessages,
 		});
+		this.noteContextCompaction(taskId, entry, input.reason);
 		return {
 			result: restartedSession.result,
 			warnings: restartedSession.warnings,
 		};
+	}
+
+	/** What the compacted conversation should estimate at: comfortably under the trigger. */
+	private resolveCompactionTargetTokens(taskId: string): number | null {
+		const compaction = this.compactionByTaskId.get(taskId);
+		const trigger = resolveCompactionTriggerTokens(
+			compaction?.contextWindowTokens ?? null,
+			compaction?.thresholdRatio ?? null,
+		);
+		// Aim below the trigger, so the next request does not trip the same guard again.
+		return trigger === null ? null : Math.floor(trigger * 0.8);
+	}
+
+	/**
+	 * Tells the user what happened and forgets the measured prompt size.
+	 *
+	 * The old figure described a conversation that no longer exists, so the meter would keep showing
+	 * it (and keep the pre-flight guard tripping) until the next request reports its own. Clearing it
+	 * says "unknown until the next request" instead of inventing a number.
+	 */
+	private noteContextCompaction(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		reason: "proactive" | "overflow" | "manual",
+	): void {
+		const message =
+			reason === "overflow"
+				? "The provider rejected that request for context size, so Kanban compacted the conversation and retried it."
+				: reason === "proactive"
+					? "The conversation was nearing the model's context limit, so Kanban compacted it before sending."
+					: "Compacted the conversation to fit the model's context limit.";
+		const note = createMessage(taskId, "system", message);
+		entry.messages.push(note);
+		this.emitMessage(taskId, note);
+		this.emitSummary(
+			updateSummary(entry, {
+				contextTokens: null,
+				contextTokensAt: null,
+				contextLimitHit: null,
+			}),
+		);
 	}
 
 	async startTaskSession(request: StartClineTaskSessionRequest): Promise<RuntimeTaskSessionSummary> {
@@ -951,6 +1164,16 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (summaryContextWindow !== null) {
 			entry.summary = { ...entry.summary, contextWindowTokens: summaryContextWindow };
 		}
+		const summaryContextBudget = request.contextBudgetTokens ?? request.compaction?.contextWindowTokens ?? null;
+		if (summaryContextBudget !== null) {
+			entry.summary = { ...entry.summary, contextBudgetTokens: summaryContextBudget };
+		}
+		// The pre-flight guard and the overflow recovery both answer to this config, so it outlives
+		// the start: a send minutes later must not fall back to guessing.
+		if (request.compaction) {
+			this.compactionByTaskId.set(request.taskId, request.compaction);
+		}
+		this.overflowRecoveredTaskIds.delete(request.taskId);
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.clearPendingTurnCancel(request.taskId);
 		this.clearSteerReceipts(request.taskId);
@@ -1256,6 +1479,13 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				entry.messages.push(message);
 				this.emitMessage(taskId, message);
 			}
+			// Captured before this input is dispatched: once the summary reads `running`, nothing can
+			// tell that no turn was live a moment ago, and only a turn that starts fresh may have its
+			// history rewritten underneath it.
+			const preCompact =
+				delivery !== "steer" &&
+				(entry.summary.state === "idle" || entry.summary.state === "awaiting_review") &&
+				this.compactionByTaskId.get(taskId)?.enabled === true;
 			if (delivery === "steer") {
 				// The turn keeps running, so its streaming message ids and activity line stay:
 				// the reply is already visible above and the agent picks it up on its next step.
@@ -1271,6 +1501,10 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				this.markTaskSessionRunning(entry, effectiveMode);
 			}
 			this.providerErrorDetailByTaskId.delete(taskId);
+			// A new turn of its own gets its own overflow attempt; a steer is part of the running one.
+			if (delivery !== "steer") {
+				this.overflowRecoveredTaskIds.delete(taskId);
+			}
 			const assistantCountBeforeSend = entry.messages.filter((message) => message.role === "assistant").length;
 			void (async () => {
 				const runtimeSetup = await this.ensureRuntimeSetup(entry.summary.workspacePath ?? "");
@@ -1282,7 +1516,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					prompt: resolvedPrompt,
 					mode: effectiveMode,
 					images,
-					delivery,
+					...(delivery ? { delivery } : {}),
+					...(preCompact ? { preCompact: true } : {}),
 				});
 				if (delivery === "steer") {
 					// The SDK can throw a steered reply away without telling anyone, so the receipt is
@@ -1343,6 +1578,42 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		return summary;
 	}
 
+	async compactTaskSession(taskId: string): Promise<RuntimeTaskContextCompactResponse> {
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		if (!entry) {
+			return { ok: false, summary: null, outcome: "no_history" };
+		}
+		if (entry.summary.state === "running") {
+			// The history is being read by an in-flight request; rewriting it under the agent would
+			// hand it a conversation it never produced.
+			return { ok: false, summary: cloneSummary(entry.summary), outcome: "session_busy" };
+		}
+		try {
+			const compacted = await this.compactTaskConversation(taskId, entry, {
+				prompt: "",
+				reason: "manual",
+			});
+			if (!compacted) {
+				const hasHistory = Boolean(await this.sessionRuntime.readPersistedTaskSession(taskId).catch(() => null));
+				return {
+					ok: false,
+					summary: cloneSummary(entry.summary),
+					outcome: hasHistory ? "nothing_to_drop" : "no_history",
+				};
+			}
+			const summary = updateSummary(entry, { state: "idle", reviewReason: null, lastOutputAt: now() });
+			this.emitSummary(summary);
+			return { ok: true, summary: cloneSummary(summary), outcome: "compacted" };
+		} catch (error) {
+			return {
+				ok: false,
+				summary: cloneSummary(entry.summary),
+				outcome: "failed",
+				error: toErrorMessage(error),
+			};
+		}
+	}
+
 	async reloadTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null> {
 		let entry = this.messageRepository.getTaskEntry(taskId);
 		if (!entry) {
@@ -1400,6 +1671,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.providerIdByTaskId.delete(taskId);
 		this.modelIdByTaskId.delete(taskId);
 		this.providerErrorDetailByTaskId.delete(taskId);
+		this.compactionByTaskId.delete(taskId);
+		this.overflowRecoveredTaskIds.delete(taskId);
 		await this.sessionRuntime.clearTaskSessions(taskId).catch(() => undefined);
 		this.messageRepository.clearHydratedTaskMessages(taskId);
 		if (!existingEntry) {
@@ -1573,6 +1846,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.steerReceiptsByTaskId.clear();
 		this.modelIdByTaskId.clear();
 		this.providerErrorDetailByTaskId.clear();
+		this.compactionByTaskId.clear();
+		this.overflowRecoveredTaskIds.clear();
 		this.taskStartInFlight.clear();
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
 			try {

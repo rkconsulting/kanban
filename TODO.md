@@ -1,5 +1,51 @@
 # TODO
 
+## Shipped — the context meter measures the prompt budget, and compaction is guaranteed
+
+Three defects, one root cause each: the meter divided by the model window while the provider charges
+prompt **+ reserved output**; the numbers behind a compaction decision were never logged; and the
+SDK's pre-turn hook estimates `chars / 4` of the messages alone, so a code-heavy prompt could overflow
+while its estimate sat under the trigger. An overflow that arrived as a *resolved* run failure never
+reached the compaction retry at all.
+
+- [x] `cline-compaction-settings.ts` — `resolveEffectiveContextWindowTokens` keeps a
+      `MIN_PROMPT_BUDGET_FRACTION` (half the window) floor so a catalog `maxTokens` advertising ~90 % of
+      the window cannot hand compaction 104 k of 1 M and compact every turn; export
+      `resolveCompactionTriggerTokens` as the one trigger maths.
+- [x] `cline-compaction-resolver.ts` — returns `contextBudgetTokens` (window − reserved output)
+      alongside the real window; `runtime-api` threads it into every `startTaskSession`.
+- [x] `core/api-contract.ts` — `contextBudgetTokens` on the summary, plus
+      `runtimeTaskContextCompact{Request,Response}Schema` with a reason for every no-op.
+- [x] `cline-context-overflow-compaction.ts` — `estimateConversationTokens` (the SDK's yardstick, used
+      only to decide *how much* to keep) and a `maxRetainedTokens` target, so one pass converges
+      instead of halving blindly.
+- [x] `cline-task-session-service.ts` — remembers the resolved config per task
+      (`compactionByTaskId`); `compactBeforeDispatchIfOverBudget` compacts **before** dispatch when the
+      measured prompt is past the trigger (the caller passes `preCompact`, because the summary already
+      reads `running` by then); `applyTaskFailure` routes an overflow — rejected *or* resolved — into
+      `startContextOverflowRecovery`, once per failure; `compactTaskSession` is the button's path;
+      every compaction clears `contextTokens`/`contextTokensAt` and says what it did.
+- [x] `cline-session-runtime.ts` + `cline-compaction-diagnostics.ts` — one **info** log line per start
+      with `enabled` / strategy / threshold / budget / trigger, so "did my setting reach the SDK?" is
+      answerable from `kanban.log`.
+- [x] `session-summary-carry.ts` — carries `contextBudgetTokens` across a rebuild.
+- [x] `runtime.compactTaskSession` (trpc) + `ClineContextCompactButton` beside the meter, offered once
+      the meter is in its warning band or a rejection is on record, disabled while the agent works.
+- [x] `cline-context-usage-meter.tsx` — divides by the budget, says so in the tooltip, and exports
+      `resolveContextUtilization` so the readout and the button cannot disagree.
+- [x] Tests: budget floor + trigger maths, target-aware compaction, diagnostics, the pre-flight guard
+      (fires, stays quiet under the trigger, respects `enabled: false`), resolved-failure recovery, the
+      three `compactTaskSession` outcomes, the meter's denominator, the carry, and the button
+      (visibility, disabled state, single in-flight click). 21 runtime files / 333 tests and 114 web-ui
+      files / 829 tests green; typecheck + `biome check` clean.
+- [x] Docs: `AGENTS.md` (the SDK estimate gap, the measured-truth guard, the budget floor, the two
+      overflow shapes), `STRUCTURE.md` ("Context compaction"), this file.
+
+Follow-up worth doing: `cline-task-session-service.ts` is ~1980 lines. The compaction orchestration it
+just gained (`compactBeforeDispatchIfOverBudget`, `recoverFromContextOverflow`,
+`compactTaskConversation`, `resolveCompactionTargetTokens`, `noteContextCompaction`) is cohesive enough
+to extract into its own module behind a small dependency interface.
+
 ## Shipped — auto-continue badge joins the card corner
 
 The badge was a full-width chip on its own metadata row (~115 px of 12 px type, plus a row of card

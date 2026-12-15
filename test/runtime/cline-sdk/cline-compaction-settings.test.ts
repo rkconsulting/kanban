@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	buildKanbanCompactionConfig,
 	COMPACTION_AGGRESSIVENESS_PRESETS,
+	resolveCompactionTriggerTokens,
 	resolveContextWindowTokens,
 	resolveEffectiveContextWindowTokens,
 } from "../../../src/cline-sdk/cline-compaction-settings";
@@ -112,5 +113,34 @@ describe("resolveEffectiveContextWindowTokens", () => {
 
 	it("passes an unknown window through", () => {
 		expect(resolveEffectiveContextWindowTokens(null, 4_096)).toBeNull();
+	});
+
+	it("keeps a capability-sized output cap from collapsing the prompt budget", () => {
+		// Some catalogs advertise ~90 % of the window as maximum output. Subtracting that wholesale
+		// would hand compaction 104 k of a 1 M window and compact on every single turn.
+		const budget = resolveEffectiveContextWindowTokens(1_048_576, 943_718);
+
+		expect(budget).toBe(1_048_576);
+	});
+
+	it("still reserves a real output cap that leaves more than half the window", () => {
+		expect(resolveEffectiveContextWindowTokens(200_000, 64_000)).toBe(136_000);
+	});
+});
+
+describe("resolveCompactionTriggerTokens", () => {
+	it("applies the ratio to the prompt budget, not to the raw window", () => {
+		expect(resolveCompactionTriggerTokens(983_040, 0.85)).toBe(835_584);
+	});
+
+	it("returns null when either input is unusable", () => {
+		expect(resolveCompactionTriggerTokens(null, 0.85)).toBeNull();
+		expect(resolveCompactionTriggerTokens(1_000, null)).toBeNull();
+		expect(resolveCompactionTriggerTokens(0, 0.85)).toBeNull();
+		expect(resolveCompactionTriggerTokens(1_000, 0)).toBeNull();
+	});
+
+	it("never triggers above the budget itself", () => {
+		expect(resolveCompactionTriggerTokens(1_000, 1.7)).toBe(1_000);
 	});
 });

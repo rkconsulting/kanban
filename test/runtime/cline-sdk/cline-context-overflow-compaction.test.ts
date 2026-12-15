@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+	compactPersistedMessagesForContextOverflow,
+	estimateConversationTokens,
 	extractContextLimitTokens,
 	formatContextOverflowMessage,
 	isContextOverflowError,
 	isContextOverflowMessage,
 } from "../../../src/cline-sdk/cline-context-overflow-compaction";
+import type { ClineSdkPersistedMessage } from "../../../src/cline-sdk/sdk-runtime-boundary";
+
+/** A conversation of `turns` user/assistant pairs, each turn padded to `chars` characters. */
+function buildConversation(turns: number, chars: number): ClineSdkPersistedMessage[] {
+	const messages: ClineSdkPersistedMessage[] = [];
+	for (let index = 0; index < turns; index += 1) {
+		messages.push({ role: "user", content: `question ${index} ${"x".repeat(chars)}` });
+		messages.push({ role: "assistant", content: `answer ${index} ${"y".repeat(chars)}` });
+	}
+	return messages;
+}
 
 describe("isContextOverflowMessage", () => {
 	it.each([
@@ -69,6 +82,63 @@ describe("formatContextOverflowMessage", () => {
 
 	it("never leaks raw provider text", () => {
 		expect(formatContextOverflowMessage("retrying")).not.toMatch(/tokens?\s*>/i);
+	});
+});
+
+describe("estimateConversationTokens", () => {
+	it("uses the SDK's one-token-per-four-characters yardstick", () => {
+		expect(estimateConversationTokens([{ role: "user", content: "x".repeat(400) }])).toBe(100);
+	});
+
+	it("counts tool payloads, not just prose", () => {
+		const tokens = estimateConversationTokens([
+			{ role: "user", content: "read it" },
+			{
+				role: "assistant",
+				content: [{ type: "tool_use", id: "call-1", name: "read_file", input: { path: "src/a.ts" } }],
+			},
+		]);
+
+		expect(tokens).toBeGreaterThan(2);
+	});
+});
+
+describe("compactPersistedMessagesForContextOverflow", () => {
+	it("keeps a leading user message and a notice naming what was removed", () => {
+		const compacted = compactPersistedMessagesForContextOverflow(buildConversation(6, 40));
+
+		expect(compacted).not.toBeNull();
+		expect(compacted?.[0]?.role).toBe("user");
+		expect(String(compacted?.[0]?.content)).toContain("Previous conversation history was removed");
+		expect(compacted?.length).toBeLessThan(12);
+	});
+
+	it("drops exactly one half when no target is given", () => {
+		const compacted = compactPersistedMessagesForContextOverflow(buildConversation(6, 40));
+
+		// 12 messages → the second half (6) is kept, the first of which becomes the notice carrier.
+		expect(compacted?.length).toBe(6);
+	});
+
+	it("keeps dropping older history until the retained conversation fits the target", () => {
+		const conversation = buildConversation(40, 400);
+		const target = 2_000;
+		const compacted = compactPersistedMessagesForContextOverflow(conversation, { maxRetainedTokens: target });
+
+		expect(compacted).not.toBeNull();
+		expect(estimateConversationTokens(compacted ?? [])).toBeLessThanOrEqual(target);
+	});
+
+	it("returns null when there is nothing to drop", () => {
+		expect(compactPersistedMessagesForContextOverflow([])).toBeNull();
+		expect(compactPersistedMessagesForContextOverflow([{ role: "assistant", content: "hi" }])).toBeNull();
+	});
+
+	it("never returns a conversation that is not shorter than its input", () => {
+		const conversation = buildConversation(2, 10);
+		const compacted = compactPersistedMessagesForContextOverflow(conversation, { maxRetainedTokens: 10_000 });
+
+		expect(compacted?.length ?? 0).toBeLessThan(conversation.length);
 	});
 });
 

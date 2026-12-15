@@ -115,6 +115,7 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		warningMessage: null,
 		contextTokens: null,
 		contextWindowTokens: null,
+		contextBudgetTokens: null,
 		outputRate: null,
 		outputRateAverage: null,
 		usage: null,

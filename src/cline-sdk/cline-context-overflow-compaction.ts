@@ -132,32 +132,7 @@ export function formatContextOverflowMessageWithDetail(
 }
 
 function readMessagePreview(message: ClineSdkPersistedMessage): string {
-	const rawText =
-		typeof message.content === "string"
-			? message.content
-			: message.content
-					.map((block) => {
-						if (block.type === "text") {
-							return block.text;
-						}
-						if (block.type === "file") {
-							return block.path;
-						}
-						if (block.type === "tool_use") {
-							return `${block.name} ${JSON.stringify(block.input)}`;
-						}
-						if (block.type === "tool_result") {
-							return typeof block.content === "string" ? block.content : "[tool_result]";
-						}
-						if (block.type === "thinking") {
-							return block.thinking;
-						}
-						if (block.type === "redacted_thinking") {
-							return "[redacted_thinking]";
-						}
-						return "[image]";
-					})
-					.join(" ");
+	const rawText = readMessageText(message);
 
 	const normalized = rawText.replace(/\s+/g, " ").trim();
 	if (!normalized) {
@@ -167,6 +142,45 @@ function readMessagePreview(message: ClineSdkPersistedMessage): string {
 		return normalized;
 	}
 	return `${normalized.slice(0, CONTEXT_COMPACTION_PREVIEW_CHARS)}...`;
+}
+
+function readMessageText(message: ClineSdkPersistedMessage): string {
+	return typeof message.content === "string"
+		? message.content
+		: message.content
+				.map((block) => {
+					if (block.type === "text") {
+						return block.text;
+					}
+					if (block.type === "file") {
+						return block.path;
+					}
+					if (block.type === "tool_use") {
+						return `${block.name} ${JSON.stringify(block.input)}`;
+					}
+					if (block.type === "tool_result") {
+						return typeof block.content === "string" ? block.content : "[tool_result]";
+					}
+					if (block.type === "thinking") {
+						return block.thinking;
+					}
+					if (block.type === "redacted_thinking") {
+						return "[redacted_thinking]";
+					}
+					return "[image]";
+				})
+				.join(" ");
+}
+
+/**
+ * The SDK's own yardstick for a conversation: one token per four characters of message content.
+ *
+ * It reads *only* the messages — the system prompt and the tool schemas are counted by the provider
+ * but never by this estimate — so it under-reads the real prompt. That is exactly why it cannot be
+ * the trigger for compaction; it is used here only to decide how much of a conversation to keep.
+ */
+export function estimateConversationTokens(messages: readonly ClineSdkPersistedMessage[]): number {
+	return messages.reduce((total, message) => total + Math.ceil(readMessageText(message).length / 4), 0);
 }
 
 function prependCompactionNotice(
@@ -186,8 +200,21 @@ function prependCompactionNotice(
 	};
 }
 
+export interface CompactForContextOverflowOptions {
+	/**
+	 * Keep dropping older history until the retained conversation estimates at or below this many
+	 * tokens. Omitted, the function removes exactly one half — the historical behaviour, kept for the
+	 * reactive overflow retry which has no budget to aim at.
+	 */
+	maxRetainedTokens?: number;
+}
+
+/** Oldest tenth dropped at a time: enough to converge in a few passes, never the whole tail at once. */
+const COMPACTION_STEP_FRACTION = 0.1;
+
 export function compactPersistedMessagesForContextOverflow(
 	messages: ClineSdkPersistedMessage[],
+	options: CompactForContextOverflowOptions = {},
 ): ClineSdkPersistedMessage[] | null {
 	if (messages.length < 2) {
 		return null;
@@ -198,19 +225,28 @@ export function compactPersistedMessagesForContextOverflow(
 		return null;
 	}
 	const firstUserMessagePreview = readMessagePreview(firstUserMessage);
+	const target = options.maxRetainedTokens;
+	let dropCount = Math.floor(messages.length / 2);
 
-	let retained = messages.slice(Math.floor(messages.length / 2));
-	while (retained.length > 0 && retained[0]?.role !== "user") {
-		retained = retained.slice(1);
+	while (dropCount > 0) {
+		let retained = messages.slice(dropCount);
+		while (retained.length > 0 && retained[0]?.role !== "user") {
+			retained = retained.slice(1);
+		}
+		if (retained.length === 0) {
+			return null;
+		}
+		const compactedMessages = [prependCompactionNotice(retained[0], firstUserMessagePreview), ...retained.slice(1)];
+		if (compactedMessages.length >= messages.length) {
+			return null;
+		}
+		if (target === undefined || estimateConversationTokens(compactedMessages) <= target) {
+			return compactedMessages;
+		}
+		// Still over the target: drop a little more. The loop always advances, so it terminates on
+		// the single retained message at worst.
+		const remaining = messages.length - dropCount;
+		dropCount += Math.max(1, Math.floor(remaining * COMPACTION_STEP_FRACTION));
 	}
-	if (retained.length === 0) {
-		return null;
-	}
-
-	const rewrittenFirstMessage = prependCompactionNotice(retained[0], firstUserMessagePreview);
-	const compactedMessages = [rewrittenFirstMessage, ...retained.slice(1)];
-	if (compactedMessages.length >= messages.length) {
-		return null;
-	}
-	return compactedMessages;
+	return null;
 }

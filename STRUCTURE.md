@@ -62,8 +62,12 @@ to import `@clinebot/*` directly. Everything else talks to:
 - `cline-tool-history-repair.ts` — drops a `tool_use` with no `tool_result` (and an orphan
   `tool_result`) from persisted history, plus the failure predicate and the two notices
 - `cline-turn-settle.ts` — tracks whether an interrupted turn actually stopped
-- `cline-compaction-settings.ts` — aggressiveness presets → SDK `CoreCompactionConfig`
-- `cline-compaction-resolver.ts` — runtime config + catalog context window → compaction config
+- `cline-compaction-settings.ts` — aggressiveness presets → SDK `CoreCompactionConfig`, the prompt
+  budget (window − reserved output, floored at half the window) and the trigger maths
+- `cline-compaction-resolver.ts` — runtime config + catalog context window → compaction config plus
+  the prompt budget the meter divides by
+- `cline-compaction-diagnostics.ts` — the one-line summary of the resolved config that each session
+  start logs, so \"compaction never fired\" is answerable from `kanban.log`
 - `cline-generation-rate.ts` — output tokens/sec for one finished request, measured from the
   streamed chunks it saw (the SDK reports token counts without any duration), plus the
   time-weighted task average that request contributes to
@@ -322,22 +326,41 @@ Key invariants:
 ```text
 runtime-config (knob + overrides)
    -> cline-compaction-resolver  (sdk-provider-boundary: knownModels[].contextWindow, memoized)
-   -> cline-compaction-settings  (preset -> compaction config)
+                                 -> compaction config + prompt budget (window - reserved output)
+   -> cline-compaction-settings  (preset -> compaction config, trigger tokens)
    -> cline-session-runtime      (config.compaction, kept in the last-start request)
+                                 (one info log line: cline-compaction-diagnostics)
 SDK events
-   -> cline-event-adapter        (usage -> summary.contextTokens)
+   -> cline-event-adapter        (usage -> summary.contextTokens / contextTokensAt)
                                  (notice reason=auto_compaction -> status message + contextWindowTokens)
-   -> summary streams to the web UI context meter
+   -> summary streams to the web UI context meter (denominator = contextBudgetTokens)
+Turning a turn over
+   -> cline-task-session-service (pre-flight: measured prompt >= trigger -> compact, then dispatch)
+                                 (overflow from a rejected *or* resolved failure -> compact + retry once)
+runtime.compactTaskSession (trpc, user click)
+   -> cline-task-session-service.compactTaskSession -> same compaction path, empty prompt
 ```
 
 Key invariants:
 
-- Compaction is **SDK-owned**. Kanban supplies config and renders the result; it never
-  estimates tokens or writes summaries itself.
+- Compaction is **SDK-owned by default**. Kanban supplies config and renders the result, and it
+  never estimates tokens for the *meter*: the measured prompt a provider reports is the only number
+  the readout and the pre-flight guard use.
+- The SDK's own pre-turn hook cannot be the guarantee. It weighs `chars / 4` of the messages alone —
+  no system prompt, no tool schemas — and compares that with `contextWindowTokens × thresholdRatio`,
+  so a code-heavy prompt reads 10–20 % smaller than the provider counts it and can overflow while the
+  estimate sits below the trigger. That is why `cline-task-session-service` keeps its own guard and
+  answers to `summary.contextTokens` instead.
 - `conservative` equals the SDK defaults (threshold 0.95, preserve 20000). Changing that
-  preset changes what "stock Cline behaviour" means.
-- `cline-context-overflow-compaction.ts` is only the reactive fallback for providers that
-  still reject a request, and it owns the user-facing overflow copy.
+  preset changes what "stock Cline behaviour" means, and now also where the pre-flight guard trips.
+- `contextBudgetTokens` (window − reserved output, floored at half the window) is what the meter
+  divides by. A catalog `maxTokens` that advertises most of the window is a capability figure, not a
+  reservation; subtracting it wholesale handed compaction 104 k of a 1 M window.
+- `cline-context-overflow-compaction.ts` owns the overflow copy, the `chars / 4` conversation
+  estimate used only for *how much* to keep, and the compaction itself. One pass drops older history
+  until the retained conversation fits the target, so a single compaction converges.
+- Compacting clears `contextTokens` / `contextTokensAt`: the measurement described a conversation that
+  no longer exists, and the next request reports its own.
 
 ### Sending a reply mid-turn
 

@@ -147,4 +147,34 @@ describe("ClineContextUsageMeter", () => {
 		const number = container.querySelector("span.tabular-nums");
 		expect(hasClass(number, "text-status-red")).toBe(true);
 	});
+
+	function renderWithBudget(contextBudgetTokens: number | null): void {
+		act(() => {
+			root.render(
+				<ClineContextUsageMeter
+					contextTokens={916_223}
+					contextWindowTokens={1_048_576}
+					contextBudgetTokens={contextBudgetTokens}
+				/>,
+			);
+		});
+	}
+
+	it("divides by the prompt budget the provider actually accepts", () => {
+		// The same 916 k prompt is "87 % of 1 M" against the raw window and "93 % of 983 k" against
+		// the window minus the reserved output — which is the number that decides whether the next
+		// request fits.
+		renderWithBudget(983_040);
+
+		expect(container.textContent).toContain("916.2k/983k");
+		const progressBar = container.querySelector("[role='progressbar']");
+		expect(progressBar?.getAttribute("aria-valuenow")).toBe("93");
+		expect(container.querySelector("[title]")?.getAttribute("title")).toContain("prompt budget");
+	});
+
+	it("falls back to the model window when no budget is known", () => {
+		renderWithBudget(null);
+
+		expect(container.textContent).toContain("916.2k/1M");
+	});
 });

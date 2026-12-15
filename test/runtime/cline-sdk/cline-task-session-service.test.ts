@@ -2864,4 +2864,184 @@ describe("InMemoryClineTaskSessionService", () => {
 			expect(service.getSummary("task-1")?.warningMessage ?? "").toContain("Model context limit reached");
 		});
 	});
+
+	/**
+	 * Compaction has two jobs the SDK cannot be trusted with on its own: it must fire from the
+	 * *measured* prompt size (the SDK estimates `chars / 4` of the messages alone, which under-reads a
+	 * code-heavy conversation), and it must also recover an overflow that arrives as a resolved run
+	 * failure rather than a rejected dispatch.
+	 */
+	describe("context compaction", () => {
+		const compaction = {
+			enabled: true,
+			strategy: "basic" as const,
+			thresholdRatio: 0.85,
+			preserveRecentTokens: 20_000,
+			contextWindowTokens: 1_000_000,
+		};
+
+		function longConversation(): ClinePersistedTaskSessionSnapshot {
+			const messages: ClinePersistedTaskSessionSnapshot["messages"] = [];
+			for (let index = 0; index < 20; index += 1) {
+				messages.push({ role: "user", content: `question ${index} ${"x".repeat(4_000)}` });
+				messages.push({ role: "assistant", content: `answer ${index} ${"y".repeat(4_000)}` });
+			}
+			return createPersistedSnapshot(messages);
+		}
+
+		async function startedAndSettled(
+			service: ClineTaskSessionService,
+			runtime: FakeClineSessionRuntimeController,
+			measuredTokens: number,
+		): Promise<string> {
+			await service.startTaskSession({
+				taskId: "task-1",
+				cwd: "/tmp/worktree",
+				prompt: "Investigate",
+				compaction,
+			});
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			runtime.emitAgentEvent(sessionId, { type: "usage", inputTokens: measuredTokens, outputTokens: 10 });
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "completed", text: "done" });
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.state).toBe("awaiting_review");
+			});
+			return sessionId;
+		}
+
+		it("compacts before dispatching when the measured prompt is past the trigger", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(longConversation());
+			await startedAndSettled(service, runtime, 900_000);
+			runtime.startTaskSessionMock.mockClear();
+
+			await service.sendTaskSessionInput("task-1", "continue pls");
+
+			await vi.waitFor(() => {
+				expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+			});
+			// The restart carries the compacted tail, not the original conversation.
+			const restarted = runtime.startTaskSessionMock.mock.calls[0]?.[0];
+			expect(restarted?.initialMessages?.length ?? 0).toBeLessThan(40);
+			expect(runtime.stopTaskSessionMock).toHaveBeenCalledWith("task-1");
+			expect(service.listMessages("task-1").some((message) => message.content.includes("context limit"))).toBe(true);
+			// The old figure described a conversation that no longer exists.
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.contextTokens).toBeNull();
+			});
+		});
+
+		it("leaves a prompt under the trigger alone", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(longConversation());
+			await startedAndSettled(service, runtime, 100_000);
+			runtime.startTaskSessionMock.mockClear();
+
+			await service.sendTaskSessionInput("task-1", "continue pls");
+
+			expect(runtime.startTaskSessionMock).not.toHaveBeenCalled();
+			expect(runtime.stopTaskSessionMock).not.toHaveBeenCalled();
+		});
+
+		it("does not compact for a session whose auto-compaction is off", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(longConversation());
+			await service.startTaskSession({
+				taskId: "task-1",
+				cwd: "/tmp/worktree",
+				prompt: "Investigate",
+				compaction: { ...compaction, enabled: false },
+			});
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			runtime.emitAgentEvent(sessionId, { type: "usage", inputTokens: 900_000, outputTokens: 10 });
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "completed", text: "done" });
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.state).toBe("awaiting_review");
+			});
+			runtime.startTaskSessionMock.mockClear();
+
+			await service.sendTaskSessionInput("task-1", "continue pls");
+
+			expect(runtime.startTaskSessionMock).not.toHaveBeenCalled();
+		});
+
+		it("recovers an overflow that arrives as a resolved run failure", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(longConversation());
+			await startedAndSettled(service, runtime, 900_000);
+			runtime.startTaskSessionMock.mockClear();
+			// The provider detail arrives through the SDK logger *during* the request — a send clears
+			// the previous turn's detail before it dispatches.
+			runtime.sendTaskSessionInputMock.mockImplementationOnce(async () => {
+				runtime.emitProviderErrorDetail(
+					"task-1",
+					"This model's maximum context length is exceeded by this request.",
+				);
+				return { text: "Provider returned error" };
+			});
+
+			await service.sendTaskSessionInput("task-1", "continue pls");
+
+			// The wrapper is never written as model prose, and the turn is compacted and retried. The
+			// pre-flight guard may already have compacted once, so count the *compacted* restarts.
+			await vi.waitFor(() => {
+				expect(runtime.startTaskSessionMock).toHaveBeenCalled();
+			});
+			const compactedRestarts = runtime.startTaskSessionMock.mock.calls.filter(
+				(call) => (call[0]?.initialMessages?.length ?? 40) < 40,
+			);
+			expect(compactedRestarts.length).toBeGreaterThan(0);
+			expect(
+				service.listMessages("task-1").some((message) => message.content.includes("Provider returned error")),
+			).toBe(false);
+			expect(service.listMessages("task-1").some((message) => message.content.includes("compacted"))).toBe(true);
+		});
+
+		it("reports why a manual compaction did nothing", async () => {
+			const { service, runtime } = createTrackedService();
+
+			expect(await service.compactTaskSession("task-missing")).toEqual({
+				ok: false,
+				summary: null,
+				outcome: "no_history",
+			});
+
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Go", compaction });
+			await waitForTaskSessionId(runtime, "task-1");
+			expect(await service.compactTaskSession("task-1")).toEqual({
+				ok: false,
+				summary: expect.objectContaining({ taskId: "task-1" }),
+				outcome: "session_busy",
+			});
+
+			runtime.emitAgentEvent(runtime.getTaskSessionId("task-1") ?? "", {
+				type: "done",
+				reason: "completed",
+				text: "done",
+			});
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.state).toBe("awaiting_review");
+			});
+
+			// No persisted history to rewrite.
+			expect(await service.compactTaskSession("task-1")).toEqual({
+				ok: false,
+				summary: expect.objectContaining({ taskId: "task-1" }),
+				outcome: "no_history",
+			});
+		});
+
+		it("compacts on demand and clears the measured prompt size", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(longConversation());
+			await startedAndSettled(service, runtime, 900_000);
+
+			const result = await service.compactTaskSession("task-1");
+
+			expect(result.ok).toBe(true);
+			expect(result.outcome).toBe("compacted");
+			expect(result.summary?.contextTokens).toBeNull();
+			expect(result.summary?.state).toBe("idle");
+		});
+	});
 });

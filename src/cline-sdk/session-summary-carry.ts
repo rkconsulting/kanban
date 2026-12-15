@@ -35,6 +35,7 @@ export function resolveCarriedSummaryPatch(
 		autoContinueDisabled: previousSummary.autoContinueDisabled ?? null,
 		contextTokens: previousSummary.contextTokens ?? null,
 		contextWindowTokens: previousSummary.contextWindowTokens ?? null,
+		contextBudgetTokens: previousSummary.contextBudgetTokens ?? null,
 		contextTokensAt: previousSummary.contextTokensAt ?? null,
 		contextLimitHit: previousSummary.contextLimitHit ?? null,
 		outputRate: previousSummary.outputRate ?? null,

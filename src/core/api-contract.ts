@@ -694,6 +694,14 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	/** Resolved model context window for the session, when known. */
 	contextWindowTokens: z.number().int().positive().nullable().optional(),
 	/**
+	 * How many tokens of *prompt* the model will actually accept: the window minus the output it
+	 * reserves per request, because a provider charges both against the same window. `contextTokens`
+	 * is measured against this, not against the raw window — `916k / 1M` reads comfortable while
+	 * `916k / 936k` is the truth, and a budget derived from a capability-sized `maxTokens` keeps a
+	 * floor so it can never collapse to a fraction of the window.
+	 */
+	contextBudgetTokens: z.number().int().positive().nullable().optional(),
+	/**
 	 * When `contextTokens` was measured — the last request that actually completed. A request the
 	 * provider rejected for context size reports no usage at all, so the last good number lags by
 	 * exactly the turn that failed; the UI says so instead of implying it is current.
@@ -1899,6 +1907,28 @@ export const runtimeTaskChatReloadResponseSchema = z.object({
 	error: z.string().optional(),
 });
 export type RuntimeTaskChatReloadResponse = z.infer<typeof runtimeTaskChatReloadResponseSchema>;
+
+/**
+ * Compact this task's conversation to fit the model's prompt budget, on the user's click.
+ *
+ * Only the *history* is rewritten (the session is restarted on the compacted copy), so this is the
+ * manual counterpart to the runtime's own pre-flight compaction. It reports why it did nothing
+ * instead of pretending to have worked: a session that is mid-turn, a conversation with nothing to
+ * drop, or a task with no persisted history all come back as `ok: false` with a reason.
+ */
+export const runtimeTaskContextCompactRequestSchema = z.object({
+	taskId: z.string().min(1),
+});
+export type RuntimeTaskContextCompactRequest = z.infer<typeof runtimeTaskContextCompactRequestSchema>;
+
+export const runtimeTaskContextCompactResponseSchema = z.object({
+	ok: z.boolean(),
+	summary: runtimeTaskSessionSummarySchema.nullable(),
+	/** `compacted` on success; otherwise the reason nothing was dropped. */
+	outcome: z.enum(["compacted", "no_history", "nothing_to_drop", "session_busy", "failed"]),
+	error: z.string().optional(),
+});
+export type RuntimeTaskContextCompactResponse = z.infer<typeof runtimeTaskContextCompactResponseSchema>;
 
 export const runtimeTaskChatAbortRequestSchema = z.object({
 	taskId: z.string(),

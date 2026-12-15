@@ -10,6 +10,7 @@ import type {
 } from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { recordTaskLandResult } from "../workspace/task-land-result-store";
+import { describeCompactionConfig } from "./cline-compaction-diagnostics";
 import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
 import { extractClineSessionId } from "./cline-event-adapter";
 import {
@@ -270,6 +271,25 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		const sessionHost = await this.ensureSessionHost();
 		const userImages = toSdkUserImages(request.images);
 		const shouldSendInitialTurn = request.prompt.trim().length > 0 || Boolean(userImages?.length);
+		// One line per session: without it "compaction never fired" is unanswerable from the log,
+		// because the SDK's pre-turn hook logs only a compaction it actually performed.
+		const runtimeLogger = createKanbanClineLogger(
+			{
+				runtime: "kanban",
+				taskId: request.taskId,
+				requestedSessionId,
+				providerId: request.providerId,
+				modelId: request.modelId,
+			},
+			{
+				onError: (error: unknown) => this.reportProviderErrorDetail(request.taskId, error),
+			},
+		);
+		// `log` files at info: the default level must show it, or the one line that explains a
+		// compaction decision is the one line the operator cannot see.
+		runtimeLogger.log("Cline compaction config", {
+			...describeCompactionConfig(request.compaction, null),
+		});
 		let startResult: Awaited<ReturnType<ClineSessionHostBoundary["start"]>>;
 		try {
 			// Hub-backed SDK hosts create the interactive session in start; the first turn runs through send.
@@ -301,18 +321,7 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 				localRuntime: {
 					modelCatalogDefaults: CLINE_MODEL_CATALOG_DEFAULTS,
 					...(request.userInstructionService ? { userInstructionService: request.userInstructionService } : {}),
-					logger: createKanbanClineLogger(
-						{
-							runtime: "kanban",
-							taskId: request.taskId,
-							requestedSessionId,
-							providerId: request.providerId,
-							modelId: request.modelId,
-						},
-						{
-							onError: (error: unknown) => this.reportProviderErrorDetail(request.taskId, error),
-						},
-					),
+					logger: runtimeLogger,
 					...(hasExtraTools ? { extraTools } : {}),
 				},
 				...(request.requestToolApproval

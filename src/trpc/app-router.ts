@@ -113,6 +113,8 @@ import type {
 	RuntimeTaskChatReloadResponse,
 	RuntimeTaskChatSendRequest,
 	RuntimeTaskChatSendResponse,
+	RuntimeTaskContextCompactRequest,
+	RuntimeTaskContextCompactResponse,
 	RuntimeTaskLandRequest,
 	RuntimeTaskLandResponse,
 	RuntimeTaskLandStatusRequest,
@@ -253,6 +255,8 @@ import {
 	runtimeTaskChatReloadResponseSchema,
 	runtimeTaskChatSendRequestSchema,
 	runtimeTaskChatSendResponseSchema,
+	runtimeTaskContextCompactRequestSchema,
+	runtimeTaskContextCompactResponseSchema,
 	runtimeTaskLandRequestSchema,
 	runtimeTaskLandResponseSchema,
 	runtimeTaskLandStatusRequestSchema,
@@ -355,6 +359,11 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskChatReloadRequest,
 		) => Promise<RuntimeTaskChatReloadResponse>;
+		/** Compacts this task's conversation on the user's click ("Compact now" beside the meter). */
+		compactTaskSession: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskContextCompactRequest,
+		) => Promise<RuntimeTaskContextCompactResponse>;
 		abortTaskChatTurn: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskChatAbortRequest,
@@ -718,6 +727,12 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeTaskChatReloadResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.reloadTaskChatSession(ctx.workspaceScope, input);
+			}),
+		compactTaskSession: workspaceProcedure
+			.input(runtimeTaskContextCompactRequestSchema)
+			.output(runtimeTaskContextCompactResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.compactTaskSession(ctx.workspaceScope, input);
 			}),
 		sendTaskChatMessage: workspaceProcedure
 			.input(runtimeTaskChatSendRequestSchema)

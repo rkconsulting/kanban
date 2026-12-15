@@ -30,6 +30,12 @@ export interface ResolvedKanbanCompactionConfig {
 	compaction: KanbanClineCompactionConfig;
 	/** The model's real context window, which is what the board's meter shows. */
 	contextWindowTokens: number | null;
+	/**
+	 * The prompt budget a request can actually fill (`contextWindowTokens` minus the reserved
+	 * output). This is the number the meter divides by and the one Kanban's own pre-flight guard
+	 * compares a *measured* prompt against.
+	 */
+	contextBudgetTokens: number | null;
 }
 
 // Catalog lookups touch provider defaults and can hit the network, so memoize successful
@@ -44,14 +50,19 @@ export async function resolveKanbanCompactionConfig(
 		input.runtimeConfig.contextWindowOverride,
 		limits.contextWindowTokens,
 	);
-	const compaction = buildKanbanCompactionConfig({
+	const resolvedCompaction = buildKanbanCompactionConfig({
 		autoCompactEnabled: input.runtimeConfig.autoCompactEnabled,
 		aggressiveness: input.runtimeConfig.compactAggressiveness,
 		strategyOverride: input.runtimeConfig.compactionStrategy,
 		contextWindowOverride: input.runtimeConfig.contextWindowOverride,
 		resolvedContextWindow: limits.contextWindowTokens,
 	});
-	return { compaction: applyOutputReservation(compaction, contextWindowTokens, limits), contextWindowTokens };
+	const compaction = applyOutputReservation(resolvedCompaction, contextWindowTokens, limits);
+	return {
+		compaction,
+		contextWindowTokens,
+		contextBudgetTokens: compaction.contextWindowTokens ?? contextWindowTokens,
+	};
 }
 
 /**

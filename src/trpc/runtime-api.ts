@@ -372,7 +372,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					});
 					const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
 					const resolvedClineTitle = resolveTaskTitle(body.taskTitle?.trim(), body.prompt);
-					const { compaction, contextWindowTokens } = await resolveKanbanCompactionConfig({
+					const { compaction, contextWindowTokens, contextBudgetTokens } = await resolveKanbanCompactionConfig({
 						runtimeConfig: scopedRuntimeConfig,
 						providerId: clineLaunchConfig.providerId,
 						modelId: clineLaunchConfig.modelId,
@@ -398,6 +398,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						reasoningEffort: clineLaunchConfig.reasoningEffort,
 						compaction,
 						contextWindowTokens,
+						contextBudgetTokens,
 						previousTaskSummary,
 					});
 
@@ -614,7 +615,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				if (!summary && isHomeAgentSessionId(body.taskId)) {
 					const clineLaunchConfig = await clineProviderService.resolveLaunchConfig();
 					const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
-					const { compaction, contextWindowTokens } = await resolveKanbanCompactionConfig({
+					const { compaction, contextWindowTokens, contextBudgetTokens } = await resolveKanbanCompactionConfig({
 						runtimeConfig: scopedRuntimeConfig,
 						providerId: clineLaunchConfig.providerId,
 						modelId: clineLaunchConfig.modelId,
@@ -632,6 +633,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						reasoningEffort: clineLaunchConfig.reasoningEffort,
 						compaction,
 						contextWindowTokens,
+						contextBudgetTokens,
 					});
 				}
 				if (!summary) {
@@ -653,6 +655,12 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					error: message,
 				};
 			}
+		},
+		// The user's own compaction. Automatic compaction can still be wrong (a provider whose
+		// limit is lower than the catalog says), so the meter offers a manual one once it is warm.
+		compactTaskSession: async (workspaceScope, input) => {
+			const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
+			return await clineTaskSessionService.compactTaskSession(input.taskId);
 		},
 		abortTaskChatTurn: async (workspaceScope, input) => {
 			try {
@@ -825,7 +833,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					}
 					const clineLaunchConfig = await clineProviderService.resolveLaunchConfig();
 					const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
-					const { compaction, contextWindowTokens } = await resolveKanbanCompactionConfig({
+					const { compaction, contextWindowTokens, contextBudgetTokens } = await resolveKanbanCompactionConfig({
 						runtimeConfig: scopedRuntimeConfig,
 						providerId: clineLaunchConfig.providerId,
 						modelId: clineLaunchConfig.modelId,
@@ -846,6 +854,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						reasoningEffort: clineLaunchConfig.reasoningEffort,
 						compaction,
 						contextWindowTokens,
+						contextBudgetTokens,
 					});
 					// Noted after the start: dispatching a turn clears the previous warning.
 					if (summary && worktreeWarning) {
