@@ -1,5 +1,46 @@
 # TODO
 
+## Shipped — the land widget tells the truth, and a landed task stops there
+
+Five defects in the landing experience, all visible in the transcript:
+
+- [x] **The widget overflowed the transcript.** `react-virtuoso` lays its rows out in an
+      absolutely positioned list that resolves `width: 100%` against the scroller's *padding* box,
+      so the `px-2` on the `Virtuoso` scroller made every row 16 px wider than the padded content
+      area — plain text hid it, a bordered widget did not. Measured in Chrome: a 470 px row inside a
+      454 px box, clipped at the panel's right edge. The horizontal padding now lives on the
+      `itemContent` wrapper (vertical padding stays on the scroller), and the scroller's classes are
+      pinned by a test.
+- [x] **The live progress never reached the widget.** The tool's `emitUpdate` arrives as a
+      `content_update` / `contentType: "tool"` agent event — the runtime translates its own
+      `tool-updated` event first — so the adapter's `tool-updated` branch was dead code (as were its
+      `tool-started` / `tool-finished` twins, which the live `content_start` / `content_end`
+      branches duplicated). Result: no phase, no elapsed time, and the test-file bar could never
+      appear. The branch is now the live event, the duplicates are gone, and the bar shows as soon
+      as the project's total is known (0/125 rather than nothing until the first file finishes).
+- [x] **The step indicator is a real ladder.** `task-land-stepper.tsx` renders Commit → Integrate →
+      Push → Checkout with a green check and a green connector for finished steps, a spinner plus
+      `aria-current="step"` for the running one, and a red mark on the step a failed land stopped
+      at (from its reported `stage`, `fetch` counted as part of the integration). Before the first
+      report the commit step reads as current instead of everything sitting dim.
+- [x] **The Summary button only exists after a landing.** Its sections describe an outcome, so they
+      are useless (and misleading) while the land still runs; the button and the modal are gated on
+      `landed`. The dialog moved to `task-land-summary-dialog.tsx` so the widget stays small.
+- [x] **A successful landing ends the turn, a failed one hands it back.** `task_land` declares
+      `lifecycle: { completesRun: true }`; `src/cline-sdk/task-land-completion.ts` marks a
+      `task_land` result with `ok !== true` as an `isError` result in an `afterTool` hook (a returned
+      result is otherwise a success to the agent loop), so only a failure keeps the agent going.
+      The adapter recognises the tool's own payload as the run's output text, does not write that
+      JSON to the transcript as assistant prose, and settles the turn as a completion: the land's
+      line becomes the card's final message, `reportedKanbanStatus` is `complete` (auto-continue has
+      nothing to nudge), and the card waits in Review for the user. The commit and feature prompt
+      defaults say so, and the feature prompt now does its documentation/version work *before* the
+      single landing; both old texts are registered in `legacy-default-prompt-templates.ts`.
+- [x] Tests: adapter (progress patch, failed-payload display, both completion reports), a new
+      `task-land-completion.test.ts`, the tool's `completesRun`, and the widget's summary gating,
+      stepper states and bar. Mutation-checked (reverting each fix fails its test). Runtime suite 135 files /
+      1309 tests, web-ui 839 tests green; typecheck + `biome check` clean.
+
 ## Shipped — compaction now keeps the task's spine and discards its bulk
 
 The first truncation policy dropped the older half of the conversation, which cannot shrink the real

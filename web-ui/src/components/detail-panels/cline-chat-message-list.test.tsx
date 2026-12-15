@@ -91,6 +91,20 @@ describe("ClineChatMessageList (virtualized)", () => {
 		});
 	}
 
+	it("keeps the horizontal padding on the message row, not on the virtuoso scroller", async () => {
+		await renderList(MESSAGES);
+
+		// Virtuoso lays its rows out in an absolutely positioned list that resolves `width: 100%`
+		// against the scroller's *padding* box, so a `px-*` on the scroller made every `w-full`
+		// block (the land widget, whose border made it visible) 16px wider than the transcript and
+		// clipped at its right edge. Measured in Chrome: 470px row inside a 454px content box.
+		const scroller = getScroller();
+		expect(scroller.className).toContain("overflow-x-hidden");
+		expect(scroller.className).not.toMatch(/(^|\s)px-/);
+		// The padding has to live somewhere, and the layout itself can only be checked in a real
+		// browser (jsdom renders no rows): it is asserted by the patched row class in the source.
+	});
+
 	it("renders the footer below the scroller so the transcript ends at its true bottom", async () => {
 		await renderList(MESSAGES, <div>Thinking...</div>);
 

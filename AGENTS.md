@@ -225,13 +225,37 @@ Misc. tribal knowledge
   arguments, so a widget or an auto-review never parses prose; and `commitTaskWork` retries
   `index.lock` by time budget, because five attempts of a multi-minute hook is 25 minutes.
 - **A land's progress rides on its tool message, and its result outranks the agent's claim.** The
-  tool's `emitUpdate` reaches Kanban as a `tool-updated` agent event; `cline-event-adapter` patches
-  `meta.toolProgress` on the in-flight tool message rather than inventing a broadcast, because the
-  transcript is already the stream the browser has. The card's ✓✓ reads
-  `RuntimeTaskSessionSummary.lastLand` (recorded from the durable land result, rehydrated on a
-  rebuild) before `reportedGitStatus`: the agent's `GIT_STATUS:` is a claim, the land is an
-  observation. Do not re-derive the checks from the claim - that is how resurrection greyed them
-  out.
+  tool's `emitUpdate` reaches Kanban as a **`content_update` / `contentType: "tool"`** agent event
+  — never as the runtime's own `tool-updated` event, which the SDK translates before Kanban sees
+  it. A handler on `tool-updated` (or on the runtime's `tool-started` / `tool-finished`) is dead
+  code that still type-checks and still passes a test written against the raw name, which is
+  exactly how the land's live progress silently arrived nowhere while the widget looked
+  implemented. `cline-event-adapter` patches `meta.toolProgress` on the in-flight tool message
+  rather than inventing a broadcast, because the transcript is already the stream the browser has.
+  The card's ✓✓ reads `RuntimeTaskSessionSummary.lastLand` (recorded from the durable land result,
+  rehydrated on a rebuild) before `reportedGitStatus`: the agent's `GIT_STATUS:` is a claim, the
+  land is an observation. Do not re-derive the checks from the claim - that is how resurrection
+  greyed them out.
+- **A successful land ends the turn; only a failed one hands it back.** `task_land` declares
+  `lifecycle: { completesRun: true }`, and the agent loop ends the run on a completing tool whose
+  result is not an error — the sections the agent passed as arguments are the report the user
+  reads, so a follow-up model turn would only restate them (and cost a turn). A returned tool
+  result is a success as far as the loop is concerned, so `src/cline-sdk/task-land-completion.ts`
+  flips `isError` for a `task_land` payload with `ok !== true` in an `afterTool` hook (registered
+  as `localRuntime.hooks`, not `config.hooks` — the local-only keys live there). Three consequences
+  worth remembering: the run's `outputText` on success is the tool's own JSON, so the adapter must
+  recognise it (`readTaskLandCompletion`) and not write it to the transcript as assistant prose;
+  the settled summary takes its `finalMessage` from the land's line, because there is no assistant
+  message to read; and the agent has no turn left to print `GIT_STATUS:` / `KANBAN_STATUS:`, so the
+  commit/feature prompts must not promise it one (and the feature prompt has to do its
+  documentation/version work *before* the single landing).
+- **Virtuoso resolves its rows against the scroller's padding box.** A `px-*` on the `Virtuoso`
+  `className` (which lands on the scroller) makes every row — and any `w-full` block inside one —
+  16 px wider than the padded content area, so a bordered widget (the land widget) pokes past the
+  transcript's right edge and gets clipped while plain text never shows it. Measured in Chrome: a
+  470 px row inside a 454 px content box. Keep the horizontal padding on the `itemContent` wrapper
+  and the vertical padding on the scroller. jsdom renders no rows, so assert the scroller's classes
+  in a test and the geometry in a real browser.
 - **Auto-review is deterministic first and quiet when it passes.** `src/review/task-review.ts`
   runs on every landed commit and must stay model-free and cheap (file list + bounded `git show`);
   `.only` is the only `fail`, because it silently disables the whole suite, while the rest warn.

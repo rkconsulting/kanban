@@ -1607,14 +1607,33 @@ Key invariants:
   each attempt re-runs the hook. The sections travel with the recorded result
   (`task-land-result-store.ts`), which is what a widget or a card reads later.
 - The land's surface is the transcript: `task-land-widget.tsx` renders a `task_land` tool call as
-  a job (spinner → ✓✓ / error, border colour, phase stepper, elapsed, finished test files, and a
-  Summary modal with the agent's sections + the captured output). Its live data rides on the tool
-  message itself: the tool's `emitUpdate` becomes a `tool-updated` agent event, and
-  `cline-event-adapter` patches `meta.toolProgress` on the in-flight message
-  (`updateToolCallProgress`), which is already the stream the browser receives. The card's
-  committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the agent's
-  `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is what
-  keeps ✓✓ after a restore from Done.
+  a job (spinner → ✓✓ / error, border colour, elapsed, finished test files, and a Summary modal
+  with the agent's sections + the captured output). Its live data rides on the tool message
+  itself: the tool's `emitUpdate` reaches the adapter as a **`content_update` / `contentType:
+  "tool"`** agent event (the runtime translates its own `tool-updated` event first),
+  `readTaskLandProgress` narrows the payload, and `updateToolCallProgress` patches
+  `meta.toolProgress` on the in-flight message — already the stream the browser receives.
+- `task-land-stepper.tsx` is the step ladder (Commit → Integrate → Push → Checkout): done steps
+  carry a green check and a green connector, the running one a spinner and `aria-current="step"`,
+  and a failed land marks the step it stopped at in red. `task-land-phases.ts` owns the ladder's
+  pure state: `resolveTaskLandActivePhase` takes the phase from live progress while it runs and
+  from the reported `stage` once it stopped, `resolveTaskLandPhaseState` decides each step's state,
+  and `resolveTestFileProgressPercent` turns the finished-file count into the bar.
+  `task-land-widget-utils.ts` keeps the parsing (sections, outcome, review, git status), and
+  `task-land-summary-dialog.tsx` holds the modal — which the widget only offers once the landing
+  succeeded, because its sections describe an outcome.
+- The turn a successful landing ends: `task_land` declares `lifecycle: { completesRun: true }`, so
+  the agent run stops as soon as a landing returns — the sections the agent passed ARE the report,
+  and another model turn would only restate them. A failed landing is marked
+  `isError` by the `afterTool` hook in `src/cline-sdk/task-land-completion.ts` (the only way a
+  returned, not thrown, result can keep the agent loop running), so the agent gets the turn back
+  with the structure it needs to recover. `cline-event-adapter` recognises the tool's own payload
+  as the run's output text (`readTaskLandCompletion`), does not write it to the transcript, and
+  settles the turn as a completion (`buildTaskLandCompletedSummaryPatch`): the land's line becomes
+  the card's final message, `reportedKanbanStatus` is `complete`, and the card waits in Review.
+  The card's committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the
+  agent's `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is
+  what keeps ✓✓ after a restore from Done.
 - Auto-review (`src/review/task-review.ts`) runs on every landed commit, in the land tool before
   it returns: it reads the commit's file list and a bounded `git show` per file, so it stays
   cheap and model-free. A focused test (`.only`) is the one `fail` — it disables the suite — while

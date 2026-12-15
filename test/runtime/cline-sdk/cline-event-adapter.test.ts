@@ -152,15 +152,12 @@ describe("applyClineSessionEvent", () => {
 				payload: {
 					sessionId: "session-1",
 					event: {
-						type: "tool-started",
-						snapshot: runtimeSnapshot(),
+						type: "content_start",
+						contentType: "tool",
 						iteration: 1,
-						toolCall: {
-							type: "tool-call",
-							toolCallId: "tool-1",
-							toolName: "Read",
-							input: { file_path: "src/index.ts" },
-						},
+						toolCallId: "tool-1",
+						toolName: "Read",
+						input: { file_path: "src/index.ts" },
 					},
 				},
 			},
@@ -173,28 +170,12 @@ describe("applyClineSessionEvent", () => {
 				payload: {
 					sessionId: "session-1",
 					event: {
-						type: "tool-finished",
-						snapshot: runtimeSnapshot(),
+						type: "content_end",
+						contentType: "tool",
 						iteration: 1,
-						toolCall: {
-							type: "tool-call",
-							toolCallId: "tool-1",
-							toolName: "Read",
-							input: { file_path: "src/index.ts" },
-						},
-						message: {
-							id: "msg-tool-1",
-							role: "tool",
-							content: [
-								{
-									type: "tool-result",
-									toolCallId: "tool-1",
-									toolName: "Read",
-									output: { ok: true },
-								},
-							],
-							createdAt: 1,
-						},
+						toolCallId: "tool-1",
+						toolName: "Read",
+						output: { ok: true },
 					},
 				},
 			},
@@ -1851,5 +1832,170 @@ describe("plan turns", () => {
 		});
 
 		expect(result.entry.summary.state).toBe("awaiting_review");
+	});
+});
+
+describe("task land", () => {
+	const landInput = {
+		headline: "Land the fix",
+		subtitle: "Moves the check onto the summary.",
+		whatChanged: "Added the check.",
+		nextSteps: "none",
+		acceptance: "The check survives a reload.",
+		message: "[FEAT] the fix",
+	};
+	const landPayload = (overrides: Record<string, unknown> = {}) =>
+		JSON.stringify({
+			ok: true,
+			outcome: "landed",
+			message: "Committed and pushed abc1234 to main.",
+			commitId: "abc1234",
+			committed: true,
+			pushed: true,
+			gitStatus: "pushed",
+			conflictFiles: [],
+			report: landInput,
+			outputTail: [],
+			...overrides,
+		});
+
+	it("patches live progress onto the in-flight tool message", () => {
+		// A tool's `emitUpdate` reaches Kanban as `content_update`: the runtime translates its own
+		// `tool-updated` event before the adapter sees it, so a handler on that name never fires
+		// and the widget had nothing to tick on.
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_start",
+				contentType: "tool",
+				toolName: "task_land",
+				toolCallId: "call-1",
+				input: landInput,
+			}),
+		});
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_update",
+				contentType: "tool",
+				toolName: "task_land",
+				toolCallId: "call-1",
+				update: {
+					tool: "task_land",
+					phase: "commit",
+					label: "tests: 47 files finished",
+					elapsedMs: 92_000,
+					filesDone: 47,
+					filesTotal: 125,
+				},
+			}),
+		});
+
+		expect(result.messages.at(-1)?.meta?.toolProgress).toEqual({
+			phase: "commit",
+			label: "tests: 47 files finished",
+			elapsedMs: 92_000,
+			filesDone: 47,
+			filesTotal: 125,
+		});
+	});
+
+	it("keeps a failed land's payload in the transcript for the widget", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_start",
+				contentType: "tool",
+				toolName: "task_land",
+				toolCallId: "call-1",
+				input: landInput,
+			}),
+		});
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_end",
+				contentType: "tool",
+				toolName: "task_land",
+				toolCallId: "call-1",
+				output: { ok: false, outcome: "failed", stage: "push", error: "rejected" },
+				error: '{"ok":false,"outcome":"failed","stage":"push","error":"rejected"}',
+			}),
+		});
+
+		// The result is an error for the agent loop, but the message keeps the structure the widget
+		// renders: an "Error:" line would replace the payload with a JSON string.
+		expect(result.messages[0]?.content).toContain("Output:");
+		expect(result.messages[0]?.content).toContain('"stage": "push"');
+		expect(result.messages[0]?.content).not.toContain("Error:");
+	});
+
+	it("settles the turn a successful land ended, without writing the payload as prose", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "run-finished",
+				snapshot: runtimeSnapshot(),
+				result: {
+					agentId: "agent-1",
+					runId: "run-1",
+					status: "completed",
+					iterations: 3,
+					outputText: landPayload(),
+					messages: [],
+					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+				},
+			}),
+		});
+
+		expect(result.entry.summary.state).toBe("awaiting_review");
+		expect(result.entry.summary.reviewReason).toBe("hook");
+		// The land's own line is what the card shows; "KANBAN_STATUS: complete" is the claim the turn
+		// carries so auto-continue has nothing to nudge, but it is not a message the agent wrote.
+		expect(result.entry.summary.latestHookActivity?.finalMessage).toBe("Committed and pushed abc1234 to main.");
+		expect(result.entry.summary.reportedKanbanStatus).toBe("complete");
+		expect(result.entry.summary.reportedGitStatus).toBeNull();
+		expect(result.messages).toHaveLength(0);
+	});
+
+	it("treats the second report of the same landing the same way", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({ type: "done", reason: "completed", text: landPayload() }),
+		});
+
+		expect(result.entry.summary.state).toBe("awaiting_review");
+		expect(result.messages).toHaveLength(0);
+	});
+
+	it("writes an ordinary run's output as the assistant message", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "done",
+				reason: "completed",
+				text: landPayload({ ok: false, outcome: "failed", report: undefined }),
+			}),
+		});
+
+		// A failed landing never ends the run (`isError`), so a payload that says so is not a
+		// completion — it is ordinary model output.
+		expect(result.messages).toHaveLength(1);
+		expect(result.entry.summary.reportedKanbanStatus).toBeNull();
 	});
 });

@@ -8,34 +8,25 @@ import { type ReactElement, useMemo, useState } from "react";
 import { parseToolMessageContent } from "@/components/detail-panels/cline-chat-message-utils";
 import {
 	formatElapsed,
+	resolveTaskLandActivePhase,
+	resolveTestFileProgressPercent,
+} from "@/components/detail-panels/task-land-phases";
+import { TaskLandStepper } from "@/components/detail-panels/task-land-stepper";
+import { TaskLandSummaryDialog } from "@/components/detail-panels/task-land-summary-dialog";
+import {
 	readTaskLandOutcome,
 	readTaskLandSections,
 	resolveTaskLandGitStatus,
-	resolveTaskLandPhaseState,
 	resolveTaskLandState,
-	TASK_LAND_PHASES,
 } from "@/components/detail-panels/task-land-widget-utils";
 import { GitStatusPill } from "@/components/shared/git-status-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { Dialog, DialogBody, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 
-function formatFiles(done: number | null, total: number | null): string | null {
-	if (done === null) {
-		return null;
-	}
+function formatFiles(done: number, total: number | null): string {
 	return total === null ? `${done} test files finished` : `${done}/${total} test files`;
-}
-
-function SummarySection({ title, body }: { title: string; body: string }): ReactElement {
-	return (
-		<div className="space-y-1">
-			<div className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">{title}</div>
-			<div className="whitespace-pre-wrap text-sm text-text-secondary">{body}</div>
-		</div>
-	);
 }
 
 export function TaskLandWidget({ message }: { message: ClineChatMessage }): ReactElement {
@@ -45,9 +36,12 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 	const progress = message.meta?.toolProgress ?? null;
 	const state = resolveTaskLandState(outcome);
 	const gitStatus = resolveTaskLandGitStatus(outcome);
+	const activePhase = resolveTaskLandActivePhase(progress?.phase, outcome?.stage);
+	const barPercent = resolveTestFileProgressPercent(progress?.filesDone ?? 0, progress?.filesTotal ?? null);
 	const [summaryOpen, setSummaryOpen] = useState(false);
-	const files = formatFiles(progress?.filesDone ?? null, progress?.filesTotal ?? null);
 	const elapsed = progress ? formatElapsed(progress.elapsedMs) : null;
+	// The sections describe an outcome, so they are only readable once the land produced one.
+	const showSummary = state === "landed";
 
 	return (
 		<div
@@ -85,37 +79,23 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 			</div>
 			{sections?.subtitle ? <div className="mt-0.5 text-xs text-text-secondary">{sections.subtitle}</div> : null}
 
+			{/* The ladder is the readout while the land runs, and stays for a failure so the step it
+			    stopped at is visible. A landed result needs no ladder: the ✓ and the checks say it. */}
+			{state !== "landed" ? <TaskLandStepper activePhase={activePhase} state={state} /> : null}
+
 			{state === "running" ? (
 				<div className="mt-2 space-y-1">
-					<div className="flex flex-wrap items-center gap-1.5">
-						{TASK_LAND_PHASES.map((phase, index) => {
-							const phaseState = resolveTaskLandPhaseState(index, progress?.phase ?? null, state);
-							return (
-								<span
-									key={phase}
-									className={cn(
-										"rounded-sm px-1.5 py-0.5 text-[11px]",
-										phaseState === "current"
-											? "bg-accent/15 text-text-primary"
-											: phaseState === "done"
-												? "text-status-green"
-												: "text-text-tertiary",
-									)}
-								>
-									{phase}
-								</span>
-							);
-						})}
-						{files ? <span className="text-[11px] text-text-tertiary">{files}</span> : null}
-					</div>
-					{progress?.filesDone != null && progress.filesTotal ? (
-						<div className="h-1 w-full overflow-hidden rounded-sm bg-surface-3">
-							<div
-								className="h-full bg-status-green/50"
-								style={{
-									width: `${Math.min(100, Math.round((Math.min(progress.filesDone, progress.filesTotal) / progress.filesTotal) * 100))}%`,
-								}}
-							/>
+					{barPercent !== null ? (
+						<div className="flex items-center gap-2">
+							<div className="h-1 min-w-0 flex-1 overflow-hidden rounded-sm bg-surface-3">
+								<div
+									className="h-full bg-status-green/60 transition-[width] duration-300"
+									style={{ width: `${barPercent}%` }}
+								/>
+							</div>
+							<span className="shrink-0 text-[11px] tabular-nums text-text-tertiary">
+								{formatFiles(progress?.filesDone ?? 0, progress?.filesTotal ?? null)}
+							</span>
 						</div>
 					) : null}
 					{progress?.label ? <div className="truncate text-xs text-text-secondary">{progress.label}</div> : null}
@@ -123,70 +103,40 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 						<div className="truncate font-mono text-[11px] text-text-tertiary">{progress.detail}</div>
 					) : null}
 				</div>
-			) : (
-				<div className="mt-1 text-xs text-text-secondary">
-					{outcome?.error ?? outcome?.message ?? ""}
+			) : null}
+
+			{state !== "running" ? (
+				<div className="mt-1 break-words text-xs text-text-secondary">
+					{state === "failed" ? (outcome?.error ?? outcome?.message ?? "") : (outcome?.message ?? "")}
 					{outcome?.conflictFiles.length ? (
 						<span className="text-status-orange"> Conflicts: {outcome.conflictFiles.join(", ")}</span>
 					) : null}
 				</div>
-			)}
+			) : null}
 
-			<div className="mt-2 flex items-center gap-2">
-				<Button size="xs" variant="subtle" icon={<FileText size={12} />} onClick={() => setSummaryOpen(true)}>
-					Summary
-				</Button>
-				{state === "failed" && outcome?.stage ? (
-					<span className="inline-flex items-center gap-1 text-[11px] text-status-red">
-						<TriangleAlert size={12} /> {outcome.stage}
-					</span>
-				) : null}
-			</div>
+			{showSummary || (state === "failed" && outcome?.stage) ? (
+				<div className="mt-2 flex items-center gap-2">
+					{showSummary ? (
+						<Button size="xs" variant="subtle" icon={<FileText size={12} />} onClick={() => setSummaryOpen(true)}>
+							Summary
+						</Button>
+					) : null}
+					{state === "failed" && outcome?.stage ? (
+						<span className="inline-flex items-center gap-1 text-[11px] text-status-red">
+							<TriangleAlert size={12} /> stopped at {outcome.stage}
+						</span>
+					) : null}
+				</div>
+			) : null}
 
-			<Dialog open={summaryOpen} onOpenChange={setSummaryOpen} contentClassName="!max-w-2xl">
-				<DialogHeader title={sections?.headline || "Landing summary"} />
-				<DialogBody className="space-y-3">
-					{outcome?.message ? <SummarySection title="Land" body={outcome.message} /> : null}
-					{sections?.whatChanged ? <SummarySection title="What changed" body={sections.whatChanged} /> : null}
-					{sections?.nextSteps ? (
-						<SummarySection title="What you might do next" body={sections.nextSteps} />
-					) : null}
-					{sections?.acceptance ? (
-						<SummarySection title="How to tell it is done" body={sections.acceptance} />
-					) : null}
-					{outcome?.review ? (
-						<div className="space-y-1">
-							<div className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">Review</div>
-							<div className="text-sm text-text-secondary">{outcome.review.summary}</div>
-							{outcome.review.checks
-								.filter((entry) => entry.status !== "pass")
-								.map((entry) => (
-									<div
-										key={entry.id}
-										className={
-											entry.status === "fail" ? "text-xs text-status-red" : "text-xs text-status-orange"
-										}
-									>
-										{entry.message}
-									</div>
-								))}
-						</div>
-					) : null}
-					{outcome?.outputTail.length ? (
-						<div className="space-y-1">
-							<div className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">Output</div>
-							<pre className="max-h-48 overflow-auto rounded-sm bg-surface-0 p-2 font-mono text-[11px] text-text-secondary">
-								{outcome.outputTail.join("\n")}
-							</pre>
-						</div>
-					) : null}
-				</DialogBody>
-				<DialogFooter>
-					<Button size="sm" variant="ghost" onClick={() => setSummaryOpen(false)}>
-						Close
-					</Button>
-				</DialogFooter>
-			</Dialog>
+			{showSummary ? (
+				<TaskLandSummaryDialog
+					open={summaryOpen}
+					onOpenChange={setSummaryOpen}
+					sections={sections}
+					outcome={outcome}
+				/>
+			) : null}
 		</div>
 	);
 }
