@@ -19,6 +19,14 @@ export const DEFAULT_FINISHED_PROBABILITY_THRESHOLD = 0.7;
 
 export const FINISHED_QUESTION_KEY = "task_finished";
 
+/**
+ * The second question, asked in the same call: is the agent waiting on the user? An agent that
+ * stops to ask "should I do X or Y?" reports `partial` (it sees work left) but must never be
+ * nudged, so this is asked explicitly rather than folded into the finished probability — the
+ * finished question biases toward "work remains", which is exactly the wrong read here.
+ */
+export const DECISION_QUESTION_KEY = "awaiting_decision";
+
 export interface JevAutoContinueJudgeOptions {
 	client: DecisionsClient;
 	/** Provider-specific model id; the provider profile owns the default. */
@@ -37,6 +45,17 @@ export function buildFinishedQuestion(): DecisionsQuestion {
 	};
 }
 
+export function buildDecisionQuestion(): DecisionsQuestion {
+	return {
+		type: "noul",
+		instructions: "Is the agent waiting for the user to make a decision or answer a question before it can go on?",
+		criteria: {
+			true: "The final message asks the user to choose between options, or poses a question the agent needs answered to proceed. It stopped for that answer.",
+			false: "The message reports progress or completion and asks nothing the agent needs answered to continue. A rhetorical question or a courtesy sign-off does not count.",
+		},
+	};
+}
+
 /** State is what Jev reasons over. The task prompt matters as much as the final message: a
  * prompt that asked for one phase only must not be nudged into the next one. */
 function buildDecisionState(request: AutoContinueJudgeRequest): Record<string, unknown> {
@@ -49,8 +68,27 @@ function buildDecisionState(request: AutoContinueJudgeRequest): Record<string, u
 	};
 }
 
+/** The probability from a `noul` answer, or null when the provider declined / answered otherwise. */
+function readNoulProbability(response: DecisionsResponse, key: string): number | null {
+	const answer = response.answers[key];
+	return answer?.type === "noul" ? answer.noul : null;
+}
+
 function resolveJudgement(response: DecisionsResponse, threshold: number): AutoContinueJudgement {
 	const costUsd = response.usage.cost ?? null;
+	// A decision request outranks the finished question: an agent that stopped for the user's
+	// answer is not mid-task, whatever P(finished) says. A refusal / missing / unexpected answer
+	// here is "no opinion" (the documented rule), so the finished question still decides.
+	const decision = readNoulProbability(response, DECISION_QUESTION_KEY);
+	if (decision !== null && decision >= threshold) {
+		return {
+			shouldContinue: false,
+			reason: `Jev P(needs decision)=${decision.toFixed(3)} >= ${threshold}.`,
+			awaitingDecision: true,
+			costUsd,
+		};
+	}
+
 	const answer = response.answers[FINISHED_QUESTION_KEY];
 	if (!answer) {
 		return {
@@ -98,7 +136,10 @@ export function createJevAutoContinueJudge(options: JevAutoContinueJudgeOptions)
 				model: options.model,
 				sessionId: request.taskId,
 				state: buildDecisionState(request),
-				questions: { [FINISHED_QUESTION_KEY]: buildFinishedQuestion() },
+				questions: {
+					[FINISHED_QUESTION_KEY]: buildFinishedQuestion(),
+					[DECISION_QUESTION_KEY]: buildDecisionQuestion(),
+				},
 			});
 			return resolveJudgement(response, threshold);
 		},

@@ -36,6 +36,13 @@ describe("renderTaskStatusProtocol", () => {
 		expect(protocol).toContain("is the work committed, and is it pushed?");
 	});
 
+	it("tells agents to report a decision request as blocked, not partial", () => {
+		const protocol = renderTaskStatusProtocol();
+		// Auto-continue must never nudge a turn that stopped for an answer, so the protocol asks
+		// the agent to say so itself; guard the one line that carries that instruction.
+		expect(protocol).toContain("report `blocked`, not `partial`");
+	});
+
 	it("ships placeholders instead of sample values an agent could copy as its report", () => {
 		const protocol = renderTaskStatusProtocol();
 		expect(protocol).not.toContain("GIT_STATUS: pushed");

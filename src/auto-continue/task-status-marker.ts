@@ -67,6 +67,8 @@ export function renderTaskStatusProtocol(): string {
 		"- `partial` — work remains and you know the next step.",
 		"- `blocked` — you need information, access, or a decision only the user can provide.",
 		"",
+		"When you stop to ask the user for a decision — a list of questions, or a single either/or question — report `blocked`, not `partial`. A `partial` turn is one you could carry on with on your own.",
+		"",
 		"Replace the placeholders above with your own answer; never repeat a placeholder line as your report.",
 		`Report ${GIT_STATUS_MARKER} as \`uncommitted\` unless this very turn committed or pushed work — planning or investigating does neither.`,
 		TASK_STATUS_PROTOCOL_LAST_LINE,

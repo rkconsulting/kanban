@@ -92,6 +92,33 @@ describe("evaluateAutoContinue", () => {
 		});
 	});
 
+	it("records a judge decision stop under the shared awaiting_decision reason", async () => {
+		const judge: AutoContinueJudge = {
+			judge: vi.fn(async () => ({
+				shouldContinue: false,
+				reason: "Jev P(needs decision)=0.920 >= 0.7.",
+				awaitingDecision: true,
+				costUsd: 0.00003,
+			})),
+		};
+		const result = await evaluateAutoContinue({
+			request: REQUEST,
+			summary: createSummary(),
+			enabled: true,
+			nudgeBudget: 3,
+			judgeConfirmationEnabled: true,
+			judge,
+		});
+
+		expect(result).toEqual({
+			action: "stop",
+			reason: "awaiting_decision",
+			source: "judge",
+			costUsd: 0.00003,
+			judgeScore: null,
+		});
+	});
+
 	it("nudges when tier 0 and the judge both agree", async () => {
 		const result = await evaluateAutoContinue({
 			request: REQUEST,

@@ -42,6 +42,7 @@ const STOP_REASON_LABELS: Record<string, string> = {
 	missing_status: "the agent reported no status",
 	status_complete: "the agent reported the task complete",
 	status_blocked: "the agent reported itself blocked",
+	awaiting_decision: "the agent is waiting on a decision from you",
 	stalled: "the turn produced no new checkpoint",
 	budget_exhausted: "the nudge budget is spent",
 	evaluate_failed: "the decision call failed",

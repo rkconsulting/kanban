@@ -1,5 +1,59 @@
 # TODO
 
+## Shipped — auto-continue stops for a turn that is waiting on a decision
+
+An agent that ends a turn on "should I do X or Y?" reports `partial` (it does see work left) and was
+nudged along — the one thing auto-continue must never do. Detection is deliberately conservative:
+prose cannot be trusted to say "this is a question to the user", so the deterministic layer fires on
+nothing weaker than a closing list of questions or a single closing either/or question, and the Jev
+judge is the wider net.
+
+- [x] `src/auto-continue/decision-request-detector.ts` (new, pure) — `detectDecisionRequest` drops
+      fenced blocks, markdown headings and the status trailer, then reads the closing ~20 content
+      lines. A **list** (≥ 2 question lines) or a **single closing either/or question** (`or` / `vs` /
+      `which` / `either` / `prefer` / …) is a hit; a lone incidental question, a heading, or a fenced
+      quote is not.
+- [x] `decide-auto-continue.ts` — new `awaiting_decision` stop reason and a tier-0 gate placed
+      **after** the marker gates (so `complete` / `blocked` / `missing_status` keep precedence) and
+      before the stall/budget gates; the nudge prompt gains a line telling the agent to report
+      `blocked` instead if it actually needs a decision.
+- [x] `auto-continue-judge.ts` + `jev-auto-continue-judge.ts` — a **second `noul`** in the same
+      Decisions call ("is the agent waiting on the user?"), `DECISION_QUESTION_KEY` +
+      `buildDecisionQuestion`. Its P is thresholded with the same `finishedThreshold` and checked
+      first (a decision request outranks "finished"); a `refusal` / missing answer there is "no
+      opinion", never an error, and the finished verdict still decides.
+- [x] `auto-continue-service.ts` — a judge `awaitingDecision` verdict maps to the same
+      `awaiting_decision` reason (with `judgeScore: null`, since `judgeScore` means P(finished)), so
+      the two layers are indistinguishable in the record.
+- [x] `task-status-marker.ts` — the protocol block now says a decision request is `blocked`, not
+      `partial`.
+- [x] web-ui `utils/auto-continue.ts` — an `awaiting_decision` label for the composer popover; the
+      badge stays silent, because a decision stop is a clean stop.
+- [x] Tests: `decision-request-detector.test.ts` (11: list, either/or, incidental, heading, fence,
+      trailer), the tier-0 gate (list, either/or, no-request continues, incidental continues, marker
+      precedence), the second judge question (sent, high P stops, low P continues, refusal falls
+      through), the service mapping, the protocol wording, and the web label. The detector gate was
+      mutation-checked (forcing it off fails the two "stops … `awaiting_decision`" cases).
+- [x] Docs: `AGENTS.md` (the decision rule + the plan-mode finding below), `STRUCTURE.md` (diagram +
+      invariant), this file.
+
+Not done, deliberately: a broad prose heuristic. Tier 0 fires only on unambiguous shapes and the judge
+carries the rest — a detector that guessed more would suppress legitimate nudges and make the feature
+useless.
+
+**Open (item 5, from the same conversation): auto plan→act.** Plan mode for the native Cline agent is
+*soft* — `startInPlanMode` still runs the session in `act` mode and only wraps the **launch** prompt
+(`buildPlanModePrompt`), and the composer's Plan/Act tablist sets `summary.mode` without re-applying
+that preamble — so today there is no real plan→act transition and the launch turn is the only plan
+turn. There is **no existing plan** for an automatic toggle: `.plan/docs/planning-column-research.md`
+is about an ACP "Planning column", and `auto-continue-plan.md` never mentions one. Sketch: after each
+finished turn in a plan-mode session, one Jev `noul` ("is the plan complete enough to start
+implementing?") decides whether to flip the session to `act` for the next turn — needs a decision on
+where the flag lives and how not to start implementing without the user's consent.
+
+Future improvement: feed the detector's signal into the judge `state` (`possible_decision_request`) so
+the model weighs it without the heuristic ever being the only gate.
+
 ## Shipped — the land widget tells the truth, and a landed task stops there
 
 Five defects in the landing experience, all visible in the transcript:

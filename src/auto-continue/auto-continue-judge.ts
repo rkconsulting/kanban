@@ -21,6 +21,12 @@ export interface AutoContinueJudgement {
 	/** Short human-readable justification, surfaced in logs and the card counter tooltip. */
 	reason: string;
 	/**
+	 * The judge stopped the loop because the agent is waiting on the user to decide or answer
+	 * something. A decision request is not a mid-task stop, so it must never be nudged — this is
+	 * the judge's answer to that question, alongside the finished probability below.
+	 */
+	awaitingDecision?: boolean;
+	/**
 	 * The judge's own P(finished), when the provider returned one. Kept next to the verdict so
 	 * "stop" can be read against the threshold that produced it.
 	 */

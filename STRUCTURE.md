@@ -33,7 +33,7 @@ kanban/
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
-| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
+| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
 ### Native Cline boundary (`src/cline-sdk/`)
 
@@ -742,14 +742,16 @@ runtime.getAutoContinueDiagnostics
 decideAutoContinue(input)   (pure; the runtime reaches it through evaluateAutoContinue)
    enabled -> cancelled -> provenance -> plan mode -> session state
    marker complete | blocked | missing      -> stop
-   partial -> checkpoint made progress? -> nudge budget? -> continue
+   partial -> detectDecisionRequest?         -> stop (awaiting_decision)
+           -> checkpoint made progress? -> nudge budget? -> continue
                                    |
                                    v  (tier 1, only on survivors)
                        auto-continue-judge-factory -> jev-auto-continue-judge
-                          one `noul`: "is the task finished?"
+                          two `noul`: "is the task finished?" + "is the agent waiting on the user?"
                           POST openrouter.ai/api/alpha/decisions  (~typesafe/jev-latest)
                             or api.typesafe.ai/v1/systemone       (jev-latest)
-                          P(finished) >= threshold -> stop; else continue
+                          P(needs decision) >= threshold -> stop (awaiting_decision)
+                           P(finished) >= threshold -> stop; else continue
                           refusal / no answer / error -> stop (+ structured error)
                           P(finished) -> AutoContinueJudgement.score -> judgeScore
                           usage.cost  -> AutoContinueJudgement.costUsd
@@ -840,10 +842,13 @@ Key invariants:
 - A turn that produced no new checkpoint (the same **tree OID** as the previous one) counts as
   stalled and stops the loop even when the agent claims `partial`. Checkpoint *commits* are always
   distinct (turn number + committer time), so comparing them would make the gate dead code.
+- A turn that stopped to **ask the user for a decision** is never nudged, whatever marker it reported. Two layers agree on one reason, `awaiting_decision`: `decision-request-detector.ts` (pure, conservative — a list of questions, or a single closing either/or question; a runaway prose heuristic here would make nudging useless, so it fires only on those shapes) and a second Jev `noul` ("is the agent waiting on the user?") whose P is thresholded with the same `finishedThreshold`. The first is a tier-0 gate, the second a judge verdict mapped in `auto-continue-service.ts`; a `refusal`/missing closing answer on the decision question is "no opinion" and the finished verdict decides. The protocol block also asks the agent to report `blocked` for a decision request, so the common case never reaches either net.
 - Tier 1 is a **probability decision**, not a chat completion: `decisions-client.ts` posts the
-  documented Decisions envelope and `jev-auto-continue-judge.ts` thresholds `P(finished)` from one
-  `noul` question. A `refusal` answer, a missing answer or an unrecognised response shape all
-  resolve to "do not nudge"; the client never guesses at an alpha shape.
+  documented Decisions envelope and `jev-auto-continue-judge.ts` thresholds two `noul` questions in
+  the one call — `P(finished)` and `P(awaiting decision)` — reusing the same `finishedThreshold`. A
+  `refusal` answer, a missing answer or an unrecognised response shape all resolve to "do not
+  nudge"; the client never guesses at an alpha shape. A `refusal` on the decision question alone is
+  "no opinion" and the finished verdict still decides.
 - Two providers share that envelope: OpenRouter's alpha proxy (`openrouter.ai/api/alpha/decisions`,
   model `~typesafe/jev-latest`, accepts `session_id`) and TypeSafe's direct System One API
   (`api.typesafe.ai/v1/systemone`, model `jev-latest`, no `session_id`). `decisions-provider.ts`

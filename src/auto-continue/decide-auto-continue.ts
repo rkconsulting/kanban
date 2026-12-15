@@ -10,6 +10,7 @@
 // second opinion for the cases the heuristics deliberately let through.
 
 import type { RuntimeTaskSessionState, RuntimeTaskTurnCheckpoint } from "../core/api-contract";
+import { detectDecisionRequest } from "./decision-request-detector";
 import { GIT_STATUS_MARKER, KANBAN_STATUS_MARKER, parseTaskStatusMarker } from "./task-status-marker";
 
 /** How many automatic nudges one task session may spend before it must wait for the user. */
@@ -34,6 +35,7 @@ export type AutoContinueStopReason =
 	| "missing_status"
 	| "status_complete"
 	| "status_blocked"
+	| "awaiting_decision"
 	| "stalled"
 	| "budget_exhausted";
 
@@ -86,6 +88,7 @@ export function renderAutoContinuePrompt(input: { attempt: number; nudgeBudget: 
 		"",
 		"- Continue from exactly where you stopped.",
 		"- Do not repeat finished work and do not re-plan from scratch.",
+		`- If you actually need a decision or an answer from the user, stop and report ${KANBAN_STATUS_MARKER}: blocked instead.`,
 		`- Close your message with \`${GIT_STATUS_MARKER}: <uncommitted|committed|pushed>\` and \`${KANBAN_STATUS_MARKER}: complete\` once nothing is left, otherwise report the next status honestly.`,
 	].join("\n");
 }
@@ -122,6 +125,14 @@ export function decideAutoContinue(input: DecideAutoContinueInput): AutoContinue
 	if (status === null) {
 		// No marker means the agent ignored the protocol; treat silence as "do not nudge".
 		return { action: "stop", reason: "missing_status" };
+	}
+
+	// The agent reported `partial` but its message reads as a question to the user — a list of
+	// questions, or a single either/or question. A turn that stopped for an answer is not one
+	// Kanban may continue on the agent's behalf, so it stops here (the Jev judge is the wider net
+	// for prose this conservative detector cannot read).
+	if (detectDecisionRequest(input.finalMessage)) {
+		return { action: "stop", reason: "awaiting_decision" };
 	}
 
 	if (!didTurnMakeProgress(input)) {
