@@ -443,7 +443,7 @@ describe("useBoardInteractions", () => {
 		boardElement.remove();
 	});
 
-	it("shows a warning toast when restoring a trashed task with a saved patch warning", async () => {
+	it("leaves the worktree warning toast to ensureTaskWorkspace when restoring a trashed task", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
 
 		useProgrammaticCardMovesMock.mockReturnValue({
@@ -526,12 +526,8 @@ describe("useBoardInteractions", () => {
 		});
 		expect(ensureTaskWorkspace).toHaveBeenCalledWith(expectedTask);
 		expect(startTaskSession).toHaveBeenCalledWith(expectedTask, { resumeFromTrash: true });
-		expect(showAppToastMock).toHaveBeenCalledWith({
-			intent: "warning",
-			icon: "warning-sign",
-			message: "Saved task changes could not be reapplied automatically.",
-			timeout: 7000,
-		});
+		// The shared helper reports the warning; a second toast here duplicated it verbatim.
+		expect(showAppToastMock).not.toHaveBeenCalled();
 	});
 
 	it("marks a restored task as pending until its worktree is ready, and starts it only once", async () => {

@@ -370,14 +370,8 @@ export function useBoardInteractions({
 					}
 					return false;
 				}
-				if (ensured.response?.warning) {
-					showAppToast({
-						intent: "warning",
-						icon: "warning-sign",
-						message: ensured.response.warning,
-						timeout: 7000,
-					});
-				}
+				// `ensureTaskWorkspace` already surfaces the runtime's provisioning warning; a second
+				// toast here showed the same text twice.
 				if (selectedTaskId === taskId) {
 					if (ensured.response) {
 						setTaskWorkspaceInfo({
@@ -679,14 +673,8 @@ export function useBoardInteractions({
 					});
 					return;
 				}
-				if (ensured.response?.warning) {
-					showAppToast({
-						intent: "warning",
-						icon: "warning-sign",
-						message: ensured.response.warning,
-						timeout: 7000,
-					});
-				}
+				// The rebuild warning was already toasted by `ensureTaskWorkspace`; re-showing it here
+				// made a restore from Done pop the identical notice twice.
 				const resumed = await startTaskSession(task, { resumeFromTrash: true });
 				if (resumed.ok) {
 					setBoard((currentBoard) => {

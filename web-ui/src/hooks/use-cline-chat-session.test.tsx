@@ -435,7 +435,7 @@ describe("useClineChatSession", () => {
 		expect(snapshots.at(-1)?.lastMessageContent).toBe("Task two");
 	});
 
-	it("clears local messages when incomingMessages transitions to an explicit empty array", async () => {
+	it("re-reads the persisted history when the runtime clears the live chat buffer", async () => {
 		const loadedMessages: ClineChatMessage[] = [
 			{
 				id: "loaded-1",
@@ -467,6 +467,10 @@ describe("useClineChatSession", () => {
 
 		expect(snapshots.at(-1)?.messageIds).toEqual(["loaded-1", "loaded-2"]);
 
+		// A restore from Done (or `/clear`) makes the runtime discard this task's live chat, which
+		// the store reports as an explicit empty buffer. Dropping what we show is only half the job:
+		// the persisted transcript still exists on the runtime, so it has to be re-read — otherwise
+		// the transcript stayed blank until its surface remounted.
 		await act(async () => {
 			root.render(
 				<HookHarness
@@ -476,6 +480,53 @@ describe("useClineChatSession", () => {
 					onSnapshot={(snapshot) => snapshots.push(snapshot)}
 				/>,
 			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(onLoadMessages).toHaveBeenCalledTimes(2);
+		expect(snapshots.at(-1)?.messageIds).toEqual(["loaded-1", "loaded-2"]);
+	});
+
+	it("stays empty when the cleared chat has no persisted history", async () => {
+		let persistedHistory: ClineChatMessage[] = [
+			{
+				id: "loaded-1",
+				role: "user",
+				content: "Hello",
+				createdAt: 1,
+			},
+		];
+		const onLoadMessages = vi.fn(async () => persistedHistory);
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onLoadMessages={onLoadMessages}
+					incomingMessages={null}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(snapshots.at(-1)?.messageIds).toEqual(["loaded-1"]);
+
+		// `/clear` empties the conversation as well as the live buffer, so the re-read finds nothing.
+		persistedHistory = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onLoadMessages={onLoadMessages}
+					incomingMessages={[]}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
 			await Promise.resolve();
 		});
 

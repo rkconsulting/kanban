@@ -181,6 +181,10 @@ Key invariants:
   on the session summary's `warningMessage`, which the composer renders as a one-line row
   ("a tool call that ran while the worktree was rebuilt may have failed; retry it"). It is
   recorded *after* the start/send, because dispatching a turn clears the previous warning.
+- The web UI toasts that `warning` **once**: `useTaskSessions.ensureTaskWorkspace` owns the toast,
+  so `use-board-interactions` must not re-toast `ensured.response.warning`. Both the backlog
+  kickoff and a restore from Done used to do exactly that, which popped the identical notice
+  twice (the restore one reading "Restored the task worktree at its last saved commit …").
 - Shutdown never deletes a worktree, because the card that owns it is still open (see
   *Shutdown & restart settlement*). A worktree is reclaimed when its card is moved to Done or
   when its project is removed, and only for workspaces this runtime **manages** — an indexed
@@ -1161,6 +1165,14 @@ Key invariants:
   (`mergeTaskChatMessages`), never replaces it — a send that races an abort can come back with no
   echoed message, and a history reload that predates the turn would otherwise erase the optimistic
   bubble.
+- A `task_chat_cleared` frame makes the store report an **explicit empty buffer**, and
+  `useClineChatSession` answers it by dropping what it shows *and* re-reading the persisted history
+  (`reloadToken` in the load effect). The clear alone is not enough: it arrives when the runtime
+  discards the live chat — a restore from Done, which rebuilds the transcript from persisted history,
+  or a `/clear` that empties it — and nothing else would ever load that history again, so the
+  transcript stayed blank until its surface remounted. The clear is emitted at the *start* of a
+  restore, after the panel has already loaded the transcript (the restore waits on the worktree
+  rebuild first), which is why the transcript looked fine for a few seconds and then vanished.
 - The unsent composer draft is persisted per task in `localStorage`
   (`storage/composer-draft-store.ts`, `LocalStorageKey.ComposerDrafts`, keyed
   `${workspaceId}:${taskId}`). `useClineChatPanelController` restores it on mount / scope change,

@@ -1,5 +1,29 @@
 # TODO
 
+## Shipped — a restored task keeps its transcript, and its rebuild notice is said once
+
+Restoring a card from Done showed the transcript, then blanked it a few seconds later. Two
+independent defects on the same path:
+
+- [x] `hooks/use-cline-chat-session.ts` — a `task_chat_cleared` frame (a restore from Done, or
+      `/clear`) arrives as an **explicit empty buffer**, and the hook wiped its list and stopped
+      there. The runtime's clear is broadcast at the *start* of the restore's `startTaskSession`,
+      i.e. seconds after the panel already loaded and rendered the persisted transcript (the
+      restore waits on `workspace.ensureWorktree` first), so the panel went blank and nothing ever
+      re-loaded it. The hook now drops what it shows *and* re-reads the persisted history
+      (`reloadToken` in the load effect), so a restore shows its transcript again and a `/clear`
+      still ends up empty.
+- [x] `hooks/use-board-interactions.ts` — the worktree rebuild warning was toasted **twice**,
+      verbatim: once by `useTaskSessions.ensureTaskWorkspace` (the shared helper that owns that
+      warning) and again by the restore and backlog-kickoff call sites reading
+      `ensured.response.warning`. The call sites no longer re-toast it; only the helper does.
+- [x] Tests: the chat-session clear suite now pins "clears, then re-reads" (and stays empty for a
+      `/clear`ed session), and the restore suite pins "no second toast". Both mutation-checked
+      (dropping the reload fails the first; restoring the toast fails the second). 114 web-ui
+      files / 830 tests green; typecheck + `biome check` clean.
+- [x] Docs: `AGENTS.md` (the clear is a reload signal, and the one toast owner), `STRUCTURE.md`
+      (chat streaming + the worktree rebuild note), this file.
+
 ## Shipped — the context meter measures the prompt budget, and compaction is guaranteed
 
 Three defects, one root cause each: the meter divided by the model window while the provider charges

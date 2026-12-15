@@ -49,6 +49,9 @@ export function useClineChatSession({
 	// Start in the loading state when history will be fetched, so the transcript can show its
 	// loading placeholder on the very first paint instead of flashing an empty pane.
 	const [isLoading, setIsLoading] = useState(() => Boolean(onLoadMessages));
+	// Bumped when the runtime discards this task's live chat, so the transcript re-reads the
+	// persisted history instead of staying empty (see the cleared-buffer effect below).
+	const [reloadToken, setReloadToken] = useState(0);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -86,14 +89,19 @@ export function useClineChatSession({
 		return () => {
 			cancelled = true;
 		};
-	}, [onLoadMessages, taskId]);
+	}, [onLoadMessages, reloadToken, taskId]);
 
 	useEffect(() => {
 		if (incomingMessages === null) {
 			return;
 		}
 		if (incomingMessages.length === 0) {
+			// An explicit empty buffer is the runtime discarding this task's live chat: a restore
+			// from Done (which rebuilds the transcript from persisted history) or `/clear`. Dropping
+			// what we show is not enough — the history still exists on the runtime, and nothing would
+			// load it again, so the transcript stayed blank until its surface remounted. Re-read it.
 			setMessages([]);
+			setReloadToken((token) => token + 1);
 			return;
 		}
 		setMessages((currentMessages) => mergeTaskChatMessages(currentMessages, incomingMessages));
