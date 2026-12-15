@@ -14,6 +14,7 @@ import { isAbsolute, join } from "node:path";
 
 import type { RuntimeBaseBranchReconcileStrategy, RuntimeBaseBranchSyncResponse } from "../core/api-contract";
 import { lockedFileSystem } from "../fs/locked-file-system";
+import { pushMemoryOnlyCommits } from "../memory/memory-only-push";
 import { isMemoryOnlyAhead } from "../memory/memory-path-scope";
 import { invalidateGitRepositoryInfo } from "../state/workspace-state";
 import {
@@ -188,12 +189,20 @@ export async function reconcileBaseBranchDivergence(options: {
 				case "restored": {
 					state.preservedLocalEdits = result.status === "restored";
 					invalidateGitRepositoryInfo(repoPath);
+					// A memory-only divergence is Kanban's own bookkeeping, so landing it is part
+					// of resolving it: rebasing it and stopping there leaves the checkout ahead of
+					// origin again, which is what made every later land report a divergence.
+					const memoryPush = state.memoryOnly
+						? await pushMemoryOnlyCommits({ path: checkoutPath, lock: false })
+						: null;
+					const pushedNote =
+						memoryPush && (memoryPush.pushed || memoryPush.settled) ? " and pushed its project memory" : "";
 					return buildResponse(
 						state,
 						strategy === "merge" ? "reconciled-merge" : "reconciled-rebase",
 						strategy === "merge"
-							? `Merged origin/${baseRef} into ${baseRef}.`
-							: `Rebased ${counts.ahead} local commit(s) onto ${remoteRef}.`,
+							? `Merged origin/${baseRef} into ${baseRef}${pushedNote}.`
+							: `Rebased ${counts.ahead} local commit(s) onto ${remoteRef}${pushedNote}.`,
 					);
 				}
 			}

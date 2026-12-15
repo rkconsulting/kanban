@@ -1,12 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { unionMergeMemory } from "../../src/memory/project-memory-merge";
 import { syncBaseBranchCheckout } from "../../src/workspace/base-branch-sync";
 import { createGitTestEnv } from "../utilities/git-env";
 import { createTempDir } from "../utilities/temp-dir";
+
+/** The real deterministic merge, so a settle keeps both sides' facts without a model call. */
+const mergeByUnion = async ({ ours, theirs }: { ours: string; theirs: string }) => ({
+	content: unionMergeMemory(ours, theirs),
+	source: "union" as const,
+	compacted: false,
+	error: null,
+});
 
 function git(cwd: string, args: string[]): string {
 	const result = spawnSync("git", args, { cwd, encoding: "utf8", env: createGitTestEnv() });
@@ -32,6 +41,8 @@ function createFixture(tempRoot: string): Fixture {
 	git(tempRoot, ["init", "--bare", "-b", "main", remotePath]);
 	git(tempRoot, ["init", "-b", "main", seedPath]);
 	writeFileSync(join(seedPath, "README.md"), "line1\nline2\nline3\n");
+	mkdirSync(join(seedPath, ".kanban"), { recursive: true });
+	writeFileSync(join(seedPath, ".kanban", "memory.md"), "- base fact\n");
 	git(seedPath, ["add", "."]);
 	git(seedPath, ["commit", "-m", "init"]);
 	git(seedPath, ["remote", "add", "origin", remotePath]);
@@ -160,6 +171,8 @@ describe("syncBaseBranchCheckout", () => {
 		expect(result.ok).toBe(false);
 		expect(result.aheadCount).toBe(1);
 		expect(result.behindCount).toBe(1);
+		// The user's own commit is never Kanban's to move.
+		expect(result.memoryOnly).toBe(false);
 		expect(git(fixture.checkoutPath, ["rev-parse", "HEAD"])).toBe(localHead);
 	});
 
@@ -170,5 +183,84 @@ describe("syncBaseBranchCheckout", () => {
 
 		expect(result.outcome).toBe("not-checked-out");
 		expect(result.path).toBeNull();
+	});
+
+	// Kanban's own memory commit must never be what blocks a fast-forward: the sync lands it.
+	it("settles a checkout that is only ahead by project memory", async () => {
+		const fixture = createFixture(temp.path);
+		writeFileSync(join(fixture.checkoutPath, ".kanban", "memory.md"), "- base fact\n- local fact\n");
+		git(fixture.checkoutPath, ["add", "-A"]);
+		git(fixture.checkoutPath, ["commit", "-m", "[UPD] update project memory"]);
+
+		const result = await syncBaseBranchCheckout({
+			repoPath: fixture.checkoutPath,
+			baseRef: "main",
+			deps: { mergeMemory: mergeByUnion },
+		});
+
+		expect(result.outcome).toBe("memory-settled");
+		expect(result.ok).toBe(true);
+		expect(result.aheadCount).toBe(0);
+		expect(result.behindCount).toBe(0);
+		expect(git(fixture.checkoutPath, ["show", "HEAD:.kanban/memory.md"])).toContain("local fact");
+		git(fixture.taskPath, ["fetch", "origin"]);
+		expect(git(fixture.checkoutPath, ["rev-parse", "HEAD"])).toBe(
+			git(fixture.taskPath, ["rev-parse", "origin/main"]),
+		);
+	});
+
+	it("settles a memory-only divergence and brings the landed work along", async () => {
+		const fixture = createFixture(temp.path);
+		writeFileSync(join(fixture.checkoutPath, ".kanban", "memory.md"), "- base fact\n- local fact\n");
+		git(fixture.checkoutPath, ["add", "-A"]);
+		git(fixture.checkoutPath, ["commit", "-m", "[UPD] update project memory"]);
+		pushFromTask(fixture, (taskPath) => writeFileSync(join(taskPath, "new.txt"), "task\n"));
+
+		const result = await syncBaseBranchCheckout({
+			repoPath: fixture.checkoutPath,
+			baseRef: "main",
+			deps: { mergeMemory: mergeByUnion },
+		});
+
+		expect(result.outcome).toBe("memory-settled");
+		expect(result.aheadCount).toBe(0);
+		expect(result.behindCount).toBe(0);
+		// Neither side lost anything: the landed file arrived and the memory kept its fact.
+		expect(git(fixture.checkoutPath, ["show", "HEAD:new.txt"])).toBe("task");
+		expect(git(fixture.checkoutPath, ["show", "HEAD:.kanban/memory.md"])).toContain("local fact");
+	});
+
+	it("reports a memory push that keeps failing instead of staying silent", async () => {
+		const fixture = createFixture(temp.path);
+		pushFromTask(fixture, (taskPath) => writeFileSync(join(taskPath, "new.txt"), "task\n"));
+		writeFileSync(join(fixture.checkoutPath, ".kanban", "memory.md"), "- base fact\n- local fact\n");
+		git(fixture.checkoutPath, ["add", "-A"]);
+		git(fixture.checkoutPath, ["commit", "-m", "[UPD] update project memory"]);
+		// Origin refuses every push from here on: a protected branch, an expired credential.
+		const hookPath = join(temp.path, "origin.git", "hooks", "pre-receive");
+		writeFileSync(hookPath, "#!/bin/sh\nexit 1\n");
+		chmodSync(hookPath, 0o755);
+
+		const runSync = async () =>
+			await syncBaseBranchCheckout({
+				repoPath: fixture.checkoutPath,
+				baseRef: "main",
+				deps: { mergeMemory: mergeByUnion },
+			});
+		const first = await runSync();
+		const second = await runSync();
+		const third = await runSync();
+
+		// The first two attempts stay quiet: a race with a land looks exactly like this.
+		expect(first.outcome).toBe("diverged");
+		expect(first.error).toBeUndefined();
+		expect(second.outcome).toBe("diverged");
+		expect(second.error).toBeUndefined();
+		// The third says what happened, and origin still holds only the task's commit.
+		expect(third.outcome).toBe("diverged");
+		expect(third.memoryOnly).toBe(true);
+		expect(third.message).toContain("3 attempts");
+		expect(third.error).toBeTruthy();
+		expect(git(fixture.taskPath, ["log", "--format=%s", "origin/main"]).split("\n")).toEqual(["task work", "init"]);
 	});
 });

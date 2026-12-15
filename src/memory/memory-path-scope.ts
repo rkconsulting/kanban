@@ -32,10 +32,16 @@ function parsePathLines(stdout: string): string[] {
 		.filter((line) => line.length > 0);
 }
 
-/** Files changed by the local commits in `remoteRef..HEAD`. */
+/**
+ * Files touched by the local commits in `remoteRef..HEAD`.
+ *
+ * Deliberately the commit range and not `git diff remoteRef HEAD`: a tree diff also lists every
+ * file the *incoming* side changed, so a checkout that is behind origin (which it is right after
+ * any land) would never read as memory-only even when its only local commit is one.
+ */
 export async function readAheadChangedPaths(path: string, remoteRef: string): Promise<string[]> {
-	const result = await runGit(path, ["diff", "--name-only", remoteRef, "HEAD"]);
-	return result.ok ? parsePathLines(result.stdout) : [];
+	const result = await runGit(path, ["log", "--pretty=format:", "--name-only", `${remoteRef}..HEAD`]);
+	return result.ok ? [...new Set(parsePathLines(result.stdout))] : [];
 }
 
 /** Files touched by the commit `ref` points at. */

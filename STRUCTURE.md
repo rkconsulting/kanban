@@ -489,6 +489,13 @@ consolidation scheduler / manual job
         -> advances the watermark; the raw history stays
    -> compaction when memory exceeds maxBytes   (automatic) / on demand (manual)
    -> project-memory-commit   one path-limited commit of memory.md for the whole pass
+   -> memory-only-push        push Kanban's own commits, every pass (not only after a commit):
+                              fast-forward, squash into a memory-only origin tip under a lease,
+                              or settle a behind-and-ahead checkout onto origin first
+
+branch sync (`workspace.syncBaseBranch`) holds the same lock
+   -> ahead set is all Kanban's?  -> memory-only-push, then report `memory-settled`
+   -> otherwise                   -> `diverged` (the user's commits never move)
 
 no work to do
    -> ProjectMemoryJobResult.skipped           why, so the dialog can say so
@@ -525,6 +532,12 @@ Key invariants:
   when git ignores `.kanban/`, and when the file did not change; `--no-verify` keeps project hooks
   (test suites, linters) out of a background pass. Hand-edited memory (dialog, `kanban memory …`)
   stays a normal working-tree change.
+- Kanban **pushes the memory commit it made**, on every pass, not only in the instant after a
+  commit: a push that lost a race (a task land pushing the same branch, an offline moment) is
+  retried by the next tick, and the branch sync settles a memory-only divergence before it
+  reports one. `memory-push-retry.ts` keeps a short in-memory streak so a push that keeps
+  failing (a protected branch, an expired credential) is reported once instead of retried
+  silently forever.
 - The archive has **two feeds**, and it needs both. `onTurnFinished` appends one short entry per
   finished turn (`hookEventName: "agent_end"`, deduped against the SDK's double `run-finished` /
   `done` report) with the status-protocol trailer stripped, which is what a normal task actually
@@ -1521,23 +1534,32 @@ Key invariants:
   that branch. `parseTaskLandRequest` refuses the ref shapes git rejects (a leading dash, whitespace,
   `..`, a trailing slash, a `.lock` suffix) and strips a `refs/heads/` prefix. This is what the
   `Open Feature Branch` action prompt uses.
-- Project memory is kept out of git's way by four modules that only make sense together:
+- Project memory is kept out of git's way by modules that only make sense together:
   `src/memory/memory-path-scope.ts` (`isMemoryPath` / `isMemoryOnlyAhead` — which changes and which
-  commits are Kanban's own), `src/memory/project-memory-merge.ts` (model-backed 3-way merge of two
-  memory versions, deterministic union as the no-model fallback, compaction when the merge exceeds
-  the size budget), `src/memory/memory-only-push.ts` (push Kanban's own commits, squashing into a
-  memory-only origin tip with `--force-with-lease`), and `src/workspace/memory-safe-checkout.ts`
+  commits are Kanban's own; the ahead set is read from the **commit range**
+  `git log <remote>..HEAD`, never from `git diff <remote> HEAD`, because a tree diff also lists
+  what the incoming side changed and a checkout that is behind would stop reading as memory-only),
+  `src/memory/project-memory-merge.ts` (model-backed 3-way merge of two memory versions,
+  deterministic union as the no-model fallback, compaction when the merge exceeds the size budget),
+  `src/memory/memory-only-push.ts` (the decision ladder + the sync lock) with
+  `src/memory/memory-push-settle.ts` (the three landings: fast-forward push, squash into a
+  memory-only origin tip under a lease, and settling a behind-and-ahead checkout by putting it on
+  origin with `git reset --keep` and committing the merged memory on top), `memory-push-retry.ts`
+  (the failure streak behind the give-up report), and `src/workspace/memory-safe-checkout.ts`
   (carry a pending `.kanban/memory.md` through a branch move instead of stashing it into a conflict).
-  `autoRebaseMemoryOnlyDivergence` lets the autosync rebase a divergence whose local commits are all
-  Kanban's, and `memorySquashOnOrigin` controls the squash. The merge prompt is editable in
+  `src/workspace/base-branch-memory-settle.ts` runs the push whenever the ahead set is memory-only
+  (the sync ladder calls it and reports `memory-settled`); the memory pass pushes on **every** tick,
+  so a lost race is retried instead of stranding the commit. `autoRebaseMemoryOnlyDivergence` lets the autosync rebase what could not be
+  settled, and `memorySquashOnOrigin` controls the squash. The merge prompt is editable in
   Settings -> Memory (`mergePrompt`).
-- A diverged branch is **the only state that needs local commits moved**, so it is
-  reconciled by `workspace.reconcileBaseBranch` → `base-branch-reconcile.ts`, never by
-  the automatic sync. Rebase is the default and merge is an explicit alternative;
-  a conflict aborts the operation and restores the stash before returning
-  `reconcile-conflicted`, so a failed attempt leaves the checkout untouched. The
-  branch is never pushed, and any rebase/merge/cherry-pick already in progress blocks
-  the call (`reconcile-blocked`).
+- A diverged branch that carries **the user's own commits** is the only state Kanban does not
+  resolve by itself: it is reconciled by `workspace.reconcileBaseBranch` →
+  `base-branch-reconcile.ts`, or left to the `⇅` control. Rebase is the default and merge is an
+  explicit alternative; a conflict aborts the operation and restores the stash before returning
+  `reconcile-conflicted`, so a failed attempt leaves the checkout untouched. A memory-only
+  reconcile pushes the memory it rebased (`lock: false`, the caller holds the sync lock); a
+  divergence the user owns is never pushed. Any rebase/merge/cherry-pick already in progress
+  blocks the call (`reconcile-blocked`).
 - The divergence has no toast. It is derived state (`aheadCount > 0 && behindCount > 0`),
   so `use-base-branch-autosync` stays silent about it and the top bar renders a one-glyph
   `⇅` control next to the branch button. The control's popover owns the actions; the

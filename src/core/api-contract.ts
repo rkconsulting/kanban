@@ -259,13 +259,20 @@ export type RuntimeGitDiscardResponse = z.infer<typeof runtimeGitDiscardResponse
 	for a human or a task agent to resolve - an automatic sync never rewrites
 	user commits.
 
+	`memory-settled` is the exception the sync may make on its own: when every
+	local commit origin does not have is Kanban's own project memory, the sync
+	landed it (fast-forward push, or an integration onto origin when a task land
+	moved the branch underneath it). That moves Kanban's bookkeeping, never the
+	user's work.
+
 	The `reconciled-*` outcomes come from the explicit, user-triggered
-	reconciliation below, which is the only path allowed to move local commits.
+	reconciliation below, which is the other path allowed to move local commits.
 */
 export const runtimeBaseBranchSyncOutcomeSchema = z.enum([
 	"up-to-date",
 	"fast-forwarded",
 	"fast-forwarded-stashed",
+	"memory-settled",
 	"diverged",
 	"not-checked-out",
 	"conflicted",
@@ -2230,6 +2237,8 @@ export const runtimeProjectMemoryJobResponseSchema = z.object({
 	push: z
 		.object({
 			pushed: z.boolean(),
+			/** True when a behind-and-ahead checkout was integrated onto origin first. */
+			settled: z.boolean(),
 			squashed: z.boolean(),
 			baseRef: z.string().nullable(),
 			commit: z.string().nullable(),

@@ -978,6 +978,34 @@ Future improvements:
 - Remember a task's feature branch so later `Commit + Push` also targets it.
 - `Open PR` currently invents its own branch (`kanban/task-<sha>`); it could reuse the feature branch.
 
+## Shipped — project memory can no longer strand a branch
+
+Every land reported "the local checkout carries commits not on origin". Those commits were always
+auto-memory updates: a memory push that lost a race with a land was never retried, and the
+memory-only check silently failed on a checkout that was also *behind*, so the divergence could
+never be reconciled.
+
+- [x] `memory-path-scope.ts`: the ahead set is read from the commit range (`git log <remote>..HEAD`),
+      not `git diff <remote> HEAD` — a tree diff also lists what the incoming side changed, so a
+      checkout that is behind never read as memory-only
+- [x] `memory-push-settle.ts`: settling a behind-and-ahead checkout (`reset --keep` onto origin, the
+      merged memory committed on top, pushed), next to the existing fast-forward and squash landings;
+      `memory-only-push.ts` keeps the decision ladder and takes the base-branch sync lock
+- [x] `project-memory-consolidation.ts`: the push runs on **every** pass, so a lost race is retried
+- [x] `base-branch-sync.ts`: a memory-only ahead set is settled before any divergence is reported
+      (`memory-settled`); `base-branch-reconcile.ts` pushes memory it rebased
+- [x] `memory-push-retry.ts`: a failure streak, so a push that keeps failing is reported once instead
+      of retried silently forever — the autosync toasts that give-up instead of rebasing over it
+- [x] Tests: diverged memory-only push (linear history, both facts kept), the staged-change and
+      non-memory-file refusals, the sync settle, the three-attempt give-up, the retry on a no-op pass
+- [x] Docs: `AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`
+
+Future improvements:
+- A memory push that keeps failing (protected branch, expired credential) has no dedicated UI
+  surface beyond the toast an autosync run produces; the top-bar divergence popover could name it.
+- The retry streak is in memory, so a runtime restart re-arms the notification. Persisting it per
+  repository would keep the "already told the user" state across restarts.
+
 ## Shipped — tamed auto-memory commit churn
 
 The memory scheduler committed `chore(memory): …` every ~5 minutes during active work, leaving runs

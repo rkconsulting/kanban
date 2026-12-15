@@ -47,6 +47,7 @@ export function buildResponse(
 		"up-to-date",
 		"fast-forwarded",
 		"fast-forwarded-stashed",
+		"memory-settled",
 		"reconciled-rebase",
 		"reconciled-merge",
 	]);

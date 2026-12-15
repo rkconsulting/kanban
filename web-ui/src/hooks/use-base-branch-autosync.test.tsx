@@ -58,7 +58,14 @@ function Harness({
 }
 
 function createSyncMutation(
-	overrides: { ok?: boolean; outcome?: string; message?: string; summary?: boolean; memoryOnly?: boolean } = {},
+	overrides: {
+		ok?: boolean;
+		outcome?: string;
+		message?: string;
+		summary?: boolean;
+		memoryOnly?: boolean;
+		error?: string;
+	} = {},
 ) {
 	const ok = overrides.ok ?? true;
 	return vi.fn(async () => ({
@@ -74,6 +81,7 @@ function createSyncMutation(
 		stashRef: null,
 		summary: overrides.summary === false ? null : createSummary({ behindCount: 0 }),
 		message: overrides.message ?? "Updated main to origin.",
+		...(overrides.error ? { error: overrides.error } : {}),
 	}));
 }
 
@@ -263,6 +271,33 @@ describe("useBaseBranchAutosync", () => {
 		expect(reconcileMutate).toHaveBeenCalledWith({ baseRef: "main", strategy: "rebase" });
 		expect(onAgentHandoffNeeded).toHaveBeenCalledTimes(1);
 		expect(showAppToastMock).not.toHaveBeenCalled();
+	});
+
+	it("reports a memory push Kanban gave up on instead of rebasing over it", async () => {
+		const mutate = createSyncMutation({
+			ok: false,
+			outcome: "diverged",
+			message: "Kanban's own project-memory commit(s) could not be pushed to origin/main after 3 attempts.",
+			summary: false,
+			memoryOnly: true,
+			error: "pre-receive hook declined",
+		});
+		const reconcileMutate = createReconcileMutation();
+		getRuntimeTrpcClientMock.mockReturnValue({
+			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
+		});
+
+		await act(async () => {
+			root.render(<Harness homeGitSummary={createSummary()} refreshGitHistory={() => {}} />);
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		// The commits are already Kanban's own; what is broken is the push. Rebasing the checkout
+		// would only hide it, so the user is told and the divergence control stays.
+		expect(reconcileMutate).not.toHaveBeenCalled();
+		expect(showAppToastMock).toHaveBeenCalledWith(expect.objectContaining({ intent: "warning" }));
 	});
 
 	it("reports a conflicting reconcile when no agent can take it", async () => {

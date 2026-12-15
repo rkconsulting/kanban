@@ -126,7 +126,10 @@ async function restorePendingMemory(
 	const commit = await (deps.commitMemory ?? commitProjectMemory)(pending.checkoutPath);
 	outcome.committed = commit.committed;
 	if (commit.committed) {
-		outcome.pushed = (await (deps.pushMemory ?? pushMemoryOnlyCommits)({ path: pending.checkoutPath })).pushed;
+		// The reconcile/sync that called us already holds the base-branch sync lock.
+		outcome.pushed = (
+			await (deps.pushMemory ?? pushMemoryOnlyCommits)({ path: pending.checkoutPath, lock: false })
+		).pushed;
 	}
 	return outcome;
 }

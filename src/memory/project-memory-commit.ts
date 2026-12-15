@@ -72,8 +72,11 @@ async function isTrackedInHead(workTree: string, memoryPath: string): Promise<bo
  * with our own reader rather than a stale lock. `--no-verify` because hooks are
  * arbitrary user code (this repo's pre-commit runs a typecheck and a test suite),
  * and a background memory pass must never pay for or be blocked by them.
+ *
+ * Exported because settling a diverged memory commit commits in the same checkout
+ * and hits the same race.
  */
-async function runCommitCommand(workTree: string, args: string[]): Promise<GitCommandResult> {
+export async function runCommitWithIndexLockRetry(workTree: string, args: string[]): Promise<GitCommandResult> {
 	let result = await runGit(workTree, args);
 	if (!result.ok && /index\.lock/u.test(result.stderr)) {
 		await new Promise((resolve) => setTimeout(resolve, INDEX_LOCK_RETRY_MS));
@@ -180,7 +183,7 @@ async function commitMemoryFile(repoRoot: string): Promise<ProjectMemoryCommitRe
 	}
 
 	const amend = await shouldAmendHeadCommit(workTree, memoryPath);
-	const commitResult = await runCommitCommand(workTree, buildCommitArgs(amend, memoryPath));
+	const commitResult = await runCommitWithIndexLockRetry(workTree, buildCommitArgs(amend, memoryPath));
 	if (!commitResult.ok) {
 		return toFailure(commitResult.error ?? "Failed to commit the project memory file.");
 	}

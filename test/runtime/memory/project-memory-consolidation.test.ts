@@ -33,7 +33,7 @@ interface Harness {
 	completionPrompts: string[];
 }
 
-function createHarness(completion: string): Harness {
+function createHarness(completion: string, commitResult: ProjectMemoryCommitResult = COMMITTED): Harness {
 	const committedPaths: string[] = [];
 	const pushedPaths: string[] = [];
 	const completionPrompts: string[] = [];
@@ -47,13 +47,20 @@ function createHarness(completion: string): Harness {
 			runCompletion,
 			commitMemory: async (repoRoot) => {
 				committedPaths.push(repoRoot);
-				return COMMITTED;
+				return commitResult;
 			},
 			// Kanban pushes its own memory commits, so the pass would otherwise talk to a remote
 			// that the test repository does not have.
 			pushMemory: async ({ path }) => {
 				pushedPaths.push(path);
-				return { pushed: true, squashed: false, baseRef: "main", commit: "abc1234", error: null };
+				return {
+					pushed: true,
+					settled: false,
+					squashed: false,
+					baseRef: "main",
+					commit: "abc1234",
+					error: null,
+				};
 			},
 		},
 		committedPaths,
@@ -145,6 +152,25 @@ describe("automatic memory passes commit the memory file", () => {
 		// No model call, but the commit is cheap housekeeping: it is what stops a memory file
 		// from sitting dirty in the user's checkout after a busy git operation.
 		expect(harness.committedPaths).toEqual([repoDir.path]);
+	});
+
+	// A push that lost a race with a task land is retried by the next pass, even though that pass
+	// rewrote nothing: the commit already exists, it just never reached origin.
+	it("retries the memory push on a pass that committed nothing", async () => {
+		const harness = createHarness("# Memory\n", {
+			committed: false,
+			commit: null,
+			skipReason: "no_memory_changes",
+			error: null,
+		});
+
+		const result = await consolidateProjectMemory(harness.deps, {
+			workspaceId: nextWorkspaceId(),
+			repoRoot: repoDir.path,
+		});
+
+		expect(harness.pushedPaths).toEqual([repoDir.path]);
+		expect(result.push).toMatchObject({ pushed: true, error: null });
 	});
 
 	it("explains a pass the project turned off", async () => {

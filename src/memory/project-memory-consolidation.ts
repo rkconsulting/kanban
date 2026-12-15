@@ -112,6 +112,12 @@ function estimateMaxOutputTokens(maxBytes: number): number {
  * response for the dialog to show. Pushing here is what stops the checkout from carrying an
  * unpushed memory commit, which is the state that turns every later remote push into a
  * divergence the user has to resolve.
+ *
+ * The push runs even when this pass committed nothing: a pass only created a commit in the
+ * instant it rewrote memory, so a push that lost a race there (a task landing on the same branch,
+ * an offline moment) would otherwise never be retried and the checkout would sit ahead of origin
+ * for good. The push gates itself on "is anything of ours ahead", so a settled checkout costs one
+ * local read and no network.
  */
 async function settleMemory(
 	deps: ProjectMemoryJobDeps,
@@ -119,12 +125,8 @@ async function settleMemory(
 	result: ProjectMemoryJobResult,
 ): Promise<ProjectMemoryJobResult> {
 	const commit = await (deps.commitMemory ?? commitProjectMemory)(input.repoRoot);
-	const next: ProjectMemoryJobResult = { ...result, commit };
-	if (!commit.committed) {
-		return next;
-	}
 	const push = await (deps.pushMemory ?? pushMemoryOnlyCommits)({ path: input.repoRoot });
-	return { ...next, push };
+	return { ...result, commit, push };
 }
 
 export async function consolidateProjectMemory(

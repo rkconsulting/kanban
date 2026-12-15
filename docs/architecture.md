@@ -299,12 +299,18 @@ The worktree contract and the commit prompt default point agents at it and forbi
 against a base checkout, so base-ref changes stay conflict-free.
 
 Project memory is the one file that reliably lands on a branch twice, so it has its own layer:
-`src/memory/memory-path-scope.ts` (which changes are Kanban's), `project-memory-merge.ts` (a
-model-backed merge of two memory versions, union as fallback, compaction past the budget),
-`memory-only-push.ts` (push Kanban's own commits, squash into a memory-only origin tip under a
-lease) and `src/workspace/memory-safe-checkout.ts` (carry a pending memory file through a branch
-move). Without that layer the checkout's own unpushed memory commit turned every later remote push
-into a divergence whose rebase conflicted in the same file.
+`src/memory/memory-path-scope.ts` (which changes are Kanban's, read from the commit range rather
+than a tree diff so a checkout that is behind still reads as memory-only),
+`project-memory-merge.ts` (a model-backed merge of two memory versions, union as fallback,
+compaction past the budget), `memory-only-push.ts` + `memory-push-settle.ts` (push Kanban's own
+commits: fast-forward, squash into a memory-only origin tip under a lease, or settle a
+behind-and-ahead checkout by putting it on origin and committing the merged memory on top) and
+`src/workspace/memory-safe-checkout.ts` (carry a pending memory file through a branch move). The
+branch sync runs that push whenever the ahead set is memory-only and reports `memory-settled`, and
+the memory pass pushes on every tick, so a push that lost a race with a land is retried instead of
+stranding a commit that blocks every later fast-forward. Without that layer the checkout's own
+unpushed memory commit turned every later remote push into a divergence whose rebase conflicted in
+the same file.
 
 `kanban task land --branch <name>` is the same commit-and-push aimed at a **new branch instead of
 the base ref**: the work goes to `refs/heads/<name>` and the base-branch sync is skipped, so the
@@ -316,7 +322,8 @@ A diverged checkout is the one case where local commits have to move, so it gets
 explicit entry point: `src/workspace/base-branch-reconcile.ts`, reachable only through
 `workspace.reconcileBaseBranch`. Rebase is the default (a merge commit is available but
 never automatic), a conflicting rebase or merge is aborted before the stash is re-applied,
-and the branch is never pushed. The top bar shows the state as a single `⇅` control next
+and a reconcile that only moved Kanban's own memory commits pushes them afterwards. The top bar
+shows the state as a single `⇅` control next
 to the branch button; its popover holds the actions. Settings → General adds two opt-ins:
 rebasing automatically when the sync sees a divergence, and offering an agent-assisted
 hand-off. The hand-off starts the rebase in a scratch worktree under
