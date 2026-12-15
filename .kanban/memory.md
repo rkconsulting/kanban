@@ -2,32 +2,65 @@
 
 ## Working agreements
 - **Plan first:** inspect code, then a concrete plan naming exact files/lines/invariants; stop for explicit approval. A short directive means **implement, don't re-plan**.
-- **"Inspect only, no write tools" is absolute:** leave the worktree clean; state "no files have been modified" even on plan turns. Remote inspection (`git log`, `git cat-file -e`, `gh api`, `gh pr list`) is read-only — no `git fetch`, no remote-mutating commands, no network.
-- **Landing workflow:** commit on the feature branch → integrate (rebase) → push → fast-forward the local checkout — but **never fast-forward if the local checkout has commits not on origin**; report it as deliberately untouched. Report the resulting commit hash, one short line per item (commit, pushed, local checkout, follow-up), not an essay.
-- **Report once, then wait.** Silence = awaiting approval, not approval. **Never re-emit a delivered plan/report/completion summary**; trust the record. Verbatim re-sends are no-ops — don't re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, re-inspect, touch files, or tally copies. If nudged: one short line — "Still waiting on approval / go-ahead." Never the body.
-- **Duplicated reports are the biggest noise source** — dozens of byte-identical copies can arrive in one batch with zero new content/verdict/approval. Assume "same batch, same payload" unless content differs; any repeat is zero-work, answered at most with a one-line status (plan: one line; report: nothing). Verify novelty before assuming a repeat. **Don't count, maintain, or re-derive copy counters.**
+- **"Inspect only, no write tools" is absolute:** leave the worktree clean; state "no files have been modified" even on plan turns. Remote inspection is read-only — `git log` / `git cat-file -e` / `gh api` / `gh pr list` only; no `git fetch`, no remote-mutating commands, no network.
+- **Landing workflow:** commit on the feature branch → integrate (rebase) → push → fast-forward the local checkout — but **never fast-forward if the local checkout has commits not on origin**; report it as deliberately untouched. Report commit hash + one short line per item (commit, pushed, local checkout, follow-up), not an essay.
+- **Report once, then wait.** Silence = awaiting approval, not approval. **Never re-emit a delivered plan/report/completion summary** (see *Recorded deliveries*); trust the record. Verbatim re-sends are no-ops — don't re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, re-inspect, touch files, or tally copies. If nudged: one short line — "Still waiting on approval / go-ahead." Never the body.
+- **Duplicated reports are the biggest noise source** — dozens of byte-identical copies can arrive in one batch with zero new content/verdict/approval. Assume "same batch, same payload" unless content differs; any repeat is zero-work (plan: one-line status; report: nothing). Verify novelty before assuming a repeat. **Don't count, maintain, or re-derive copy counters.**
 - **New plans:** expect design input beyond the literal ask; sketch what else belongs and converge, but don't implement unasked extras. End **new** plans with an explicit yes/no behaviour-change list + numbered open questions for real design forks.
-- **On approval / docs are part of "done":** follow *Docs & delivery checklist for "done"*.
-- **`IMPLEMENT.md` may hold another workstream's live plan** (cross-project handoff, phases 2–3 open). If it isn't yours, do **not** edit, overwrite, or clobber it — never replace it with "Empty."/notes; leave it for the owning workstream, say so, and record your work in `TODO.md` Shipped instead.
-- **Small-file rule:** split rather than grow past a hard line cap (≈199 lines; `cline-markdown-content.tsx` was 199 lines, now 127); extract a shared helper rather than copy a block a third time.
-- **Mutation-check new tests/guards** when practical: each must fail without its fix; restore files and verify (diff + grep). Preferred bug-fix proof: revert the fix, watch the test fail, restore, re-verify. Mutation-check before shipping a new guard.
-- Verify changes before reporting done — see *Verification baseline*.
-- Test style: pin the negative case too (e.g. "no second toast", "`/clear` stays empty") and mutation-check the new assertion — removing the fix should fail that specific test.
+- **On approval / docs are part of "done":** follow *Docs & delivery checklist* below.
+- **`IMPLEMENT.md` may hold another workstream's live plan** (cross-project handoff, phases 2–3 open). If it isn't yours, do **not** edit, overwrite, or replace it (never with "Empty."/notes); leave it for the owning workstream, say so, and record your work in `TODO.md` Shipped instead.
+- Verify changes before reporting done (see *Verification baseline*). **Mutation-check new tests/guards** when practical: each must fail without its fix; restore files and verify (diff + grep). Preferred bug-fix proof: revert the fix, watch the test fail, restore, re-verify.
 
 ## Task status protocol
 - As the **very last lines** of each final message, write exactly:
   `GIT_STATUS: <uncommitted|committed|pushed>` and `KANBAN_STATUS: <complete|partial|blocked>`.
 - `uncommitted` unless *this very turn* committed or pushed; `partial` when work remains and next step known — keep working, don't ask permission. Never echo the placeholder lines.
 
+## Docs & delivery checklist for "done"
+- Update `AGENTS.md`, `STRUCTURE.md`, `TODO.md` alongside the code change (part of the deliverable, not optional follow-up).
+- Run the relevant suites green before landing; report the counts, not the logs.
+
+## Recorded deliveries (do not re-report)
+- **`2cf7380` on `rkc-custom` (pushed, auto-review `ok`)** — two web-ui bugs fixed and landed:
+  - Chat transcript vanishing seconds after rendering, and
+  - duplicate provisioning-warning toast on restore/backlog kickoff.
+  - Full rationale, fix, tests, verification and the "how to see it" note were already delivered — repeatedly, verbatim. If asked again: one short line, not the body.
+
+## Chat panel: restore / clear semantics
+- `runtime.startTaskSession` broadcasts `task_chat_cleared` whenever a restore from Done begins (`resumeFromTrash`) — a *reset*, not a refresh.
+- Restore **awaits `workspace.ensureWorktree` first** (a Done card has no worktree → full rebuild, seconds). The chat panel mounts as soon as the card is optimistically dragged into Review, so it can render the persisted transcript *before* the clear frame lands. Ordering is intentional-looking but timing-fragile; don't assume "clear then load".
+- Convention in `web-ui/src/hooks/use-cline-chat-session.ts`: **an explicit empty message buffer means "the runtime discarded this chat, re-read it."** The hook drops what it shows *and* bumps a `reloadToken` that re-runs the history load. `/clear` still ends up empty because the re-read finds the cleared session.
+- The history load effect depends only on `taskId`/loader — anything else needing a re-read must go through `reloadToken` (or the panel remounts, which is why switching cards "fixed" it).
+- **Toast ownership:** `useTaskSessions.ensureTaskWorkspace` is the *single* owner of the runtime provisioning `warning` toast. Call sites (`use-board-interactions`, restore **and** backlog kickoff) must not re-toast `ensured.response.warning` — that produces verbatim duplicates.
+
+## Key files
+- `web-ui/src/hooks/use-cline-chat-session.ts` — chat transcript state, clear/reload behaviour.
+- `web-ui/src/hooks/use-board-interactions.ts` — board drag/restore/kickoff call sites.
+- `web-ui/src/hooks/use-task-sessions.ts` (`ensureTaskWorkspace`) — workspace provisioning + its warning toast.
+- `chat-message-store` (web-ui) — holds the message buffer; an empty array is meaningful, not merely "nothing yet".
+- Runtime: `runtime.startTaskSession` / `resumeFromTrash` — session start, chat clearing, workspace ensure.
+- Repo docs: `AGENTS.md`, `STRUCTURE.md`, `TODO.md`.
+
+## Commands
+- Web-ui only change: `npm run web:build` then reload the page — **no runtime rebuild or restart needed**.
+- Web-ui verification: typecheck, the web-ui test suite, `biome check`.
+- Pre-commit hooks run a broader, repo-wide suite than the web-ui subset — expect a larger count at land time than locally.
+
 ## Verification baseline
 - `npx tsc --noEmit` clean (root + `web-ui`; also `npm --prefix web-ui run typecheck`, same gate).
 - `npm run lint` (`biome check`) clean; latest full run 465 files (older runs ~673).
 - Runtime suite: **116 files / 1163 tests** green (pre-commit hook runs it; older baseline 114 unit + 8 integration files).
 - Web-ui: `vitest run` **108 files / 765 tests** green + typecheck + `biome check` on touched files. (After copy-buttons: 105 files / 739 tests.)
-- At `2cf7380`: web-ui ~114 files / ~830 tests; that land's pre-commit hook ran ~126 files / ~1244 tests. Pre-commit hooks run a broader, repo-wide suite than the web-ui subset — expect a larger count at land time than locally. Counts vary by workstream/commit; report which gates you actually ran. Spot re-runs after a rebase are acceptable (e.g. auto-continue + runtime-api, logger/carry + terminal → 27 files / 296 tests).
+- At `2cf7380`: web-ui ~114 files / ~830 tests; that land's pre-commit hook ran ~126 files / ~1244 tests.
+- Counts vary by workstream/commit; report which gates you actually ran. Spot re-runs after a rebase are acceptable (e.g. auto-continue + runtime-api, logger/carry + terminal → 27 files / 296 tests).
+
+## Gotchas
+- **`index.lock` race:** the runtime's `git status` polling can collide with a hook's trailing `git add` during a land. Rule: **wait and retry**. Never delete the lock file and never skip hooks with `--no-verify`.
+- **Test style:** pin the negative case too (e.g. "no second toast", "`/clear` stays empty") and mutation-check the new assertion — removing the fix should fail that specific test.
+- Optimistic UI (card dragged into Review before the runtime confirms) is a recurring source of "component mounted before the authoritative frame" bugs; when debugging a flicker/disappear, check what arrives between mount and the first runtime broadcast.
 
 ## Web UI conventions
-- **File length cap ≈ 199 lines.** Near it, extract a focused subcomponent + helper module (e.g. markdown block rendering split into `cline-code-block.tsx` and `cline-code-highlight.ts`; `cline-markdown-content.tsx` 199 → 127).
+- **File length cap ≈ 199 lines.** Split rather than grow past it; extract a focused subcomponent + helper module (e.g. markdown block rendering split into `cline-code-block.tsx` and `cline-code-highlight.ts`; `cline-markdown-content.tsx` 199 → 127). Extract a shared helper rather than copy a block a third time.
 - **Never use `ui/tooltip` in virtualized rows or single-component tests** — no `TooltipProvider` there. Use native `title` + `aria-label` (same convention as `base-ref-label`).
 - **Scroll containers:** never place overlay controls (copy buttons, actions) inside an `overflow-x-auto`/scrolling element — they scroll away. Anchor them to the non-scrolling wrapper `div`.
 - **Markdown rendering:** react-markdown emits `pre > code`. Block-vs-inline ownership belongs in the **`pre` override**, which reads the child `<code>`'s language and raw source. A `code` override produces nested scrollers and misclassifies untagged fences as inline.
@@ -56,13 +89,6 @@
 - Display resolver `web-ui/src/utils/auto-continue.ts`: `resolveAutoContinueDisplay(summary, …)`, `describeAutoContinueDecision` / `describeAutoContinueReason` feed the tooltip (judge score, delivery, error). Pills are the only notification surface — no toasts. Precedence: muted **`Nudges off`** beats a stale failure, beats the count. Composer shows the popover with the opt-out button; card shows the plain chip.
 - Historical display tones were `nudged|stopped`; the earlier badge plan (A–D) aimed at amber = nudged, red = "should have nudged and couldn't", quiet stops render nothing, dropping `AutoContinueDisplayOptions`/`includeQuietStops`. Its display-precedence intent is realised by the `Nudges off` chip + `shortLabel`; **do not re-plan it**. The `ui/pill.tsx` / `h-7` refactor is shipped (`d79a310d`), so that pending plan is closed.
 
-## Chat panel: restore / clear semantics
-- `runtime.startTaskSession` broadcasts `task_chat_cleared` whenever a restore from Done begins (`resumeFromTrash`) — a *reset*, not a refresh.
-- Restore **awaits `workspace.ensureWorktree` first** (a Done card has no worktree → full rebuild, seconds). The chat panel mounts as soon as the card is optimistically dragged into Review, so it can render the persisted transcript *before* the clear frame lands. Ordering is intentional-looking but timing-fragile; don't assume "clear then load".
-- Convention in `web-ui/src/hooks/use-cline-chat-session.ts`: **an explicit empty message buffer means "the runtime discarded this chat, re-read it."** The hook drops what it shows *and* bumps a `reloadToken` that re-runs the history load. `/clear` still ends up empty because the re-read finds the cleared session.
-- The history load effect depends only on `taskId`/loader — anything else needing a re-read must go through `reloadToken` (or the panel remounts, which is why switching cards "fixed" it).
-- **Toast ownership:** `useTaskSessions.ensureTaskWorkspace` is the *single* owner of the runtime provisioning `warning` toast. Call sites (`use-board-interactions`, restore **and** backlog kickoff) must not re-toast `ensured.response.warning` — that produces verbatim duplicates.
-
 ## Project memory pipeline & divergence (diagnosis done; fix unapproved)
 - Background passes commit `.kanban/memory.md` then push; the committer **amends its own unpushed commit** (`src/memory/project-memory-commit.ts:134-142`), so a stuck memory commit stays exactly **one** commit — the `ahead 1 / behind N` fingerprint.
 - Three compounding defects make a lost-race memory commit permanent:
@@ -74,14 +100,6 @@
   1. Commit-scoped ahead set via `git log --pretty=format: --name-only <remote>..HEAD` (deduped) in `readAheadChangedPaths`.
   2. New `src/memory/memory-push-settle.ts` for the behind-and-ahead case (`memory-only-push.ts` stays a ~110-line ladder; `squashIntoRemoteMemoryCommit` moves to the new module). Settle order: gate → merge → reset → commit → push.
      - Gate: ahead set touches **exactly** `.kanban/memory.md` (not `.kanban/**` — `reset --keep` would drop anything else), memory file clean, index clean (`git diff --cached --quiet`); else skip with a reason.
-     - `mergeProjectMemoryContent` (base = merge-base blob, ours = `HEAD:`, theirs = `origin/<base>:`) **before touching anything**; empty/failed merge skips cleanly.
-     - `git reset --keep origin/<base>` — safe primitive that aborts if a local change would be overwritten; the local memory commit is dropped and its content reappears in the new commit.
-     - Then `git commit --amend --no-verify` + `--force-with-lease=<ref>:<fetched sha>` **only** when origin's tip is already memory-only and `memorySquashOnOrigin` is on (never stack memory commits); otherwise a plain new commit + fast-forward push.
-     - Identical merged content ⇒ nothing to commit, divergence gone: add a `settled` flag to `MemoryOnlyPushResult` (`pushed` still means "origin received it now").
-  3. `memory-only-push.ts`: route `behind > 0 && memoryOnlyAhead` to the settle path; add a cheap **no-network pre-gate** (`isMemoryOnlyAhead` vs the current remote-tracking ref) so an idle tick costs a couple of local git calls and no fetch; add `lock?: boolean`, defaulting to taking the base-branch sync lock.
-  4. `settleMemory` calls the push **every pass**, committed or not (pre-gate keeps it cheap).
-  5. Settle inside `syncBaseBranchCheckout` (`base-branch-sync.ts:121-130`) so land + autosync + manual sync all heal, reporting `reconciled-rebase`; also push after `base-branch-reconcile.ts` reconcile.
-  6. Optional `notifyMemoryPush` toast in `use-project-memory.ts`.
-  7. Docs: `docs/architecture.md` memory-push section (~298-316), `AGENTS.md`, `STRUCTURE.md`, `TODO.md`.
-- Invariants: never rewrite user commits, memory history stays linear, skip unless the ahead set is **exactly** `.kanban/memory.md` with a clean index.
-- File locks are **[memory ends mid-sentence — incomplete]**
+     - `mergeProjectMemoryContent` (base = merge-base blob, ours = `HEAD:`, theirs = `origin/<base>:`) **before 
+
+[memory truncated]
