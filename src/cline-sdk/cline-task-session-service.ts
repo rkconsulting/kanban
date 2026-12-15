@@ -24,13 +24,13 @@ import { readTaskLandResult } from "../workspace/task-land-result-store";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
 import { type KanbanClineCompactionConfig, resolveCompactionTriggerTokens } from "./cline-compaction-settings";
 import {
-	compactPersistedMessagesForContextOverflow,
 	extractContextLimitTokens,
 	formatContextOverflowMessageWithDetail,
 	isContextOverflowError,
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
 import { applyClineSessionEvent } from "./cline-event-adapter";
+import { compactPersistedMessagesForContextOverflow } from "./cline-history-compaction";
 import {
 	type ClineMessageRepository,
 	createInMemoryClineMessageRepository,

@@ -1,5 +1,39 @@
 # TODO
 
+## Shipped — compaction now keeps the task's spine and discards its bulk
+
+The first truncation policy dropped the older half of the conversation, which cannot shrink the real
+culprit: one enormous `read_files` / command result is a *single message*, and dropping whole messages
+left it in the retained half, so the turn still could not fit. The policy now works in stages and stops
+as soon as the target is met.
+
+- [x] `cline-history-compaction.ts` — ordered stages: drop assistant prose (oldest first; the plan lives
+      in `IMPLEMENT.md`/`TODO.md`) → middle-truncate tool output and file payloads → truncate that
+      output harder → drop whole tool exchanges → only then middle-truncate older user bodies. **No
+      user instruction is dropped**, and the first instruction and the current turn are never touched.
+- [x] `resolveKeepFrom` — everything before the newest user instruction is fair game, which is both
+      narrower and more useful than a fixed "keep the last N messages" tail (that made a
+      five-message conversation uncompactable).
+- [x] `dropToolExchanges` — a call and every result answering it go **together**, so compaction can
+      never leave the `tool_result`-without-`tool_use` history the AI SDK refuses; a mixed message
+      keeps its prose and loses only the orphaned blocks.
+- [x] `cline-message-truncation.ts` — `middleTruncate` (head + tail kept, the middle elided with a
+      marker), per-block shrinking for text/thinking/file/tool_result, and the notice prepended to the
+      surviving first instruction ("older assistant replies were dropped and long tool output was
+      truncated; re-read a file or re-run a command if you need the detail").
+- [x] `cline-context-overflow-compaction.ts` slimmed back to the overflow detector, the user-facing copy
+      and the limit parser (252 → 130 lines); the no-budget path keeps the old one-half behaviour for
+      a session whose compaction config is unknown.
+- [x] Tests (`cline-history-compaction.test.ts`, 10 cases): middle-truncate keeps both edges; every
+      user instruction survives when prose is enough; one 200 KB tool result is truncated rather than
+      the conversation gutted; a dropped call never leaves its result; the newest exchange stays
+      readable; the no-budget path still halves; nothing to do returns null. Two guards
+      mutation-checked (removing the truncation stage, and dropping the call without its result).
+- [x] Service tests moved to a budget the fixture is genuinely over (`smallBudgetCompaction`), and the
+      restart assertion checks the notice the agent actually receives.
+- [x] Docs: `AGENTS.md` (the staged policy, the pairing rule, why whole-message dropping cannot shrink
+      one huge read), `STRUCTURE.md` ("Context compaction" + module list), this file.
+
 ## Shipped — the sidebar says how many tasks are actually working
 
 In Progress was not the question: a native Cline card stays `in_progress` while its agent waits in

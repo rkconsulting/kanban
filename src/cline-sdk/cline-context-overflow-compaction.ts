@@ -1,5 +1,4 @@
 import { extractProviderErrorDetail, isGenericProviderErrorMessage } from "./cline-provider-error";
-import type { ClineSdkPersistedMessage } from "./sdk-runtime-boundary";
 
 /**
  * Temporary Kanban-side fallback for context overflow recovery.
@@ -34,7 +33,6 @@ const CONTEXT_OVERFLOW_ERROR_PATTERNS = [
 	/tokens?\s*>\s*[\d,]+\s*(maximum|limit)/i,
 	/input tokens?.*(exceed|exceeds).*(limit|maximum|context)/i,
 ];
-const CONTEXT_COMPACTION_PREVIEW_CHARS = 300;
 
 /**
  * The ceiling a provider states in its own rejection ("max_model_len=1048576",
@@ -129,124 +127,4 @@ export function formatContextOverflowMessageWithDetail(
 		return formatContextOverflowMessage(variant);
 	}
 	return `${specific} — ${CONTEXT_OVERFLOW_MESSAGES[variant]}`;
-}
-
-function readMessagePreview(message: ClineSdkPersistedMessage): string {
-	const rawText = readMessageText(message);
-
-	const normalized = rawText.replace(/\s+/g, " ").trim();
-	if (!normalized) {
-		return "(empty)";
-	}
-	if (normalized.length <= CONTEXT_COMPACTION_PREVIEW_CHARS) {
-		return normalized;
-	}
-	return `${normalized.slice(0, CONTEXT_COMPACTION_PREVIEW_CHARS)}...`;
-}
-
-function readMessageText(message: ClineSdkPersistedMessage): string {
-	return typeof message.content === "string"
-		? message.content
-		: message.content
-				.map((block) => {
-					if (block.type === "text") {
-						return block.text;
-					}
-					if (block.type === "file") {
-						return block.path;
-					}
-					if (block.type === "tool_use") {
-						return `${block.name} ${JSON.stringify(block.input)}`;
-					}
-					if (block.type === "tool_result") {
-						return typeof block.content === "string" ? block.content : "[tool_result]";
-					}
-					if (block.type === "thinking") {
-						return block.thinking;
-					}
-					if (block.type === "redacted_thinking") {
-						return "[redacted_thinking]";
-					}
-					return "[image]";
-				})
-				.join(" ");
-}
-
-/**
- * The SDK's own yardstick for a conversation: one token per four characters of message content.
- *
- * It reads *only* the messages — the system prompt and the tool schemas are counted by the provider
- * but never by this estimate — so it under-reads the real prompt. That is exactly why it cannot be
- * the trigger for compaction; it is used here only to decide how much of a conversation to keep.
- */
-export function estimateConversationTokens(messages: readonly ClineSdkPersistedMessage[]): number {
-	return messages.reduce((total, message) => total + Math.ceil(readMessageText(message).length / 4), 0);
-}
-
-function prependCompactionNotice(
-	message: ClineSdkPersistedMessage,
-	firstUserMessage: string,
-): ClineSdkPersistedMessage {
-	const note = `[Previous conversation history was removed due to context window limits. Infer prior actions from the current environment state. First user message from the removed history: ${firstUserMessage}]`;
-	if (typeof message.content === "string") {
-		return {
-			...message,
-			content: `${note}\n\n${message.content}`,
-		};
-	}
-	return {
-		...message,
-		content: [{ type: "text", text: note }, ...message.content],
-	};
-}
-
-export interface CompactForContextOverflowOptions {
-	/**
-	 * Keep dropping older history until the retained conversation estimates at or below this many
-	 * tokens. Omitted, the function removes exactly one half — the historical behaviour, kept for the
-	 * reactive overflow retry which has no budget to aim at.
-	 */
-	maxRetainedTokens?: number;
-}
-
-/** Oldest tenth dropped at a time: enough to converge in a few passes, never the whole tail at once. */
-const COMPACTION_STEP_FRACTION = 0.1;
-
-export function compactPersistedMessagesForContextOverflow(
-	messages: ClineSdkPersistedMessage[],
-	options: CompactForContextOverflowOptions = {},
-): ClineSdkPersistedMessage[] | null {
-	if (messages.length < 2) {
-		return null;
-	}
-
-	const firstUserMessage = messages.find((message) => message.role === "user");
-	if (!firstUserMessage) {
-		return null;
-	}
-	const firstUserMessagePreview = readMessagePreview(firstUserMessage);
-	const target = options.maxRetainedTokens;
-	let dropCount = Math.floor(messages.length / 2);
-
-	while (dropCount > 0) {
-		let retained = messages.slice(dropCount);
-		while (retained.length > 0 && retained[0]?.role !== "user") {
-			retained = retained.slice(1);
-		}
-		if (retained.length === 0) {
-			return null;
-		}
-		const compactedMessages = [prependCompactionNotice(retained[0], firstUserMessagePreview), ...retained.slice(1)];
-		if (compactedMessages.length >= messages.length) {
-			return null;
-		}
-		if (target === undefined || estimateConversationTokens(compactedMessages) <= target) {
-			return compactedMessages;
-		}
-		// Still over the target: drop a little more. The loop always advances, so it terminates on
-		// the single retained message at worst.
-		const remaining = messages.length - dropCount;
-		dropCount += Math.max(1, Math.floor(remaining * COMPACTION_STEP_FRACTION));
-	}
-	return null;
 }

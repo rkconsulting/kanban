@@ -68,6 +68,11 @@ to import `@clinebot/*` directly. Everything else talks to:
   the prompt budget the meter divides by
 - `cline-compaction-diagnostics.ts` — the one-line summary of the resolved config that each session
   start logs, so \"compaction never fired\" is answerable from `kanban.log`
+- `cline-history-compaction.ts` — condenses a conversation to a token target (drop assistant prose →
+  truncate tool output → drop tool exchanges → truncate older user bodies), keeping every user
+  instruction and the newest turn
+- `cline-message-truncation.ts` — middle-truncation of one message's oversized blocks, and the notice
+  prepended to the first surviving instruction
 - `cline-generation-rate.ts` — output tokens/sec for one finished request, measured from the
   streamed chunks it saw (the SDK reports token counts without any duration), plus the
   time-weighted task average that request contributes to
@@ -360,9 +365,18 @@ Key invariants:
 - `contextBudgetTokens` (window − reserved output, floored at half the window) is what the meter
   divides by. A catalog `maxTokens` that advertises most of the window is a capability figure, not a
   reservation; subtracting it wholesale handed compaction 104 k of a 1 M window.
-- `cline-context-overflow-compaction.ts` owns the overflow copy, the `chars / 4` conversation
-  estimate used only for *how much* to keep, and the compaction itself. One pass drops older history
-  until the retained conversation fits the target, so a single compaction converges.
+- **Compaction keeps the task's spine and discards its bulk.** `cline-history-compaction.ts` condenses
+  a conversation to the target in ordered stages, stopping as soon as it fits: drop assistant prose
+  (oldest first — the plan lives in `IMPLEMENT.md` / `TODO.md`), middle-truncate tool output and file
+  payloads, truncate the same output harder, drop whole tool exchanges, and only then middle-truncate
+  older user bodies. **No user instruction is ever dropped** and the first one and the current turn are
+  never truncated; `resolveKeepFrom` marks everything before the newest user instruction as fair game.
+- A tool exchange is dropped as a **pair**. Removing a `tool_use` while its result stays leaves the
+  orphan the AI SDK refuses, so `dropToolExchanges` removes the call, every result answering it, and
+  only the orphaned blocks of a mixed message.
+- `cline-message-truncation.ts` owns the surgery itself (`middleTruncate`, per-block shrinking, the
+  notice prepended to the surviving first instruction); `cline-context-overflow-compaction.ts` keeps
+  the overflow detector, the user-facing copy and the limit parser.
 - Compacting clears `contextTokens` / `contextTokensAt`: the measurement described a conversation that
   no longer exists, and the next request reports its own.
 
