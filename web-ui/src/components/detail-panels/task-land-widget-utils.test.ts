@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
 	formatElapsed,
+	resolveTaskLandActivePhase,
+	resolveTaskLandPhaseState,
+	resolveTestFileProgressPercent,
+} from "./task-land-phases";
+import {
 	readTaskLandOutcome,
 	readTaskLandSections,
 	resolveTaskLandGitStatus,
-	resolveTaskLandPhaseState,
 	resolveTaskLandState,
 } from "./task-land-widget-utils";
 
@@ -86,8 +90,40 @@ describe("display derivation", () => {
 		expect(resolveTaskLandPhaseState(0, "integrate", "running")).toBe("done");
 		expect(resolveTaskLandPhaseState(1, "integrate", "running")).toBe("current");
 		expect(resolveTaskLandPhaseState(2, "integrate", "running")).toBe("pending");
-		expect(resolveTaskLandPhaseState(2, null, "running")).toBe("pending");
 		expect(resolveTaskLandPhaseState(2, null, "landed")).toBe("done");
+	});
+
+	it("starts on the commit step before the land reports anything", () => {
+		// Without a report the ladder still has to say something, and committing is what a land does
+		// first — but only while it runs.
+		expect(resolveTaskLandPhaseState(0, null, "running")).toBe("current");
+		expect(resolveTaskLandPhaseState(1, null, "running")).toBe("pending");
+		expect(resolveTaskLandPhaseState(0, null, "failed")).toBe("pending");
+	});
+
+	it("marks the step a failed land stopped at", () => {
+		expect(resolveTaskLandPhaseState(0, "integrate", "failed")).toBe("done");
+		expect(resolveTaskLandPhaseState(1, "integrate", "failed")).toBe("failed");
+		expect(resolveTaskLandPhaseState(2, "integrate", "failed")).toBe("pending");
+	});
+
+	it("reads the active step from live progress, then from the stage it stopped at", () => {
+		const conflicted = readTaskLandOutcome(JSON.stringify({ outcome: "conflicted", stage: "integrate" }), null);
+		expect(resolveTaskLandActivePhase("push", conflicted?.stage)).toBe("push");
+		expect(resolveTaskLandActivePhase(null, conflicted?.stage)).toBe("integrate");
+		// `fetch` is part of the integration: it is what finds the branch moved.
+		expect(resolveTaskLandActivePhase("fetch", null)).toBeNull();
+		expect(resolveTaskLandActivePhase(null, "fetch")).toBe("integrate");
+		expect(resolveTaskLandActivePhase(null, null)).toBeNull();
+	});
+
+	it("clamps the test-file bar to the known denominator", () => {
+		expect(resolveTestFileProgressPercent(0, 125)).toBe(0);
+		expect(resolveTestFileProgressPercent(47, 125)).toBe(38);
+		expect(resolveTestFileProgressPercent(200, 125)).toBe(100);
+		expect(resolveTestFileProgressPercent(null, 125)).toBe(0);
+		// No denominator means no bar at all, rather than a bar that invents one.
+		expect(resolveTestFileProgressPercent(47, null)).toBeNull();
 	});
 
 	it("formats elapsed time as minutes and seconds", () => {

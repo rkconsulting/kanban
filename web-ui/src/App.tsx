@@ -80,6 +80,7 @@ import {
 } from "@/stores/workspace-metadata-store";
 import { useTerminalThemeColors } from "@/terminal/theme-colors";
 import type { BoardData } from "@/types";
+import { countRunningTaskSessions } from "@/utils/running-task-count";
 
 export default function App(): ReactElement {
 	const terminalThemeColors = useTerminalThemeColors();
@@ -716,6 +717,10 @@ export default function App(): ReactElement {
 		});
 	}, [runtimeProjectConfig, shouldUseNavigationPath]);
 
+	// Shown in the sidebar header: how many tasks have an agent turn in flight right now. Derived
+	// from the session summaries (not the columns) so a card waiting in Review is not counted.
+	const runningTaskCount = useMemo(() => countRunningTaskSessions(sessions), [sessions]);
+
 	const activeWorkspacePath = selectedCard
 		? (getTaskWorkspaceInfo(selectedCard.card.id, selectedCard.card.baseRef)?.path ??
 			getTaskWorkspaceSnapshot(selectedCard.card.id)?.path ??
@@ -895,6 +900,7 @@ export default function App(): ReactElement {
 						setExpandedSidebarWidth={sidebarLayout.setExpandedSidebarWidth}
 						isCollapsed={sidebarLayout.isCollapsed}
 						setSidebarCollapsed={sidebarLayout.setSidebarCollapsed}
+						runningTaskCount={runningTaskCount}
 					/>
 				) : null}
 				<div className="flex flex-col flex-1 min-w-0 overflow-hidden">

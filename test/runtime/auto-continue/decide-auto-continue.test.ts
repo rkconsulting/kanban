@@ -102,6 +102,49 @@ describe("decideAutoContinue status marker", () => {
 	});
 });
 
+describe("decideAutoContinue decision request", () => {
+	it("stops a partial turn that closes on a list of questions", () => {
+		const finalMessage = [
+			"Here is where I got to. Two things need your call:",
+			"",
+			"1. Should this be `/v1/foo` or `/v1/foos`?",
+			"2. Do you want pagination?",
+			"",
+			"KANBAN_STATUS: partial",
+		].join("\n");
+		expect(decideAutoContinue(createInput({ finalMessage }))).toEqual({
+			action: "stop",
+			reason: "awaiting_decision",
+		});
+	});
+
+	it("stops a partial turn that closes on an either/or question", () => {
+		const finalMessage = "Which approach do you prefer?\n\nKANBAN_STATUS: partial";
+		expect(decideAutoContinue(createInput({ finalMessage }))).toEqual({
+			action: "stop",
+			reason: "awaiting_decision",
+		});
+	});
+
+	it("still continues a partial turn with no decision request", () => {
+		const finalMessage = "Wired up half of it; the other half is next.\n\nKANBAN_STATUS: partial";
+		expect(decideAutoContinue(createInput({ finalMessage })).action).toBe("continue");
+	});
+
+	it("keeps an incidental trailing question from blocking a nudge", () => {
+		const finalMessage = "All tests pass. Anything else?\n\nKANBAN_STATUS: partial";
+		expect(decideAutoContinue(createInput({ finalMessage })).action).toBe("continue");
+	});
+
+	it("keeps the marker gate ahead of the decision-request gate", () => {
+		const finalMessage = "Should I do X or Y?\n\nKANBAN_STATUS: complete";
+		expect(decideAutoContinue(createInput({ finalMessage }))).toEqual({
+			action: "stop",
+			reason: "status_complete",
+		});
+	});
+});
+
 describe("decideAutoContinue progress and budget", () => {
 	it("stops when the turn produced no new checkpoint", () => {
 		const decision = decideAutoContinue(

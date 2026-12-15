@@ -35,6 +35,7 @@ import {
 	type ClineSdkUserInstructionService,
 	createClineSdkSessionHost,
 } from "./sdk-runtime-boundary";
+import { createTaskLandHooks } from "./task-land-completion";
 import { createTaskLandTool } from "./task-land-tool";
 
 export { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
@@ -323,6 +324,10 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 					...(request.userInstructionService ? { userInstructionService: request.userInstructionService } : {}),
 					logger: runtimeLogger,
 					...(hasExtraTools ? { extraTools } : {}),
+					// A land is the one tool whose success may end the turn, so its failure has to be
+					// reported back to the agent loop as an error result (`lifecycle.completesRun` only
+					// looks at `isError`). Only a task session has the tool at all.
+					...(landTool ? { hooks: createTaskLandHooks() } : {}),
 				},
 				...(request.requestToolApproval
 					? { capabilities: { requestToolApproval: request.requestToolApproval } }

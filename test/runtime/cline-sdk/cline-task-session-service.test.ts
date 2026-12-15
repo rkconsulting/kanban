@@ -2880,6 +2880,9 @@ describe("InMemoryClineTaskSessionService", () => {
 			contextWindowTokens: 1_000_000,
 		};
 
+		/** Trigger 34k, target 27.2k — the 40-message fixture below is genuinely over it. */
+		const smallBudgetCompaction = { ...compaction, contextWindowTokens: 40_000 };
+
 		function longConversation(): ClinePersistedTaskSessionSnapshot {
 			const messages: ClinePersistedTaskSessionSnapshot["messages"] = [];
 			for (let index = 0; index < 20; index += 1) {
@@ -2893,12 +2896,13 @@ describe("InMemoryClineTaskSessionService", () => {
 			service: ClineTaskSessionService,
 			runtime: FakeClineSessionRuntimeController,
 			measuredTokens: number,
+			budget = smallBudgetCompaction,
 		): Promise<string> {
 			await service.startTaskSession({
 				taskId: "task-1",
 				cwd: "/tmp/worktree",
 				prompt: "Investigate",
-				compaction,
+				compaction: budget,
 			});
 			const sessionId = await waitForTaskSessionId(runtime, "task-1");
 			runtime.emitAgentEvent(sessionId, { type: "usage", inputTokens: measuredTokens, outputTokens: 10 });
@@ -2924,7 +2928,9 @@ describe("InMemoryClineTaskSessionService", () => {
 			const restarted = runtime.startTaskSessionMock.mock.calls[0]?.[0];
 			expect(restarted?.initialMessages?.length ?? 0).toBeLessThan(40);
 			expect(runtime.stopTaskSessionMock).toHaveBeenCalledWith("task-1");
+			// The transcript says what happened, and the restarted history carries the notice the agent reads.
 			expect(service.listMessages("task-1").some((message) => message.content.includes("context limit"))).toBe(true);
+			expect(JSON.stringify(restarted?.initialMessages?.[0] ?? {})).toContain("condensed");
 			// The old figure described a conversation that no longer exists.
 			await vi.waitFor(() => {
 				expect(service.getSummary("task-1")?.contextTokens).toBeNull();
@@ -2934,7 +2940,7 @@ describe("InMemoryClineTaskSessionService", () => {
 		it("leaves a prompt under the trigger alone", async () => {
 			const { service, runtime } = createTrackedService();
 			runtime.readPersistedTaskSessionMock.mockResolvedValue(longConversation());
-			await startedAndSettled(service, runtime, 100_000);
+			await startedAndSettled(service, runtime, 20_000);
 			runtime.startTaskSessionMock.mockClear();
 
 			await service.sendTaskSessionInput("task-1", "continue pls");
@@ -2950,7 +2956,7 @@ describe("InMemoryClineTaskSessionService", () => {
 				taskId: "task-1",
 				cwd: "/tmp/worktree",
 				prompt: "Investigate",
-				compaction: { ...compaction, enabled: false },
+				compaction: { ...smallBudgetCompaction, enabled: false },
 			});
 			const sessionId = await waitForTaskSessionId(runtime, "task-1");
 			runtime.emitAgentEvent(sessionId, { type: "usage", inputTokens: 900_000, outputTokens: 10 });
@@ -3006,7 +3012,12 @@ describe("InMemoryClineTaskSessionService", () => {
 				outcome: "no_history",
 			});
 
-			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Go", compaction });
+			await service.startTaskSession({
+				taskId: "task-1",
+				cwd: "/tmp/worktree",
+				prompt: "Go",
+				compaction: smallBudgetCompaction,
+			});
 			await waitForTaskSessionId(runtime, "task-1");
 			expect(await service.compactTaskSession("task-1")).toEqual({
 				ok: false,

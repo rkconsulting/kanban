@@ -9,8 +9,17 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { pushMemoryOnlyCommits } from "../../../src/memory/memory-only-push";
+import { unionMergeMemory } from "../../../src/memory/project-memory-merge";
 import { createGitTestEnv } from "../../utilities/git-env";
 import { createTempDir } from "../../utilities/temp-dir";
+
+/** The real deterministic merge, so a settle keeps both sides' facts. */
+const mergeByUnion = async ({ ours, theirs }: { ours: string; theirs: string }) => ({
+	content: unionMergeMemory(ours, theirs),
+	source: "union" as const,
+	compacted: false,
+	error: null,
+});
 
 function git(cwd: string, args: string[]): string {
 	const result = spawnSync("git", args, { cwd, encoding: "utf8", env: createGitTestEnv() });
@@ -26,6 +35,8 @@ describe("pushMemoryOnlyCommits", () => {
 	let previousUserProfile: string | undefined;
 	let repoPath: string;
 	let origin: string;
+
+	let siblingPath: string;
 
 	beforeEach(() => {
 		home = createTempDir("kanban-memory-push-");
@@ -46,6 +57,10 @@ describe("pushMemoryOnlyCommits", () => {
 		git(repoPath, ["commit", "-m", "initial"]);
 		git(repoPath, ["remote", "add", "origin", origin]);
 		git(repoPath, ["push", "--set-upstream", "origin", "main"]);
+		// A second clone stands in for a task land: it pushes to the same branch while the
+		// background memory pass is committing locally.
+		siblingPath = join(home.path, "sibling");
+		git(home.path, ["clone", origin, siblingPath]);
 	});
 
 	afterEach(() => {
@@ -66,6 +81,13 @@ describe("pushMemoryOnlyCommits", () => {
 		writeFileSync(join(repoPath, ".kanban", "memory.md"), content, "utf8");
 		git(repoPath, ["add", "--all"]);
 		git(repoPath, ["commit", "-m", "[UPD] update project memory"]);
+	};
+
+	const pushFromSibling = (mutate: (path: string) => void, message = "task work") => {
+		mutate(siblingPath);
+		git(siblingPath, ["add", "--all"]);
+		git(siblingPath, ["commit", "-m", message]);
+		git(siblingPath, ["push", "origin", "main"]);
 	};
 
 	it("pushes a memory-only commit so the checkout is not left ahead", async () => {
@@ -118,5 +140,67 @@ describe("pushMemoryOnlyCommits", () => {
 		const landed = git(origin, ["show", "main:.kanban/memory.md"]);
 		expect(landed).toContain("second local fact");
 		expect(landed).toContain("merged fact");
+	});
+
+	// The reported failure: a memory push that lost the race with a task land leaves the checkout
+	// behind *and* ahead, where a plain push can never succeed again.
+	it("settles a checkout that is behind and ahead, then pushes the memory", async () => {
+		commitMemory("- base fact\n- local fact\n");
+		pushFromSibling((path) => writeFileSync(join(path, "app.txt"), "app, landed\n"));
+
+		const result = await pushMemoryOnlyCommits({ path: repoPath }, { mergeMemory: mergeByUnion });
+
+		expect(result.pushed).toBe(true);
+		expect(result.settled).toBe(true);
+		expect(result.squashed).toBe(false);
+		// Linear history: the memory commit sits on the landed work, not beside it.
+		expect(git(origin, ["log", "--format=%s", "main"]).split("\n")).toEqual([
+			"[UPD] update project memory",
+			"task work",
+			"initial",
+		]);
+		const memory = git(origin, ["show", "main:.kanban/memory.md"]);
+		expect(memory).toContain("local fact");
+		expect(memory).toContain("base fact");
+		// The landed work reached the checkout and the checkout is level with origin.
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(git(origin, ["rev-parse", "main"]));
+		expect(git(repoPath, ["show", "HEAD:app.txt"])).toBe("app, landed");
+		expect(git(repoPath, ["status", "--porcelain"])).toBe("");
+	});
+
+	it("leaves a diverged checkout alone when the ahead set is more than the memory file", async () => {
+		commitMemory("- base fact\n- local fact\n");
+		writeFileSync(join(repoPath, ".kanban", "config.json"), "{}\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "kanban config"]);
+		pushFromSibling((path) => writeFileSync(join(path, "app.txt"), "app, landed\n"));
+
+		const result = await pushMemoryOnlyCommits({ path: repoPath }, { mergeMemory: mergeByUnion });
+
+		expect(result.pushed).toBe(false);
+		expect(result.settled).toBe(false);
+		// Nothing of the user's was moved and origin did not take the config commit.
+		expect(git(origin, ["log", "--format=%s", "main"]).split("\n")).toEqual(["task work", "initial"]);
+	});
+
+	it("squashes a diverged checkout into origin's memory-only commit", async () => {
+		pushFromSibling((path) => {
+			writeFileSync(join(path, ".kanban", "memory.md"), "- base fact\n- remote fact\n", "utf8");
+		}, "[UPD] update project memory");
+		commitMemory("- base fact\n- local fact\n");
+
+		const result = await pushMemoryOnlyCommits({ path: repoPath }, { mergeMemory: mergeByUnion });
+
+		expect(result.pushed).toBe(true);
+		expect(result.settled).toBe(true);
+		expect(result.squashed).toBe(true);
+		// Still one memory commit on top of the original, holding both sides' facts.
+		expect(git(origin, ["log", "--format=%s", "main"]).split("\n")).toEqual([
+			"[UPD] update project memory",
+			"initial",
+		]);
+		const memory = git(origin, ["show", "main:.kanban/memory.md"]);
+		expect(memory).toContain("local fact");
+		expect(memory).toContain("remote fact");
 	});
 });

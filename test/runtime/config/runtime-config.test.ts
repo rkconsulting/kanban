@@ -403,9 +403,11 @@ describe.sequential("runtime-config auto agent selection", () => {
 				expect(commitPrompt).not.toContain("commit hash C");
 				expect(commitPrompt).not.toContain("C:refs/heads");
 				expect(commitPrompt).not.toContain("Publish C");
-				expect(commitPrompt).toContain("- Commit: the commit id you created, as the bare hash");
+				expect(commitPrompt).toContain("- Commit: the commit id the land created, as a bare hash");
 				expect(commitPrompt).toContain("- Pushed: the final commit id on {{base_ref}}");
 				expect(commitPrompt.toLowerCase()).not.toContain("publish");
+				// A successful landing ends the turn, so the agent must not plan a summary afterwards.
+				expect(commitPrompt).toContain("A successful landing ends your turn");
 
 				const openPrPrompt = current.openPrPromptTemplateDefault;
 				expect(openPrPrompt).not.toContain("commit hash C");

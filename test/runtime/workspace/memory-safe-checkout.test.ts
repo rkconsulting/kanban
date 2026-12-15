@@ -90,7 +90,14 @@ describe("runWithMemoryCarried", () => {
 			},
 			deps: {
 				mergeMemory: mergeByUnion,
-				pushMemory: async () => ({ pushed: false, squashed: false, baseRef: "main", commit: null, error: null }),
+				pushMemory: async () => ({
+					pushed: false,
+					settled: false,
+					squashed: false,
+					baseRef: "main",
+					commit: null,
+					error: null,
+				}),
 			},
 		});
 

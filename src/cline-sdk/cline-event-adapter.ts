@@ -45,6 +45,8 @@ import {
 } from "./cline-session-state";
 import { formatClineToolCallLabel, getClineToolCallDisplay } from "./cline-tool-call-display";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
+import { readTaskLandCompletion, type TaskLandCompletion } from "./task-land-completion";
+import { TASK_LAND_TOOL_NAME } from "./task-land-tool";
 
 const AUTO_COMPACTION_MESSAGE = "Compacting conversation to stay within the model's context limit…";
 
@@ -440,6 +442,59 @@ function buildTurnFinishedSummaryPatch(
 	};
 }
 
+/**
+ * The summary patch for a turn a successful land ended by itself.
+ *
+ * There is no assistant message to read: `task_land` carries `lifecycle.completesRun`, so the run
+ * stops the moment a landing succeeds and its output text is the tool's own payload — JSON that
+ * the widget already renders, never model prose. The land's own line ("Committed and pushed …
+ * to …") becomes the turn's final message, and the turn reports itself complete, so the card
+ * waits in Review for the user and auto-continue has nothing to nudge.
+ */
+function buildTaskLandCompletedSummaryPatch(
+	previousHookActivity: RuntimeTaskSessionSummary["latestHookActivity"],
+	completion: TaskLandCompletion,
+	reportability: TurnReportability,
+): Partial<RuntimeTaskSessionSummary> {
+	const finalMessage =
+		completion.message ?? (completion.outcome === "nothing-to-do" ? "Already up to date" : "Task work landed");
+	return {
+		lastOutputAt: now(),
+		lastHookAt: now(),
+		planOnlyTurn: reportability.planOnlyTurn,
+		// The durable land record (`lastLand`) is an observation of git and drives the card's
+		// checks; the agent claimed nothing for this turn, so nothing is recorded as its report.
+		reportedGitStatus: null,
+		reportedKanbanStatus: reportability.canReport ? "complete" : null,
+		latestHookActivity: {
+			activityText: finalMessage,
+			toolName: TASK_LAND_TOOL_NAME,
+			toolInputSummary: previousHookActivity?.toolInputSummary ?? null,
+			finalMessage,
+			hookEventName: "land_complete",
+			notificationType: previousHookActivity?.notificationType ?? null,
+			source: "cline-sdk",
+		},
+	};
+}
+
+/** Settles the turn a successful land ended, without writing the tool's payload as prose. */
+function settleTaskLandCompletion(input: ApplyClineSessionEventInput, completion: TaskLandCompletion): void {
+	const entry = input.entry;
+	const patch = buildTaskLandCompletedSummaryPatch(
+		entry.summary.latestHookActivity,
+		completion,
+		resolveTurnReportability(entry, input),
+	);
+	clearActiveTurnState(entry);
+	emitSummary(input, {
+		...patch,
+		...(isPlanTurn(entry, input)
+			? { state: "idle", reviewReason: null }
+			: { state: "awaiting_review", reviewReason: "hook" }),
+	});
+}
+
 function emitAssistantTextSummary(input: ApplyClineSessionEventInput, text: string | null): void {
 	const fullPreviewText = normalizePreviewText(text);
 	const previewText = toPreviewText(fullPreviewText);
@@ -476,24 +531,6 @@ function readMessagePartText(message: unknown, partType: "text" | "reasoning"): 
 		})
 		.join("");
 	return text.length > 0 ? text : null;
-}
-
-function readToolResult(message: unknown): { output: unknown; error: string | null } {
-	const messageRecord = asRecord(message);
-	const content = messageRecord?.content;
-	if (!Array.isArray(content)) {
-		return { output: undefined, error: null };
-	}
-	const result = content.map((part) => asRecord(part)).find((part) => part?.type === "tool-result");
-	if (!result) {
-		return { output: undefined, error: null };
-	}
-	const isError = result.isError === true;
-	const output = result.output;
-	return {
-		output,
-		error: isError ? (extractAgentErrorMessage(output) ?? "Tool execution failed") : null,
-	};
 }
 
 export function extractClineSessionId(event: unknown): string | null {
@@ -723,6 +760,15 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	if (agentEvent?.type === "run-finished") {
 		const result = asRecord(agentEvent.result);
 		const finalText = typeof result?.outputText === "string" ? result.outputText.trim() : "";
+		const status = typeof result?.status === "string" ? result.status : "completed";
+		// A landing that succeeded ended the run itself, so `finalText` is the tool's payload
+		// rather than model prose. It is not written to the transcript: the widget already tells
+		// that story. An aborted run is never a landed one.
+		const completion = status === "aborted" ? null : readTaskLandCompletion(finalText);
+		if (completion) {
+			settleTaskLandCompletion(input, completion);
+			return;
+		}
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
 			if (message) {
@@ -734,7 +780,6 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			}
 		}
 
-		const status = typeof result?.status === "string" ? result.status : "completed";
 		if (status === "aborted" && input.pendingTurnCancelTaskIds.has(taskId)) {
 			emitTurnCanceled(input);
 			return;
@@ -756,6 +801,14 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 	if (agentEvent?.type === "done") {
 		const finalText = typeof agentEvent.text === "string" ? agentEvent.text.trim() : "";
+		const doneReason = typeof agentEvent.reason === "string" ? agentEvent.reason : "completed";
+		// Same as `run-finished`: the SDK reports a run ending twice, and a landing that ended the
+		// run carries the tool's payload as the text both times.
+		const completion = doneReason === "aborted" ? null : readTaskLandCompletion(finalText);
+		if (completion) {
+			settleTaskLandCompletion(input, completion);
+			return;
+		}
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
 			if (message) {
@@ -767,7 +820,6 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			}
 		}
 
-		const doneReason = typeof agentEvent.reason === "string" ? agentEvent.reason : "completed";
 		if (doneReason === "aborted" && input.pendingTurnCancelTaskIds.has(taskId)) {
 			emitTurnCanceled(input);
 			return;
@@ -853,52 +905,11 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		return;
 	}
 
-	if (agentEvent?.type === "tool-started") {
-		const toolCall = asRecord(agentEvent.toolCall);
-		const toolName = typeof toolCall?.toolName === "string" ? toolCall.toolName : null;
-		const toolCallId = typeof toolCall?.toolCallId === "string" ? toolCall.toolCallId : null;
-		const toolInput = toolCall?.input;
-		const toolDisplay = getClineToolCallDisplay(toolName, toolInput);
-		const isUserAttentionTool = isClineUserAttentionTool(toolName);
-		input.emitMessage(
-			taskId,
-			startToolCallMessage(entry, taskId, {
-				toolName,
-				toolCallId,
-				input: toolInput,
-			}),
-		);
-		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			lastOutputAt: now(),
-			lastHookAt: now(),
-			latestHookActivity: {
-				activityText: `Using ${formatClineToolCallLabel(toolDisplay.toolName, toolDisplay.inputSummary)}`,
-				toolName: toolDisplay.toolName,
-				toolInputSummary: toolDisplay.inputSummary,
-				finalMessage: null,
-				hookEventName: "tool_call",
-				notificationType: isUserAttentionTool ? "user_attention" : null,
-				source: "cline-sdk",
-			},
-		};
-		if (
-			isUserAttentionTool &&
-			!isPlanTurn(entry, input) &&
-			(entry.summary.state === "running" || entry.summary.state === "idle")
-		) {
-			summaryPatch.state = "awaiting_review";
-			summaryPatch.reviewReason = "hook";
-		} else if (!isUserAttentionTool && canReturnToRunning(entry.summary.reviewReason)) {
-			summaryPatch.state = "running";
-			summaryPatch.reviewReason = null;
-		}
-		emitSummary(input, summaryPatch);
-		return;
-	}
-
-	if (agentEvent?.type === "tool-updated") {
-		const toolCall = asRecord(agentEvent.toolCall);
-		const toolCallId = typeof toolCall?.toolCallId === "string" ? toolCall.toolCallId : null;
+	// A tool's `emitUpdate` progress arrives as `content_update` (the runtime's own `tool-updated`
+	// event is translated before it reaches Kanban), and the in-flight tool message is the only
+	// thing the transcript already streams — so the land's live progress rides on it.
+	if (agentEvent?.type === "content_update" && agentEvent.contentType === "tool") {
+		const toolCallId = typeof agentEvent.toolCallId === "string" ? agentEvent.toolCallId : null;
 		const progress = readTaskLandProgress(agentEvent.update);
 		if (toolCallId && progress) {
 			const updated = updateToolCallProgress(entry, { toolCallId, progress });
@@ -906,45 +917,6 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 				input.emitMessage(taskId, updated);
 			}
 		}
-		return;
-	}
-
-	if (agentEvent?.type === "tool-finished") {
-		const toolCall = asRecord(agentEvent.toolCall);
-		const toolName = typeof toolCall?.toolName === "string" ? toolCall.toolName : null;
-		const toolCallId = typeof toolCall?.toolCallId === "string" ? toolCall.toolCallId : null;
-		const { output: toolOutput, error: toolError } = readToolResult(agentEvent.message);
-		const toolInput = toolCallId ? entry.toolInputByToolCallId.get(toolCallId) : undefined;
-		const toolDisplay = getClineToolCallDisplay(toolName, toolInput);
-		const isUserAttentionTool = isClineUserAttentionTool(toolName);
-		input.emitMessage(
-			taskId,
-			finishToolCallMessage(entry, taskId, {
-				toolName,
-				toolCallId,
-				output: toolOutput,
-				error: toolError,
-				durationMs: null,
-			}),
-		);
-		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
-			lastOutputAt: now(),
-			lastHookAt: now(),
-			latestHookActivity: {
-				activityText: `${toolError ? "Failed" : "Completed"} ${formatClineToolCallLabel(toolDisplay.toolName, toolDisplay.inputSummary)}`,
-				toolName: toolDisplay.toolName,
-				toolInputSummary: toolDisplay.inputSummary,
-				finalMessage: null,
-				hookEventName: "tool_result",
-				notificationType: null,
-				source: "cline-sdk",
-			},
-		};
-		if (isUserAttentionTool && canReturnToRunning(entry.summary.reviewReason)) {
-			summaryPatch.state = "running";
-			summaryPatch.reviewReason = null;
-		}
-		emitSummary(input, summaryPatch);
 		return;
 	}
 
@@ -1005,7 +977,11 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 				toolName,
 				toolCallId,
 				output: toolOutput,
-				error: toolError,
+				// A failed land is an error result on purpose (that is what hands the turn back to
+				// the agent), but its payload is the structure the widget renders — stage,
+				// conflicting files, output tail. The message keeps that payload and leaves the
+				// presentation to the widget.
+				error: toolName === TASK_LAND_TOOL_NAME ? null : toolError,
 				durationMs,
 			}),
 		);

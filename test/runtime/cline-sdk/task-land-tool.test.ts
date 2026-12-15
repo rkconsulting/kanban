@@ -53,6 +53,18 @@ describe("parseTaskLandToolInput", () => {
 });
 
 describe("createTaskLandTool", () => {
+	it("declares that a successful landing completes the run", () => {
+		// The agent loop ends the turn on a successful call and keeps it on an `isError` result —
+		// that pairing is the whole reason a landed task does not spend another model turn on a
+		// summary it already passed as tool arguments.
+		expect(
+			createTaskLandTool({ taskId: "task-1", worktreePath: "/tmp/w", repoPath: "/tmp/r", baseRef: "main" })
+				.lifecycle,
+		).toEqual({
+			completesRun: true,
+		});
+	});
+
 	it("returns the land facts plus the sections and the output tail", async () => {
 		let received: LandTaskWorkOptions | null = null;
 		let reported: TaskLandReport | null = null;

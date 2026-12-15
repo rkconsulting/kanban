@@ -13,11 +13,17 @@
 //
 // Only a real collision falls back to the stash ladder in
 // `base-branch-sync-stash.ts`, which can never lose uncommitted work.
+//
+// The one history move this sync may make on its own is settling Kanban's own project-memory
+// commits: when every local commit origin does not have is memory, the sync lands it instead of
+// reporting a divergence. Anything the user wrote is still never moved - it is reported.
 
 import type { RuntimeBaseBranchSyncResponse } from "../core/api-contract";
 import { lockedFileSystem } from "../fs/locked-file-system";
 import { isMemoryOnlyAhead } from "../memory/memory-path-scope";
+import type { MemoryPushDeps } from "../memory/memory-push-settle";
 import { invalidateGitRepositoryInfo } from "../state/workspace-state";
+import { settleKanbanMemoryInCheckout } from "./base-branch-memory-settle";
 import {
 	buildResponse,
 	findBranchCheckoutPath,
@@ -36,14 +42,16 @@ import { describeMemoryCarry, runWithMemoryCarried } from "./memory-safe-checkou
 /**
  * Fast-forward the local checkout of `baseRef` to `origin/<baseRef>`.
  *
- * Never rewrites local commits and never leaves the checkout in a state that
- * loses uncommitted work: a conflicting re-apply keeps the stash and reports it.
+ * Never rewrites the user's commits and never leaves the checkout in a state that loses
+ * uncommitted work: a conflicting re-apply keeps the stash and reports it.
  */
 export async function syncBaseBranchCheckout(options: {
 	repoPath: string;
 	baseRef: string;
 	/** Task worktree to ignore, so a task never syncs its own checkout. */
 	excludePath?: string | null;
+	/** Injectable so tests settle memory without a model. */
+	deps?: MemoryPushDeps;
 }): Promise<RuntimeBaseBranchSyncResponse> {
 	const repoPath = options.repoPath.trim();
 	const baseRef = options.baseRef.trim();
@@ -114,14 +122,34 @@ export async function syncBaseBranchCheckout(options: {
 			state.aheadCount = counts.ahead;
 			state.behindCount = counts.behind;
 
-			if (counts.behind === 0) {
-				return buildResponse(state, "up-to-date", `${baseRef} is already up to date with origin.`);
-			}
-
+			// A checkout that is level with origin but still carries an unpushed memory commit is
+			// not "up to date" in the one sense the caller cares about: Kanban owes origin a push.
+			let memoryPushFailed = false;
 			if (counts.ahead > 0) {
 				// A divergence made only of Kanban's own memory commits can be rebased without
 				// asking, so the answer travels with the report.
 				state.memoryOnly = await isMemoryOnlyAhead(checkoutPath, remoteRef);
+				if (state.memoryOnly) {
+					const settled = await settleKanbanMemoryInCheckout({
+						checkoutPath,
+						repoPath,
+						baseRef,
+						remoteRef,
+						state,
+						...(options.deps ? { deps: options.deps } : {}),
+					});
+					if (settled.response) {
+						return settled.response;
+					}
+					memoryPushFailed = settled.failed;
+				}
+			}
+
+			if (counts.behind === 0 && !memoryPushFailed) {
+				return buildResponse(state, "up-to-date", `${baseRef} is already up to date with origin.`);
+			}
+
+			if (counts.ahead > 0) {
 				return buildResponse(
 					state,
 					"diverged",

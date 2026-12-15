@@ -33,7 +33,7 @@ kanban/
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
-| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
+| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
 ### Native Cline boundary (`src/cline-sdk/`)
 
@@ -68,6 +68,11 @@ to import `@clinebot/*` directly. Everything else talks to:
   the prompt budget the meter divides by
 - `cline-compaction-diagnostics.ts` — the one-line summary of the resolved config that each session
   start logs, so \"compaction never fired\" is answerable from `kanban.log`
+- `cline-history-compaction.ts` — condenses a conversation to a token target (drop assistant prose →
+  truncate tool output → drop tool exchanges → truncate older user bodies), keeping every user
+  instruction and the newest turn
+- `cline-message-truncation.ts` — middle-truncation of one message's oversized blocks, and the notice
+  prepended to the first surviving instruction
 - `cline-generation-rate.ts` — output tokens/sec for one finished request, measured from the
   streamed chunks it saw (the SDK reports token counts without any duration), plus the
   time-weighted task average that request contributes to
@@ -360,9 +365,18 @@ Key invariants:
 - `contextBudgetTokens` (window − reserved output, floored at half the window) is what the meter
   divides by. A catalog `maxTokens` that advertises most of the window is a capability figure, not a
   reservation; subtracting it wholesale handed compaction 104 k of a 1 M window.
-- `cline-context-overflow-compaction.ts` owns the overflow copy, the `chars / 4` conversation
-  estimate used only for *how much* to keep, and the compaction itself. One pass drops older history
-  until the retained conversation fits the target, so a single compaction converges.
+- **Compaction keeps the task's spine and discards its bulk.** `cline-history-compaction.ts` condenses
+  a conversation to the target in ordered stages, stopping as soon as it fits: drop assistant prose
+  (oldest first — the plan lives in `IMPLEMENT.md` / `TODO.md`), middle-truncate tool output and file
+  payloads, truncate the same output harder, drop whole tool exchanges, and only then middle-truncate
+  older user bodies. **No user instruction is ever dropped** and the first one and the current turn are
+  never truncated; `resolveKeepFrom` marks everything before the newest user instruction as fair game.
+- A tool exchange is dropped as a **pair**. Removing a `tool_use` while its result stays leaves the
+  orphan the AI SDK refuses, so `dropToolExchanges` removes the call, every result answering it, and
+  only the orphaned blocks of a mixed message.
+- `cline-message-truncation.ts` owns the surgery itself (`middleTruncate`, per-block shrinking, the
+  notice prepended to the surviving first instruction); `cline-context-overflow-compaction.ts` keeps
+  the overflow detector, the user-facing copy and the limit parser.
 - Compacting clears `contextTokens` / `contextTokensAt`: the measurement described a conversation that
   no longer exists, and the next request reports its own.
 
@@ -475,6 +489,13 @@ consolidation scheduler / manual job
         -> advances the watermark; the raw history stays
    -> compaction when memory exceeds maxBytes   (automatic) / on demand (manual)
    -> project-memory-commit   one path-limited commit of memory.md for the whole pass
+   -> memory-only-push        push Kanban's own commits, every pass (not only after a commit):
+                              fast-forward, squash into a memory-only origin tip under a lease,
+                              or settle a behind-and-ahead checkout onto origin first
+
+branch sync (`workspace.syncBaseBranch`) holds the same lock
+   -> ahead set is all Kanban's?  -> memory-only-push, then report `memory-settled`
+   -> otherwise                   -> `diverged` (the user's commits never move)
 
 no work to do
    -> ProjectMemoryJobResult.skipped           why, so the dialog can say so
@@ -511,6 +532,12 @@ Key invariants:
   when git ignores `.kanban/`, and when the file did not change; `--no-verify` keeps project hooks
   (test suites, linters) out of a background pass. Hand-edited memory (dialog, `kanban memory …`)
   stays a normal working-tree change.
+- Kanban **pushes the memory commit it made**, on every pass, not only in the instant after a
+  commit: a push that lost a race (a task land pushing the same branch, an offline moment) is
+  retried by the next tick, and the branch sync settles a memory-only divergence before it
+  reports one. `memory-push-retry.ts` keeps a short in-memory streak so a push that keeps
+  failing (a protected branch, an expired credential) is reported once instead of retried
+  silently forever.
 - The archive has **two feeds**, and it needs both. `onTurnFinished` appends one short entry per
   finished turn (`hookEventName: "agent_end"`, deduped against the SDK's double `run-finished` /
   `done` report) with the status-protocol trailer stripped, which is what a normal task actually
@@ -715,14 +742,16 @@ runtime.getAutoContinueDiagnostics
 decideAutoContinue(input)   (pure; the runtime reaches it through evaluateAutoContinue)
    enabled -> cancelled -> provenance -> plan mode -> session state
    marker complete | blocked | missing      -> stop
-   partial -> checkpoint made progress? -> nudge budget? -> continue
+   partial -> detectDecisionRequest?         -> stop (awaiting_decision)
+           -> checkpoint made progress? -> nudge budget? -> continue
                                    |
                                    v  (tier 1, only on survivors)
                        auto-continue-judge-factory -> jev-auto-continue-judge
-                          one `noul`: "is the task finished?"
+                          two `noul`: "is the task finished?" + "is the agent waiting on the user?"
                           POST openrouter.ai/api/alpha/decisions  (~typesafe/jev-latest)
                             or api.typesafe.ai/v1/systemone       (jev-latest)
-                          P(finished) >= threshold -> stop; else continue
+                          P(needs decision) >= threshold -> stop (awaiting_decision)
+                           P(finished) >= threshold -> stop; else continue
                           refusal / no answer / error -> stop (+ structured error)
                           P(finished) -> AutoContinueJudgement.score -> judgeScore
                           usage.cost  -> AutoContinueJudgement.costUsd
@@ -813,10 +842,13 @@ Key invariants:
 - A turn that produced no new checkpoint (the same **tree OID** as the previous one) counts as
   stalled and stops the loop even when the agent claims `partial`. Checkpoint *commits* are always
   distinct (turn number + committer time), so comparing them would make the gate dead code.
+- A turn that stopped to **ask the user for a decision** is never nudged, whatever marker it reported. Two layers agree on one reason, `awaiting_decision`: `decision-request-detector.ts` (pure, conservative — a list of questions, or a single closing either/or question; a runaway prose heuristic here would make nudging useless, so it fires only on those shapes) and a second Jev `noul` ("is the agent waiting on the user?") whose P is thresholded with the same `finishedThreshold`. The first is a tier-0 gate, the second a judge verdict mapped in `auto-continue-service.ts`; a `refusal`/missing closing answer on the decision question is "no opinion" and the finished verdict decides. The protocol block also asks the agent to report `blocked` for a decision request, so the common case never reaches either net.
 - Tier 1 is a **probability decision**, not a chat completion: `decisions-client.ts` posts the
-  documented Decisions envelope and `jev-auto-continue-judge.ts` thresholds `P(finished)` from one
-  `noul` question. A `refusal` answer, a missing answer or an unrecognised response shape all
-  resolve to "do not nudge"; the client never guesses at an alpha shape.
+  documented Decisions envelope and `jev-auto-continue-judge.ts` thresholds two `noul` questions in
+  the one call — `P(finished)` and `P(awaiting decision)` — reusing the same `finishedThreshold`. A
+  `refusal` answer, a missing answer or an unrecognised response shape all resolve to "do not
+  nudge"; the client never guesses at an alpha shape. A `refusal` on the decision question alone is
+  "no opinion" and the finished verdict still decides.
 - Two providers share that envelope: OpenRouter's alpha proxy (`openrouter.ai/api/alpha/decisions`,
   model `~typesafe/jev-latest`, accepts `session_id`) and TypeSafe's direct System One API
   (`api.typesafe.ai/v1/systemone`, model `jev-latest`, no `session_id`). `decisions-provider.ts`
@@ -1019,6 +1051,7 @@ ProjectNavigationPanel
   ShortcutsCard               -> isDismissed / onDismiss
   ProjectSupportFooter        -> beta notice, isDismissed / onDismiss
   RestoreSupportCardsButton   -> pinned last, only while something is hidden
+  sortedProjects              -> utils/project-order.sortProjectsByName (name asc, path tiebreak)
 ```
 
 Key invariants:
@@ -1028,6 +1061,37 @@ Key invariants:
 - `SUPPORT_CARD_LABELS` in the support-cards file turns `hiddenCardIds` into the restore label
   ("Show beta notice & shortcuts"), so the wording always matches what is actually hidden. A new
   dismissible sidebar card registers in the hook's id list and that label map.
+- The list is ordered alphabetically by the name it renders (`sortProjectsByName` in
+  `web-ui/src/utils/project-order.ts`). Sorting by `path` — which is what the panel used to do —
+  groups projects by parent directory, so a repo kept outside the usual workspace root
+  (`~/dev/<repo>` next to `~/dev/projects/*`) sorts to the top and the list reads as unsorted. The
+  path breaks a name collision so the order stays deterministic.
+
+The sidebar header (the Cline-logo row) carries one app-wide readout, right-aligned:
+`components/shared/running-task-indicator.tsx` renders a spinner plus the number of tasks with an
+agent turn in flight.
+
+```text
+App                       runningTaskCount = countRunningTaskSessions(sessions)   (useMemo)
+ProjectNavigationPanel
+   header row            RunningTaskIndicator count={…}          (right of "Cline v… RKC")
+   collapsed rail        RunningTaskIndicator count={…} layout="stacked"  (foot of the rail)
+RunningTaskIndicator      0 -> renders nothing; role="status" + native title (no TooltipProvider)
+```
+
+Key invariants:
+
+- The count comes from **session state**, not from the columns: `utils/running-task-count.ts` counts
+  summaries whose `state` is `running` (`awaiting_review` is the state the user is waiting on, and a
+  native Cline card stays `in_progress` while its agent rests in review).
+- It must skip the synthetic task ids that share the same summary map: the home agent chat
+  (`__home_agent__:<workspace>:<agent>`, `isHomeAgentSessionId`) is not a card, and the shell
+  terminals (`__home_terminal__`, `__detail_terminal__:<taskId>` — `terminal/shell-session-task-id.ts`,
+  `isShellSessionTaskId`) report `running` for their whole life, so counting one would leave the
+  readout lit forever after a terminal was opened.
+- Zero renders nothing, which is the point: the chrome disappears the moment every task is waiting
+  for the user. One `runningTaskCount` is computed in `App` and handed to both surfaces, so the
+  header and the rail cannot disagree.
 
 ### Session usage readout
 
@@ -1481,23 +1545,32 @@ Key invariants:
   that branch. `parseTaskLandRequest` refuses the ref shapes git rejects (a leading dash, whitespace,
   `..`, a trailing slash, a `.lock` suffix) and strips a `refs/heads/` prefix. This is what the
   `Open Feature Branch` action prompt uses.
-- Project memory is kept out of git's way by four modules that only make sense together:
+- Project memory is kept out of git's way by modules that only make sense together:
   `src/memory/memory-path-scope.ts` (`isMemoryPath` / `isMemoryOnlyAhead` — which changes and which
-  commits are Kanban's own), `src/memory/project-memory-merge.ts` (model-backed 3-way merge of two
-  memory versions, deterministic union as the no-model fallback, compaction when the merge exceeds
-  the size budget), `src/memory/memory-only-push.ts` (push Kanban's own commits, squashing into a
-  memory-only origin tip with `--force-with-lease`), and `src/workspace/memory-safe-checkout.ts`
+  commits are Kanban's own; the ahead set is read from the **commit range**
+  `git log <remote>..HEAD`, never from `git diff <remote> HEAD`, because a tree diff also lists
+  what the incoming side changed and a checkout that is behind would stop reading as memory-only),
+  `src/memory/project-memory-merge.ts` (model-backed 3-way merge of two memory versions,
+  deterministic union as the no-model fallback, compaction when the merge exceeds the size budget),
+  `src/memory/memory-only-push.ts` (the decision ladder + the sync lock) with
+  `src/memory/memory-push-settle.ts` (the three landings: fast-forward push, squash into a
+  memory-only origin tip under a lease, and settling a behind-and-ahead checkout by putting it on
+  origin with `git reset --keep` and committing the merged memory on top), `memory-push-retry.ts`
+  (the failure streak behind the give-up report), and `src/workspace/memory-safe-checkout.ts`
   (carry a pending `.kanban/memory.md` through a branch move instead of stashing it into a conflict).
-  `autoRebaseMemoryOnlyDivergence` lets the autosync rebase a divergence whose local commits are all
-  Kanban's, and `memorySquashOnOrigin` controls the squash. The merge prompt is editable in
+  `src/workspace/base-branch-memory-settle.ts` runs the push whenever the ahead set is memory-only
+  (the sync ladder calls it and reports `memory-settled`); the memory pass pushes on **every** tick,
+  so a lost race is retried instead of stranding the commit. `autoRebaseMemoryOnlyDivergence` lets the autosync rebase what could not be
+  settled, and `memorySquashOnOrigin` controls the squash. The merge prompt is editable in
   Settings -> Memory (`mergePrompt`).
-- A diverged branch is **the only state that needs local commits moved**, so it is
-  reconciled by `workspace.reconcileBaseBranch` → `base-branch-reconcile.ts`, never by
-  the automatic sync. Rebase is the default and merge is an explicit alternative;
-  a conflict aborts the operation and restores the stash before returning
-  `reconcile-conflicted`, so a failed attempt leaves the checkout untouched. The
-  branch is never pushed, and any rebase/merge/cherry-pick already in progress blocks
-  the call (`reconcile-blocked`).
+- A diverged branch that carries **the user's own commits** is the only state Kanban does not
+  resolve by itself: it is reconciled by `workspace.reconcileBaseBranch` →
+  `base-branch-reconcile.ts`, or left to the `⇅` control. Rebase is the default and merge is an
+  explicit alternative; a conflict aborts the operation and restores the stash before returning
+  `reconcile-conflicted`, so a failed attempt leaves the checkout untouched. A memory-only
+  reconcile pushes the memory it rebased (`lock: false`, the caller holds the sync lock); a
+  divergence the user owns is never pushed. Any rebase/merge/cherry-pick already in progress
+  blocks the call (`reconcile-blocked`).
 - The divergence has no toast. It is derived state (`aheadCount > 0 && behindCount > 0`),
   so `use-base-branch-autosync` stays silent about it and the top bar renders a one-glyph
   `⇅` control next to the branch button. The control's popover owns the actions; the
@@ -1545,14 +1618,33 @@ Key invariants:
   each attempt re-runs the hook. The sections travel with the recorded result
   (`task-land-result-store.ts`), which is what a widget or a card reads later.
 - The land's surface is the transcript: `task-land-widget.tsx` renders a `task_land` tool call as
-  a job (spinner → ✓✓ / error, border colour, phase stepper, elapsed, finished test files, and a
-  Summary modal with the agent's sections + the captured output). Its live data rides on the tool
-  message itself: the tool's `emitUpdate` becomes a `tool-updated` agent event, and
-  `cline-event-adapter` patches `meta.toolProgress` on the in-flight message
-  (`updateToolCallProgress`), which is already the stream the browser receives. The card's
-  committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the agent's
-  `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is what
-  keeps ✓✓ after a restore from Done.
+  a job (spinner → ✓✓ / error, border colour, elapsed, finished test files, and a Summary modal
+  with the agent's sections + the captured output). Its live data rides on the tool message
+  itself: the tool's `emitUpdate` reaches the adapter as a **`content_update` / `contentType:
+  "tool"`** agent event (the runtime translates its own `tool-updated` event first),
+  `readTaskLandProgress` narrows the payload, and `updateToolCallProgress` patches
+  `meta.toolProgress` on the in-flight message — already the stream the browser receives.
+- `task-land-stepper.tsx` is the step ladder (Commit → Integrate → Push → Checkout): done steps
+  carry a green check and a green connector, the running one a spinner and `aria-current="step"`,
+  and a failed land marks the step it stopped at in red. `task-land-phases.ts` owns the ladder's
+  pure state: `resolveTaskLandActivePhase` takes the phase from live progress while it runs and
+  from the reported `stage` once it stopped, `resolveTaskLandPhaseState` decides each step's state,
+  and `resolveTestFileProgressPercent` turns the finished-file count into the bar.
+  `task-land-widget-utils.ts` keeps the parsing (sections, outcome, review, git status), and
+  `task-land-summary-dialog.tsx` holds the modal — which the widget only offers once the landing
+  succeeded, because its sections describe an outcome.
+- The turn a successful landing ends: `task_land` declares `lifecycle: { completesRun: true }`, so
+  the agent run stops as soon as a landing returns — the sections the agent passed ARE the report,
+  and another model turn would only restate them. A failed landing is marked
+  `isError` by the `afterTool` hook in `src/cline-sdk/task-land-completion.ts` (the only way a
+  returned, not thrown, result can keep the agent loop running), so the agent gets the turn back
+  with the structure it needs to recover. `cline-event-adapter` recognises the tool's own payload
+  as the run's output text (`readTaskLandCompletion`), does not write it to the transcript, and
+  settles the turn as a completion (`buildTaskLandCompletedSummaryPatch`): the land's line becomes
+  the card's final message, `reportedKanbanStatus` is `complete`, and the card waits in Review.
+  The card's committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the
+  agent's `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is
+  what keeps ✓✓ after a restore from Done.
 - Auto-review (`src/review/task-review.ts`) runs on every landed commit, in the land tool before
   it returns: it reads the commit's file list and a bounded `git show` per file, so it stays
   cheap and model-free. A focused test (`.only`) is the one `fail` — it disables the suite — while

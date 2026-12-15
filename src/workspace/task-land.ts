@@ -7,7 +7,7 @@
 // `origin/<target>` (a detached worktree could otherwise never push); the user's checkout never is.
 // The commit runs the repository's hooks, so it looks like one the user made.
 import type { RuntimeTaskLandResponse } from "../core/api-contract";
-import { type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
+import { isLockBusyError, type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
 import { syncBaseBranchCheckout } from "./base-branch-sync";
 import { getTaskLandLock } from "./base-branch-sync-git";
 import { runGit } from "./git-utils";
@@ -24,8 +24,6 @@ import {
 import { createTaskLandProgressReporter, type TaskLandProgress } from "./task-land-progress";
 import { pushTaskWork } from "./task-land-push";
 import { withTaskLandQueue } from "./task-land-queue";
-
-const MAX_PUSH_ATTEMPTS = 2;
 
 export interface LandTaskWorkOptions {
 	/** The task worktree that holds the (possibly dirty) work. */
@@ -81,10 +79,6 @@ function describeIntegrationFailure(result: TaskLandIntegrationResult): string {
 		return result.message;
 	}
 	return `${result.message} Conflicted files: ${result.conflictFiles.join(", ")}. Resolve them in this worktree, run 'git add' for each one, then run 'kanban task land' again.`;
-}
-
-function isLockBusyError(error: unknown): boolean {
-	return typeof error === "object" && error !== null && "code" in error && error.code === "ELOCKED";
 }
 
 /**

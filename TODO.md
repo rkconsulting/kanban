@@ -1,5 +1,161 @@
 # TODO
 
+## Shipped — auto-continue stops for a turn that is waiting on a decision
+
+An agent that ends a turn on "should I do X or Y?" reports `partial` (it does see work left) and was
+nudged along — the one thing auto-continue must never do. Detection is deliberately conservative:
+prose cannot be trusted to say "this is a question to the user", so the deterministic layer fires on
+nothing weaker than a closing list of questions or a single closing either/or question, and the Jev
+judge is the wider net.
+
+- [x] `src/auto-continue/decision-request-detector.ts` (new, pure) — `detectDecisionRequest` drops
+      fenced blocks, markdown headings and the status trailer, then reads the closing ~20 content
+      lines. A **list** (≥ 2 question lines) or a **single closing either/or question** (`or` / `vs` /
+      `which` / `either` / `prefer` / …) is a hit; a lone incidental question, a heading, or a fenced
+      quote is not.
+- [x] `decide-auto-continue.ts` — new `awaiting_decision` stop reason and a tier-0 gate placed
+      **after** the marker gates (so `complete` / `blocked` / `missing_status` keep precedence) and
+      before the stall/budget gates; the nudge prompt gains a line telling the agent to report
+      `blocked` instead if it actually needs a decision.
+- [x] `auto-continue-judge.ts` + `jev-auto-continue-judge.ts` — a **second `noul`** in the same
+      Decisions call ("is the agent waiting on the user?"), `DECISION_QUESTION_KEY` +
+      `buildDecisionQuestion`. Its P is thresholded with the same `finishedThreshold` and checked
+      first (a decision request outranks "finished"); a `refusal` / missing answer there is "no
+      opinion", never an error, and the finished verdict still decides.
+- [x] `auto-continue-service.ts` — a judge `awaitingDecision` verdict maps to the same
+      `awaiting_decision` reason (with `judgeScore: null`, since `judgeScore` means P(finished)), so
+      the two layers are indistinguishable in the record.
+- [x] `task-status-marker.ts` — the protocol block now says a decision request is `blocked`, not
+      `partial`.
+- [x] web-ui `utils/auto-continue.ts` — an `awaiting_decision` label for the composer popover; the
+      badge stays silent, because a decision stop is a clean stop.
+- [x] Tests: `decision-request-detector.test.ts` (11: list, either/or, incidental, heading, fence,
+      trailer), the tier-0 gate (list, either/or, no-request continues, incidental continues, marker
+      precedence), the second judge question (sent, high P stops, low P continues, refusal falls
+      through), the service mapping, the protocol wording, and the web label. The detector gate was
+      mutation-checked (forcing it off fails the two "stops … `awaiting_decision`" cases).
+- [x] Docs: `AGENTS.md` (the decision rule + the plan-mode finding below), `STRUCTURE.md` (diagram +
+      invariant), this file.
+
+Not done, deliberately: a broad prose heuristic. Tier 0 fires only on unambiguous shapes and the judge
+carries the rest — a detector that guessed more would suppress legitimate nudges and make the feature
+useless.
+
+**Open (item 5, from the same conversation): auto plan→act.** Plan mode for the native Cline agent is
+*soft* — `startInPlanMode` still runs the session in `act` mode and only wraps the **launch** prompt
+(`buildPlanModePrompt`), and the composer's Plan/Act tablist sets `summary.mode` without re-applying
+that preamble — so today there is no real plan→act transition and the launch turn is the only plan
+turn. There is **no existing plan** for an automatic toggle: `.plan/docs/planning-column-research.md`
+is about an ACP "Planning column", and `auto-continue-plan.md` never mentions one. Sketch: after each
+finished turn in a plan-mode session, one Jev `noul` ("is the plan complete enough to start
+implementing?") decides whether to flip the session to `act` for the next turn — needs a decision on
+where the flag lives and how not to start implementing without the user's consent.
+
+Future improvement: feed the detector's signal into the judge `state` (`possible_decision_request`) so
+the model weighs it without the heuristic ever being the only gate.
+
+## Shipped — the land widget tells the truth, and a landed task stops there
+
+Five defects in the landing experience, all visible in the transcript:
+
+- [x] **The widget overflowed the transcript.** `react-virtuoso` lays its rows out in an
+      absolutely positioned list that resolves `width: 100%` against the scroller's *padding* box,
+      so the `px-2` on the `Virtuoso` scroller made every row 16 px wider than the padded content
+      area — plain text hid it, a bordered widget did not. Measured in Chrome: a 470 px row inside a
+      454 px box, clipped at the panel's right edge. The horizontal padding now lives on the
+      `itemContent` wrapper (vertical padding stays on the scroller), and the scroller's classes are
+      pinned by a test.
+- [x] **The live progress never reached the widget.** The tool's `emitUpdate` arrives as a
+      `content_update` / `contentType: "tool"` agent event — the runtime translates its own
+      `tool-updated` event first — so the adapter's `tool-updated` branch was dead code (as were its
+      `tool-started` / `tool-finished` twins, which the live `content_start` / `content_end`
+      branches duplicated). Result: no phase, no elapsed time, and the test-file bar could never
+      appear. The branch is now the live event, the duplicates are gone, and the bar shows as soon
+      as the project's total is known (0/125 rather than nothing until the first file finishes).
+- [x] **The step indicator is a real ladder.** `task-land-stepper.tsx` renders Commit → Integrate →
+      Push → Checkout with a green check and a green connector for finished steps, a spinner plus
+      `aria-current="step"` for the running one, and a red mark on the step a failed land stopped
+      at (from its reported `stage`, `fetch` counted as part of the integration). Before the first
+      report the commit step reads as current instead of everything sitting dim.
+- [x] **The Summary button only exists after a landing.** Its sections describe an outcome, so they
+      are useless (and misleading) while the land still runs; the button and the modal are gated on
+      `landed`. The dialog moved to `task-land-summary-dialog.tsx` so the widget stays small.
+- [x] **A successful landing ends the turn, a failed one hands it back.** `task_land` declares
+      `lifecycle: { completesRun: true }`; `src/cline-sdk/task-land-completion.ts` marks a
+      `task_land` result with `ok !== true` as an `isError` result in an `afterTool` hook (a returned
+      result is otherwise a success to the agent loop), so only a failure keeps the agent going.
+      The adapter recognises the tool's own payload as the run's output text, does not write that
+      JSON to the transcript as assistant prose, and settles the turn as a completion: the land's
+      line becomes the card's final message, `reportedKanbanStatus` is `complete` (auto-continue has
+      nothing to nudge), and the card waits in Review for the user. The commit and feature prompt
+      defaults say so, and the feature prompt now does its documentation/version work *before* the
+      single landing; both old texts are registered in `legacy-default-prompt-templates.ts`.
+- [x] Tests: adapter (progress patch, failed-payload display, both completion reports), a new
+      `task-land-completion.test.ts`, the tool's `completesRun`, and the widget's summary gating,
+      stepper states and bar. Mutation-checked (reverting each fix fails its test). Runtime suite 135 files /
+      1309 tests, web-ui 839 tests green; typecheck + `biome check` clean.
+
+## Shipped — compaction now keeps the task's spine and discards its bulk
+
+The first truncation policy dropped the older half of the conversation, which cannot shrink the real
+culprit: one enormous `read_files` / command result is a *single message*, and dropping whole messages
+left it in the retained half, so the turn still could not fit. The policy now works in stages and stops
+as soon as the target is met.
+
+- [x] `cline-history-compaction.ts` — ordered stages: drop assistant prose (oldest first; the plan lives
+      in `IMPLEMENT.md`/`TODO.md`) → middle-truncate tool output and file payloads → truncate that
+      output harder → drop whole tool exchanges → only then middle-truncate older user bodies. **No
+      user instruction is dropped**, and the first instruction and the current turn are never touched.
+- [x] `resolveKeepFrom` — everything before the newest user instruction is fair game, which is both
+      narrower and more useful than a fixed "keep the last N messages" tail (that made a
+      five-message conversation uncompactable).
+- [x] `dropToolExchanges` — a call and every result answering it go **together**, so compaction can
+      never leave the `tool_result`-without-`tool_use` history the AI SDK refuses; a mixed message
+      keeps its prose and loses only the orphaned blocks.
+- [x] `cline-message-truncation.ts` — `middleTruncate` (head + tail kept, the middle elided with a
+      marker), per-block shrinking for text/thinking/file/tool_result, and the notice prepended to the
+      surviving first instruction ("older assistant replies were dropped and long tool output was
+      truncated; re-read a file or re-run a command if you need the detail").
+- [x] `cline-context-overflow-compaction.ts` slimmed back to the overflow detector, the user-facing copy
+      and the limit parser (252 → 130 lines); the no-budget path keeps the old one-half behaviour for
+      a session whose compaction config is unknown.
+- [x] Tests (`cline-history-compaction.test.ts`, 10 cases): middle-truncate keeps both edges; every
+      user instruction survives when prose is enough; one 200 KB tool result is truncated rather than
+      the conversation gutted; a dropped call never leaves its result; the newest exchange stays
+      readable; the no-budget path still halves; nothing to do returns null. Two guards
+      mutation-checked (removing the truncation stage, and dropping the call without its result).
+- [x] Service tests moved to a budget the fixture is genuinely over (`smallBudgetCompaction`), and the
+      restart assertion checks the notice the agent actually receives.
+- [x] Docs: `AGENTS.md` (the staged policy, the pairing rule, why whole-message dropping cannot shrink
+      one huge read), `STRUCTURE.md` ("Context compaction" + module list), this file.
+
+## Shipped — the sidebar says how many tasks are actually working
+
+In Progress was not the question: a native Cline card stays `in_progress` while its agent waits in
+review, so the column could never tell "still working" from "your turn". The sidebar header now
+shows a spinner plus the number of tasks with a turn in flight, and nothing at all when every task
+is waiting for the user.
+
+- [x] `utils/running-task-count.ts` — `countRunningTaskSessions` counts session summaries in
+      `running` and skips the synthetic ids that share that map: the home agent chat
+      (`isHomeAgentSessionId`) and the shell terminals (a shell is `running` for its whole life, so
+      counting one would light the badge forever).
+- [x] `terminal/shell-session-task-id.ts` — one home for `__home_terminal__` /
+      `__detail_terminal__:<taskId>`, `getDetailTerminalTaskId` and `isShellSessionTaskId`, moved out
+      of `use-terminal-panels` (and imported from there by the backlog actions + their test).
+- [x] `components/shared/running-task-indicator.tsx` — spinner + mono count, `role="status"` with a
+      native `title`/`aria-label` (no `ui/tooltip`, matching `base-ref-label`), renders nothing at
+      zero, `layout="stacked"` for the collapsed rail.
+- [x] `components/project-navigation-panel.tsx` — `runningTaskCount` prop, right-aligned in the
+      Cline-logo header row, and at the foot of the collapsed rail (which has no header).
+- [x] `App.tsx` — one `useMemo(() => countRunningTaskSessions(sessions), [sessions])` handed to the
+      panel, so neither surface derives its own number.
+- [x] Tests: `utils/running-task-count.test.ts` (running vs. awaiting/idle/failed, the two synthetic
+      id families, the empty map) plus three panel cases (header shows the count, hides at 0, rail).
+      115 web-ui files / 837 tests green; typecheck + `biome check` clean.
+- [x] Docs: `STRUCTURE.md` (project sidebar), `AGENTS.md` (count session state, skip synthetic ids),
+      this file.
+
 ## Shipped — a restored task keeps its transcript, and its rebuild notice is said once
 
 Restoring a card from Done showed the transcript, then blanked it a few seconds later. Two
@@ -916,6 +1072,34 @@ branch instead of the worktree's base ref, with real documentation/versioning in
 Future improvements:
 - Remember a task's feature branch so later `Commit + Push` also targets it.
 - `Open PR` currently invents its own branch (`kanban/task-<sha>`); it could reuse the feature branch.
+
+## Shipped — project memory can no longer strand a branch
+
+Every land reported "the local checkout carries commits not on origin". Those commits were always
+auto-memory updates: a memory push that lost a race with a land was never retried, and the
+memory-only check silently failed on a checkout that was also *behind*, so the divergence could
+never be reconciled.
+
+- [x] `memory-path-scope.ts`: the ahead set is read from the commit range (`git log <remote>..HEAD`),
+      not `git diff <remote> HEAD` — a tree diff also lists what the incoming side changed, so a
+      checkout that is behind never read as memory-only
+- [x] `memory-push-settle.ts`: settling a behind-and-ahead checkout (`reset --keep` onto origin, the
+      merged memory committed on top, pushed), next to the existing fast-forward and squash landings;
+      `memory-only-push.ts` keeps the decision ladder and takes the base-branch sync lock
+- [x] `project-memory-consolidation.ts`: the push runs on **every** pass, so a lost race is retried
+- [x] `base-branch-sync.ts`: a memory-only ahead set is settled before any divergence is reported
+      (`memory-settled`); `base-branch-reconcile.ts` pushes memory it rebased
+- [x] `memory-push-retry.ts`: a failure streak, so a push that keeps failing is reported once instead
+      of retried silently forever — the autosync toasts that give-up instead of rebasing over it
+- [x] Tests: diverged memory-only push (linear history, both facts kept), the staged-change and
+      non-memory-file refusals, the sync settle, the three-attempt give-up, the retry on a no-op pass
+- [x] Docs: `AGENTS.md`, `STRUCTURE.md`, `docs/architecture.md`
+
+Future improvements:
+- A memory push that keeps failing (protected branch, expired credential) has no dedicated UI
+  surface beyond the toast an autosync run produces; the top-bar divergence popover could name it.
+- The retry streak is in memory, so a runtime restart re-arms the notification. Persisting it per
+  repository would keep the "already told the user" state across restarts.
 
 ## Shipped — tamed auto-memory commit churn
 
@@ -1936,3 +2120,13 @@ Future improvements:
 - [ ] Optionally run the agent while provisioning is still in progress, gated by a setting
       (today the ensure waits for the setup command)
 
+
+## Shipped — sidebar project ordering by name
+
+- [x] `web-ui/src/utils/project-order.ts` — `sortProjectsByName`: alphabetical asc on the displayed
+      `project.name` (the repo folder name), with `path` as the tiebreak for a name collision
+- [x] `project-navigation-panel.tsx` — the expanded list and the collapsed rail both read the one
+      sorted array; the panel no longer sorts by `path`, which grouped projects by parent directory
+      and pushed a repo kept outside the usual workspace root to the top
+- [x] Tests: `utils/project-order.test.ts` (name vs path order, tiebreak, no mutation) and a
+      render-order assertion in `project-navigation-panel.test.tsx`

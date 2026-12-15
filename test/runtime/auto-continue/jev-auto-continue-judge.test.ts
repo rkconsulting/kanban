@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutoContinueJudgeRequest } from "../../../src/auto-continue/auto-continue-judge";
 import type { DecisionsClient, DecisionsRequest, DecisionsResponse } from "../../../src/auto-continue/decisions-client";
 import {
+	buildDecisionQuestion,
 	createJevAutoContinueJudge,
+	DECISION_QUESTION_KEY,
 	DEFAULT_FINISHED_PROBABILITY_THRESHOLD,
 	FINISHED_QUESTION_KEY,
 } from "../../../src/auto-continue/jev-auto-continue-judge";
@@ -115,5 +117,64 @@ describe("createJevAutoContinueJudge", () => {
 
 		await judge.judge(REQUEST);
 		expect((create.mock.calls[0]?.[0] as DecisionsRequest).model).toBe("typesafe/jev-1.13");
+	});
+
+	it("asks the decision question in the same call", async () => {
+		const { client, create } = clientReturning(noulResponse(0.2));
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
+
+		await judge.judge(REQUEST);
+
+		const sent = create.mock.calls[0]?.[0] as DecisionsRequest;
+		expect(sent.questions[DECISION_QUESTION_KEY]).toEqual(buildDecisionQuestion());
+	});
+
+	it("stops when Jev thinks the agent is waiting on a decision", async () => {
+		const { client } = clientReturning({
+			model: "typesafe/jev-1.13",
+			answers: {
+				// Work remains (a low finished probability) but the agent asked the user to choose.
+				[FINISHED_QUESTION_KEY]: { type: "noul", noul: 0.1 },
+				[DECISION_QUESTION_KEY]: { type: "noul", noul: 0.92 },
+			},
+			usage: { input_tokens: 10, output_tokens: 5, cost: 0.00003 },
+		});
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
+
+		const judgement = await judge.judge(REQUEST);
+		expect(judgement.shouldContinue).toBe(false);
+		expect(judgement.awaitingDecision).toBe(true);
+		expect(judgement.reason).toContain("needs decision");
+		expect(judgement.costUsd).toBe(0.00003);
+	});
+
+	it("still nudges when the decision probability is under the threshold", async () => {
+		const { client } = clientReturning({
+			model: "typesafe/jev-1.13",
+			answers: {
+				[FINISHED_QUESTION_KEY]: { type: "noul", noul: 0.1 },
+				[DECISION_QUESTION_KEY]: { type: "noul", noul: 0.2 },
+			},
+			usage: { input_tokens: 10, output_tokens: 5 },
+		});
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
+
+		expect((await judge.judge(REQUEST)).shouldContinue).toBe(true);
+	});
+
+	it("falls through to the finished question when the decision question is refused", async () => {
+		const { client } = clientReturning({
+			model: "typesafe/jev-1.13",
+			answers: {
+				[FINISHED_QUESTION_KEY]: { type: "noul", noul: 0.1 },
+				[DECISION_QUESTION_KEY]: { type: "refusal" },
+			},
+			usage: { input_tokens: 10, output_tokens: 5 },
+		});
+		const judge = createJevAutoContinueJudge({ client, model: MODEL });
+
+		const judgement = await judge.judge(REQUEST);
+		expect(judgement.shouldContinue).toBe(true);
+		expect(judgement.awaitingDecision).toBeUndefined();
 	});
 });

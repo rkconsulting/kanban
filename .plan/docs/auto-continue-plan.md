@@ -22,11 +22,12 @@ a guard rail around it.
 | --- | --- |
 | `src/auto-continue/task-status-marker.ts` | closer text, idempotent append, tolerant marker parser, `resolveTaskSessionPrompt` (home-session exclusion) |
 | `src/auto-continue/decide-auto-continue.ts` | pure tier-0 decision table + nudge prompt |
+| `src/auto-continue/decision-request-detector.ts` | pure, conservative detection of a turn that stopped to ask the user for a decision |
 | `src/auto-continue/auto-continue-judge.ts` | `AutoContinueJudge` port for the optional second opinion |
 | `src/auto-continue/decisions-client.ts` | Decisions/System One API client — zod-validated request/response, shared by both providers |
 | `src/auto-continue/decisions-provider.ts` | provider profiles (OpenRouter proxy vs TypeSafe direct), endpoints, env vars, model normalization |
 | `src/auto-continue/auto-continue-judge-factory.ts` | builds the provider-appropriate client + judge, null without a key |
-| `src/auto-continue/jev-auto-continue-judge.ts` | `AutoContinueJudge` backed by Jev; one `noul` question, thresholded |
+| `src/auto-continue/jev-auto-continue-judge.ts` | `AutoContinueJudge` backed by Jev; two `noul` questions, thresholded |
 | `src/auto-continue/auto-continue-settings.ts` | settings file (`~/.cline/kanban/auto-continue.json`), defaults, provider-aware key fallbacks |
 | `src/auto-continue/auto-continue-service.ts` | joins tier 0 + tier 1 into one decision for a finished turn |
 
@@ -72,12 +73,14 @@ POST https://api.typesafe.ai/v1/systemone          Authorization: Bearer <TYPESA
 4. `planMode` — plans never converge, so never nudge.
 5. `sessionState` — only `idle` / `awaiting_review`.
 6. marker — `complete` and `blocked` stop; **missing markers stop** (fail closed).
-7. stall — `partial` with no new turn checkpoint stops.
-8. budget — `DEFAULT_AUTO_CONTINUE_NUDGE_BUDGET` nudges per session, then stop.
+7. decision request — a `partial` turn whose message reads as a question list or a closing either/or question stops (`awaiting_decision`).
+8. stall — `partial` with no new turn checkpoint stops.
+9. budget — `DEFAULT_AUTO_CONTINUE_NUDGE_BUDGET` nudges per session, then stop.
 
-The judge runs only on step-8 survivors and can only turn `continue` into `stop`. It asks one
-`noul` — "has the agent finished, or is it stopping mid-task?" — with the task prompt, the final
-message and the attempt counters as `state`, and thresholds `P(finished)` at
+The judge runs only on step-9 survivors and can only turn `continue` into `stop`. It asks two
+`noul` in the one call — "has the agent finished, or is it stopping mid-task?" and "is the agent
+waiting on the user?" — with the task prompt, the final message and the attempt counters as `state`,
+and thresholds both probabilities at
 `DEFAULT_FINISHED_PROBABILITY_THRESHOLD` (0.7). Refusal, a missing answer, an unexpected answer
 type or a transport error all mean "do not nudge".
 

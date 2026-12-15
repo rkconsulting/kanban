@@ -7,6 +7,7 @@ import {
 	RestoreSupportCardsButton,
 	ShortcutsCard,
 } from "@/components/project-navigation-support-cards";
+import { RunningTaskIndicator } from "@/components/shared/running-task-indicator";
 import { Button } from "@/components/ui/button";
 import { ClineIcon } from "@/components/ui/cline-icon";
 import { cn } from "@/components/ui/cn";
@@ -32,6 +33,7 @@ import {
 	writeLocalStorageItem,
 } from "@/storage/local-storage-store";
 import { formatPathForDisplay } from "@/utils/path-display";
+import { sortProjectsByName } from "@/utils/project-order";
 import { useUnmount, useWindowEvent } from "@/utils/react-use";
 
 const COLLAPSED_WIDTH = 48;
@@ -66,6 +68,7 @@ export function ProjectNavigationPanel({
 	setExpandedSidebarWidth,
 	isCollapsed,
 	setSidebarCollapsed,
+	runningTaskCount = 0,
 }: {
 	projects: RuntimeProjectSummary[];
 	isLoadingProjects?: boolean;
@@ -85,8 +88,10 @@ export function ProjectNavigationPanel({
 	setExpandedSidebarWidth: (width: number) => void;
 	isCollapsed: boolean;
 	setSidebarCollapsed: (collapsed: boolean, persist?: boolean) => void;
+	/** Tasks with an agent turn in flight; the header chip hides itself at zero. */
+	runningTaskCount?: number;
 }): React.ReactElement {
-	const sortedProjects = [...projects].sort((a, b) => a.path.localeCompare(b.path));
+	const sortedProjects = sortProjectsByName(projects);
 	const shouldShowFeaturebaseFeedback = canShowFeaturebaseFeedbackButton({
 		selectedAgentId,
 		clineProviderSettings,
@@ -264,6 +269,10 @@ export function ProjectNavigationPanel({
 						</button>
 					);
 				})}
+				{/* The collapsed rail has no header, so the app-wide readout sits at its foot. */}
+				<div className="mt-auto flex shrink-0 items-center justify-center pt-1">
+					<RunningTaskIndicator count={runningTaskCount} layout="stacked" />
+				</div>
 			</aside>
 		);
 	}
@@ -310,16 +319,20 @@ export function ProjectNavigationPanel({
 							<span className="text-text-tertiary font-normal text-[10px] uppercase tracking-wider">RKC</span>
 						</span>
 					</div>
-					{isMobile ? (
-						<Button
-							variant="ghost"
-							size="sm"
-							icon={<Plus size={16} className="rotate-45" />}
-							onClick={() => setCollapsed(true)}
-							aria-label="Close sidebar"
-							className="min-w-[44px] min-h-[44px] -mr-2"
-						/>
-					) : null}
+					{/* Right-aligned: the board-wide "an agent is working" readout, then the mobile close. */}
+					<div className="flex shrink-0 items-center gap-1.5">
+						<RunningTaskIndicator count={runningTaskCount} />
+						{isMobile ? (
+							<Button
+								variant="ghost"
+								size="sm"
+								icon={<Plus size={16} className="rotate-45" />}
+								onClick={() => setCollapsed(true)}
+								aria-label="Close sidebar"
+								className="min-w-[44px] min-h-[44px] -mr-2"
+							/>
+						) : null}
+					</div>
 				</div>
 				<div className="mt-2 rounded-md bg-surface-2 border border-border p-1">
 					<div className="grid grid-cols-2 gap-1">

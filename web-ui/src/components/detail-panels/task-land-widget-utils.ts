@@ -1,7 +1,9 @@
-// Pure helpers for the land widget.
+// Parsing the land widget's tool call.
 //
-// Parsing and display derivation live here so the component stays a layout and the behaviour can be
-// asserted without mounting a transcript.
+// The widget is handed the tool message it already has, so everything here turns that text into
+// the facts it renders. The step ladder lives in `task-land-phases.ts`.
+import type { TaskLandWidgetState } from "./task-land-phases";
+
 export interface TaskLandSections {
 	headline: string;
 	subtitle: string;
@@ -29,11 +31,6 @@ export interface TaskLandReview {
 	summary: string | null;
 	checks: Array<{ id: string; status: string; message: string }>;
 }
-
-export type TaskLandWidgetState = "running" | "landed" | "failed";
-
-export const TASK_LAND_PHASES = ["commit", "integrate", "push", "sync"] as const;
-export type TaskLandPhase = (typeof TASK_LAND_PHASES)[number];
 
 function readString(record: Record<string, unknown>, key: string): string | null {
 	const value = record[key];
@@ -148,29 +145,4 @@ export function resolveTaskLandGitStatus(outcome: TaskLandOutcome | null): "push
 		return "pushed";
 	}
 	return outcome.committed ? "committed" : null;
-}
-
-export function formatElapsed(elapsedMs: number): string {
-	const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-export function resolveTaskLandPhaseState(
-	index: number,
-	currentPhase: string | null,
-	state: TaskLandWidgetState,
-): "done" | "current" | "pending" {
-	if (state === "landed") {
-		return "done";
-	}
-	const currentIndex = currentPhase ? TASK_LAND_PHASES.indexOf(currentPhase as TaskLandPhase) : -1;
-	if (currentIndex < 0) {
-		return "pending";
-	}
-	if (index < currentIndex) {
-		return "done";
-	}
-	return index === currentIndex ? "current" : "pending";
 }

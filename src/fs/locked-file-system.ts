@@ -35,6 +35,11 @@ export interface DirectoryLockRequest extends BaseLockRequest {
 
 export type LockRequest = FileLockRequest | DirectoryLockRequest;
 
+/** True when `withLock` gave up waiting because somebody else still holds the lock. */
+export function isLockBusyError(error: unknown): boolean {
+	return typeof error === "object" && error !== null && "code" in error && error.code === "ELOCKED";
+}
+
 interface NormalizedLockRequest {
 	path: string;
 	options: LockOptions;

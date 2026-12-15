@@ -167,6 +167,10 @@ describe("describeAutoContinueReason", () => {
 			"The judge could not be reached — Decisions request failed (403)",
 		);
 	});
+
+	it("explains why a turn stopped for a decision", () => {
+		expect(describeAutoContinueReason("awaiting_decision")).toBe("the agent is waiting on a decision from you");
+	});
 });
 
 describe("describeAutoContinueDecision", () => {

@@ -130,6 +130,17 @@ export async function evaluateAutoContinue(input: EvaluateAutoContinueInput): Pr
 
 	const judgeScore = judgement.score ?? null;
 	if (!judgement.shouldContinue) {
+		// A decision stop records the same reason the deterministic detector uses, so the two layers
+		// are indistinguishable in the record and the UI needs only one label.
+		if (judgement.awaitingDecision) {
+			return {
+				action: "stop",
+				reason: "awaiting_decision",
+				source: "judge",
+				costUsd: judgement.costUsd ?? null,
+				judgeScore: null,
+			};
+		}
 		return {
 			action: "stop",
 			reason: judgement.reason,

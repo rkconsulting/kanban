@@ -15,7 +15,13 @@ const input = {
 	message: "[FEAT] per-task opt-out",
 };
 
-function createMessage(options: { output?: Record<string, unknown>; error?: string }): ClineChatMessage {
+function createMessage(options: {
+	output?: Record<string, unknown>;
+	error?: string;
+	progress?: ClineChatMessage["meta"] extends null | undefined
+		? never
+		: NonNullable<ClineChatMessage["meta"]>["toolProgress"];
+}): ClineChatMessage {
 	const sections = ["Tool: task_land", "Input:", JSON.stringify(input)];
 	if (options.output) {
 		sections.push("Output:", JSON.stringify(options.output));
@@ -32,6 +38,7 @@ function createMessage(options: { output?: Record<string, unknown>; error?: stri
 			toolName: "task_land",
 			toolCallId: "call-1",
 			hookEventName: options.output || options.error ? "tool_call_end" : "tool_call_start",
+			...(options.progress ? { toolProgress: options.progress } : {}),
 		},
 	};
 }
@@ -139,6 +146,56 @@ describe("TaskLandWidget", () => {
 
 		expect(document.body.textContent).toContain("Review");
 		expect(document.body.textContent).toContain("Source files changed but no test file did.");
+	});
+
+	it("keeps the summary closed until the work has actually landed", () => {
+		renderWidget(createMessage({}));
+
+		// The sections describe an outcome, so offering them while the land is still running would
+		// show a summary of something that has not happened yet.
+		expect(findButton("Summary")).toBeNull();
+	});
+
+	it("shows the step ladder with the running step marked", () => {
+		renderWidget(
+			createMessage({
+				progress: { phase: "integrate", label: "integrating origin/main", elapsedMs: 12_000 },
+			}),
+		);
+
+		const steps = Array.from(container.querySelectorAll("ol li"));
+		expect(steps.map((step) => step.textContent)).toEqual(["Commit", "Integrate", "Push", "Checkout"]);
+		const current = container.querySelector('[aria-current="step"]');
+		expect(current?.textContent).toBe("Integrate");
+	});
+
+	it("marks the step a failed land stopped at", () => {
+		renderWidget(
+			createMessage({
+				output: { outcome: "conflicted", stage: "push", message: "The push was rejected.", conflictFiles: [] },
+			}),
+		);
+
+		// No step is "current" any more, and the one that stopped is the red one.
+		expect(container.querySelector('[aria-current="step"]')).toBeNull();
+		expect(container.textContent).toContain("stopped at push");
+	});
+
+	it("shows the test-file bar as soon as the denominator is known", () => {
+		// The land reports the project's total before it starts, so the bar is meaningful from the
+		// first painted frame instead of appearing only after the first file finished.
+		renderWidget(
+			createMessage({
+				progress: {
+					phase: "commit",
+					label: "running the repository pre-commit hook",
+					elapsedMs: 1_000,
+					filesTotal: 125,
+				},
+			}),
+		);
+
+		expect(container.textContent).toContain("0/125 test files");
 	});
 
 	it("shows the failure, its stage and the conflicted files", () => {

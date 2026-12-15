@@ -122,6 +122,11 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 		name: TASK_LAND_TOOL_NAME,
 		description: TASK_LAND_TOOL_DESCRIPTION,
 		inputSchema: TASK_LAND_TOOL_INPUT_SCHEMA,
+		// A successful landing IS the task's completion: the sections below are the report the
+		// user reads, so the runtime ends the run instead of giving the model a turn to restate
+		// them. A failure is reported to the agent loop as an error result (`task-land-completion.ts`),
+		// which keeps the turn for the one caller that can recover from it.
+		lifecycle: { completesRun: true },
 		// No `timeoutMs`: the runtime executes this handler directly, with no timer around it. The
 		// land is allowed to take as long as the repository's checks need.
 		execute: async (input: unknown, context) => {

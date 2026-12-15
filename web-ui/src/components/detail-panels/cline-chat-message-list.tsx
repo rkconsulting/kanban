@@ -132,18 +132,25 @@ function VirtualizedMessageList({ messages, footer, scrollKey, loading }: ClineC
 				<ClineTranscriptLoading />
 			) : (
 				<div className="relative min-h-0 flex-1 overflow-hidden">
+					{/*
+						The horizontal padding lives on the item wrapper, not on the scroller: Virtuoso
+						lays its rows out in an absolutely positioned list that resolves `width: 100%`
+						against the scroller's *padding* box, so a `px-*` on the scroller pushed every
+						row (and any `w-full` block in it, e.g. the land widget) past the right edge.
+						Vertical padding is fine — it only offsets the list's start.
+					*/}
 					<Virtuoso
 						ref={virtuosoRef}
 						scrollerRef={scrollerRef}
 						style={{ height: "100%" }}
-						className="overflow-x-hidden px-2 py-3"
+						className="overflow-x-hidden py-3"
 						data={messages}
 						computeItemKey={(_, message) => message.id}
 						alignToBottom
 						atBottomThreshold={BOTTOM_STICK_THRESHOLD_PX}
 						followOutput="auto"
 						itemContent={(_, message) => (
-							<div className="pb-2">
+							<div className="px-2 pb-2">
 								<ClineChatMessageItem message={message} />
 							</div>
 						)}

@@ -51,6 +51,7 @@ const SILENT_OUTCOMES: ReadonlySet<RuntimeBaseBranchSyncOutcome> = new Set([
 	"up-to-date",
 	"not-checked-out",
 	"diverged",
+	"memory-settled",
 	"reconciled-rebase",
 	"reconciled-merge",
 ]);
@@ -93,6 +94,13 @@ export function useBaseBranchAutosync({
 				}
 				if (result.summary) {
 					setHomeGitSummary(result.summary);
+				}
+				// Kanban's own memory could not be pushed and it has stopped retrying quietly.
+				// Rebasing the checkout would only hide that: the commits are already Kanban's own,
+				// and what is broken is the push. Say so and leave the divergence control to the user.
+				if (result.outcome === "diverged" && result.memoryOnly && result.error) {
+					showAppToast({ intent: "warning", message: result.message, timeout: 9000 });
+					return;
 				}
 				const shouldReconcile = autoRebaseDivergedBranch || (autoRebaseMemoryOnlyDivergence && result.memoryOnly);
 				if (result.outcome === "diverged" && shouldReconcile) {
