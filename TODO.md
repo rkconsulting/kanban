@@ -2066,3 +2066,13 @@ Future improvements:
 - [ ] Optionally run the agent while provisioning is still in progress, gated by a setting
       (today the ensure waits for the setup command)
 
+
+## Shipped — sidebar project ordering by name
+
+- [x] `web-ui/src/utils/project-order.ts` — `sortProjectsByName`: alphabetical asc on the displayed
+      `project.name` (the repo folder name), with `path` as the tiebreak for a name collision
+- [x] `project-navigation-panel.tsx` — the expanded list and the collapsed rail both read the one
+      sorted array; the panel no longer sorts by `path`, which grouped projects by parent directory
+      and pushed a repo kept outside the usual workspace root to the top
+- [x] Tests: `utils/project-order.test.ts` (name vs path order, tiebreak, no mutation) and a
+      render-order assertion in `project-navigation-panel.test.tsx`

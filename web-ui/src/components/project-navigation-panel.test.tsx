@@ -40,6 +40,20 @@ const PROJECTS: RuntimeProjectSummary[] = [
 	},
 ];
 
+function makeProject(id: string, name: string, path: string): RuntimeProjectSummary {
+	return {
+		id,
+		name,
+		path,
+		taskCounts: {
+			backlog: 0,
+			in_progress: 0,
+			review: 0,
+			trash: 0,
+		},
+	};
+}
+
 const CLINE_OAUTH_SETTINGS: RuntimeClineProviderSettings = {
 	providerId: null,
 	modelId: "cline-sonnet",
@@ -75,6 +89,12 @@ function getButtonByText(container: HTMLElement, text: string): HTMLButtonElemen
 		throw new Error(`Button with text "${text}" was not rendered`);
 	}
 	return button;
+}
+
+function getRenderedProjectNames(container: HTMLElement): string[] {
+	return Array.from(container.querySelectorAll('[role="button"][tabindex="0"]')).map(
+		(row) => row.querySelector(".font-medium")?.textContent?.trim() ?? "",
+	);
 }
 
 describe("ProjectNavigationPanel width persistence", () => {
@@ -280,6 +300,18 @@ describe("ProjectNavigationPanel width persistence", () => {
 		).toBeTruthy();
 		// It lives above the scrollable list instead of being its last row.
 		expect(addProjectButton.closest(".overflow-y-auto")).toBeNull();
+	});
+
+	it("orders projects alphabetically by name rather than by path", () => {
+		renderPanel({
+			// Path order would put `zulu` first because its parent directory sorts earlier.
+			projects: [
+				makeProject("zulu", "zulu", "/aa-workspace/zulu"),
+				makeProject("alpha", "alpha", "/zz-workspace/alpha"),
+			],
+		});
+
+		expect(getRenderedProjectNames(container)).toEqual(["alpha", "zulu"]);
 	});
 
 	it("restores the dismissed beta notice and shortcuts cards from the sidebar bottom", () => {

@@ -33,6 +33,7 @@ import {
 	writeLocalStorageItem,
 } from "@/storage/local-storage-store";
 import { formatPathForDisplay } from "@/utils/path-display";
+import { sortProjectsByName } from "@/utils/project-order";
 import { useUnmount, useWindowEvent } from "@/utils/react-use";
 
 const COLLAPSED_WIDTH = 48;
@@ -90,7 +91,7 @@ export function ProjectNavigationPanel({
 	/** Tasks with an agent turn in flight; the header chip hides itself at zero. */
 	runningTaskCount?: number;
 }): React.ReactElement {
-	const sortedProjects = [...projects].sort((a, b) => a.path.localeCompare(b.path));
+	const sortedProjects = sortProjectsByName(projects);
 	const shouldShowFeaturebaseFeedback = canShowFeaturebaseFeedbackButton({
 		selectedAgentId,
 		clineProviderSettings,

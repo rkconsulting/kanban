@@ -1046,6 +1046,7 @@ ProjectNavigationPanel
   ShortcutsCard               -> isDismissed / onDismiss
   ProjectSupportFooter        -> beta notice, isDismissed / onDismiss
   RestoreSupportCardsButton   -> pinned last, only while something is hidden
+  sortedProjects              -> utils/project-order.sortProjectsByName (name asc, path tiebreak)
 ```
 
 Key invariants:
@@ -1055,6 +1056,11 @@ Key invariants:
 - `SUPPORT_CARD_LABELS` in the support-cards file turns `hiddenCardIds` into the restore label
   ("Show beta notice & shortcuts"), so the wording always matches what is actually hidden. A new
   dismissible sidebar card registers in the hook's id list and that label map.
+- The list is ordered alphabetically by the name it renders (`sortProjectsByName` in
+  `web-ui/src/utils/project-order.ts`). Sorting by `path` — which is what the panel used to do —
+  groups projects by parent directory, so a repo kept outside the usual workspace root
+  (`~/dev/<repo>` next to `~/dev/projects/*`) sorts to the top and the list reads as unsorted. The
+  path breaks a name collision so the order stays deterministic.
 
 The sidebar header (the Cline-logo row) carries one app-wide readout, right-aligned:
 `components/shared/running-task-indicator.tsx` renders a spinner plus the number of tasks with an
