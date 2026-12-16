@@ -3,8 +3,8 @@
 // The land runs inside Kanban with no shell budget, so the transcript is where a waiting human
 // watches it. The widget reads the tool call it is already given — the agent's sections in the
 // input, the facts in the output, live progress on the message meta — and needs no fetch of its own.
-import { Check, FileText, TriangleAlert, XCircle } from "lucide-react";
-import { type ReactElement, useMemo, useState } from "react";
+import { Check, ChevronDown, ChevronUp, FileText, TriangleAlert, XCircle } from "lucide-react";
+import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { parseToolMessageContent } from "@/components/detail-panels/cline-chat-message-utils";
 import {
 	formatElapsed,
@@ -12,7 +12,7 @@ import {
 	resolveTestFileProgressPercent,
 } from "@/components/detail-panels/task-land-phases";
 import { TaskLandStepper } from "@/components/detail-panels/task-land-stepper";
-import { TaskLandSummaryDialog } from "@/components/detail-panels/task-land-summary-dialog";
+import { TaskLandSummary } from "@/components/detail-panels/task-land-summary";
 import {
 	readTaskLandOutcome,
 	readTaskLandSections,
@@ -39,9 +39,20 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 	const activePhase = resolveTaskLandActivePhase(progress?.phase, outcome?.stage);
 	const barPercent = resolveTestFileProgressPercent(progress?.filesDone ?? 0, progress?.filesTotal ?? null);
 	const [summaryOpen, setSummaryOpen] = useState(false);
+	const summaryRef = useRef<HTMLDivElement | null>(null);
 	const elapsed = progress ? formatElapsed(progress.elapsedMs) : null;
 	// The sections describe an outcome, so they are only readable once the land produced one.
 	const showSummary = state === "landed";
+
+	// A land ends the turn, so its row usually sits at the bottom of the transcript: a report that
+	// unfolds below the button would be born off-screen, and the click would read as a no-op.
+	useEffect(() => {
+		const element = summaryRef.current;
+		if (!summaryOpen || !element || typeof element.scrollIntoView !== "function") {
+			return;
+		}
+		element.scrollIntoView({ block: "nearest" });
+	}, [summaryOpen]);
 
 	return (
 		<div
@@ -117,7 +128,14 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 			{showSummary || (state === "failed" && outcome?.stage) ? (
 				<div className="mt-2 flex items-center gap-2">
 					{showSummary ? (
-						<Button size="xs" variant="subtle" icon={<FileText size={12} />} onClick={() => setSummaryOpen(true)}>
+						<Button
+							size="xs"
+							variant="subtle"
+							icon={<FileText size={12} />}
+							iconRight={summaryOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+							aria-expanded={summaryOpen}
+							onClick={() => setSummaryOpen((open) => !open)}
+						>
 							Summary
 						</Button>
 					) : null}
@@ -129,13 +147,10 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 				</div>
 			) : null}
 
-			{showSummary ? (
-				<TaskLandSummaryDialog
-					open={summaryOpen}
-					onOpenChange={setSummaryOpen}
-					sections={sections}
-					outcome={outcome}
-				/>
+			{showSummary && summaryOpen ? (
+				<div ref={summaryRef}>
+					<TaskLandSummary sections={sections} outcome={outcome} />
+				</div>
 			) : null}
 		</div>
 	);

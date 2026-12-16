@@ -1,5 +1,25 @@
 # TODO
 
+## Shipped — the land summary opens in the transcript row
+
+The Summary button opened a modal, which put the agent's report in a dialog over the transcript
+instead of beside the land it describes. The widget was already the right surface — a `task_land`
+tool message is a row — so the report now unfolds in that row.
+
+- [x] `task-land-summary.tsx` (renamed from `task-land-summary-dialog.tsx`) — `TaskLandSummary`
+      renders the sections, the review and the captured output as an inline panel; the `Dialog` and
+      its Close footer are gone.
+- [x] `task-land-widget.tsx` — the button is a disclosure (`aria-expanded`, chevron) that toggles
+      the panel under itself, and opening it calls `scrollIntoView({ block: "nearest" })`: a landing
+      ends the turn, so its row is usually the last one and a report that unfolded below the fold
+      made the click look like a no-op. The duplicated "Land" section is dropped — the widget prints
+      `outcome.message` above the button, so inline it repeated the same sentence inside one box.
+- [x] Tests (`task-land-widget.test.tsx`) — the summary renders inside the row with no
+      `[role="dialog"]` mounted, it folds away again, and opening reveals it. Mutation-checked
+      (ignoring `summaryOpen` fails the fold test; disabling the reveal fails its test; dropping
+      `aria-expanded` or adding a `role="dialog"` fails the open test).
+- [x] Docs: `AGENTS.md` (the rule and the reveal), `STRUCTURE.md` (the widget surface).
+
 ## Shipped — auto-continue stops for a turn that is waiting on a decision
 
 An agent that ends a turn on "should I do X or Y?" reports `partial` (it does see work left) and was
@@ -78,8 +98,8 @@ Five defects in the landing experience, all visible in the transcript:
       at (from its reported `stage`, `fetch` counted as part of the integration). Before the first
       report the commit step reads as current instead of everything sitting dim.
 - [x] **The Summary button only exists after a landing.** Its sections describe an outcome, so they
-      are useless (and misleading) while the land still runs; the button and the modal are gated on
-      `landed`. The dialog moved to `task-land-summary-dialog.tsx` so the widget stays small.
+      are useless (and misleading) while the land still runs; the button is gated on `landed`, and
+      the report itself lives in `task-land-summary.tsx` so the widget stays small.
 - [x] **A successful landing ends the turn, a failed one hands it back.** `task_land` declares
       `lifecycle: { completesRun: true }`; `src/cline-sdk/task-land-completion.ts` marks a
       `task_land` result with `ok !== true` as an `isError` result in an `afterTool` hook (a returned

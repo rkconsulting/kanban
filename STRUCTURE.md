@@ -1618,10 +1618,10 @@ Key invariants:
   each attempt re-runs the hook. The sections travel with the recorded result
   (`task-land-result-store.ts`), which is what a widget or a card reads later.
 - The land's surface is the transcript: `task-land-widget.tsx` renders a `task_land` tool call as
-  a job (spinner → ✓✓ / error, border colour, elapsed, finished test files, and a Summary modal
-  with the agent's sections + the captured output). Its live data rides on the tool message
-  itself: the tool's `emitUpdate` reaches the adapter as a **`content_update` / `contentType:
-  "tool"`** agent event (the runtime translates its own `tool-updated` event first),
+  a job (spinner → ✓✓ / error, border colour, elapsed, finished test files, and a Summary
+  disclosure with the agent's sections + the captured output). Its live data rides on the tool
+  message itself: the tool's `emitUpdate` reaches the adapter as a **`content_update` /
+  `contentType: "tool"`** agent event (the runtime translates its own `tool-updated` event first),
   `readTaskLandProgress` narrows the payload, and `updateToolCallProgress` patches
   `meta.toolProgress` on the in-flight message — already the stream the browser receives.
 - `task-land-stepper.tsx` is the step ladder (Commit → Integrate → Push → Checkout): done steps
@@ -1631,8 +1631,11 @@ Key invariants:
   from the reported `stage` once it stopped, `resolveTaskLandPhaseState` decides each step's state,
   and `resolveTestFileProgressPercent` turns the finished-file count into the bar.
   `task-land-widget-utils.ts` keeps the parsing (sections, outcome, review, git status), and
-  `task-land-summary-dialog.tsx` holds the modal — which the widget only offers once the landing
-  succeeded, because its sections describe an outcome.
+  `task-land-summary.tsx` renders the report itself, which the widget only offers once the landing
+  succeeded — its sections describe an outcome. The report unfolds **inside the land's own
+  transcript row**, under the button that opens it (`aria-expanded` + a chevron), and opening it
+  scrolls the panel into view: a landing ends the turn, so its row is usually the last one and a
+  report that unfolds below the fold would make the click look like a no-op.
 - The turn a successful landing ends: `task_land` declares `lifecycle: { completesRun: true }`, so
   the agent run stops as soon as a landing returns — the sections the agent passed ARE the report,
   and another model turn would only restate them. A failed landing is marked

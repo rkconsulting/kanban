@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 import { TaskLandWidget } from "./task-land-widget";
@@ -45,16 +45,22 @@ function createMessage(options: {
 
 let container: HTMLDivElement;
 let root: Root;
+let previousScrollIntoView: typeof Element.prototype.scrollIntoView | undefined;
+let scrollIntoViewMock: Mock<typeof Element.prototype.scrollIntoView>;
 
 beforeEach(() => {
 	container = document.createElement("div");
 	document.body.appendChild(container);
 	root = createRoot(container);
+	previousScrollIntoView = Element.prototype.scrollIntoView;
+	scrollIntoViewMock = vi.fn<typeof Element.prototype.scrollIntoView>();
+	Element.prototype.scrollIntoView = scrollIntoViewMock;
 });
 
 afterEach(() => {
 	act(() => root.unmount());
 	container.remove();
+	Element.prototype.scrollIntoView = previousScrollIntoView ?? vi.fn();
 });
 
 function renderWidget(message: ClineChatMessage): void {
@@ -112,12 +118,48 @@ describe("TaskLandWidget", () => {
 
 		const summaryButton = findButton("Summary");
 		expect(summaryButton).not.toBeNull();
+		expect(summaryButton?.getAttribute("aria-expanded")).toBe("false");
 		act(() => summaryButton?.click());
 
-		expect(document.body.textContent).toContain("What changed");
-		expect(document.body.textContent).toContain("Added a per-task switch and carried it across rebuilds.");
-		expect(document.body.textContent).toContain("How to tell it is done");
-		expect(document.body.textContent).toContain("Test Files  117 passed");
+		// The report belongs to the tool call that produced it, so it unfolds in that row instead of
+		// in a modal that hides the headline, the checks and the land line beside it.
+		expect(summaryButton?.getAttribute("aria-expanded")).toBe("true");
+		expect(container.textContent).toContain("What changed");
+		expect(container.textContent).toContain("Added a per-task switch and carried it across rebuilds.");
+		expect(container.textContent).toContain("How to tell it is done");
+		expect(container.textContent).toContain("Test Files  117 passed");
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+	});
+
+	it("folds the summary away again", () => {
+		renderWidget(
+			createMessage({
+				output: { outcome: "landed", pushed: true, committed: true, message: "Landed.", conflictFiles: [] },
+			}),
+		);
+
+		const summaryButton = findButton("Summary");
+		act(() => summaryButton?.click());
+		expect(container.textContent).toContain("What changed");
+
+		act(() => summaryButton?.click());
+		expect(container.textContent).not.toContain("What changed");
+		expect(summaryButton?.getAttribute("aria-expanded")).toBe("false");
+	});
+
+	it("reveals the summary it just opened", () => {
+		// A land ends the turn, so its row is usually the last one in the transcript: a report that
+		// unfolds below the fold would make the click look like it did nothing.
+		renderWidget(
+			createMessage({
+				output: { outcome: "landed", pushed: true, committed: true, message: "Landed.", conflictFiles: [] },
+			}),
+		);
+
+		act(() => findButton("Summary")?.click());
+
+		expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+		expect(scrollIntoViewMock).toHaveBeenLastCalledWith({ block: "nearest" });
 	});
 
 	it("shows the deterministic review in the summary", () => {
@@ -144,8 +186,8 @@ describe("TaskLandWidget", () => {
 		const summaryButton = findButton("Summary");
 		act(() => summaryButton?.click());
 
-		expect(document.body.textContent).toContain("Review");
-		expect(document.body.textContent).toContain("Source files changed but no test file did.");
+		expect(container.textContent).toContain("Review");
+		expect(container.textContent).toContain("Source files changed but no test file did.");
 	});
 
 	it("keeps the summary closed until the work has actually landed", () => {
