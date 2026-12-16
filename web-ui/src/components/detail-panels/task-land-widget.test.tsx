@@ -159,7 +159,10 @@ describe("TaskLandWidget", () => {
 		act(() => findButton("Summary")?.click());
 
 		expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
-		expect(scrollIntoViewMock).toHaveBeenLastCalledWith({ block: "nearest" });
+		// The card is aligned to the top of the transcript, not the panel: the box then reads as one
+		// unit sitting inside the frame the top bar and sidebar leave. `this` here is the card root.
+		expect(scrollIntoViewMock).toHaveBeenLastCalledWith({ block: "start" });
+		expect(scrollIntoViewMock.mock.instances[0]).toBe(container.firstElementChild);
 	});
 
 	it("shows the deterministic review in the summary", () => {

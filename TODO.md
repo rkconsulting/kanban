@@ -26,13 +26,15 @@ tool message is a row — so the report now unfolds in that row.
       renders the sections, the review and the captured output as an inline panel; the `Dialog` and
       its Close footer are gone.
 - [x] `task-land-widget.tsx` — the button is a disclosure (`aria-expanded`, chevron) that toggles
-      the panel under itself, and opening it calls `scrollIntoView({ block: "nearest" })`: a landing
-      ends the turn, so its row is usually the last one and a report that unfolded below the fold
-      made the click look like a no-op. The duplicated "Land" section is dropped — the widget prints
-      `outcome.message` above the button, so inline it repeated the same sentence inside one box.
+      the panel under itself, and opening it aligns the **card's** top with the transcript's top
+      (`scrollIntoView({ block: "start" })` on the card root): a landing ends the turn, so its row
+      is usually the last one, and the box then reads as sitting inside the frame the top bar and
+      sidebar leave. The duplicated "Land" section is dropped — the widget prints `outcome.message`
+      above the button, so inline it repeated the same sentence inside one box.
 - [x] Tests (`task-land-widget.test.tsx`) — the summary renders inside the row with no
-      `[role="dialog"]` mounted, it folds away again, and opening reveals it. Mutation-checked
-      (ignoring `summaryOpen` fails the fold test; disabling the reveal fails its test; dropping
+      `[role="dialog"]` mounted, it folds away again, and opening scrolls the card (not the panel)
+      with `block: "start"`. Mutation-checked (ignoring `summaryOpen` fails the fold test; disabling
+      the reveal, targeting the panel, or `block: "nearest"` fails the reveal test; dropping
       `aria-expanded` or adding a `role="dialog"` fails the open test).
 - [x] Docs: `AGENTS.md` (the rule and the reveal), `STRUCTURE.md` (the widget surface).
 

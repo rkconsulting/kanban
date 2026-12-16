@@ -1636,8 +1636,10 @@ Key invariants:
   `task-land-summary.tsx` renders the report itself, which the widget only offers once the landing
   succeeded — its sections describe an outcome. The report unfolds **inside the land's own
   transcript row**, under the button that opens it (`aria-expanded` + a chevron), and opening it
-  scrolls the panel into view: a landing ends the turn, so its row is usually the last one and a
-  report that unfolds below the fold would make the click look like a no-op.
+  aligns the **card's** top with the transcript's top (`scrollIntoView({ block: "start" })` on the
+  card root, not on the panel): a landing ends the turn, so its row is usually the last one, and
+  landing the whole green box in the frame the top bar and sidebar leave is what keeps the click
+  from looking like a no-op.
 - The turn a successful landing ends: `task_land` declares `lifecycle: { completesRun: true }`, so
   the agent run stops as soon as a landing returns — the sections the agent passed ARE the report,
   and another model turn would only restate them. A failed landing is marked

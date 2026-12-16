@@ -260,10 +260,14 @@ Misc. tribal knowledge
   the agent's sections inline, under the widget's Summary button (`aria-expanded` + a chevron), and
   it repeats nothing the row already says — `outcome.message` is printed above the button, so the
   old summary dialog's "Land" section was saying the same sentence twice inside one box. Opening it
-  also calls `scrollIntoView({ block: "nearest" })`: a landing ends the turn, so its row is usually
-  the last one in the transcript, and a report that unfolds below the fold makes the click look
-  like a no-op. jsdom has no `scrollIntoView`, hence the `typeof … === "function"` guard (the same
-  one `cline-chat-model-selector` uses) and the stubbed-prototype assertion in the widget's test.
+  also calls `scrollIntoView({ block: "start" })` on the **card root**: a landing ends the turn, so
+  its row is usually the last one in the transcript, and a report that unfolds below the fold makes
+  the click look like a no-op. Target the card, not the panel — `block: "nearest"` on a panel
+  aligns its own edge, which scrolls the green box's header out of the top of the frame; the card
+  aligned to the transcript's top is what makes the whole box read as sitting in the frame the top
+  bar and sidebar leave. jsdom has no `scrollIntoView`, hence the `typeof … === "function"` guard
+  (the same one `cline-chat-model-selector` uses) and the stubbed-prototype assertion in the
+  widget's test.
 - **Auto-review is deterministic first and quiet when it passes.** `src/review/task-review.ts`
   runs on every landed commit and must stay model-free and cheap (file list + bounded `git show`);
   `.only` is the only `fail`, because it silently disables the whole suite, while the rest warn.

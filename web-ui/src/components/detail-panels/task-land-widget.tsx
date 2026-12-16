@@ -39,23 +39,26 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 	const activePhase = resolveTaskLandActivePhase(progress?.phase, outcome?.stage);
 	const barPercent = resolveTestFileProgressPercent(progress?.filesDone ?? 0, progress?.filesTotal ?? null);
 	const [summaryOpen, setSummaryOpen] = useState(false);
-	const summaryRef = useRef<HTMLDivElement | null>(null);
+	const cardRef = useRef<HTMLDivElement | null>(null);
 	const elapsed = progress ? formatElapsed(progress.elapsedMs) : null;
 	// The sections describe an outcome, so they are only readable once the land produced one.
 	const showSummary = state === "landed";
 
 	// A land ends the turn, so its row usually sits at the bottom of the transcript: a report that
-	// unfolds below the button would be born off-screen, and the click would read as a no-op.
+	// unfolds below the button would be born off-screen, and the click would read as a no-op. The
+	// scroll targets the card, not the panel — aligning the card's top with the transcript's top is
+	// what makes it read as one box sitting in the frame the top bar and sidebar leave.
 	useEffect(() => {
-		const element = summaryRef.current;
+		const element = cardRef.current;
 		if (!summaryOpen || !element || typeof element.scrollIntoView !== "function") {
 			return;
 		}
-		element.scrollIntoView({ block: "nearest" });
+		element.scrollIntoView({ block: "start" });
 	}, [summaryOpen]);
 
 	return (
 		<div
+			ref={cardRef}
 			className={cn(
 				"w-full rounded-md border px-2.5 py-2",
 				state === "failed"
@@ -147,11 +150,7 @@ export function TaskLandWidget({ message }: { message: ClineChatMessage }): Reac
 				</div>
 			) : null}
 
-			{showSummary && summaryOpen ? (
-				<div ref={summaryRef}>
-					<TaskLandSummary sections={sections} outcome={outcome} />
-				</div>
-			) : null}
+			{showSummary && summaryOpen ? <TaskLandSummary sections={sections} outcome={outcome} /> : null}
 		</div>
 	);
 }
