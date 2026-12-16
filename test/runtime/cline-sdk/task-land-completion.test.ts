@@ -1,11 +1,14 @@
 import type { AgentTool, AgentToolResult } from "@clinebot/shared";
 import { describe, expect, it } from "vitest";
 import {
+	buildTaskLandCompletedTurnPatch,
 	createTaskLandHooks,
 	isUnfinishedTaskLandOutput,
 	readTaskLandCompletion,
+	readTaskLandTurnCompletion,
 } from "../../../src/cline-sdk/task-land-completion";
 import { TASK_LAND_TOOL_NAME } from "../../../src/cline-sdk/task-land-tool";
+import type { RuntimeTaskLandResponse } from "../../../src/core/api-contract";
 
 const report = {
 	headline: "Land the fix",
@@ -91,6 +94,81 @@ describe("readTaskLandCompletion", () => {
 		expect(readTaskLandCompletion("Committed and pushed abc1234 to main.")).toBeNull();
 		expect(readTaskLandCompletion("")).toBeNull();
 		expect(readTaskLandCompletion(null)).toBeNull();
+	});
+});
+
+describe("readTaskLandTurnCompletion", () => {
+	const result = (overrides: Partial<RuntimeTaskLandResponse> = {}): RuntimeTaskLandResponse => ({
+		ok: true,
+		outcome: "landed",
+		taskId: "task-1",
+		baseRef: "main",
+		targetBranch: "main",
+		committed: true,
+		pushed: true,
+		rebased: false,
+		conflictFiles: [],
+		stage: null,
+		commitId: "abc1234",
+		gitStatus: "pushed",
+		message: "Committed and pushed abc1234 to main.",
+		...overrides,
+	});
+
+	it("reads the completion a landed response carries", () => {
+		expect(readTaskLandTurnCompletion(result())).toEqual({
+			outcome: "landed",
+			message: "Committed and pushed abc1234 to main.",
+		});
+	});
+
+	it("keeps the turn for a landing that still needs the agent", () => {
+		expect(readTaskLandTurnCompletion(result({ ok: false, outcome: "failed" }))).toBeNull();
+		expect(readTaskLandTurnCompletion(result({ outcome: "conflicted" }))).toBeNull();
+		expect(readTaskLandTurnCompletion(result({ outcome: "aborted" }))).toBeNull();
+	});
+});
+
+describe("buildTaskLandCompletedTurnPatch", () => {
+	const previousHookActivity = {
+		activityText: "Using Task land",
+		toolName: TASK_LAND_TOOL_NAME,
+		toolInputSummary: "headline",
+		finalMessage: null,
+		hookEventName: "tool_call",
+		notificationType: null,
+		source: "cline-sdk" as const,
+	};
+
+	it("makes the land's line the turn's final message and reports it complete", () => {
+		const patch = buildTaskLandCompletedTurnPatch({
+			previousHookActivity,
+			completion: { outcome: "landed", message: "Committed and pushed abc1234 to main." },
+			planOnlyTurn: false,
+			canReport: true,
+		});
+
+		expect(patch.latestHookActivity).toMatchObject({
+			activityText: "Committed and pushed abc1234 to main.",
+			finalMessage: "Committed and pushed abc1234 to main.",
+			hookEventName: "land_complete",
+			toolName: TASK_LAND_TOOL_NAME,
+		});
+		expect(patch.reportedKanbanStatus).toBe("complete");
+		// The checkmarks read the durable land record, so the turn claims no git status itself.
+		expect(patch.reportedGitStatus).toBeNull();
+	});
+
+	it("says nothing a plan turn could not have observed", () => {
+		const patch = buildTaskLandCompletedTurnPatch({
+			previousHookActivity,
+			completion: { outcome: "landed", message: null },
+			planOnlyTurn: false,
+			canReport: false,
+		});
+
+		expect(patch.reportedKanbanStatus).toBeNull();
+		expect(patch.latestHookActivity?.finalMessage).toBe("Task work landed");
 	});
 });
 

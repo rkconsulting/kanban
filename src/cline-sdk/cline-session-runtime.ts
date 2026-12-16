@@ -220,6 +220,14 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			userInstructionService: request.userInstructionService,
 			requestToolApproval: request.requestToolApproval,
 			compaction: request.compaction,
+			// The land tool is created per start, so a restart must carry everything it is built
+			// from: the repo/worktree/base ref *and* its callbacks. Without them the restarted
+			// session has no `task_land` tool at all, and one built without the callbacks still
+			// writes the durable record but never records `lastLand` or settles the turn.
+			workspacePath: request.workspacePath,
+			baseRef: request.baseRef,
+			onTaskLandResult: request.onTaskLandResult,
+			onTaskLandReview: request.onTaskLandReview,
 		});
 		this.bindTaskSession(request.taskId, requestedSessionId);
 
@@ -246,12 +254,12 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						worktreePath: request.cwd,
 						repoPath: request.workspacePath.trim(),
 						baseRef: request.baseRef.trim(),
-						onResult: (result, report, review) => {
+						onResult: (result, report) => {
 							void recordTaskLandResult(result, report);
 							request.onTaskLandResult?.(result);
-							if (review) {
-								request.onTaskLandReview?.(review);
-							}
+						},
+						onReview: (review) => {
+							request.onTaskLandReview?.(review);
 						},
 					})
 				: null;

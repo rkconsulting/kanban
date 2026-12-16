@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createTaskLandTool, parseTaskLandToolInput } from "../../../src/cline-sdk/task-land-tool";
 import type { RuntimeTaskLandResponse } from "../../../src/core/api-contract";
+import type { TaskReviewResult } from "../../../src/review/task-review";
 import type { LandTaskWorkOptions } from "../../../src/workspace/task-land";
 import type { TaskLandReport } from "../../../src/workspace/task-land-report";
 
@@ -101,6 +102,37 @@ describe("createTaskLandTool", () => {
 		});
 		expect(reported).toMatchObject({ whatChanged: sections.whatChanged, nextSteps: "none" });
 		expect(updates[0]).toMatchObject({ tool: "task_land", phase: "commit" });
+	});
+
+	it("reports the land before the review finishes, so a slow review cannot hide the checks", async () => {
+		const order: string[] = [];
+		let resolveReview: (review: TaskReviewResult) => void = () => {};
+		const reviewPromise = new Promise<TaskReviewResult>((resolve) => {
+			resolveReview = resolve;
+		});
+		const tool = createTaskLandTool({
+			taskId: "task-1",
+			worktreePath: "/worktree",
+			repoPath: "/repo",
+			baseRef: "main",
+			land: async () => landed,
+			onResult: () => order.push("result"),
+			onReview: () => order.push("review"),
+			review: () => reviewPromise,
+		});
+
+		const execution = tool.execute(sections, {} as never);
+		// The land is recorded while the review is still running: the card's checks and the turn's
+		// settlement must never wait on a probe that can be slow.
+		await vi.waitFor(() => {
+			expect(order).toEqual(["result"]);
+		});
+		resolveReview({ verdict: "ok", checks: [], summary: "clean", source: "deterministic", at: 1 });
+
+		const output = (await execution) as Record<string, unknown>;
+
+		expect(order).toEqual(["result", "review"]);
+		expect(output.review).toMatchObject({ verdict: "ok" });
 	});
 
 	it("targets the requested feature branch", async () => {

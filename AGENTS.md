@@ -264,6 +264,18 @@ Misc. tribal knowledge
   message to read; and the agent has no turn left to print `GIT_STATUS:` / `KANBAN_STATUS:`, so the
   commit/feature prompts must not promise it one (and the feature prompt has to do its
   documentation/version work *before* the single landing).
+- **A land settles its own turn, and the tool reports before the review runs.** `task_land`
+  executes in Kanban's process, so `recordTaskLandOutcome` writes `lastLand` and settles the summary
+  (`awaiting_review` + `reportedKanbanStatus: complete`) through Kanban's own summary broadcast the
+  moment the tool returns; the adapter's `done` / `run-finished` settle is the same fact arriving
+  second-hand and shares `buildTaskLandCompletedTurnPatch`, so it is a no-op when it lands later. A
+  session whose event stream has gone quiet (the turn before it failed with a provider error) would
+  otherwise leave a landed card `running` with no ✓✓ while its work was committed and pushed.
+  `onResult` fires **before** the review and `onReview` carries that separately, so a slow review
+  probe can never hide the checks. `restartTaskSession` replays `lastStartRequestByTaskId`, so
+  `workspacePath`, `baseRef` and both land callbacks must be stored there: without them a restarted
+  session has no `task_land` tool at all, and one built without the callbacks writes the durable
+  record but never records `lastLand` or settles the turn.
 - **Virtuoso resolves its rows against the scroller's padding box.** A `px-*` on the `Virtuoso`
   `className` (which lands on the scroller) makes every row — and any `w-full` block inside one —
   16 px wider than the padded content area, so a bordered widget (the land widget) pokes past the

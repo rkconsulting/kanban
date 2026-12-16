@@ -7,6 +7,7 @@ import type {
 	RuntimeClineReasoningEffort,
 	RuntimeTaskContextCompactResponse,
 	RuntimeTaskImage,
+	RuntimeTaskLandResponse,
 	RuntimeTaskLastLand,
 	RuntimeTaskReview,
 	RuntimeTaskSessionInputOrigin,
@@ -88,6 +89,7 @@ import {
 	resolveClineSdkSystemPrompt,
 } from "./sdk-runtime-boundary.js";
 import { resolveCarriedSummaryPatch } from "./session-summary-carry";
+import { buildTaskLandCompletedTurnPatch, readTaskLandTurnCompletion } from "./task-land-completion";
 import { toLastLand } from "./task-land-summary";
 import { readPersistedSessionCostUsd, resolveCarriedSpendPatch } from "./task-spend-carry";
 
@@ -185,6 +187,12 @@ export interface ClineTaskSessionService {
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
 	/** Records the last land Kanban observed for this task. */
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null;
+	/**
+	 * What a land the `task_land` tool just completed means for the turn: the checks, and the
+	 * settlement of a completed turn. A landing still needs the agent (`conflicted` / `failed`),
+	 * which keeps the turn.
+	 */
+	recordTaskLandOutcome(taskId: string, result: RuntimeTaskLandResponse): RuntimeTaskSessionSummary | null;
 	/** Records the review of the last landed commit. */
 	setLastAutoReview(taskId: string, review: RuntimeTaskReview): RuntimeTaskSessionSummary | null;
 	/**
@@ -1280,7 +1288,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					...(request.workspacePath ? { workspacePath: request.workspacePath } : {}),
 					...(request.baseRef ? { baseRef: request.baseRef } : {}),
 					onTaskLandResult: (result) => {
-						this.setLastLand(request.taskId, toLastLand(result));
+						this.recordTaskLandOutcome(request.taskId, result);
 					},
 					onTaskLandReview: (review) => {
 						this.setLastAutoReview(request.taskId, review);
@@ -1814,6 +1822,41 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (!summary) {
 			return null;
 		}
+		this.emitSummary(summary);
+		return summary;
+	}
+
+	/**
+	 * A land the `task_land` tool completed is Kanban's own work, so the turn is settled from
+	 * inside this process instead of waiting on the SDK to report the run's end.
+	 *
+	 * The SDK's `run-finished` / `done` / `ended` events are the same fact arriving second-hand,
+	 * and a session whose event stream has gone quiet (a failed turn before it, a dropped hub
+	 * subscription) would otherwise leave a landed card `running` with no checks even though the
+	 * work is committed and pushed. The two settles share one builder, so whichever arrives first
+	 * the card reads the same.
+	 *
+	 * A landing that still needs the agent (`conflicted`, `failed`) hands the turn back and only
+	 * records the observation, exactly as the completing-tool contract requires.
+	 */
+	recordTaskLandOutcome(taskId: string, result: RuntimeTaskLandResponse): RuntimeTaskSessionSummary | null {
+		const recorded = this.setLastLand(taskId, toLastLand(result));
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		const completion = readTaskLandTurnCompletion(result);
+		if (!entry || !completion) {
+			return recorded;
+		}
+		const planOnlyTurn = this.planOnlyTurnTaskIds.has(taskId);
+		const planTurn = planOnlyTurn || entry.summary.mode === "plan";
+		const summary = updateSummary(entry, {
+			...buildTaskLandCompletedTurnPatch({
+				previousHookActivity: entry.summary.latestHookActivity,
+				completion,
+				planOnlyTurn,
+				canReport: !planTurn,
+			}),
+			...(planTurn ? { state: "idle", reviewReason: null } : { state: "awaiting_review", reviewReason: "hook" }),
+		});
 		this.emitSummary(summary);
 		return summary;
 	}

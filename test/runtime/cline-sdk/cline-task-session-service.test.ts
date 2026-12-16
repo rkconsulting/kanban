@@ -14,7 +14,7 @@ import type { ClineTaskSessionService } from "../../../src/cline-sdk/cline-task-
 import { createInMemoryClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
 import { createClineWatcherRegistry } from "../../../src/cline-sdk/cline-watcher-registry";
 import type { ClineSdkPendingPrompt, ClineSdkPromptDelivery } from "../../../src/cline-sdk/sdk-runtime-boundary";
-import type { RuntimeTaskImage, RuntimeTaskSessionMode } from "../../../src/core/api-contract";
+import type { RuntimeTaskImage, RuntimeTaskLandResponse, RuntimeTaskSessionMode } from "../../../src/core/api-contract";
 
 const originalArgv = [...process.argv];
 const originalExecArgv = [...process.execArgv];
@@ -33,6 +33,25 @@ vi.mock("../../../src/workspace/turn-checkpoints.js", () => ({
 /** The `continue` record the runtime writes when it actually nudges a task. */
 function createNudgeRecord(costUsd: number): AutoContinueRecord {
 	return { action: "continue", reason: "status_partial", source: "heuristic", costUsd, error: null };
+}
+
+/** The land response the `task_land` tool hands back after committing and pushing. */
+function createLandedResponse(): RuntimeTaskLandResponse {
+	return {
+		ok: true,
+		outcome: "landed",
+		taskId: "task-1",
+		baseRef: "main",
+		targetBranch: "main",
+		committed: true,
+		pushed: true,
+		rebased: false,
+		conflictFiles: [],
+		stage: null,
+		commitId: "abc1234",
+		gitStatus: "pushed",
+		message: "Committed and pushed abc1234 to main.",
+	};
 }
 
 function createDeferred<T>() {
@@ -495,6 +514,51 @@ describe("InMemoryClineTaskSessionService", () => {
 		expect(summary.state).toBe("running");
 		expect(summary.workspacePath).toBe("/tmp/worktree");
 		expect(service.listMessages("task-1").map((message) => message.content)).toEqual(["Investigate startup"]);
+	});
+
+	it("settles the turn a successful land ends, from the tool's own result", async () => {
+		const { service, runtime } = createTrackedService();
+		await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+		// The start is dispatched in the background, so wait for it to reach the runtime.
+		await vi.waitFor(() => expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1));
+		const request = runtime.startTaskSessionMock.mock.calls[0]?.[0];
+		expect(typeof request?.onTaskLandResult).toBe("function");
+
+		// The landing is Kanban's own work: it must settle the turn from inside this process,
+		// because the SDK's run-end report is the same fact arriving second-hand and can be lost
+		// with a session whose event stream went quiet.
+		request?.onTaskLandResult?.(createLandedResponse());
+		await vi.waitFor(() => expect(service.getSummary("task-1")?.state).toBe("awaiting_review"));
+
+		const summary = service.getSummary("task-1");
+		expect(summary?.reviewReason).toBe("hook");
+		expect(summary?.lastLand).toMatchObject({ outcome: "landed", gitStatus: "pushed", pushed: true });
+		expect(summary?.reportedKanbanStatus).toBe("complete");
+		expect(summary?.reportedGitStatus).toBeNull();
+		expect(summary?.latestHookActivity?.finalMessage).toBe("Committed and pushed abc1234 to main.");
+	});
+
+	it("keeps the turn for a landing that still needs the agent", async () => {
+		const { service, runtime } = createTrackedService();
+		await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+		await vi.waitFor(() => expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1));
+		const request = runtime.startTaskSessionMock.mock.calls[0]?.[0];
+
+		request?.onTaskLandResult?.({
+			...createLandedResponse(),
+			ok: false,
+			outcome: "conflicted",
+			pushed: false,
+			gitStatus: "uncommitted",
+			stage: "integrate",
+			conflictFiles: ["src/a.ts"],
+			message: "The rebase conflicts are left in the worktree.",
+		});
+
+		const summary = service.getSummary("task-1");
+		// The agent is the only one who can resolve a paused rebase, so it keeps its turn.
+		expect(summary?.state).toBe("running");
+		expect(summary?.lastLand).toMatchObject({ outcome: "conflicted", pushed: false });
 	});
 
 	it("reports liveness from the bound session, not from the summary state", async () => {

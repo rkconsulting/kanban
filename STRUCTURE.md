@@ -1658,10 +1658,16 @@ Key invariants:
   and another model turn would only restate them. A failed landing is marked
   `isError` by the `afterTool` hook in `src/cline-sdk/task-land-completion.ts` (the only way a
   returned, not thrown, result can keep the agent loop running), so the agent gets the turn back
-  with the structure it needs to recover. `cline-event-adapter` recognises the tool's own payload
-  as the run's output text (`readTaskLandCompletion`), does not write it to the transcript, and
-  settles the turn as a completion (`buildTaskLandCompletedSummaryPatch`): the land's line becomes
-  the card's final message, `reportedKanbanStatus` is `complete`, and the card waits in Review.
+  with the structure it needs to recover. The landing settles its own turn from inside Kanban:
+  `cline-task-session-service`'s `recordTaskLandOutcome` records `lastLand` and, for a completed
+  landing, applies `buildTaskLandCompletedTurnPatch` (`src/cline-sdk/task-land-completion.ts`) —
+  the land's line becomes the card's final message, `reportedKanbanStatus` is `complete`, and the
+  summary moves to `awaiting_review` through Kanban's own broadcast. `cline-event-adapter` applies
+  the same patch when the SDK reports the run ending (`readTaskLandCompletion`), so whichever
+  arrives first the card reads the same and a session whose event stream went quiet cannot leave a
+  landed card `running`. The tool reports the result *before* running the review (`onResult` /
+  `onReview` are separate callbacks), and `restartTaskSession` carries `workspacePath`, `baseRef`
+  and both callbacks so a restarted session keeps its `task_land` tool.
   The card's committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the
   agent's `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is
   what keeps ✓✓ after a restore from Done.

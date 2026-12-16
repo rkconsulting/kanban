@@ -1,5 +1,33 @@
 # TODO
 
+## Shipped — a landed task settles its own turn
+
+A land the `task_land` tool completed left its card `running` with no ✓✓ and no green border when
+the SDK's run-end reports never reached Kanban (a session whose event stream went quiet after a
+provider failure): the card only learned the land from `lastLand` / `awaiting_review` frames, and
+those were never sent. The landing is Kanban's own work, so it now settles the turn from inside
+Kanban, and a slow review can no longer delay the checks.
+
+- [x] `cline-task-session-service.recordTaskLandOutcome` — writes `lastLand` and, for a completed
+      landing (`landed` / `nothing-to-do`), applies the turn-completion patch and moves the summary
+      to `awaiting_review` through Kanban's own broadcast. A `conflicted` / `failed` land still
+      hands the turn back to the agent.
+- [x] `task-land-completion.ts` — `readTaskLandTurnCompletion` + `buildTaskLandCompletedTurnPatch`
+      are the one builder both settles use; `cline-event-adapter`'s `done` / `run-finished` settle
+      now shares it, so the second report is a no-op instead of a second opinion.
+- [x] `task-land-tool.ts` — `onResult` fires the moment the land returns and `onReview` carries the
+      review separately, so a slow `git show`/probe cannot hide the checks or the settlement.
+- [x] `cline-session-runtime.ts` — `restartTaskSession` replays `lastStartRequestByTaskId`, which
+      now keeps `workspacePath`, `baseRef`, `onTaskLandResult` and `onTaskLandReview`; without them
+      a restarted session had no `task_land` tool at all and one built without the callbacks wrote
+      the durable record but never recorded `lastLand`.
+- [x] Tests: service (settles a landed response, keeps the turn for a conflicted one), the shared
+      builder, the tool's report-before-review ordering, and the restart carry — all mutation-checked.
+- [x] Docs: `AGENTS.md` (the rule), `STRUCTURE.md` (the settle path).
+
+Gates: `tsc --noEmit` clean, `test/runtime` 128 files / 1294 tests, `test/utilities` +
+`test/integration` 9 files / 55 tests, biome clean.
+
 ## Shipped — the task total sits beside the model chip
 
 Model and spend are one thought, so the composer's cost pill now sits immediately right of the model

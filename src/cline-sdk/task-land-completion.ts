@@ -12,6 +12,8 @@
 // decides a land's outcome from the tool's own payload.
 import type { AgentHooks, AgentToolResult } from "@clinebot/shared";
 
+import type { RuntimeTaskLandResponse, RuntimeTaskSessionSummary } from "../core/api-contract";
+import { now } from "./cline-session-state";
 import { TASK_LAND_TOOL_NAME } from "./task-land-tool";
 
 export interface TaskLandCompletion {
@@ -55,6 +57,60 @@ export function readTaskLandCompletion(finalText: string | null | undefined): Ta
 	}
 	const message = typeof payload.message === "string" ? payload.message.trim() : "";
 	return { outcome, message: message.length > 0 ? message : null };
+}
+
+/**
+ * The completed-turn outcome of a land response, or `null` when the landing still needs the agent
+ * (`conflicted`, `failed`, `aborted`, an unusable worktree).
+ */
+export function readTaskLandTurnCompletion(
+	result: Pick<RuntimeTaskLandResponse, "ok" | "outcome" | "message">,
+): TaskLandCompletion | null {
+	if (result.ok !== true || !COMPLETED_OUTCOMES.has(result.outcome)) {
+		return null;
+	}
+	const message = result.message.trim();
+	return { outcome: result.outcome, message: message.length > 0 ? message : null };
+}
+
+/**
+ * The summary patch a completed landing leaves behind, apart from the turn's `state`.
+ *
+ * Shared by the two places that know a land finished: the event adapter (the SDK's own `done` /
+ * `run-finished` report, which is the same fact arriving second-hand) and the session service's
+ * land callback, which settles the turn from inside Kanban the moment the tool returns. They must
+ * agree, or a card would read one thing when the SDK report arrives and another when it does not.
+ */
+export function buildTaskLandCompletedTurnPatch(input: {
+	previousHookActivity: RuntimeTaskSessionSummary["latestHookActivity"];
+	completion: TaskLandCompletion;
+	/** The plan-only launch turn, published so auto-continue can suppress exactly that turn. */
+	planOnlyTurn: boolean;
+	/** Whether a status report from this turn means anything (false in plan mode). */
+	canReport: boolean;
+}): Partial<RuntimeTaskSessionSummary> {
+	const at = now();
+	const finalMessage =
+		input.completion.message ??
+		(input.completion.outcome === "nothing-to-do" ? "Already up to date" : "Task work landed");
+	return {
+		lastOutputAt: at,
+		lastHookAt: at,
+		planOnlyTurn: input.planOnlyTurn,
+		// The durable land record (`lastLand`) is an observation of git and drives the card's
+		// checks; the agent claimed nothing for this turn, so nothing is recorded as its report.
+		reportedGitStatus: null,
+		reportedKanbanStatus: input.canReport ? "complete" : null,
+		latestHookActivity: {
+			activityText: finalMessage,
+			toolName: TASK_LAND_TOOL_NAME,
+			toolInputSummary: input.previousHookActivity?.toolInputSummary ?? null,
+			finalMessage,
+			hookEventName: "land_complete",
+			notificationType: input.previousHookActivity?.notificationType ?? null,
+			source: "cline-sdk",
+		},
+	};
 }
 
 /** Whether a `task_land` result reports work that still needs the agent. */

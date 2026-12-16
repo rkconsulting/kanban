@@ -45,7 +45,11 @@ import {
 } from "./cline-session-state";
 import { formatClineToolCallLabel, getClineToolCallDisplay } from "./cline-tool-call-display";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
-import { readTaskLandCompletion, type TaskLandCompletion } from "./task-land-completion";
+import {
+	buildTaskLandCompletedTurnPatch,
+	readTaskLandCompletion,
+	type TaskLandCompletion,
+} from "./task-land-completion";
 import { TASK_LAND_TOOL_NAME } from "./task-land-tool";
 
 const AUTO_COMPACTION_MESSAGE = "Compacting conversation to stay within the model's context limit…";
@@ -443,49 +447,22 @@ function buildTurnFinishedSummaryPatch(
 }
 
 /**
- * The summary patch for a turn a successful land ended by itself.
+ * Settles the turn a successful land ended, without writing the tool's payload as prose.
  *
- * There is no assistant message to read: `task_land` carries `lifecycle.completesRun`, so the run
- * stops the moment a landing succeeds and its output text is the tool's own payload — JSON that
- * the widget already renders, never model prose. The land's own line ("Committed and pushed …
- * to …") becomes the turn's final message, and the turn reports itself complete, so the card
- * waits in Review for the user and auto-continue has nothing to nudge.
+ * The land itself already settled the summary from inside Kanban (`recordTaskLandOutcome`), so a
+ * session whose event stream went quiet could not leave the card `running`. This is the same fact
+ * arriving second-hand from the SDK, and it re-applies the same patch — a second settle is a
+ * no-op, and the extra frame cannot disagree because both come from one builder.
  */
-function buildTaskLandCompletedSummaryPatch(
-	previousHookActivity: RuntimeTaskSessionSummary["latestHookActivity"],
-	completion: TaskLandCompletion,
-	reportability: TurnReportability,
-): Partial<RuntimeTaskSessionSummary> {
-	const finalMessage =
-		completion.message ?? (completion.outcome === "nothing-to-do" ? "Already up to date" : "Task work landed");
-	return {
-		lastOutputAt: now(),
-		lastHookAt: now(),
-		planOnlyTurn: reportability.planOnlyTurn,
-		// The durable land record (`lastLand`) is an observation of git and drives the card's
-		// checks; the agent claimed nothing for this turn, so nothing is recorded as its report.
-		reportedGitStatus: null,
-		reportedKanbanStatus: reportability.canReport ? "complete" : null,
-		latestHookActivity: {
-			activityText: finalMessage,
-			toolName: TASK_LAND_TOOL_NAME,
-			toolInputSummary: previousHookActivity?.toolInputSummary ?? null,
-			finalMessage,
-			hookEventName: "land_complete",
-			notificationType: previousHookActivity?.notificationType ?? null,
-			source: "cline-sdk",
-		},
-	};
-}
-
-/** Settles the turn a successful land ended, without writing the tool's payload as prose. */
 function settleTaskLandCompletion(input: ApplyClineSessionEventInput, completion: TaskLandCompletion): void {
 	const entry = input.entry;
-	const patch = buildTaskLandCompletedSummaryPatch(
-		entry.summary.latestHookActivity,
+	const reportability = resolveTurnReportability(entry, input);
+	const patch = buildTaskLandCompletedTurnPatch({
+		previousHookActivity: entry.summary.latestHookActivity,
 		completion,
-		resolveTurnReportability(entry, input),
-	);
+		planOnlyTurn: reportability.planOnlyTurn,
+		canReport: reportability.canReport,
+	});
 	clearActiveTurnState(entry);
 	emitSummary(input, {
 		...patch,

@@ -81,8 +81,14 @@ export interface CreateTaskLandToolOptions {
 	baseRef: string;
 	/** Injectable for tests. */
 	land?: (options: LandTaskWorkOptions) => Promise<RuntimeTaskLandResponse>;
-	/** Called once with the outcome and the sections, for recording and the UI. */
-	onResult?: (result: RuntimeTaskLandResponse, report: TaskLandReport, review?: TaskReviewResult) => void;
+	/**
+	 * Called the moment the land returns, *before* the review runs: the checks and the turn's
+	 * settlement must never wait on a review probe, so a slow (or stuck) review cannot leave a
+	 * landed card looking like it is still working.
+	 */
+	onResult?: (result: RuntimeTaskLandResponse, report: TaskLandReport) => void;
+	/** Called once the landed commit's review is ready. */
+	onReview?: (review: TaskReviewResult) => void;
 	/** Injectable for tests; defaults to the deterministic review. */
 	review?: (options: DeterministicReviewOptions) => Promise<TaskReviewResult>;
 	/** Injectable for tests; defaults to the project probe. */
@@ -164,6 +170,9 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 					}
 				},
 			});
+			// The land is reported the instant it returns: the checks and the turn's settlement must
+			// not wait on a review probe, or a slow review leaves a landed card looking busy.
+			options.onResult?.(result, parsed);
 			// A landed commit gets a review. It is deterministic and cheap (a file list plus a bounded
 			// `git show` per file), so it can run on every landing; a judge would be opt-in on top.
 			const landed = result.ok && (result.outcome === "landed" || result.outcome === "nothing-to-do");
@@ -174,7 +183,9 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 							commitId: result.commitId,
 						}).catch(() => null)
 					: null;
-			options.onResult?.(result, parsed, review ?? undefined);
+			if (review) {
+				options.onReview?.(review);
+			}
 			return {
 				ok: result.ok,
 				outcome: result.outcome,

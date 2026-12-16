@@ -587,6 +587,65 @@ describe("InMemoryClineSessionRuntime", () => {
 		);
 	});
 
+	it("keeps the land callbacks across a restart, so a landed card keeps its checks", async () => {
+		type LandTool = { name: string; execute: (input: unknown, context: unknown) => Promise<unknown> };
+		const extraToolsByStart: LandTool[][] = [];
+		const fakeHost = {
+			start: vi.fn(async (input: { config?: { sessionId?: string } }) => {
+				const runtimeOptions = (input as { localRuntime?: { extraTools?: LandTool[] } }).localRuntime;
+				extraToolsByStart.push(runtimeOptions?.extraTools ?? []);
+				return { sessionId: input.config?.sessionId ?? "session-1", result: {} };
+			}),
+			send: vi.fn(async () => undefined),
+			stop: vi.fn(async () => {}),
+			abort: vi.fn(async () => {}),
+			delete: vi.fn(async () => true),
+			dispose: vi.fn(async () => {}),
+			get: vi.fn(async () => undefined),
+			list: vi.fn(async () => []),
+			readMessages: vi.fn(async () => []),
+			subscribe: vi.fn(() => () => {}),
+		};
+
+		const runtime = createInMemoryClineSessionRuntime({
+			createSessionHost: async () => fakeHost,
+			createMcpRuntimeService: createNoopMcpRuntimeService,
+		});
+		const onTaskLandResult = vi.fn();
+
+		await runtime.startTaskSession({
+			taskId: "task-1",
+			cwd: "/tmp/kanban-missing-worktree",
+			prompt: "Investigate startup",
+			providerId: "anthropic",
+			modelId: "claude-sonnet-4-6",
+			mode: "act",
+			systemPrompt: "You are a helpful coding assistant.",
+			workspacePath: "/tmp/kanban-missing-repo",
+			baseRef: "main",
+			onTaskLandResult,
+		});
+		await runtime.restartTaskSession({ taskId: "task-1", prompt: "Continue after restart" });
+
+		// A restart recreates the tool, so this is the copy that would land the task's work.
+		const restartedLandTool = extraToolsByStart[1]?.find((tool) => tool.name === "task_land");
+		expect(restartedLandTool).toBeDefined();
+		await restartedLandTool?.execute(
+			{
+				headline: "Land it",
+				subtitle: "Because it is done.",
+				whatChanged: "Everything.",
+				nextSteps: "none",
+				acceptance: "The checks are green.",
+				message: "[FEAT] land it",
+			},
+			{},
+		);
+
+		expect(onTaskLandResult).toHaveBeenCalledTimes(1);
+		expect(onTaskLandResult.mock.calls[0]?.[0]).toMatchObject({ ok: false, outcome: "no-worktree" });
+	});
+
 	it("uses filesystem-safe session ids when task ids include windows-invalid characters", async () => {
 		let requestedSessionId: string | null = null;
 		const fakeHost = {
