@@ -572,6 +572,15 @@ export function ClineChatComposer({
 						isModelSaving={isModelSaving}
 					/>
 				</div>
+				{/*
+					The task total sits beside the model chip it was spent on, ahead of the
+					request-level meters: "which model, at what cost" is one thought, and the
+					cumulative spend used to close the readout group where it looked like a
+					per-request figure. It shares the chip's and the meters' control height
+					(`h-6`, via `size="compact"`), and it carries no margin of its own so the
+					row's `gap-2` keeps it closer to the chip than the meters' `ml-*` does.
+				*/}
+				<TaskCostPill summary={summary} size="compact" />
 				<ClineContextUsageMeter
 					className="ml-1"
 					contextTokens={contextTokens}
@@ -600,13 +609,6 @@ export function ClineChatComposer({
 						taskAverage={summary?.outputRateAverage ?? null}
 					/>
 				) : null}
-				{/*
-					The task total closes the readout group, in the same `h-6` box as the meters
-					(`size="compact"`), so the row reads request-level numbers first and the
-					cumulative spend last. It is a readout, not an action: it does not belong beside
-					Send, and `ml-2` gives the bordered chip the same air the tok/s meter takes.
-				*/}
-				<TaskCostPill summary={summary} size="compact" className="ml-2" />
 				{/*
 					The row's one separator. `mx-auto` splits the free space equally on both sides,
 					so the line lands in the middle of the row rather than hugging the readouts or

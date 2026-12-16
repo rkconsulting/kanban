@@ -1,6 +1,6 @@
 // Auto-continue readout for the chat composer.
 //
-// Same states as the card and the same box as the cost pill beside it — it is a badge, not a panel.
+// Same states as the card and the same box the cost pill uses — it is a badge, not a panel.
 // What makes it worth a click here is the detail: the recorded decision, the agent's own claim, the
 // judge's probability, whether the nudge landed — and the one control this feature needs, "don't
 // nudge this task again", so a task that should run undisturbed can be switched off in a click.

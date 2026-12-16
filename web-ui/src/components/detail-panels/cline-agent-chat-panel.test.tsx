@@ -1594,13 +1594,15 @@ describe("ClineAgentChatPanel", () => {
 		expect(chipWrapper?.parentElement?.classList.contains("items-end")).toBe(true);
 
 		// The meter shares the chip's control height, so both bottom edges land together.
+		// This summary reports no cost, so the cost pill renders nothing and the meter is the
+		// chip's next sibling; the pill only ever sits between them.
 		const meter = chipWrapper?.nextElementSibling;
 		expect(meter?.classList.contains("h-6")).toBe(true);
 		expect(meter?.classList.contains("items-center")).toBe(true);
 		expect(meter?.textContent).toContain("42k/200k");
 	});
 
-	it("closes the readout group with the compact cost pill, not beside Send", async () => {
+	it("puts the compact cost pill beside the model chip, ahead of the meters", async () => {
 		await act(async () => {
 			renderPanel(
 				root,
@@ -1624,21 +1626,27 @@ describe("ClineAgentChatPanel", () => {
 		});
 
 		const chip = container.querySelector("#cline-chat-model-picker");
-		const row = chip?.parentElement?.parentElement;
+		const chipWrapper = chip?.parentElement;
+		const row = chipWrapper?.parentElement;
 		expect(row?.classList.contains("items-end")).toBe(true);
 
-		// The pill closes the readout group, on the meters' `h-6` line and with the outline kept.
-		const costPill = row?.querySelector<HTMLElement>('[title^="Task total:"]');
+		// "Which model, at what cost" reads as one thought: the pill sits immediately after
+		// the chip, in the same `h-6` box the chip and the meters occupy, and ahead of the
+		// request-level readouts rather than closing them.
+		const costPill = chipWrapper?.nextElementSibling;
 		expect(costPill?.textContent).toBe("$0.42");
 		expect(costPill?.classList.contains("h-6")).toBe(true);
 		expect(costPill?.classList.contains("text-[11px]")).toBe(true);
 		expect(costPill?.classList.contains("border-border")).toBe(true);
 
+		const contextMeter = costPill?.nextElementSibling;
+		expect(contextMeter?.classList.contains("h-6")).toBe(true);
+		expect(contextMeter?.textContent).toContain("42k/200k");
+
 		// A single separator splits the free space equally, so the row reads
 		// "readouts | actions" instead of the action cluster owning an `ml-auto`.
-		const separator = costPill?.nextElementSibling;
-		expect(separator?.getAttribute("aria-hidden")).toBe("true");
-		expect(separator?.classList.contains("mx-auto")).toBe(true);
+		const separator = row?.querySelector('[aria-hidden="true"].mx-auto');
+		expect(separator).toBeInstanceOf(HTMLElement);
 		const actionCluster = separator?.nextElementSibling;
 		expect(actionCluster?.classList.contains("ml-auto")).toBe(false);
 		expect(actionCluster?.textContent).toContain("Send");

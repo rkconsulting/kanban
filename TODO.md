@@ -1,5 +1,21 @@
 # TODO
 
+## Shipped — the task total sits beside the model chip
+
+Model and spend are one thought, so the composer's cost pill now sits immediately right of the model
+picker (`[ model ▾ ] ( $0.42 ) 231k/1M 520 t/s (avg 450)`) and the request-level meters follow it.
+
+- [x] `cline-chat-composer.tsx` — `<TaskCostPill size="compact">` moved between the model chip's
+      wrapper and `ClineContextUsageMeter`, keeping the chip's `h-6` line. It carries no margin of
+      its own, so the row's `gap-2` holds it closer to the chip than the meters' `ml-*` holds them
+      to it; the `mx-auto` separator still closes the readout group before the controls.
+- [x] `cline-agent-chat-panel.test.tsx` — the footer test asserts the pill is the chip wrapper's
+      next sibling, that the context meter follows it on the same `h-6` line, and that the action
+      cluster still holds no cost pill. Mutation-checked (pill back after the meters fails it).
+- [x] Docs: `AGENTS.md` (footer order), `STRUCTURE.md` (alignment paragraph + data-flow diagram).
+
+Gates: `npx tsc --noEmit` clean, `cline-agent-chat-panel` vitest 35/35, biome clean on both files.
+
 ## Shipped — the land summary opens in the transcript row
 
 The Summary button opened a modal, which put the agent's report in a dialog over the transcript

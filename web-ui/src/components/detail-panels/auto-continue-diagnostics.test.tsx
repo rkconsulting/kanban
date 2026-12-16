@@ -95,7 +95,7 @@ describe("AutoContinueDiagnostics", () => {
 		expect(trigger()).toBeNull();
 	});
 
-	it("is the same box as the cost pill beside it, not a taller control", () => {
+	it("is the same box as the cost pill, not a taller control", () => {
 		render(NUDGED);
 
 		// The footer row aligns on a shared bottom line, so the badge has to match the cost pill's

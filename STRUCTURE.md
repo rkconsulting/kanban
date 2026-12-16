@@ -959,14 +959,16 @@ Key invariants:
   new one must not
   carry its own height outside that primitive's two sizes (`default` ≈22 px, `compact` `h-6`), and
   never reintroduce a `top-[…]` nudge to fake a centre alignment. In the composer footer the model
-  chip, `ClineContextUsageMeter`, `ClineOutputRateMeter` and the cost pill
-  (`TaskCostPill size="compact"`) all occupy the `h-6` control height (`CLINE_METER_BOX_CLASS`;
-  `compact` matches it because the pill's border alone offsets the text on a 22 px box), so their
-  bottom edges and their text centres line up; the chip's wrapper is a **flex** row because an
-  inline-flex button inside a block wrapper adds baseline strut under itself and lifts the chip off
-  that shared line. The footer's right-hand action cluster carries no `ml-auto`: one `mx-auto`
-  divider between the readouts and the controls splits the free space equally, so the row reads
-  `readouts | actions` with the separator in the middle.
+  chip, the cost pill (`TaskCostPill size="compact"`), `ClineContextUsageMeter` and
+  `ClineOutputRateMeter` all occupy the `h-6` control height (`CLINE_METER_BOX_CLASS`; `compact`
+  matches it because the pill's border alone offsets the text on a 22 px box), so their bottom edges
+  and their text centres line up; the chip's wrapper is a **flex** row because an inline-flex button
+  inside a block wrapper adds baseline strut under itself and lifts the chip off that shared line.
+  The pill is the chip's immediate neighbour — model and spend read together — and carries no extra
+  margin, so the row's `gap-2` holds it closer to the chip than the meters' `ml-*` holds them to it.
+  The footer's right-hand action cluster carries no `ml-auto`: one `mx-auto` divider between the
+  readouts and the controls splits the free space equally, so the row reads `readouts | actions`
+  with the separator in the middle.
 - A chip can only come from a genuine report: see the protocol section — only a trailer line counts
   (quoted or fenced mentions do not), and a plan turn records no claim at all. A card showing
   `git ✓✓` therefore means some turn claimed it pushed, not that git was probed.
@@ -1104,9 +1106,9 @@ SDK usage agent event (one agent run: per-call deltas + that run's totals)
    -> task session summary    (usage + carriedCostUsd + autoContinueCostUsd / autoContinueCount
                                + outputRate        <- streamed span of that one request
                                + outputRateAverage <- Σ tokens / Σ window over the whole task)
-   -> ClineChatComposer       ClineContextUsageMeter  (context window bar)
+   -> ClineChatComposer       TaskCostPill            (task total, immediately right of the model chip)
+                              ClineContextUsageMeter  (context window bar)
                               ClineOutputRateMeter    (tok/s (avg …), opt-in, right of the meter)
-                              TaskCostPill            (task total, left of Send)
    -> BoardCard               TaskCostPill            (same task total, card corner)
 ```
 
