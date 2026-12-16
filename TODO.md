@@ -2168,3 +2168,38 @@ Future improvements:
       and pushed a repo kept outside the usual workspace root to the top
 - [x] Tests: `utils/project-order.test.ts` (name vs path order, tiebreak, no mutation) and a
       render-order assertion in `project-navigation-panel.test.tsx`
+
+## Shipped — optimistic send (the user's turn lands before the runtime answers)
+
+- [x] `web-ui/src/hooks/optimistic-user-messages.ts` — pure identity for a pending user bubble: a
+      prefixed id, the trimmed text and the image ids the runtime will record, a content matcher
+      (image ids for an attachment-only turn), settle-in-send-order, and the confirmed+pending
+      composition
+- [x] `web-ui/src/hooks/use-optimistic-user-messages.ts` — the React owner of that list
+      (`begin` / `cancel` / `settle` / `clear`), so `useClineChatSession` keeps its lifecycle job
+- [x] `use-cline-chat-session.ts` — inserts the bubble synchronously before the send callback,
+      retires it when the stream or the mutation echoes the runtime's copy, drops it on `ok:false`
+      / a throw / a history reload that does not contain it, clears it on a discarded chat, and
+      skips `/clear` (`isClineClearSlashCommand` via the new `@runtime-cline-slash-commands` alias
+      in `web-ui/tsconfig.json`, `vite.config.ts`, `vitest.config.ts`); new `isDispatching` flag
+- [x] `use-cline-chat-panel-controller.ts` — empties the draft + persisted draft in the same tick
+      and restores them when the send reached nothing; the thinking indicator now also covers a
+      send in flight, because a cold start leaves the summary `idle`
+- [x] `cline-agent-chat-panel.tsx` — attachments move with the message (cleared immediately,
+      restored on failure)
+- [x] Tests: `optimistic-user-messages.test.ts` (12), four session cases, two controller cases and
+      a panel case; mutation-checked (removing the insert fails the session + controller + panel
+      assertions, removing the instant clear fails three controller tests)
+- [x] Docs: `AGENTS.md` (the three rules that keep the bubble honest), `STRUCTURE.md` (streaming
+      invariants + the draft bullet)
+
+## Future improvements — chat send path
+
+- [ ] A failed send currently drops the bubble and puts the text back in the composer; consider a
+      per-message `failed` affordance with Retry, which needs a transcript message state the
+      runtime contract does not have
+- [ ] `chatMessage === null` costs a full history reload to decide whether the turn exists; a
+      `recordedMessageId` on the send response would make that check free
+- [ ] The composer still awaits a pending model-settings save before dispatching, so the first send
+      after a model switch is not instant; send the turn and apply the model change in parallel
+      only if the runtime can guarantee the launch config it uses

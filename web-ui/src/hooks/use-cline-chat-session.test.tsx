@@ -11,6 +11,7 @@ interface HookSnapshot {
 	lastMessageHookEvent: string | null;
 	error: string | null;
 	isSending: boolean;
+	isDispatching: boolean;
 	isLoadingHistory: boolean;
 	sendMessage: (
 		text: string,
@@ -67,10 +68,19 @@ function HookHarness({
 			lastMessageHookEvent: lastMessage?.meta?.hookEventName ?? null,
 			error: state.error,
 			isSending: state.isSending,
+			isDispatching: state.isDispatching,
 			isLoadingHistory: state.isLoadingHistory,
 			sendMessage: state.sendMessage,
 		});
-	}, [onSnapshot, state.error, state.isLoadingHistory, state.isSending, state.messages, state.sendMessage]);
+	}, [
+		onSnapshot,
+		state.error,
+		state.isDispatching,
+		state.isLoadingHistory,
+		state.isSending,
+		state.messages,
+		state.sendMessage,
+	]);
 
 	return null;
 }
@@ -636,5 +646,139 @@ describe("useClineChatSession", () => {
 		});
 
 		expect(snapshots.at(-1)?.messageIds).toEqual(["loaded-1", "local-1"]);
+	});
+
+	it("shows the user's turn before the send resolves and swaps in the runtime copy", async () => {
+		const deferredSend = createDeferred<{ ok: boolean; chatMessage: ClineChatMessage }>();
+		const onLoadMessages = vi.fn(async () => []);
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onSendMessage={() => deferredSend.promise}
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		let sendPromise: Promise<boolean> | undefined;
+		await act(async () => {
+			sendPromise = snapshots.at(-1)?.sendMessage("Hello");
+			await Promise.resolve();
+		});
+
+		// A cold thread takes seconds to accept the message; the transcript must already show it.
+		expect(snapshots.at(-1)?.messageIds).toHaveLength(1);
+		expect(snapshots.at(-1)?.lastMessageContent).toBe("Hello");
+		expect(snapshots.at(-1)?.isDispatching).toBe(true);
+
+		await act(async () => {
+			deferredSend.resolve({
+				ok: true,
+				chatMessage: { id: "sent-1", role: "user", content: "Hello", createdAt: 3 },
+			});
+			await sendPromise;
+			await Promise.resolve();
+		});
+
+		// The runtime's own copy replaces the optimistic bubble, in one render.
+		expect(snapshots.at(-1)?.messageIds).toEqual(["sent-1"]);
+		expect(snapshots.at(-1)?.isDispatching).toBe(false);
+	});
+
+	it("retires the optimistic bubble when the stream echoes it mid-send", async () => {
+		const deferredSend = createDeferred<{ ok: boolean; chatMessage?: ClineChatMessage | null }>();
+		const echo: ClineChatMessage = { id: "server-1", role: "user", content: "Hello", createdAt: 3 };
+		const snapshots: HookSnapshot[] = [];
+		const renderHarness = (incomingMessage: ClineChatMessage | null) =>
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onSendMessage={() => deferredSend.promise}
+					onLoadMessages={async () => []}
+					incomingMessage={incomingMessage}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+
+		await act(async () => {
+			renderHarness(null);
+			await Promise.resolve();
+		});
+
+		let sendPromise: Promise<boolean> | undefined;
+		await act(async () => {
+			sendPromise = snapshots.at(-1)?.sendMessage("Hello");
+			await Promise.resolve();
+		});
+
+		await act(async () => {
+			renderHarness(echo);
+			await Promise.resolve();
+		});
+
+		// The runtime's copy arrives before the send resolves; the bubble must not sit beside it.
+		expect(snapshots.at(-1)?.messageIds).toEqual(["server-1"]);
+
+		await act(async () => {
+			deferredSend.resolve({ ok: true, chatMessage: echo });
+			await sendPromise;
+			await Promise.resolve();
+		});
+
+		expect(snapshots.at(-1)?.messageIds).toEqual(["server-1"]);
+	});
+
+	it("drops the optimistic bubble when the send fails", async () => {
+		const onSendMessage = vi.fn(async () => ({ ok: false, message: "Boom" }));
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onSendMessage={onSendMessage}
+					onLoadMessages={async () => []}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		await act(async () => {
+			await snapshots.at(-1)?.sendMessage("Hello");
+		});
+
+		// A turn that never reached the runtime must not linger as if it had.
+		expect(snapshots.at(-1)?.messageIds).toEqual([]);
+		expect(snapshots.at(-1)?.error).toBe("Boom");
+	});
+
+	it("does not show an optimistic bubble for the clear command", async () => {
+		const onSendMessage = vi.fn(async () => ({ ok: true }));
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onSendMessage={onSendMessage}
+					onLoadMessages={async () => []}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		await act(async () => {
+			await snapshots.at(-1)?.sendMessage("/clear");
+		});
+
+		expect(onSendMessage).toHaveBeenCalledWith("task-1", "/clear");
+		expect(snapshots.at(-1)?.messageIds).toEqual([]);
 	});
 });

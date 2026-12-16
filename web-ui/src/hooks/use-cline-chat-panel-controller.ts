@@ -111,14 +111,15 @@ export function useClineChatPanelController({
 		writeComposerDraft(draftScopeRef.current, latestDraftRef.current);
 	});
 
-	const { messages, isSending, isCanceling, isLoadingHistory, error, sendMessage, cancelTurn } = useClineChatSession({
-		taskId,
-		onSendMessage,
-		onCancelTurn,
-		onLoadMessages,
-		incomingMessages,
-		incomingMessage,
-	});
+	const { messages, isSending, isDispatching, isCanceling, isLoadingHistory, error, sendMessage, cancelTurn } =
+		useClineChatSession({
+			taskId,
+			onSendMessage,
+			onCancelTurn,
+			onLoadMessages,
+			incomingMessages,
+			incomingMessage,
+		});
 	// Only cover an empty transcript: an early streamed message can arrive before history, and the
 	// real message content should never hide behind the loader. Debounced so a fast load never
 	// flashes it (see useStableLoading).
@@ -129,7 +130,9 @@ export function useClineChatPanelController({
 	// Pause, a restart, a failure, a deliberate stop), and only once there is a transcript to
 	// continue — a fresh or `/clear`ed session also reports `idle` with an empty one.
 	const continuePrompt = canSend ? resolveContinueTurnPrompt(summary, messages.length > 0) : null;
-	const showAgentProgressIndicator = summary?.state === "running";
+	// A turn being started is progress too: on a cold thread the composer hands the message over
+	// and the runtime spends seconds rebuilding the worktree before the agent has anything to say.
+	const showAgentProgressIndicator = summary?.state === "running" || isDispatching;
 	// The action row is never hidden because a task happens to look clean: a commit or
 	// PR can also have been produced from the CLI, so the user decides when to fire.
 	const showActionRow = showActionRowRequested && Boolean(onCommit || onOpenPr || onMoveToTrash || onSendMessage);
@@ -152,10 +155,17 @@ export function useClineChatPanelController({
 
 	const handleSendDraft = useCallback(
 		async (mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]): Promise<boolean> => {
-			const sent = await handleSendText(draft, mode, images);
-			if (sent) {
-				setDraft("");
-				clearComposerDraft(draftScope);
+			const pendingDraft = draft;
+			// Hand the text over before asking the runtime to accept it. The transcript already shows
+			// the turn (the send inserts an optimistic bubble synchronously), so leaving the same
+			// text in the box for a multi-second cold start reads as a frozen composer.
+			setDraft("");
+			clearComposerDraft(draftScope);
+			const sent = await handleSendText(pendingDraft, mode, images);
+			if (!sent) {
+				// Nothing reached the runtime: give the text back instead of swallowing it. A draft the
+				// user started typing meanwhile wins over the restore.
+				setDraft((current) => (current.length > 0 ? current : pendingDraft));
 			}
 			return sent;
 		},

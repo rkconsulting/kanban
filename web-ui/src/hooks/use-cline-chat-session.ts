@@ -1,8 +1,10 @@
 // Manages the message list and send or cancel lifecycle for one native Cline session.
 // It merges loaded history with streamed updates and guards against stale task
 // switches so chat surfaces can stay reactive without duplicating logic.
+import { isClineClearSlashCommand } from "@runtime-cline-slash-commands";
 import { useCallback, useEffect, useState } from "react";
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
+import { useOptimisticUserMessages } from "@/hooks/use-optimistic-user-messages";
 import { mergeTaskChatMessages, upsertTaskChatMessage } from "@/runtime/task-chat-messages";
 import type { RuntimeTaskChatMessage, RuntimeTaskImage, RuntimeTaskSessionMode } from "@/runtime/types";
 
@@ -24,6 +26,8 @@ interface UseClineChatSessionInput {
 interface UseClineChatSessionResult {
 	messages: ClineChatMessage[];
 	isSending: boolean;
+	/** True while a send is on its way to the runtime (the transcript may already show it). */
+	isDispatching: boolean;
 	isCanceling: boolean;
 	/** True while the persisted history for this task is being loaded. */
 	isLoadingHistory: boolean;
@@ -53,11 +57,15 @@ export function useClineChatSession({
 	// persisted history instead of staying empty (see the cleared-buffer effect below).
 	const [reloadToken, setReloadToken] = useState(0);
 	const [error, setError] = useState<string | null>(null);
+	// The user's own turn is shown the moment it is sent, then retired when the runtime echoes its
+	// copy back. A cold thread's start is seconds long; that wait belongs behind a visible message.
+	const optimistic = useOptimisticUserMessages({ taskId, messages });
 
 	useEffect(() => {
 		setMessages([]);
+		optimistic.clear();
 		setError(null);
-	}, [taskId]);
+	}, [optimistic.clear, taskId]);
 
 	useEffect(() => {
 		if (!onLoadMessages) {
@@ -73,6 +81,9 @@ export function useClineChatSession({
 					return;
 				}
 				setMessages((currentMessages) => mergeTaskChatMessages(loadedMessages ?? [], currentMessages));
+				// A reload can also be the first sight of a turn this surface sent: retire its
+				// optimistic bubble in the same pass that brings the runtime's copy in.
+				optimistic.settle(loadedMessages ?? []);
 			})
 			.catch((loadError) => {
 				if (cancelled) {
@@ -89,7 +100,7 @@ export function useClineChatSession({
 		return () => {
 			cancelled = true;
 		};
-	}, [onLoadMessages, reloadToken, taskId]);
+	}, [onLoadMessages, optimistic.settle, reloadToken, taskId]);
 
 	useEffect(() => {
 		if (incomingMessages === null) {
@@ -101,18 +112,23 @@ export function useClineChatSession({
 			// what we show is not enough — the history still exists on the runtime, and nothing would
 			// load it again, so the transcript stayed blank until its surface remounted. Re-read it.
 			setMessages([]);
+			// The chat it belonged to is gone; a bubble the runtime never echoed cannot outlive it.
+			optimistic.clear();
 			setReloadToken((token) => token + 1);
 			return;
 		}
 		setMessages((currentMessages) => mergeTaskChatMessages(currentMessages, incomingMessages));
-	}, [incomingMessages]);
+		optimistic.settle(incomingMessages);
+	}, [incomingMessages, optimistic.clear, optimistic.settle]);
 
 	useEffect(() => {
 		if (!incomingMessage) {
 			return;
 		}
 		setMessages((currentMessages) => upsertTaskChatMessage(currentMessages, incomingMessage));
-	}, [incomingMessage]);
+		// The runtime's own copy of a just-sent turn is what retires the optimistic bubble.
+		optimistic.settle([incomingMessage]);
+	}, [incomingMessage, optimistic.settle]);
 
 	const cancelTurn = useCallback(async (): Promise<boolean> => {
 		if (!onCancelTurn || isCanceling) {
@@ -149,6 +165,9 @@ export function useClineChatSession({
 
 			setError(null);
 			setIsSending(true);
+			// Only a turn gets a bubble: `/clear` is a command the runtime answers by discarding the
+			// chat, so showing it as a user message would leave text in a transcript that never had it.
+			const pendingId = isClineClearSlashCommand(trimmed) ? null : optimistic.begin(trimmed, options?.images);
 
 			try {
 				const result = options
@@ -157,33 +176,45 @@ export function useClineChatSession({
 				if (!result.ok) {
 					const message = result.message ?? "Could not send message.";
 					setError(message);
+					optimistic.cancel(pendingId);
 					return false;
 				}
 				const sentMessage = result.chatMessage ?? null;
 				if (sentMessage) {
+					// The same pass that adds the runtime's copy retires the optimistic one, so the
+					// message never blinks out between the two ids.
 					setMessages((currentMessages) => upsertTaskChatMessage(currentMessages, sentMessage));
-				} else if (onLoadMessages) {
-					// Union the freshly loaded history with what we already show. Replacing here is
-					// what made a send that raced an abort drop the optimistic bubble that was only in
-					// this list (a history reload that predates the turn would not contain it).
-					const loadedMessages = await onLoadMessages(taskId);
-					setMessages((currentMessages) => mergeTaskChatMessages(loadedMessages ?? [], currentMessages));
+					optimistic.settle([sentMessage]);
+				} else {
+					// No echoed message, so let the history decide whether this turn exists. The merge
+					// is a union on purpose: replacing is what once dropped a bubble that a reload
+					// predating the turn could not contain.
+					const loadedMessages = onLoadMessages ? await onLoadMessages(taskId) : null;
+					if (loadedMessages) {
+						setMessages((currentMessages) => mergeTaskChatMessages(loadedMessages, currentMessages));
+						optimistic.settle(loadedMessages);
+						// The history is the source of truth: no copy there means this bubble never
+						// became a turn (a command, or a send the runtime refused after the fact).
+						optimistic.cancel(pendingId);
+					}
 				}
 				return true;
 			} catch (sendError) {
 				const message = sendError instanceof Error ? sendError.message : String(sendError);
 				setError(message);
+				optimistic.cancel(pendingId);
 				return false;
 			} finally {
 				setIsSending(false);
 			}
 		},
-		[onLoadMessages, onSendMessage, taskId],
+		[onLoadMessages, onSendMessage, optimistic.begin, optimistic.cancel, optimistic.settle, taskId],
 	);
 
 	return {
-		messages,
+		messages: optimistic.messages,
 		isSending: isSending || isLoading,
+		isDispatching: isSending,
 		isCanceling,
 		isLoadingHistory: isLoading,
 		error,

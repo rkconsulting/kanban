@@ -398,9 +398,15 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 					return;
 				}
 			}
-			const sent = await handleSendDraft(mode, draftImages);
-			if (sent) {
-				setDraftImages([]);
+			// The attachments travel with the turn, which is already in the transcript: leaving them in
+			// the composer would show the same message twice while a cold thread starts.
+			const pendingImages = draftImages;
+			setDraftImages([]);
+			const sent = await handleSendDraft(mode, pendingImages);
+			if (!sent) {
+				// Nothing reached the runtime, so the attachments come back with the text. Newly
+				// dropped ones win over the restore.
+				setDraftImages((current) => (current.length > 0 ? current : pendingImages));
 			}
 		}, [
 			clineSettings.hasUnsavedChanges,

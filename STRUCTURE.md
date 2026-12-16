@@ -1231,6 +1231,17 @@ Key invariants:
   (`mergeTaskChatMessages`), never replaces it — a send that races an abort can come back with no
   echoed message, and a history reload that predates the turn would otherwise erase the optimistic
   bubble.
+- A user turn is shown **before** the runtime accepts it. `useClineChatSession` inserts an
+  optimistic bubble synchronously (`hooks/use-optimistic-user-messages.ts` over the pure
+  `hooks/optimistic-user-messages.ts`) and `useClineChatPanelController` empties the composer in
+  the same tick, because a cold thread spends seconds in `workspace.ensureWorktree` + SDK host
+  start; a message that sits in the box until the round trip returns reads as a frozen pane with
+  nothing in the transcript. Pending bubbles are their own list, composed **after** the confirmed
+  transcript, and are retired by content match when the runtime echoes its own copy (the stream
+  delta or the mutation's `chatMessage`); a send that reaches nothing drops the bubble and restores
+  the draft and its attachments. `/clear` gets no bubble — it is a command, not a recorded turn.
+  `isDispatching` (a send in flight, distinct from `isLoadingHistory`) also drives the thinking
+  indicator, so the start reads as progress while the summary is still `idle`.
 - A `task_chat_cleared` frame makes the store report an **explicit empty buffer**, and
   `useClineChatSession` answers it by dropping what it shows *and* re-reading the persisted history
   (`reloadToken` in the load effect). The clear alone is not enough: it arrives when the runtime
@@ -1242,8 +1253,10 @@ Key invariants:
 - The unsent composer draft is persisted per task in `localStorage`
   (`storage/composer-draft-store.ts`, `LocalStorageKey.ComposerDrafts`, keyed
   `${workspaceId}:${taskId}`). `useClineChatPanelController` restores it on mount / scope change,
-  debounces writes, flushes on unmount, and clears it on a successful send — so a draft survives a
-  reload and no longer bleeds into the next card the way a plain `useState("")` did.
+  debounces writes, flushes on unmount, and clears it the moment a send starts — restoring it if
+  the send reaches nothing — so a draft survives a reload, no longer bleeds into the next card the
+  way a plain `useState("")` did, and never sits in the box while the transcript already shows the
+  turn.
 - A transient runtime-stream disconnect (sleep/wake, Wi-Fi hand-off) does **not** unmount the app:
   `hooks/use-connection-grace.ts` keeps the whole tree mounted behind a non-blocking
   `components/reconnecting-banner.tsx` pill for a short window, and `App` only swaps in

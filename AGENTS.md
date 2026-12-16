@@ -163,6 +163,21 @@ Misc. tribal knowledge
 - The composer's action pill is one fixed box (`min-w-44` + `whitespace-nowrap`): Continue renders
   ~23 px wider than Send at `px-12` (170 px vs 147 px in Chrome), so a content-sized pill jumped on
   every state change. Do not give the labels their own widths.
+- **A sent message moves into the transcript in the same tick as the click.** A cold thread's
+  `sendTaskChatMessage` waits on `workspace.ensureWorktree` + SDK host start, so the transcript is
+  the thing that has to react first: `useClineChatSession` appends an optimistic user bubble
+  synchronously and `useClineChatPanelController` empties the composer (and the panel its
+  attachments) before awaiting anything, because text that sits in the box while the runtime thinks
+  reads as a frozen UI. Three rules keep the bubble honest: pending bubbles live in their own list
+  (`hooks/optimistic-user-messages.ts`, composed *after* the confirmed transcript) and are retired
+  by a **content match** against the runtime's copy — the stream delta or the mutation's
+  `chatMessage` — never by dropping them on a timer; a send that reaches nothing (`ok:false`, a
+  throw, or a history reload that does not contain it) removes the bubble *and restores the draft*;
+  and `/clear` gets no bubble at all, because it is a command the runtime answers by discarding the
+  chat (`isClineClearSlashCommand` via `@runtime-cline-slash-commands`). `isDispatching` (send in
+  flight, unlike `isLoadingHistory`) also drives the thinking indicator: while a cold start is
+  rebuilding the worktree the summary is still `idle`, and a static pane is exactly the complaint
+  this exists to fix.
 - A chat message typed while the agent owns the turn is **steered** into that turn
   (`prepareInputDelivery` in `cline-task-session-service.ts` → `CoreSessionConfig`'s
   `consumePendingUserMessage` → `PendingPromptsController.consumeSteer`), so the turn keeps

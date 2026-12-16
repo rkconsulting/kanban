@@ -860,6 +860,61 @@ describe("ClineAgentChatPanel", () => {
 		expect(onCancelTurn).not.toHaveBeenCalled();
 	});
 
+	it("moves the typed message into the transcript before the send resolves", async () => {
+		let settleSend: (result: { ok: boolean }) => void = () => {};
+		const sendPromise = new Promise<{ ok: boolean }>((resolve) => {
+			settleSend = resolve;
+		});
+
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("idle")}
+					onLoadMessages={async () => []}
+					onSendMessage={() => sendPromise}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const textarea = container.querySelector("textarea");
+		expect(textarea).toBeInstanceOf(HTMLTextAreaElement);
+		if (!(textarea instanceof HTMLTextAreaElement)) {
+			throw new Error("Expected composer textarea");
+		}
+
+		await act(async () => {
+			const valueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+			if (!valueSetter) {
+				throw new Error("Expected textarea value setter");
+			}
+			valueSetter.call(textarea, "Ship it");
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+			await Promise.resolve();
+		});
+
+		const sendButton = container.querySelector('button[aria-label="Send message"]');
+		expect(sendButton).toBeInstanceOf(HTMLButtonElement);
+
+		await act(async () => {
+			(sendButton as HTMLButtonElement).click();
+			await Promise.resolve();
+		});
+
+		// The runtime has not answered yet, but the user's turn is already where they look for it.
+		expect(textarea.value).toBe("");
+		expect(container.textContent).toContain("Ship it");
+		expect(container.textContent).toContain("Thinking...");
+
+		await act(async () => {
+			settleSend({ ok: true });
+			await sendPromise;
+			await Promise.resolve();
+		});
+	});
+
 	const interruptedTranscript: ClineChatMessage[] = [
 		{ id: "assistant-1", role: "assistant", content: "Stopped mid-edit.", createdAt: 1 },
 	];

@@ -637,4 +637,98 @@ describe("useClineChatPanelController", () => {
 
 		expect(requireSnapshot(latestSnapshot).continuePrompt).toBeNull();
 	});
+
+	it("clears the draft before the send resolves and restores it when the send fails", async () => {
+		let settleSend: (result: { ok: boolean; message?: string }) => void = () => {};
+		const sendPromise = new Promise<{ ok: boolean; message?: string }>((resolve) => {
+			settleSend = resolve;
+		});
+		let latestSnapshot: HookSnapshot | null = null;
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={createSummary("idle")}
+					onSendMessage={() => sendPromise}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		await act(async () => {
+			requireSnapshot(latestSnapshot).setDraft("Ship it");
+			await Promise.resolve();
+		});
+
+		let sendTask: Promise<boolean> | undefined;
+		await act(async () => {
+			sendTask = requireSnapshot(latestSnapshot).handleSendDraft();
+			await Promise.resolve();
+		});
+
+		// The composer is emptied at once and the turn already sits in the transcript: a cold thread
+		// must not leave the same text in a box that looks frozen for seconds.
+		expect(requireSnapshot(latestSnapshot).draft).toBe("");
+		expect(requireSnapshot(latestSnapshot).messageIds).toHaveLength(1);
+		expect(requireSnapshot(latestSnapshot).lastMessageContent).toBe("Ship it");
+
+		await act(async () => {
+			settleSend({ ok: false, message: "Boom" });
+			await sendTask;
+			await Promise.resolve();
+		});
+
+		// Nothing was dispatched, so the text comes back instead of being swallowed.
+		expect(requireSnapshot(latestSnapshot).draft).toBe("Ship it");
+		expect(requireSnapshot(latestSnapshot).messageIds).toEqual([]);
+	});
+
+	it("shows the thinking indicator while a send is starting", async () => {
+		let settleSend: (result: { ok: boolean }) => void = () => {};
+		const sendPromise = new Promise<{ ok: boolean }>((resolve) => {
+			settleSend = resolve;
+		});
+		let latestSnapshot: HookSnapshot | null = null;
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					summary={createSummary("idle")}
+					onSendMessage={() => sendPromise}
+					onSnapshot={(snapshot) => {
+						latestSnapshot = snapshot;
+					}}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(false);
+
+		await act(async () => {
+			requireSnapshot(latestSnapshot).setDraft("Ship it");
+			await Promise.resolve();
+		});
+
+		let sendTask: Promise<boolean> | undefined;
+		await act(async () => {
+			sendTask = requireSnapshot(latestSnapshot).handleSendDraft();
+			await Promise.resolve();
+		});
+
+		// The summary is still `idle` until the runtime answers, so the start itself has to read as
+		// progress — otherwise the pane is static for however long the worktree takes to rebuild.
+		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+
+		await act(async () => {
+			settleSend({ ok: true });
+			await sendTask;
+			await Promise.resolve();
+		});
+
+		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(false);
+	});
 });
