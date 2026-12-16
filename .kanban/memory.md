@@ -26,8 +26,15 @@
 - `npx tsc --noEmit` clean at root + `web-ui`; `npm --prefix web-ui run typecheck` is the same gate. `npm run lint` (`biome check`) clean; latest full run 465 files (older ~673).
 - The running app serves the **built** bundle: web-ui changes need `npm run web:build` + reload; runtime changes need `npm run build` + `kanban` restart.
 
+## Chat send / transcript behavior
+
+- A sent chat message reaches the transcript in the same tick as the click: `use-cline-chat-session.ts` inserts an optimistic user bubble (its own pending list, composed after the confirmed history) and `use-cline-chat-panel-controller.ts` empties the composer draft before awaiting `sendTaskChatMessage`, which on a cold thread waits on `workspace.ensureWorktree` + SDK host start.
+- Pending bubbles are retired by a **content match** against the runtime's copy (the stream delta or the mutation's `chatMessage`), never by a timer; a send that reaches nothing drops the bubble and restores the draft and its attachments.
+- `/clear` gets no bubble at all because it is a command, not a recorded turn (`isClineClearSlashCommand` via the `@runtime-cline-slash-commands` value alias).
+- `isDispatching` (a send in flight, unlike `isLoadingHistory`) also drives the thinking indicator, because a cold start leaves the session summary idle.
+
 ## Recorded deliveries (do not re-report)
 
 - Head is memory-update commits over code: `171c233` (project-sidebar name sort), `2e638e13` (land-widget + turn-completion fixes), `2cf73807`/`2cf7380` (restore/transcript fix), `6cfb4aee` (live test-file denominator), `d79a310d` (auto-continue badge).
 - **`171c233` on `rkc-custom` (pushed, auto-review `ok`)** — project sidebar was sorted by full filesystem **path**, so it grouped by parent directory and looked random (`~/dev/bts-mcp` and `~/dev/scripts` sit outside `~/dev/projects/`). Now sorted by contiguous **display name**. Re-sent verbatim in repeated batches; answer with one line only, never the body. **Local checkout deliberately not fast-forwarded** — it has 1 commit not on origin; needs manual rebase/merge.
-- **`2e638e13` on `rkc-custom` (pushed, auto-review `ok`)** — five land-widget/lifecycle fixes: (1) transcript row overflow fixed by moving horizontal padding to the `itemContent` wrapper; (2) progress branch listened to a dead event name — now `content_update`/`contentType: "tool"`; (3) new step ladder `task-land-stepper.tsx`; (4) Summary gated on `state === "landed"`, modal moved to `task-land-summary-dialog.tsx`; (5) `task_land` declares `lifecycle: { completesRun: true }` with a failed-land `isError` flip in an `afterTool` hook. Full rationale/verification/"how to see it" already delivered. If asked again: one short
+- **`2e638e13` on `rkc-custom` (pushed, auto-review `ok`)** — five land-widget/lifecycle fixes: (1) transcript row overflow fixed by moving horizontal padding to the `itemContent` wrapper; (2) progress branch listened to a dead event name — now `content_update`/`contentType: "tool"`; (3) new step ladder `task-land-stepper.tsx`; (4) Summary gated on `state === "landed"`, modal moved to `task-land-summary-dialog.tsx`; (5) `task_land` declares `lifecycle: { completesRun: true }` with a failed-land `isError` flip in an `afterTool` hook. Full rationale/verification/"how to see it" already delivered. If asked again: one short line only, never the body.
