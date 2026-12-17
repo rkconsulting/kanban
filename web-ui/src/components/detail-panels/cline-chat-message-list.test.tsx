@@ -106,11 +106,28 @@ describe("ClineChatMessageList (virtualized)", () => {
 	});
 
 	it("renders the footer below the scroller so the transcript ends at its true bottom", async () => {
-		await renderList(MESSAGES, <div>Thinking...</div>);
+		await renderList(MESSAGES, <div>Replying…</div>);
 
 		const scroller = getScroller();
-		expect(scroller.textContent).not.toContain("Thinking...");
-		expect(container.textContent).toContain("Thinking...");
+		expect(scroller.textContent).not.toContain("Replying…");
+		expect(container.textContent).toContain("Replying…");
+	});
+
+	it("omits the footer band entirely when there is nothing to show", async () => {
+		await renderList(MESSAGES);
+
+		// The band owns no vertical padding of its own, so an empty one would be dead space
+		// between the transcript and the composer.
+		expect(container.querySelector('[data-testid="cline-chat-footer"]')).toBeNull();
+	});
+
+	it("keeps the footer wrapper free of vertical padding", async () => {
+		await renderList(MESSAGES, <div>Replying…</div>);
+
+		const footer = container.querySelector('[data-testid="cline-chat-footer"]');
+		expect(footer).toBeInstanceOf(HTMLDivElement);
+		// The composer block below supplies the gap; a padding here was what doubled it.
+		expect(footer?.className).not.toMatch(/(^|\s)p[yt]-/);
 	});
 
 	it("renders the loading placeholder instead of the transcript while loading", async () => {

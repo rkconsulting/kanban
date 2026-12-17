@@ -263,7 +263,7 @@ describe("ClineAgentChatPanel", () => {
 		expect(container.textContent).not.toContain("Thinking through the next edit");
 	});
 
-	it("shows running progress indicator while session is running", async () => {
+	it("shows the activity line while the session is running", async () => {
 		await act(async () => {
 			renderPanel(
 				root,
@@ -272,10 +272,24 @@ describe("ClineAgentChatPanel", () => {
 			await Promise.resolve();
 		});
 
-		const thinkingSpinner = container.querySelector('[data-testid="cline-thinking-spinner"]');
-		expect(thinkingSpinner?.textContent).toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/u);
-		expect(container.textContent).toContain("Thinking...");
+		const activitySpinner = container.querySelector('[data-testid="cline-agent-activity-spinner"]');
+		expect(activitySpinner?.textContent).toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/u);
+		expect(container.textContent).toContain("Thinking…");
 		expect(container.textContent).not.toContain("Cline chat");
+	});
+
+	it("renders no footer band at all when nothing is running", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel taskId="task-1" summary={createSummary("idle")} onLoadMessages={async () => []} />,
+			);
+			await Promise.resolve();
+		});
+
+		// An empty footer band used to reserve 12px of dead space above the composer.
+		expect(container.querySelector('[data-testid="cline-chat-footer"]')).toBeNull();
+		expect(container.querySelector('[data-testid="cline-agent-activity-spinner"]')).toBeNull();
 	});
 
 	it("shows a two-line loading panel while the transcript history is loading", async () => {
@@ -592,7 +606,7 @@ describe("ClineAgentChatPanel", () => {
 		expect(scroll.getScrollTop()).toBe(320);
 	});
 
-	it("shows the thinking indicator while assistant text is streaming", async () => {
+	it("says the agent is replying while assistant text streams", async () => {
 		const messages: ClineChatMessage[] = [
 			{
 				id: "assistant-1",
@@ -623,10 +637,12 @@ describe("ClineAgentChatPanel", () => {
 		});
 
 		expect(container.textContent).toContain("Streaming reply");
-		expect(container.textContent).toContain("Thinking...");
+		expect(container.textContent).toContain("Replying…");
+		// Streaming text is not a thinking plateau — that was the whole point of the phase split.
+		expect(container.textContent).not.toContain("Thinking…");
 	});
 
-	it("shows the thinking indicator while a tool call is streaming", async () => {
+	it("names the tool in flight instead of claiming the agent is thinking", async () => {
 		const messages: ClineChatMessage[] = [
 			{
 				id: "tool-1",
@@ -662,7 +678,35 @@ describe("ClineAgentChatPanel", () => {
 		});
 
 		expect(container.textContent).toContain("Read");
-		expect(container.textContent).toContain("Thinking...");
+		expect(container.textContent).toContain("Using Read");
+		expect(container.textContent).not.toContain("Thinking…");
+	});
+
+	it("names compaction while the runtime rewrites the conversation", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("running", {
+						activityText:
+							"Compacting conversation to stay within the model's context limit (123k of 200k tokens)…",
+						toolName: null,
+						toolInputSummary: null,
+						finalMessage: null,
+						hookEventName: "auto_compaction",
+						notificationType: null,
+						source: "cline-sdk",
+					})}
+					onLoadMessages={async () => []}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		// The token sentence lives in the transcript; the footer stays one short line.
+		expect(container.textContent).toContain("Compacting context…");
+		expect(container.textContent).not.toContain("123k of 200k");
 	});
 
 	it("renders assistant markdown including fenced code blocks", async () => {
@@ -906,7 +950,8 @@ describe("ClineAgentChatPanel", () => {
 		// The runtime has not answered yet, but the user's turn is already where they look for it.
 		expect(textarea.value).toBe("");
 		expect(container.textContent).toContain("Ship it");
-		expect(container.textContent).toContain("Thinking...");
+		// The session is being started, not thinking: nothing has reached a model yet.
+		expect(container.textContent).toContain("Starting session…");
 
 		await act(async () => {
 			settleSend({ ok: true });

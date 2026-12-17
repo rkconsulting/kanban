@@ -105,7 +105,11 @@ function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineCh
 					/>
 				</div>
 			)}
-			<div className="shrink-0 px-2 pb-3">{footer}</div>
+			{footer ? (
+				<div className="shrink-0 px-2" data-testid="cline-chat-footer">
+					{footer}
+				</div>
+			) : null}
 		</div>
 	);
 }
@@ -163,7 +167,11 @@ function VirtualizedMessageList({ messages, footer, scrollKey, loading }: ClineC
 					/>
 				</div>
 			)}
-			<div className="shrink-0 px-2 pb-3">{footer}</div>
+			{footer ? (
+				<div className="shrink-0 px-2" data-testid="cline-chat-footer">
+					{footer}
+				</div>
+			) : null}
 		</div>
 	);
 }

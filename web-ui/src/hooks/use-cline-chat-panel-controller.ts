@@ -8,6 +8,7 @@ import { type ClineChatMessage, useClineChatSession } from "@/hooks/use-cline-ch
 import { useStableLoading } from "@/hooks/use-stable-loading";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode, RuntimeTaskSessionSummary } from "@/runtime/types";
 import { clearComposerDraft, readComposerDraft, writeComposerDraft } from "@/storage/composer-draft-store";
+import { type AgentActivityStatus, resolveAgentActivityStatus } from "@/utils/agent-activity-status";
 import { useDebouncedEffect, useUnmount } from "@/utils/react-use";
 import { resolveContinueTurnPrompt } from "@/utils/task-session-continue";
 
@@ -54,7 +55,11 @@ interface UseClineChatPanelControllerResult {
 	continuePrompt: string | null;
 	/** True while the empty transcript should render its loading placeholder (debounced). */
 	isLoadingTranscript: boolean;
-	showAgentProgressIndicator: boolean;
+	/**
+	 * The footer line's content, or `null` when the agent is not doing anything. Presence *is*
+	 * visibility, so the label and the decision to show a line cannot disagree.
+	 */
+	agentActivity: AgentActivityStatus | null;
 	showActionRow: boolean;
 	showCancelAutomaticAction: boolean;
 	handleSendText: (text: string, mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<boolean>;
@@ -131,8 +136,9 @@ export function useClineChatPanelController({
 	// continue — a fresh or `/clear`ed session also reports `idle` with an empty one.
 	const continuePrompt = canSend ? resolveContinueTurnPrompt(summary, messages.length > 0) : null;
 	// A turn being started is progress too: on a cold thread the composer hands the message over
-	// and the runtime spends seconds rebuilding the worktree before the agent has anything to say.
-	const showAgentProgressIndicator = summary?.state === "running" || isDispatching;
+	// and the runtime spends seconds rebuilding the worktree before the agent has anything to say,
+	// which is why the resolver is also given the in-flight send.
+	const agentActivity = resolveAgentActivityStatus(summary, { isDispatching });
 	// The action row is never hidden because a task happens to look clean: a commit or
 	// PR can also have been produced from the CLI, so the user decides when to fire.
 	const showActionRow = showActionRowRequested && Boolean(onCommit || onOpenPr || onMoveToTrash || onSendMessage);
@@ -187,7 +193,7 @@ export function useClineChatPanelController({
 		canCancel,
 		continuePrompt,
 		isLoadingTranscript,
-		showAgentProgressIndicator,
+		agentActivity,
 		showActionRow,
 		showCancelAutomaticAction,
 		handleSendText,

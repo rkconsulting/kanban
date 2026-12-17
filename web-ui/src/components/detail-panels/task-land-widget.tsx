@@ -7,7 +7,6 @@ import { Check, ChevronDown, ChevronUp, FileText, TriangleAlert, XCircle } from 
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { parseToolMessageContent } from "@/components/detail-panels/cline-chat-message-utils";
 import {
-	formatElapsed,
 	resolveTaskLandActivePhase,
 	resolveTestFileProgressPercent,
 } from "@/components/detail-panels/task-land-phases";
@@ -24,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
+import { formatElapsed } from "@/utils/format-elapsed";
 
 function formatFiles(done: number, total: number | null): string {
 	return total === null ? `${done} test files finished` : `${done}/${total} test files`;

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-	formatElapsed,
 	resolveTaskLandActivePhase,
 	resolveTaskLandPhaseState,
 	resolveTestFileProgressPercent,
@@ -124,11 +123,5 @@ describe("display derivation", () => {
 		expect(resolveTestFileProgressPercent(null, 125)).toBe(0);
 		// No denominator means no bar at all, rather than a bar that invents one.
 		expect(resolveTestFileProgressPercent(47, null)).toBeNull();
-	});
-
-	it("formats elapsed time as minutes and seconds", () => {
-		expect(formatElapsed(0)).toBe("0:00");
-		expect(formatElapsed(4_200)).toBe("0:04");
-		expect(formatElapsed(83_000)).toBe("1:23");
 	});
 });

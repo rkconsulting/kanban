@@ -14,6 +14,7 @@ import React, {
 } from "react";
 
 import type { TaskKnowledgePromptTemplates } from "@/agent-actions/task-knowledge-prompts";
+import { ClineAgentActivityIndicator } from "@/components/detail-panels/cline-agent-activity-indicator";
 import { ClineChatComposer } from "@/components/detail-panels/cline-chat-composer";
 import { ClineChatErrorRow } from "@/components/detail-panels/cline-chat-error-row";
 import { ClineChatMessageList } from "@/components/detail-panels/cline-chat-message-list";
@@ -22,7 +23,6 @@ import {
 	buildClineSelectedModelButtonText,
 	getClineReasoningEnabledModelIds,
 } from "@/components/detail-panels/cline-model-picker-options";
-import { ClineThinkingIndicator } from "@/components/detail-panels/cline-thinking-indicator";
 import { TaskActionRow } from "@/components/detail-panels/task-action-row";
 import { Link } from "@/components/ui/link";
 import { useClineChatPanelController } from "@/hooks/use-cline-chat-panel-controller";
@@ -150,7 +150,7 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			continuePrompt,
 			isLoadingTranscript,
 			showActionRow: shouldShowActionRow,
-			showAgentProgressIndicator,
+			agentActivity,
 			showCancelAutomaticAction,
 			handleSendText,
 			handleSendDraft,
@@ -176,6 +176,18 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 		const [composerError, setComposerError] = useState<string | null>(null);
 		const [isSavingModel, setIsSavingModel] = useState(false);
 		const isCreditLimitNoticeVisible = summary?.latestHookActivity?.notificationType === "credit_limit";
+		// The footer band exists only when it has something to say, and owns no vertical padding:
+		// the composer block below supplies the gap, so a line and a composer are never double-padded.
+		const activityLine =
+			agentActivity && !isLoadingTranscript ? <ClineAgentActivityIndicator status={agentActivity} /> : null;
+		const creditLimitNotice = isCreditLimitNoticeVisible ? <ClineCreditLimitNotice /> : null;
+		const panelFooter =
+			activityLine || creditLimitNotice ? (
+				<>
+					{activityLine}
+					{creditLimitNotice}
+				</>
+			) : null;
 		const [mode, setMode] = useState<RuntimeTaskSessionMode>(() => {
 			const persistedMode = modeByTaskIdRef.current.get(taskId);
 			return persistedMode ?? summary?.mode ?? defaultMode;
@@ -422,20 +434,15 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 				<ClineChatMessageList
 					messages={messages}
 					loading={isLoadingTranscript}
-					scrollKey={`${isLoadingTranscript}:${showAgentProgressIndicator}:${shouldShowActionRow}:${showCancelAutomaticAction}:${isCreditLimitNoticeVisible}`}
-					footer={
-						<>
-							{showAgentProgressIndicator && !isLoadingTranscript ? <ClineThinkingIndicator /> : null}
-							{isCreditLimitNoticeVisible ? <ClineCreditLimitNotice /> : null}
-						</>
-					}
+					scrollKey={`${isLoadingTranscript}:${agentActivity?.phase ?? "none"}:${shouldShowActionRow}:${showCancelAutomaticAction}:${isCreditLimitNoticeVisible}`}
+					footer={panelFooter}
 				/>
 				{panelError ? (
 					<div className="border-t border-status-red/30 bg-status-red/10 px-2 py-2">
 						<ClineChatErrorRow message={panelError} tone="error" />
 					</div>
 				) : null}
-				<div className="px-2 py-3">
+				<div className="px-2 pb-3 pt-2">
 					<ClineChatComposer
 						taskId={taskId}
 						draft={draft}

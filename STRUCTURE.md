@@ -1214,9 +1214,21 @@ Key invariants:
 - The transcript's sticky-bottom state lives in `web-ui/src/hooks/use-bottom-stick.ts` and is
   driven by real scroll events: streamed content grows the scroller without emitting one, so
   growth never unpins it, while react-virtuoso's `atBottomStateChange` flips on every
-  `SIZE_INCREASED` and would latch auto-scroll off mid-turn. The list's `footer` (thinking
-  indicator, credit-limit notice) renders **below** the scroller, so the scroller's end is the
-  transcript's true end.
+  `SIZE_INCREASED` and would latch auto-scroll off mid-turn. The list's `footer` (activity line,
+  credit-limit notice) renders **below** the scroller, so the scroller's end is the transcript's
+  true end. The wrapper is rendered only when the panel passes something
+  (`panelFooter !== null`) and owns no vertical padding — the composer block supplies the gap, so
+  an idle card has no dead band above the composer.
+- The line above the composer is a live **activity line**, not a "Thinking…" plate:
+  `utils/agent-activity-status.ts` resolves one short label from
+  `summary.latestHookActivity.hookEventName` (dispatch → `Starting session…`, `assistant_delta` →
+  `Replying…`, `tool_call` → the adapter's own `Using <tool>(<target>)`, `auto_compaction` →
+  `Compacting context…`, `agent_error` → `Retrying after an error…`, otherwise `Thinking…`). It
+  returns `null` when no turn is live, which is what hides the line for an `awaiting_review`,
+  `idle`, `failed` or `interrupted` session. `cline-agent-activity-indicator.tsx` renders it with
+  the braille spinner in **every** phase plus a phase-local `m:ss` elapsed time
+  (`utils/format-elapsed.ts`, shared with the land widget); the timer is keyed on the phase, never
+  on the summary object, because the summary changes on every streamed chunk.
 - The transcript shows a debounced loading placeholder while its persisted history loads
   (`useClineChatSession` → `isLoadingHistory`; `useStableLoading` for the delay + minimum visible),
   so a first click on an old task or a restore from Done no longer renders a blank pane. It only
@@ -1240,8 +1252,8 @@ Key invariants:
   transcript, and are retired by content match when the runtime echoes its own copy (the stream
   delta or the mutation's `chatMessage`); a send that reaches nothing drops the bubble and restores
   the draft and its attachments. `/clear` gets no bubble — it is a command, not a recorded turn.
-  `isDispatching` (a send in flight, distinct from `isLoadingHistory`) also drives the thinking
-  indicator, so the start reads as progress while the summary is still `idle`.
+  `isDispatching` (a send in flight, distinct from `isLoadingHistory`) is handed to the activity
+  resolver too, so a cold start reads as `Starting session…` while the summary is still `idle`.
 - A `task_chat_cleared` frame makes the store report an **explicit empty buffer**, and
   `useClineChatSession` answers it by dropping what it shows *and* re-reading the persisted history
   (`reloadToken` in the load effect). The clear alone is not enough: it arrives when the runtime

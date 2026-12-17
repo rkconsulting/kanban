@@ -86,10 +86,3 @@ export function resolveTestFileProgressPercent(filesDone: number | null, filesTo
 	const done = Math.min(Math.max(filesDone ?? 0, 0), filesTotal);
 	return Math.round((done / filesTotal) * 100);
 }
-
-export function formatElapsed(elapsedMs: number): string {
-	const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}

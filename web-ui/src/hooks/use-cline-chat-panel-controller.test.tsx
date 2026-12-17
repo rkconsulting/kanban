@@ -21,7 +21,8 @@ interface HookSnapshot {
 	canCancel: boolean;
 	continuePrompt: string | null;
 	showActionRow: boolean;
-	showAgentProgressIndicator: boolean;
+	agentActivityPhase: string | null;
+	agentActivityLabel: string | null;
 	showCancelAutomaticAction: boolean;
 	setDraft: (draft: string) => void;
 	handleSendDraft: (mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<boolean>;
@@ -154,7 +155,8 @@ function HookHarness({
 			canCancel: state.canCancel,
 			continuePrompt: state.continuePrompt,
 			showActionRow: state.showActionRow,
-			showAgentProgressIndicator: state.showAgentProgressIndicator,
+			agentActivityPhase: state.agentActivity?.phase ?? null,
+			agentActivityLabel: state.agentActivity?.label ?? null,
 			showCancelAutomaticAction: state.showCancelAutomaticAction,
 			setDraft: state.setDraft,
 			handleSendDraft: state.handleSendDraft,
@@ -255,7 +257,9 @@ describe("useClineChatPanelController", () => {
 		expect(requireSnapshot(latestSnapshot).canSend).toBe(true);
 		expect(requireSnapshot(latestSnapshot).canCancel).toBe(false);
 		expect(requireSnapshot(latestSnapshot).showActionRow).toBe(true);
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		// A running turn with no reported activity yet is waiting on the model.
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBe("thinking");
+		expect(requireSnapshot(latestSnapshot).agentActivityLabel).toBe("Thinking…");
 		expect(requireSnapshot(latestSnapshot).showCancelAutomaticAction).toBe(true);
 	});
 
@@ -322,7 +326,7 @@ describe("useClineChatPanelController", () => {
 		expect(requireSnapshot(latestSnapshot).showActionRow).toBe(false);
 	});
 
-	it("keeps the thinking indicator visible while assistant text is streaming", async () => {
+	it("keeps the activity line visible while assistant text is streaming", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
 
 		await act(async () => {
@@ -345,10 +349,12 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		// Text streaming is not "thinking": the line says what the agent is actually doing.
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBe("replying");
+		expect(requireSnapshot(latestSnapshot).agentActivityLabel).toBe("Replying…");
 	});
 
-	it("keeps the thinking indicator visible when assistant chunks arrive through incomingMessages only", async () => {
+	it("keeps the activity line visible when assistant chunks arrive through incomingMessages only", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
 
 		await act(async () => {
@@ -371,7 +377,7 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		expect(requireSnapshot(latestSnapshot).agentActivityLabel).not.toBeNull();
 
 		await act(async () => {
 			root.render(
@@ -393,10 +399,10 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		expect(requireSnapshot(latestSnapshot).agentActivityLabel).not.toBeNull();
 	});
 
-	it("keeps the thinking indicator visible after assistant activity begins", async () => {
+	it("keeps the activity line visible after assistant activity begins", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
 
 		await act(async () => {
@@ -419,10 +425,10 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		expect(requireSnapshot(latestSnapshot).agentActivityLabel).not.toBeNull();
 	});
 
-	it("keeps the thinking indicator visible when a new turn starts", async () => {
+	it("keeps the activity line visible when a new turn starts", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
 
 		await act(async () => {
@@ -445,7 +451,7 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBe("replying");
 
 		await act(async () => {
 			root.render(
@@ -469,10 +475,12 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		// The next turn's first request is a real "thinking" plateau again.
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBe("thinking");
+		expect(requireSnapshot(latestSnapshot).agentActivityLabel).toBe("Thinking…");
 	});
 
-	it("shows the thinking indicator while a tool call row is visible", async () => {
+	it("names the tool while a tool call row is visible", async () => {
 		let latestSnapshot: HookSnapshot | null = null;
 
 		await act(async () => {
@@ -495,7 +503,7 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBe("replying");
 
 		await act(async () => {
 			root.render(
@@ -521,7 +529,7 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBe("tool");
 	});
 
 	it("restores a persisted draft when the panel mounts for its task scope", async () => {
@@ -686,7 +694,7 @@ describe("useClineChatPanelController", () => {
 		expect(requireSnapshot(latestSnapshot).messageIds).toEqual([]);
 	});
 
-	it("shows the thinking indicator while a send is starting", async () => {
+	it("says the session is starting while a send is in flight", async () => {
 		let settleSend: (result: { ok: boolean }) => void = () => {};
 		const sendPromise = new Promise<{ ok: boolean }>((resolve) => {
 			settleSend = resolve;
@@ -706,7 +714,7 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(false);
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBeNull();
 
 		await act(async () => {
 			requireSnapshot(latestSnapshot).setDraft("Ship it");
@@ -721,7 +729,8 @@ describe("useClineChatPanelController", () => {
 
 		// The summary is still `idle` until the runtime answers, so the start itself has to read as
 		// progress — otherwise the pane is static for however long the worktree takes to rebuild.
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(true);
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBe("starting");
+		expect(requireSnapshot(latestSnapshot).agentActivityLabel).toBe("Starting session…");
 
 		await act(async () => {
 			settleSend({ ok: true });
@@ -729,6 +738,6 @@ describe("useClineChatPanelController", () => {
 			await Promise.resolve();
 		});
 
-		expect(requireSnapshot(latestSnapshot).showAgentProgressIndicator).toBe(false);
+		expect(requireSnapshot(latestSnapshot).agentActivityPhase).toBeNull();
 	});
 });

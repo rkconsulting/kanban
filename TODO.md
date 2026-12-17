@@ -1,5 +1,31 @@
 # TODO
 
+## Shipped — the transcript footer tells the truth, and stops reserving dead space
+
+The line above the composer said "Thinking..." for the entire turn (while the model was called,
+while text streamed, while a tool ran for minutes, while the conversation was compacted), and the
+band around it was double-padded: the footer wrapper's `pb-3` plus the composer block's `py-3` put
+24 px between the line and the composer, and an *empty* footer still reserved 12 px.
+
+- [x] `web-ui/src/utils/agent-activity-status.ts` — one resolver over
+      `summary.latestHookActivity.hookEventName`: dispatch → `Starting session…`, `assistant_delta`
+      → `Replying…`, `tool_call` → the adapter's own `Using <tool>(<target>)`, `auto_compaction` →
+      `Compacting context…`, `agent_error` → `Retrying after an error…`, otherwise `Thinking…`;
+      `null` when no turn is live, so presence *is* visibility
+- [x] `cline-agent-activity-indicator.tsx` (replaces `cline-thinking-indicator.tsx`) — braille
+      spinner kept in **every** phase, shimmering label, phase-local `m:ss` elapsed time keyed on
+      the phase (the summary object changes on every streamed chunk), `truncate` so a long tool
+      target cannot wrap, and `aria-hidden` on the ticking counter
+- [x] `utils/format-elapsed.ts` — the land widget's `m:ss` formatter, extracted so both readouts
+      share one format
+- [x] `cline-chat-message-list.tsx` — the footer wrapper renders only when the panel passes
+      content and owns no vertical padding; panel composer block is `pb-3 pt-2`
+- [x] Tests: resolver phases (incl. the user-attention `awaiting_review` case), the indicator's
+      spinner/label/elapsed and its reset on a phase change, no-footer-when-idle, and the four
+      panel label assertions (streaming is `Replying…`, a tool is `Using Read`, a send is
+      `Starting session…`)
+- [x] Docs: `STRUCTURE.md` chat-transcript invariants, `AGENTS.md` tribal bullet
+
 ## Shipped — a landed task settles its own turn
 
 A land the `task_land` tool completed left its card `running` with no ✓✓ and no green border when
