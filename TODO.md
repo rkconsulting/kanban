@@ -2421,3 +2421,32 @@ Future improvements:
 - [ ] The composer still awaits a pending model-settings save before dispatching, so the first send
       after a model switch is not instant; send the turn and apply the model change in parallel
       only if the runtime can guarantee the launch config it uses
+
+## Shipped — tolerant land reports and a quiet internal retry
+
+A `task_land` call was refused over a 206-character subtitle, the model retried the same line, and the
+transcript showed a widget plus a `System / Retrying: 1 tool call(s) failed: [task_land] {json}` note
+for a call that did no work. A land payload (including a failed one) could also be written as the
+agent's own prose after the widget. All three came from the same rule — "the loop's internals are not
+transcript content".
+
+- [x] `task-land-report.ts` — section lengths are **soft**: kept verbatim up to `limit × 1.15`, then
+      clamped at a word boundary with `…`. Only missing/empty/placeholder content is refused.
+- [x] `src/cline-sdk/task-land-tool-input.ts` (new) — the schema (every limit documented), the parse,
+      `resolveTaskLandToolInput` (ok | rejected) and `isTaskLandToolFailureNotice`. `task-land-tool.ts`
+      re-exports it as the tool's public face and answers a rejection with
+      `{ ok: false, outcome: "invalid_input" }` instead of throwing, so the `afterTool` hook marks it
+      `isError` and the turn continues.
+- [x] `cline-event-adapter.ts` — no row (`entry.suppressedToolCallIds`, set at `content_start`,
+      released at `content_end`) and no "Retrying:" line for a `[task_land]` failure; the activity line
+      reads "Retrying a tool call…".
+- [x] `src/cline-sdk/cline-text-noise.ts` (new) — `shouldWriteAssistantText` rejects a whole text that
+      is a serialized tool call or a `task_land` payload; applied at `assistant-message`,
+      `content_end`, `run-finished`/`done` and hydration, with `clearActiveAssistantMessageContent`
+      emptying a streamed reply that turns out to be a serialization.
+- [x] `cline-message-repository.ts` — hydration makes the same suppression decision for persisted
+      `tool_use` blocks, so a reload cannot resurrect the widget.
+- [x] Tests: report tolerance/clamping, the invalid-input payload, the adapter's suppression (with a
+      valid call and a non-Kanban tool failure as negative cases), the noise predicate, and the three
+      hydration cases. Mutation-checked: tolerance 1.0, the `content_start` guard, the notice guard
+      and the assistant-text guard each fail their own test when reverted.

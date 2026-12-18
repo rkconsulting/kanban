@@ -14,12 +14,30 @@ import type { RuntimeTaskLandResponse } from "../core/api-contract";
 import { type DeterministicReviewOptions, runDeterministicReview, type TaskReviewResult } from "../review/task-review";
 import { type LandTaskWorkOptions, landTaskWork } from "../workspace/task-land";
 import { createTaskLandProgressReporter, stripAnsi } from "../workspace/task-land-progress";
-import { parseTaskLandReport, type TaskLandReport } from "../workspace/task-land-report";
+import { TASK_LAND_REPORT_LIMITS, type TaskLandReport } from "../workspace/task-land-report";
 import { type CountTestFilesOptions, countTestFiles } from "../workspace/task-land-test-count";
+import {
+	resolveTaskLandToolInput,
+	TASK_LAND_INVALID_INPUT_OUTCOME,
+	TASK_LAND_TOOL_INPUT_SCHEMA,
+	TASK_LAND_TOOL_NAME,
+} from "./task-land-tool-input";
 
-export const TASK_LAND_TOOL_NAME = "task_land";
+// The tool's arguments live in `task-land-tool-input.ts` so the event adapter and history
+// hydration can ask the same question before they render anything. Re-exported here because this
+// module is the tool's public face.
+export {
+	isTaskLandToolFailureNotice,
+	parseTaskLandToolInput,
+	readTaskLandInputRejection,
+	resolveTaskLandToolInput,
+	TASK_LAND_INVALID_INPUT_OUTCOME,
+	TASK_LAND_TOOL_INPUT_SCHEMA,
+	TASK_LAND_TOOL_NAME,
+	type TaskLandToolInput,
+	type TaskLandToolInputResult,
+} from "./task-land-tool-input";
 
-const MAX_MESSAGE_LENGTH = 2000;
 const MAX_DETAIL_LENGTH = 160;
 const OUTPUT_TAIL_LINES = 40;
 const DETAIL_THROTTLE_MS = 750;
@@ -29,48 +47,16 @@ export const TASK_LAND_TOOL_DESCRIPTION = `Land this task's work: commit the wor
 Use this tool instead of running \`kanban task land\` in a shell: the shell kills commands at 30 seconds, this tool waits as long as the land needs.
 
 Before calling it, write the four human-facing sections. They describe the work, not the landing, so they are expected to be accurate even if the land later fails:
-- headline: one line for the widget title.
-- subtitle: one or two lines explaining the landing.
-- whatChanged: what you changed and why.
-- nextSteps: what the operator might do next if this lands (the literal \`none\` is allowed).
-- acceptance: how a reviewer can tell the work is done.
+- headline: one line for the widget title (about ${TASK_LAND_REPORT_LIMITS.headline} characters).
+- subtitle: one or two lines explaining the landing (about ${TASK_LAND_REPORT_LIMITS.subtitle} characters).
+- whatChanged: what you changed and why (up to ${TASK_LAND_REPORT_LIMITS.section} characters).
+- nextSteps: what the operator might do next if this lands (the literal \`none\` is allowed; up to ${TASK_LAND_REPORT_LIMITS.section} characters).
+- acceptance: how a reviewer can tell the work is done (up to ${TASK_LAND_REPORT_LIMITS.section} characters).
+
+A length overrun never fails the call: a line a little longer than the suggested length is kept as
+written, and a real overrun is shortened for you. A *missing* or placeholder section does fail it.
 
 On success the card shows the two checks (committed and pushed). On \`conflicted\` the rebase is left paused in the worktree: resolve every file listed in \`conflictFiles\`, \`git add\` each one, then call this tool again. On \`failed\` read \`stage\` and \`error\` and do not retry blindly.`;
-
-export const TASK_LAND_TOOL_INPUT_SCHEMA: Record<string, unknown> = {
-	type: "object",
-	properties: {
-		headline: { type: "string", description: "One line for the widget title (max 80 characters)." },
-		subtitle: { type: "string", description: "One or two lines explaining the landing (max 200 characters)." },
-		whatChanged: { type: "string", description: "What you changed and why." },
-		nextSteps: { type: "string", description: 'What the operator might do next if this lands; "none" is allowed.' },
-		acceptance: { type: "string", description: "How a reviewer can tell the work is done." },
-		message: { type: "string", description: "Commit subject (and optional body) for work the land has to commit." },
-		branch: { type: "string", description: "Land on this new branch instead of the base ref." },
-	},
-	required: ["headline", "subtitle", "whatChanged", "nextSteps", "acceptance", "message"],
-	additionalProperties: false,
-};
-
-export interface TaskLandToolInput extends TaskLandReport {
-	message: string;
-	branch?: string;
-}
-
-export function parseTaskLandToolInput(raw: unknown): TaskLandToolInput {
-	const report = parseTaskLandReport(raw);
-	const record = raw as Record<string, unknown>;
-	const message = typeof record.message === "string" ? record.message.trim() : "";
-	if (!message) {
-		throw new Error('task_land requires a non-empty "message" (the commit subject).');
-	}
-	const branch = typeof record.branch === "string" ? record.branch.trim() : "";
-	return {
-		...report,
-		message: message.slice(0, MAX_MESSAGE_LENGTH),
-		...(branch ? { branch } : {}),
-	};
-}
 
 export interface CreateTaskLandToolOptions {
 	taskId: string;
@@ -136,7 +122,19 @@ export function createTaskLandTool(options: CreateTaskLandToolOptions): AgentToo
 		// No `timeoutMs`: the runtime executes this handler directly, with no timer around it. The
 		// land is allowed to take as long as the repository's checks need.
 		execute: async (input: unknown, context) => {
-			const parsed = parseTaskLandToolInput(input);
+			// A rejected input is the model's mistake to correct, not a landing: answer it with a
+			// payload instead of throwing. The caller's `afterTool` marks any `ok !== true` result
+			// `isError`, so the turn continues — and the event adapter never renders the call.
+			const resolution = resolveTaskLandToolInput(input);
+			if (resolution.kind === "rejected") {
+				return {
+					ok: false,
+					outcome: TASK_LAND_INVALID_INPUT_OUTCOME,
+					message: resolution.message,
+					error: resolution.message,
+				};
+			}
+			const parsed = resolution.input;
 			const outputTail = createOutputTail();
 			// A denominator for the progress bar: the project is asked how many test files its own check
 			// command covers. Best-effort, so a missing probe never affects the land itself.

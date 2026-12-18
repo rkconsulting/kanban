@@ -40,6 +40,7 @@ function createEntry(taskId: string): ClineTaskSessionEntry {
 		activeReasoningMessageId: null,
 		toolMessageIdByToolCallId: new Map<string, string>(),
 		toolInputByToolCallId: new Map<string, unknown>(),
+		suppressedToolCallIds: new Set<string>(),
 	};
 }
 
@@ -130,6 +131,96 @@ describe("InMemoryClineMessageRepository", () => {
 
 		expect(toolMessage?.meta?.hookEventName).toBe("tool_call_end");
 		expect(toolMessage?.content).toContain("Interrupted before the tool returned a result.");
+	});
+
+	it("does not hydrate a rejected task_land call as a widget row", async () => {
+		const repository = createInMemoryClineMessageRepository();
+		const loadPersistedSession = vi.fn(async () =>
+			createPersistedSnapshot([
+				{ role: "user", content: "Land it" },
+				{
+					role: "assistant",
+					content: [
+						{
+							type: "tool_use",
+							id: "land-1",
+							name: "task_land",
+							input: {
+								headline: "x",
+								subtitle: "y",
+								whatChanged: "",
+								nextSteps: "none",
+								acceptance: "a",
+								message: "m",
+							},
+						},
+					],
+				},
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "land-1",
+							is_error: true,
+							content:
+								'{"ok":false,"outcome":"invalid_input","error":"task_land requires a non-empty \\"whatChanged\\"."}',
+						},
+					],
+				},
+			]),
+		);
+
+		const messages = await repository.hydrateTaskMessages("task-1", loadPersistedSession);
+
+		// The live adapter never opened a row for this call, so a reload must not resurrect a widget
+		// for a call that only ever produced a correction for the model.
+		expect(messages.map((message) => message.role)).toEqual(["user"]);
+	});
+
+	it("still hydrates a usable task_land call as a widget row", async () => {
+		const repository = createInMemoryClineMessageRepository();
+		const loadPersistedSession = vi.fn(async () =>
+			createPersistedSnapshot([
+				{
+					role: "assistant",
+					content: [
+						{
+							type: "tool_use",
+							id: "land-1",
+							name: "task_land",
+							input: {
+								headline: "x",
+								subtitle: "y",
+								whatChanged: "changed",
+								nextSteps: "none",
+								acceptance: "a",
+								message: "m",
+							},
+						},
+					],
+				},
+			]),
+		);
+
+		const messages = await repository.hydrateTaskMessages("task-1", loadPersistedSession);
+
+		expect(messages.filter((message) => message.role === "tool")).toHaveLength(1);
+	});
+
+	it("does not hydrate a serialized tool call as an assistant reply", async () => {
+		const repository = createInMemoryClineMessageRepository();
+		const loadPersistedSession = vi.fn(async () =>
+			createPersistedSnapshot([
+				{ role: "user", content: "Land it" },
+				{ role: "assistant", content: '{"name":"task_land","arguments":{"headline":"x"}}' },
+				{ role: "assistant", content: "On it." },
+			]),
+		);
+
+		const messages = await repository.hydrateTaskMessages("task-1", loadPersistedSession);
+
+		expect(messages.map((message) => message.content)).toEqual(["Land it", "On it."]);
 	});
 
 	it("prefers live in-memory task entries over persisted history hydration", async () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createTaskLandTool, parseTaskLandToolInput } from "../../../src/cline-sdk/task-land-tool";
+import {
+	createTaskLandTool,
+	isTaskLandToolFailureNotice,
+	parseTaskLandToolInput,
+	readTaskLandInputRejection,
+} from "../../../src/cline-sdk/task-land-tool";
 import type { RuntimeTaskLandResponse } from "../../../src/core/api-contract";
 import type { TaskReviewResult } from "../../../src/review/task-review";
 import type { LandTaskWorkOptions } from "../../../src/workspace/task-land";
@@ -50,6 +55,20 @@ describe("parseTaskLandToolInput", () => {
 
 	it("caps the commit message instead of failing the landing", () => {
 		expect(parseTaskLandToolInput({ ...sections, message: "x".repeat(3000) }).message).toHaveLength(2000);
+	});
+
+	it("reports unusable arguments as a correctable rejection instead of throwing", () => {
+		expect(readTaskLandInputRejection({ ...sections, whatChanged: "" })).toMatch(/whatChanged/);
+		expect(readTaskLandInputRejection(sections)).toBeNull();
+		// A length overrun is not a rejection: the section is clamped, so the call proceeds.
+		expect(readTaskLandInputRejection({ ...sections, subtitle: "x".repeat(206) })).toBeNull();
+	});
+
+	it("recognises the mistake tracker's report of a failed task_land call", () => {
+		expect(isTaskLandToolFailureNotice('1 tool call(s) failed: [task_land] {"ok":false}')).toBe(true);
+		expect(isTaskLandToolFailureNotice('1 tool call(s) failed: [run_commands] {"error":"exit 1"}')).toBe(false);
+		expect(isTaskLandToolFailureNotice("[task_land] is mentioned in prose")).toBe(false);
+		expect(isTaskLandToolFailureNotice(null)).toBe(false);
 	});
 });
 
@@ -178,5 +197,27 @@ describe("createTaskLandTool", () => {
 
 		expect(output).toMatchObject({ ok: false, outcome: "failed", stage: "commit", error: "pre-commit hook failed" });
 		expect(output.outputTail).toContain("fatal: pre-commit hook failed");
+	});
+
+	it("answers unusable arguments with a correctable payload instead of throwing", async () => {
+		let landedCalled = false;
+		const tool = createTaskLandTool({
+			taskId: "task-1",
+			worktreePath: "/worktree",
+			repoPath: "/repo",
+			baseRef: "main",
+			land: async () => {
+				landedCalled = true;
+				return landed;
+			},
+		});
+
+		// A throw is what produced the SDK's redundant "retrying" notice; a payload marked `ok: false`
+		// is re-marked `isError` by the caller's `afterTool`, which keeps the turn for the model.
+		const output = (await tool.execute({ ...sections, headline: "<todo>" }, {} as never)) as Record<string, unknown>;
+
+		expect(output).toMatchObject({ ok: false, outcome: "invalid_input" });
+		expect(String(output.error)).toMatch(/headline/);
+		expect(landedCalled).toBe(false);
 	});
 });

@@ -26,9 +26,13 @@ import {
 	createMessageWithMeta,
 	finishToolCallMessage,
 	startToolCallMessage,
+	suppressToolCallMessage,
+	takeSuppressedToolCall,
 	updateSummary,
 } from "./cline-session-state";
+import { shouldWriteAssistantText } from "./cline-text-noise";
 import type { ClineSdkPersistedMessage } from "./sdk-runtime-boundary";
+import { readTaskLandInputRejection, TASK_LAND_TOOL_NAME } from "./task-land-tool-input";
 
 // Keep memory bounded for now. Older messages remain in the SDK session
 // artifacts and are reloaded on demand; a future per-project auto-memory layer
@@ -364,6 +368,7 @@ function createHydrationEntry(taskId: string): ClineTaskSessionEntry {
 		activeReasoningMessageId: null,
 		toolMessageIdByToolCallId: new Map<string, string>(),
 		toolInputByToolCallId: new Map<string, unknown>(),
+		suppressedToolCallIds: new Set<string>(),
 	};
 }
 
@@ -451,6 +456,13 @@ function hydratePersistedMessage(
 			continue;
 		}
 		if (block.type === "tool_use") {
+			// A `task_land` call whose arguments were unusable never did any work, and its row was
+			// suppressed live. Hydration has to make the same decision, or a reload resurrects a
+			// widget for a call that only ever produced a correction for the model.
+			if (block.name === TASK_LAND_TOOL_NAME && readTaskLandInputRejection(block.input) !== null) {
+				suppressToolCallMessage(entry, block.id);
+				continue;
+			}
 			startToolCallMessage(entry, taskId, {
 				toolName: block.name,
 				toolCallId: block.id,
@@ -459,6 +471,9 @@ function hydratePersistedMessage(
 			continue;
 		}
 		if (block.type === "tool_result") {
+			if (takeSuppressedToolCall(entry, block.tool_use_id)) {
+				continue;
+			}
 			const resultText = stringifyPersistedToolResult(block.content);
 			finishToolCallMessage(entry, taskId, {
 				toolName: readHydratedToolName(entry, block.tool_use_id),
@@ -484,6 +499,11 @@ function appendPersistedTextMessage(
 	images?: RuntimeTaskImage[],
 ): void {
 	if (content.trim().length === 0 && (!images || images.length === 0)) {
+		return;
+	}
+	// A rehydrated reply that is a serialization (a tool call a provider surfaced as text, or a
+	// `task_land` payload) is not the agent's words, and the live transcript does not show it.
+	if (role === "assistant" && !shouldWriteAssistantText(content)) {
 		return;
 	}
 	const meta =

@@ -271,6 +271,25 @@ Misc. tribal knowledge
   message to read; and the agent has no turn left to print `GIT_STATUS:` / `KANBAN_STATUS:`, so the
   commit/feature prompts must not promise it one (and the feature prompt has to do its
   documentation/version work *before* the single landing).
+- **A rejected `task_land` input is a private round-trip, and a serialized payload is never
+  prose.** Two things made the transcript show the loop's machinery: the report sections rejected a
+  206-character subtitle (the model then retried the same line), and a rejected or failed call is
+  reported by the SDK's mistake tracker as a **recoverable error** — a `system` "Retrying: …
+  [task_land] {json}" line beside a widget for a call that did no work. So: `task-land-report.ts`
+  clamps a length (kept verbatim up to `limit × 1.15`, then cut at a word boundary with `…`) and
+  refuses only missing/empty/placeholder content; the tool answers a refusal with
+  `{ ok: false, outcome: "invalid_input" }` instead of throwing (`task-land-tool-input.ts` owns the
+  rule, and `resolveTaskLandToolInput` is the one answer the tool, the adapter and history
+  hydration all read); `cline-event-adapter` opens no row for it (`entry.suppressedToolCallIds`,
+  set at `content_start`, released at `content_end`) and writes no transcript line for
+  `isTaskLandToolFailureNotice` (the card's activity line says "Retrying a tool call…");
+  `cline-message-repository` applies the same decision while rehydrating persisted `tool_use`
+  blocks, or a reload resurrects the widget. Separately, a run's `outputText` for a `completesRun`
+  tool is the tool's JSON — including a **failed** landing — so `cline-text-noise.ts`
+  (`shouldWriteAssistantText`) is applied at every whole-text writer (`assistant-message`,
+  `content_end`, `run-finished`/`done`, hydration); a streamed reply that turns out to be a
+  serialization is emptied rather than left half-visible. Never "fix" a length overrun by making a
+  section fail: a model cannot count characters, and a refusal costs a real turn.
 - **A land settles its own turn, and the tool reports before the review runs.** `task_land`
   executes in Kanban's process, so `recordTaskLandOutcome` writes `lastLand` and settles the summary
   (`awaiting_review` + `reportedKanbanStatus: complete`) through Kanban's own summary broadcast the

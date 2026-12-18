@@ -48,6 +48,11 @@ export interface ClineTaskSessionEntry {
 	toolMessageIdByToolCallId: Map<string, string>;
 	toolInputByToolCallId: Map<string, unknown>;
 	/**
+	 * Tool calls whose row must never reach the transcript: a `task_land` call rejected before it
+	 * did any work is a private round-trip with the model, not something the user should read.
+	 */
+	suppressedToolCallIds: Set<string>;
+	/**
 	 * Adapter-owned timing for the request in flight, used to measure output tokens/sec. Never
 	 * persisted and never part of the summary: it is dropped when the turn settles, and a completed
 	 * request resets it, so a stale bracket cannot inflate the next reading.
@@ -229,7 +234,40 @@ export function clearActiveTurnState(entry: ClineTaskSessionEntry): void {
 	entry.activeReasoningMessageId = null;
 	entry.toolMessageIdByToolCallId.clear();
 	entry.toolInputByToolCallId.clear();
+	entry.suppressedToolCallIds.clear();
 	entry.generationWindow = undefined;
+}
+
+/**
+ * Marks a tool call whose row must never reach the transcript.
+ *
+ * A `task_land` call with unusable arguments is answered to the model, not to the user: the tool
+ * result is still delivered, the turn keeps going, and the transcript stays as if the call had not
+ * happened. Recorded at `content_start` and released at `content_end`, because the row is created
+ * by the start event.
+ */
+export function suppressToolCallMessage(entry: ClineTaskSessionEntry, toolCallId: string): void {
+	entry.suppressedToolCallIds.add(toolCallId);
+}
+
+/** Releases a suppressed call, reporting whether this call was one (a marker spans one call). */
+export function takeSuppressedToolCall(entry: ClineTaskSessionEntry, toolCallId: string): boolean {
+	return entry.suppressedToolCallIds.delete(toolCallId);
+}
+
+/**
+ * Empties the reply being streamed, for the case where the whole text turned out to be a
+ * serialization (a tool call the provider rendered as prose) rather than something the agent said.
+ * Leaving the fragment in place would show the user half a JSON object.
+ */
+export function clearActiveAssistantMessageContent(entry: ClineTaskSessionEntry): ClineTaskMessage | null {
+	if (!entry.activeAssistantMessageId) {
+		return null;
+	}
+	return updateMessageInEntry(entry, entry.activeAssistantMessageId, (currentMessage) => ({
+		...currentMessage,
+		content: "",
+	}));
 }
 
 export function appendAssistantChunk(entry: ClineTaskSessionEntry, taskId: string, chunk: string): ClineTaskMessage {

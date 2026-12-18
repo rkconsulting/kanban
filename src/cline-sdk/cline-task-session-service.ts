@@ -1248,6 +1248,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					activeReasoningMessageId: null,
 					toolMessageIdByToolCallId: new Map<string, string>(),
 					toolInputByToolCallId: new Map<string, unknown>(),
+					suppressedToolCallIds: new Set<string>(),
 				} satisfies ClineTaskSessionEntry);
 		// The meter shows the model's real window; `compaction.contextWindowTokens` may be smaller
 		// on purpose (prompt + reserved output is what the provider counts).
@@ -1832,6 +1833,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			activeReasoningMessageId: null,
 			toolMessageIdByToolCallId: new Map<string, string>(),
 			toolInputByToolCallId: new Map<string, unknown>(),
+			suppressedToolCallIds: new Set<string>(),
 		};
 		this.messageRepository.setTaskEntry(taskId, clearedEntry);
 		this.emitSummary(clearedEntry.summary);

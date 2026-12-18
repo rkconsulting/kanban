@@ -90,6 +90,18 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
   line says "Compacting context", so the seconds it takes no longer look like a hang.
 - A pre-flight compaction that cannot shorten anything any more now leaves a warning instead of
   dispatching the request silently and letting the provider's rejection arrive as a mystery.
+- **A `task_land` call is no longer refused over a slightly long line.** The report sections keep a
+  small overrun exactly as written (up to 15 % over the limit, e.g. a 206-character subtitle) and
+  clamp a real one at a word boundary with `…`; only a missing, empty or placeholder section is
+  refused. Refusing a length only bought a retry that produced the same line again.
+- **The transcript no longer shows the loop's internals.** A `task_land` call whose arguments were
+  unusable opens no widget row, and the SDK mistake tracker's
+  `Retrying: 1 tool call(s) failed: [task_land] {…}` note is not written to the transcript (the
+  activity line reads "Retrying a tool call…"). History hydration makes the same decision, so a
+  reload cannot resurrect the row.
+- **A tool payload is never written as the agent's prose.** A run's `outputText` for a completing
+  tool (the land's JSON, including a failed landing) and a tool call a provider surfaced as text are
+  no longer rendered as an assistant message, live or from persisted history.
 
 ### Changed
 

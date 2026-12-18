@@ -15,6 +15,7 @@ function createEntry(): ClineTaskSessionEntry {
 		activeReasoningMessageId: null,
 		toolMessageIdByToolCallId: new Map<string, string>(),
 		toolInputByToolCallId: new Map<string, unknown>(),
+		suppressedToolCallIds: new Set<string>(),
 	};
 }
 

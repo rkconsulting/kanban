@@ -23,7 +23,30 @@ export const TASK_LAND_REPORT_LIMITS = {
 	section: 4000,
 } as const;
 
+/**
+ * How far over a limit a section may be before it is clamped.
+ *
+ * These sections are typed by a model, and a model cannot count characters: a 206-character
+ * subtitle is a normal answer, not a defect. Anything up to this factor over the limit is kept
+ * exactly as written; only a real overrun is clamped, because a landing must never be refused
+ * over the length of a line the user reads in a widget.
+ */
+const SECTION_LENGTH_TOLERANCE = 1.15;
+
+/** A clamp prefers a word boundary, but not at the price of cutting the line in half. */
+const MIN_WORD_BOUNDARY_RATIO = 0.6;
+
 const PLACEHOLDER_PATTERN = /^<[^>]*>$|^(todo|tbd|n\/a|na|xxx|\.\.\.|…)$/i;
+
+function clampSectionText(value: string, max: number): string {
+	if (value.length <= Math.floor(max * SECTION_LENGTH_TOLERANCE)) {
+		return value;
+	}
+	const hardCut = value.slice(0, max);
+	const lastSpace = hardCut.lastIndexOf(" ");
+	const body = lastSpace >= Math.floor(max * MIN_WORD_BOUNDARY_RATIO) ? hardCut.slice(0, lastSpace) : hardCut;
+	return `${body.trimEnd()}…`;
+}
 
 function readSection(record: Record<string, unknown>, key: keyof TaskLandReport, max: number): string {
 	const raw = record[key];
@@ -34,17 +57,16 @@ function readSection(record: Record<string, unknown>, key: keyof TaskLandReport,
 	if (PLACEHOLDER_PATTERN.test(value)) {
 		throw new Error(`"${key}" looks like a placeholder. Write the real content.`);
 	}
-	if (value.length > max) {
-		throw new Error(`"${key}" is ${value.length} characters; keep it under ${max}.`);
-	}
-	return value;
+	return clampSectionText(value, max);
 }
 
 /**
  * Validate the report sections from raw tool input.
  *
- * Strict on purpose: a landing with a missing or empty section is the same failure the handoff
- * brief refuses, and an advisory warning would be ignored in exactly the turns that need it.
+ * Strict about *content*: a landing with a missing, empty or placeholder section is the same
+ * failure the handoff brief refuses, and an advisory warning would be ignored in exactly the
+ * turns that need it. Length is different — it is clamped, never a rejection, because a model
+ * cannot count characters and an overrun costs the user nothing but a wrapped line.
  */
 export function parseTaskLandReport(input: unknown): TaskLandReport {
 	if (!input || typeof input !== "object" || Array.isArray(input)) {

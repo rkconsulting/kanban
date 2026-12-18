@@ -28,6 +28,7 @@ import {
 	type ClineTaskMessage,
 	type ClineTaskSessionEntry,
 	canReturnToRunning,
+	clearActiveAssistantMessageContent,
 	clearActiveTurnState,
 	createAssistantMessage,
 	createMessage,
@@ -40,9 +41,12 @@ import {
 	setOrCreateAssistantMessage,
 	setOrCreateReasoningMessage,
 	startToolCallMessage,
+	suppressToolCallMessage,
+	takeSuppressedToolCall,
 	updateSummary,
 	updateToolCallProgress,
 } from "./cline-session-state";
+import { isSerializedToolCallText, shouldWriteAssistantText } from "./cline-text-noise";
 import { formatClineToolCallLabel, getClineToolCallDisplay } from "./cline-tool-call-display";
 import { beginTurnTimingPatch, settleTurnTimingPatch } from "./cline-turn-timing";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
@@ -51,7 +55,7 @@ import {
 	readTaskLandCompletion,
 	type TaskLandCompletion,
 } from "./task-land-completion";
-import { TASK_LAND_TOOL_NAME } from "./task-land-tool";
+import { isTaskLandToolFailureNotice, readTaskLandInputRejection, TASK_LAND_TOOL_NAME } from "./task-land-tool-input";
 import { readTimeTrackingReportCompletion } from "./time-tracking-completion";
 
 const AUTO_COMPACTION_MESSAGE = "Compacting conversation to stay within the model's context limit…";
@@ -527,6 +531,20 @@ function emitAssistantTextSummary(input: ApplyClineSessionEventInput, text: stri
 	});
 }
 
+/**
+ * Drops a reply whose whole text turned out to be a serialization (a tool call a provider surfaced
+ * as prose) and empties the streamed bubble, because the fragment shown up to that point is no more
+ * meaningful than the whole. The turn keeps running: this is the loop's own machinery.
+ */
+function discardSerializedAssistantText(input: ApplyClineSessionEventInput): void {
+	const cleared = clearActiveAssistantMessageContent(input.entry);
+	input.entry.activeAssistantMessageId = null;
+	if (cleared) {
+		input.emitMessage(input.taskId, cleared);
+	}
+	emitSummary(input, { lastOutputAt: now(), lastHookAt: now() });
+}
+
 function readMessagePartText(message: unknown, partType: "text" | "reasoning"): string | null {
 	const messageRecord = asRecord(message);
 	const content = messageRecord?.content;
@@ -611,7 +629,12 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			// and that is the only report that the SDK has stopped aborting the turn.
 			clearActiveTurnState(entry);
 		}
-		if (recoverable && detailedErrorMessage) {
+		// A failed `task_land` call is the tool's own business: a rejected input is corrected by the
+		// model, and a failed landing is rendered by its widget. The SDK's mistake tracker reports
+		// both as a recoverable error, which would otherwise put a redundant "Retrying: …" line —
+		// JSON payload and all — into the transcript.
+		const toolFailureNotice = isTaskLandToolFailureNotice(detailedErrorMessage ?? rawMessage);
+		if (recoverable && detailedErrorMessage && !toolFailureNotice) {
 			const retryMsg = createMessage(taskId, "system", `Retrying: ${displayMessage}`);
 			entry.messages.push(retryMsg);
 			input.emitMessage(taskId, retryMsg);
@@ -630,7 +653,13 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			latestHookActivity: {
-				activityText: recoverable ? `Retrying after error: ${displayMessage}` : `Agent error: ${displayMessage}`,
+				// The card renders this line too, so a tool-failure notice must not carry the
+				// tracker's payload text either.
+				activityText: recoverable
+					? toolFailureNotice
+						? "Retrying a tool call…"
+						: `Retrying after error: ${displayMessage}`
+					: `Agent error: ${displayMessage}`,
 				toolName: retainedToolActivity.toolName,
 				toolInputSummary: retainedToolActivity.toolInputSummary,
 				finalMessage: recoverable ? null : displayMessage,
@@ -687,6 +716,12 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const accumulated = typeof agentEvent.accumulatedText === "string" ? agentEvent.accumulatedText : null;
 		const text = typeof agentEvent.text === "string" ? agentEvent.text : null;
 		if (typeof accumulated === "string") {
+			// The last delta of a tool call a provider rendered as text: the accumulated value is
+			// then the whole call, which is not something the agent said.
+			if (!shouldWriteAssistantText(accumulated)) {
+				discardSerializedAssistantText(input);
+				return;
+			}
 			const message =
 				setOrCreateAssistantMessage(entry, taskId, accumulated) ??
 				createAssistantMessage(entry, taskId, accumulated);
@@ -703,6 +738,10 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const accumulated = typeof agentEvent.accumulated === "string" ? agentEvent.accumulated : null;
 		const text = typeof agentEvent.text === "string" ? agentEvent.text : null;
 		if (typeof accumulated === "string") {
+			if (!shouldWriteAssistantText(accumulated)) {
+				discardSerializedAssistantText(input);
+				return;
+			}
 			const message =
 				setOrCreateAssistantMessage(entry, taskId, accumulated) ??
 				createAssistantMessage(entry, taskId, accumulated);
@@ -775,18 +814,20 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	if (agentEvent?.type === "run-finished") {
 		const result = asRecord(agentEvent.result);
 		const rawFinalText = typeof result?.outputText === "string" ? result.outputText.trim() : "";
-		// A completing tool's payload is not model prose: a finalized time report ends the run with
-		// its own JSON, and writing that to the transcript would read as if the agent had said it.
-		const finalText = readTimeTrackingReportCompletion(rawFinalText) ? "" : rawFinalText;
 		const status = typeof result?.status === "string" ? result.status : "completed";
-		// A landing that succeeded ended the run itself, so `finalText` is the tool's payload
-		// rather than model prose. It is not written to the transcript: the widget already tells
-		// that story. An aborted run is never a landed one.
-		const completion = status === "aborted" ? null : readTaskLandCompletion(finalText);
+		// A landing that succeeded ended the run itself, so the run's text is the tool's payload
+		// rather than model prose — and that payload is what settles the turn. An aborted run is
+		// never a landed one.
+		const completion = status === "aborted" ? null : readTaskLandCompletion(rawFinalText);
 		if (completion) {
 			settleTaskLandCompletion(input, completion);
 			return;
 		}
+		// Every other completing tool's payload (a time report, a *failed* landing) and a serialized
+		// tool call are not prose either: the widget or the loop already tells that story, and a copy
+		// here would read as if the agent had said it.
+		const finalText =
+			readTimeTrackingReportCompletion(rawFinalText) || !shouldWriteAssistantText(rawFinalText) ? "" : rawFinalText;
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
 			if (message) {
@@ -821,16 +862,18 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 	if (agentEvent?.type === "done") {
 		const doneText = typeof agentEvent.text === "string" ? agentEvent.text.trim() : "";
-		// Same rule as `run-finished`: a completed tool's payload is not model prose.
-		const finalText = readTimeTrackingReportCompletion(doneText) ? "" : doneText;
 		const doneReason = typeof agentEvent.reason === "string" ? agentEvent.reason : "completed";
 		// Same as `run-finished`: the SDK reports a run ending twice, and a landing that ended the
 		// run carries the tool's payload as the text both times.
-		const completion = doneReason === "aborted" ? null : readTaskLandCompletion(finalText);
+		const completion = doneReason === "aborted" ? null : readTaskLandCompletion(doneText);
 		if (completion) {
 			settleTaskLandCompletion(input, completion);
 			return;
 		}
+		// Same as `run-finished`: a completed tool's payload and a serialized tool call are not the
+		// agent's words.
+		const finalText =
+			readTimeTrackingReportCompletion(doneText) || !shouldWriteAssistantText(doneText) ? "" : doneText;
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
 			if (message) {
@@ -878,6 +921,11 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	if (agentEvent?.type === "assistant-message") {
 		const text = readMessagePartText(agentEvent.message, "text");
 		if (text) {
+			// A whole message that is a serialized tool call is the loop's machinery, never a reply.
+			if (!shouldWriteAssistantText(text)) {
+				entry.activeAssistantMessageId = null;
+				return;
+			}
 			const message =
 				setOrCreateAssistantMessage(entry, taskId, text) ?? createAssistantMessage(entry, taskId, text);
 			input.emitMessage(taskId, message);
@@ -947,6 +995,13 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		const toolName = typeof agentEvent.toolName === "string" ? agentEvent.toolName : null;
 		const toolCallId = typeof agentEvent.toolCallId === "string" ? agentEvent.toolCallId : null;
 		const toolInput = agentEvent.input;
+		// A `task_land` call with unusable arguments does no work: the tool answers the model with a
+		// correctable payload and the turn continues, so no row — and no widget — may be opened. The
+		// check runs before `startToolCallMessage`, so nothing is ever streamed for this call.
+		if (toolCallId && toolName === TASK_LAND_TOOL_NAME && readTaskLandInputRejection(toolInput) !== null) {
+			suppressToolCallMessage(entry, toolCallId);
+			return;
+		}
 		const toolDisplay = getClineToolCallDisplay(toolName, toolInput);
 		const isUserAttentionTool = isClineUserAttentionTool(toolName);
 		input.emitMessage(
@@ -992,6 +1047,11 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	if (agentEvent?.type === "content_end" && agentEvent.contentType === "tool") {
 		const toolName = typeof agentEvent.toolName === "string" ? agentEvent.toolName : null;
 		const toolCallId = typeof agentEvent.toolCallId === "string" ? agentEvent.toolCallId : null;
+		// The rejected call from `content_start`: nothing to finish, nothing to show. The marker is
+		// released here because it spans exactly this one call.
+		if (toolCallId && takeSuppressedToolCall(entry, toolCallId)) {
+			return;
+		}
 		const toolOutput = agentEvent.output;
 		const toolError = typeof agentEvent.error === "string" ? agentEvent.error : null;
 		const durationMs = typeof agentEvent.durationMs === "number" ? agentEvent.durationMs : null;
@@ -1037,6 +1097,12 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 	if (agentEvent?.type === "content_end" && agentEvent.contentType === "text") {
 		const text = typeof agentEvent.text === "string" ? agentEvent.text : null;
+		// The completed block is whichever it was: a whole tool call is not a reply, and the
+		// streamed bubble is emptied so the user never keeps half of one.
+		if (text && !shouldWriteAssistantText(text)) {
+			discardSerializedAssistantText(input);
+			return;
+		}
 		if (text) {
 			const message =
 				setOrCreateAssistantMessage(entry, taskId, text) ?? createAssistantMessage(entry, taskId, text);
@@ -1167,16 +1233,22 @@ function emitTurnCanceled(input: ApplyClineSessionEventInput): void {
 	});
 }
 
+/**
+ * Whether a legacy `agent` chunk is something the SDK serialized rather than model prose.
+ *
+ * Every chunk on that stream is `JSON.stringify(agentEvent)`, and a provider's tool-call shape can
+ * land there too; neither is text the agent wrote, so neither may become a transcript message.
+ */
 function isLikelySerializedAgentEventChunk(chunk: string): boolean {
 	const trimmed = chunk.trim();
-	if (!trimmed) {
-		return false;
-	}
 	if (!(trimmed.startsWith("{") || trimmed.startsWith("["))) {
 		return false;
 	}
+	if (isSerializedToolCallText(trimmed)) {
+		return true;
+	}
 	try {
-		const parsed = JSON.parse(trimmed);
+		const parsed: unknown = JSON.parse(trimmed);
 		return Boolean(parsed && typeof parsed === "object" && "type" in parsed);
 	} catch {
 		return false;

@@ -15,6 +15,7 @@ function createEntry(taskId: string): ClineTaskSessionEntry {
 		activeReasoningMessageId: null,
 		toolMessageIdByToolCallId: new Map<string, string>(),
 		toolInputByToolCallId: new Map<string, unknown>(),
+		suppressedToolCallIds: new Set<string>(),
 	};
 }
 
@@ -1997,7 +1998,7 @@ describe("task land", () => {
 		expect(result.messages).toHaveLength(0);
 	});
 
-	it("writes an ordinary run's output as the assistant message", () => {
+	it("never writes a land payload as the agent's prose", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "running";
 
@@ -2010,9 +2011,133 @@ describe("task land", () => {
 			}),
 		});
 
-		// A failed landing never ends the run (`isError`), so a payload that says so is not a
-		// completion — it is ordinary model output.
-		expect(result.messages).toHaveLength(1);
+		// A failed landing never ends the run (`isError`), so the payload is not a completion — but
+		// it is still the widget's structure, not something the agent said, so it is not a message.
+		expect(result.messages).toHaveLength(0);
 		expect(result.entry.summary.reportedKanbanStatus).toBeNull();
+	});
+
+	it("writes an ordinary run's reply as the assistant message", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({ type: "done", reason: "completed", text: "Shipped the fix." }),
+		});
+
+		expect(result.messages).toHaveLength(1);
+		expect(result.messages[0]?.role).toBe("assistant");
+		expect(result.messages[0]?.content).toBe("Shipped the fix.");
+	});
+
+	it("opens no row for a call whose sections are unusable", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		// An empty section is the model's mistake to correct: the tool answers it with a payload and
+		// the turn continues, so the transcript must not show a widget for a call that did no work.
+		const start = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_start",
+				contentType: "tool",
+				toolName: "task_land",
+				toolCallId: "call-1",
+				input: { ...landInput, whatChanged: "" },
+			}),
+		});
+		const end = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_end",
+				contentType: "tool",
+				toolName: "task_land",
+				toolCallId: "call-1",
+				output: { ok: false, outcome: "invalid_input", error: 'task_land requires a non-empty "whatChanged".' },
+			}),
+		});
+
+		expect(start.messages).toHaveLength(0);
+		expect(end.messages).toHaveLength(0);
+		expect(entry.messages).toHaveLength(0);
+		expect(start.summaries).toHaveLength(0);
+	});
+
+	it("still opens the widget for a usable call", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "content_start",
+				contentType: "tool",
+				toolName: "task_land",
+				toolCallId: "call-1",
+				input: landInput,
+			}),
+		});
+
+		expect(result.messages).toHaveLength(1);
+		expect(result.messages[0]?.meta?.toolName).toBe("task_land");
+	});
+
+	it("does not put the mistake tracker's notice in the transcript", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "error",
+				error: new Error('1 tool call(s) failed: [task_land] {"ok":false,"outcome":"invalid_input"}'),
+				recoverable: true,
+				iteration: 1,
+			}),
+		});
+
+		// The SDK's mistake tracker reports a turn whose tool calls all failed as a recoverable
+		// error; for Kanban's own tool that is noise the widget (or the retry) already explains.
+		expect(result.messages).toHaveLength(0);
+		expect(result.entry.summary.latestHookActivity?.activityText).toBe("Retrying a tool call…");
+		expect(result.entry.summary.state).toBe("running");
+	});
+
+	it("still reports a provider error as a retry note", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "error",
+				error: new Error('1 tool call(s) failed: [run_commands] {"error":"exit 1"}'),
+				recoverable: true,
+				iteration: 1,
+			}),
+		});
+
+		// Only Kanban's own tool is suppressed: another tool's failure is the agent's problem and
+		// the user may want to see that it is retrying.
+		expect(result.messages).toHaveLength(1);
+		expect(result.messages[0]?.content).toContain("Retrying:");
+	});
+
+	it("never writes a serialized tool call as a reply", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const message = JSON.stringify({ name: "task_land", arguments: { headline: "x" } });
+		const result = applyEvent({
+			entry,
+			event: agentEvent({
+				type: "assistant-message",
+				message: { role: "assistant", content: [{ type: "text", text: message }] },
+			}),
+		});
+
+		expect(result.messages).toHaveLength(0);
+		expect(entry.messages).toHaveLength(0);
 	});
 });

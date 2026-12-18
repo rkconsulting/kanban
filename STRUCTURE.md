@@ -1795,6 +1795,25 @@ Key invariants:
   `commitTaskWork` retries an `index.lock` clash by wall-clock budget (2 attempts, 2 min), because
   each attempt re-runs the hook. The sections travel with the recorded result
   (`task-land-result-store.ts`), which is what a widget or a card reads later.
+- The tool's arguments and their rejection live in one place: `src/cline-sdk/task-land-tool-input.ts`
+  owns the schema (whose descriptions state every limit), `parseTaskLandToolInput` and
+  `resolveTaskLandToolInput`. Lengths are **soft**: a section over its limit but within 15 % is kept
+  exactly as written, and a real overrun is clamped at a word boundary with `…`, because a model
+  cannot count characters and refusing a 206-character subtitle only buys a retry. Only *content* is
+  refused (missing, empty, placeholder), and a refusal is a **correctable round-trip**, not a
+  landing: the tool returns `{ ok: false, outcome: "invalid_input" }` (the `afterTool` hook marks it
+  `isError`, so the turn continues), `cline-event-adapter` opens no row at `content_start` /
+  `content_end` (`entry.suppressedToolCallIds`), the SDK's mistake-tracker notice for a `[task_land]`
+  failure is not written to the transcript (`isTaskLandToolFailureNotice`), and
+  `cline-message-repository` makes the same decision when it rehydrates persisted `tool_use` blocks —
+  a reload must not resurrect a widget for a call that only produced a correction for the model.
+- Nothing serialized is ever written as the agent's words: `src/cline-sdk/cline-text-noise.ts`
+  (`shouldWriteAssistantText`) rejects a whole text that is a tool call (`isSerializedToolCallText`)
+  or a `task_land` payload (`isTaskLandToolPayloadText`). Every whole-text writer applies it —
+  `assistant-message`, `content_end`, `run-finished` / `done` (whose `outputText` is the payload of a
+  `completesRun` tool, including a *failed* landing) and hydrated history. A streamed reply that
+  turns out to be a serialization is emptied (`clearActiveAssistantMessageContent`) rather than left
+  half-visible.
 - The land's surface is the transcript: `task-land-widget.tsx` renders a `task_land` tool call as
   a job (spinner → ✓✓ / error, border colour, elapsed, finished test files, and a Summary
   disclosure with the agent's sections + the captured output). Its live data rides on the tool

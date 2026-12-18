@@ -32,9 +32,26 @@ describe("parseTaskLandReport", () => {
 		expect(() => parseTaskLandReport({ ...valid, acceptance: "TODO" })).toThrow(/placeholder/i);
 	});
 
-	it("bounds headline and subtitle so the widget cannot be broken by a paragraph", () => {
-		expect(() => parseTaskLandReport({ ...valid, headline: "x".repeat(81) })).toThrow(/under 80/);
-		expect(() => parseTaskLandReport({ ...valid, subtitle: "x".repeat(201) })).toThrow(/under 200/);
+	it("keeps a small overrun exactly as written instead of failing the landing", () => {
+		// A model cannot count characters: 206 characters is a normal answer, and refusing it only
+		// costs a retry that produces the same line a second time.
+		const subtitle = "x".repeat(206);
+		expect(parseTaskLandReport({ ...valid, subtitle }).subtitle).toBe(subtitle);
+		expect(parseTaskLandReport({ ...valid, headline: "x".repeat(90) }).headline).toHaveLength(90);
+	});
+
+	it("clamps a real overrun at a word boundary so the widget cannot be broken by a paragraph", () => {
+		const subtitle = `${"word ".repeat(200)}tail`;
+		const clamped = parseTaskLandReport({ ...valid, subtitle }).subtitle;
+		expect(clamped.length).toBeLessThanOrEqual(201);
+		expect(clamped.endsWith("…")).toBe(true);
+		expect(clamped.endsWith(" …")).toBe(false);
+		expect(clamped.startsWith("word word ")).toBe(true);
+
+		// A long run with no space at all is cut at the limit rather than left unbounded.
+		const unbroken = parseTaskLandReport({ ...valid, headline: "x".repeat(400) }).headline;
+		expect(unbroken).toHaveLength(81);
+		expect(unbroken.endsWith("…")).toBe(true);
 	});
 
 	it("rejects non-object input", () => {
