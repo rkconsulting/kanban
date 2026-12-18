@@ -155,6 +155,10 @@ export const runtimeBoardCardSchema = z
 		images: z.array(runtimeTaskImageSchema).optional(),
 		agentId: runtimeAgentIdSchema.optional(),
 		clineSettings: runtimeTaskClineSettingsSchema.optional(),
+		/** Skill applied on the launch turn; the body is resolved at start, never stored here. */
+		skillId: z.string().optional(),
+		/** Snapshot of the skill's display name for the detail view. */
+		skillName: z.string().optional(),
 		clineProviderId: z.string().optional(),
 		clineModelId: z.string().optional(),
 		clineReasoningEffort: runtimeLegacyTaskClineReasoningEffortSchema.optional(),
@@ -2583,6 +2587,11 @@ export const runtimeTaskSessionStartRequestSchema = z.object({
 	rows: z.number().int().positive().optional(),
 	agentId: runtimeAgentIdSchema.optional(),
 	clineSettings: runtimeTaskClineSettingsSchema.optional(),
+	/**
+	 * Skill to apply to this task's launch turn. Kanban resolves the skill and inlines its
+	 * instructions at the prompt seam, so this is a reference, never content.
+	 */
+	skillId: z.string().optional(),
 });
 export type RuntimeTaskSessionStartRequest = z.infer<typeof runtimeTaskSessionStartRequestSchema>;
 
@@ -3490,3 +3499,76 @@ export const runtimeTaskSecretGrantsSaveRequestSchema = z.object({
 	grants: z.array(runtimeTaskSecretGrantSchema),
 });
 export type RuntimeTaskSecretGrantsSaveRequest = z.infer<typeof runtimeTaskSecretGrantsSaveRequestSchema>;
+
+/**
+ * Skills: reusable instruction sets in the Agent Skills format, discovered by the Cline
+ * runtime from its own search list. `project` and `global` are the two roots Kanban owns;
+ * `other` is a directory the runtime also scans but Kanban never writes.
+ */
+export const runtimeSkillScopeSchema = z.enum(["project", "global", "other"]);
+export type RuntimeSkillScope = z.infer<typeof runtimeSkillScopeSchema>;
+
+export const runtimeSkillSummarySchema = z.object({
+	/** The id the agent resolves (`/id` and the `skills` tool) and a task card stores. */
+	id: z.string(),
+	name: z.string(),
+	/** Directory name — Kanban's writable identity for the skill. */
+	slug: z.string(),
+	description: z.string(),
+	scope: runtimeSkillScopeSchema,
+	path: z.string(),
+	directory: z.string(),
+	editable: z.boolean(),
+	disabled: z.boolean(),
+	updatedAt: z.number(),
+});
+export type RuntimeSkillSummary = z.infer<typeof runtimeSkillSummarySchema>;
+
+export const runtimeSkillSchema = runtimeSkillSummarySchema.extend({
+	instructions: z.string(),
+});
+export type RuntimeSkill = z.infer<typeof runtimeSkillSchema>;
+
+export const runtimeSkillsResponseSchema = z.object({
+	skills: z.array(runtimeSkillSummarySchema),
+});
+export type RuntimeSkillsResponse = z.infer<typeof runtimeSkillsResponseSchema>;
+
+export const runtimeSkillLookupRequestSchema = z.object({
+	slug: z.string().min(1),
+});
+export type RuntimeSkillLookupRequest = z.infer<typeof runtimeSkillLookupRequestSchema>;
+
+export const runtimeSkillResponseSchema = z.object({
+	skill: runtimeSkillSchema.nullable(),
+});
+export type RuntimeSkillResponse = z.infer<typeof runtimeSkillResponseSchema>;
+
+export const runtimeSkillSaveRequestSchema = z.object({
+	/** Slug of the skill being edited; absent creates a new one. */
+	previousSlug: z.string().optional(),
+	name: z.string().min(1),
+	description: z.string(),
+	instructions: z.string(),
+	/** Global is the default: a skill is a machine capability first. */
+	scope: z.enum(["project", "global"]).default("global"),
+	overwrite: z.boolean().optional(),
+});
+export type RuntimeSkillSaveRequest = z.infer<typeof runtimeSkillSaveRequestSchema>;
+
+export const runtimeSkillSaveResponseSchema = z.object({
+	ok: z.boolean(),
+	status: z.enum(["created", "updated", "renamed", "unchanged"]).optional(),
+	error: z.string().optional(),
+	skills: z.array(runtimeSkillSummarySchema),
+});
+export type RuntimeSkillSaveResponse = z.infer<typeof runtimeSkillSaveResponseSchema>;
+
+export const runtimeSkillRemoveResponseSchema = z.object({
+	ok: z.boolean(),
+	removed: z.boolean(),
+	path: z.string().nullable(),
+	error: z.string().optional(),
+	skills: z.array(runtimeSkillSummarySchema),
+});
+export type RuntimeSkillRemoveResponse = z.infer<typeof runtimeSkillRemoveResponseSchema>;

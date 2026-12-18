@@ -113,6 +113,11 @@ import type {
 	RuntimeSecretTestResponse,
 	RuntimeShellSessionStartRequest,
 	RuntimeShellSessionStartResponse,
+	RuntimeSkillRemoveResponse,
+	RuntimeSkillResponse,
+	RuntimeSkillSaveRequest,
+	RuntimeSkillSaveResponse,
+	RuntimeSkillsResponse,
 	RuntimeSlashCommandsResponse,
 	RuntimeTaskAutoContinueSuppressionRequest,
 	RuntimeTaskChatAbortRequest,
@@ -303,6 +308,12 @@ import {
 	runtimeSecretTestResponseSchema,
 	runtimeShellSessionStartRequestSchema,
 	runtimeShellSessionStartResponseSchema,
+	runtimeSkillLookupRequestSchema,
+	runtimeSkillRemoveResponseSchema,
+	runtimeSkillResponseSchema,
+	runtimeSkillSaveRequestSchema,
+	runtimeSkillSaveResponseSchema,
+	runtimeSkillsResponseSchema,
 	runtimeSlashCommandsResponseSchema,
 	runtimeTaskAutoContinueSuppressionRequestSchema,
 	runtimeTaskChatAbortRequestSchema,
@@ -772,6 +783,15 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: { olderThanDays: number; apply: boolean },
 		) => Promise<RuntimeArchiveCompactResponse>;
+	};
+	skillApi: {
+		listSkills: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeSkillsResponse>;
+		getSkill: (scope: RuntimeTrpcWorkspaceScope, slug: string) => Promise<RuntimeSkillResponse>;
+		saveSkill: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeSkillSaveRequest,
+		) => Promise<RuntimeSkillSaveResponse>;
+		removeSkill: (scope: RuntimeTrpcWorkspaceScope, slug: string) => Promise<RuntimeSkillRemoveResponse>;
 	};
 }
 
@@ -1609,6 +1629,31 @@ export const runtimeAppRouter = t.router({
 					return await ctx.memoryApi.compactArchive(ctx.workspaceScope, input);
 				}),
 		}),
+	}),
+	// Skills are files the agent runtime discovers, so every mutation returns the refreshed
+	// list: the picker and the manager dialog render the same projection.
+	skills: t.router({
+		list: workspaceProcedure.output(runtimeSkillsResponseSchema).query(async ({ ctx }) => {
+			return await ctx.skillApi.listSkills(ctx.workspaceScope);
+		}),
+		get: workspaceProcedure
+			.input(runtimeSkillLookupRequestSchema)
+			.output(runtimeSkillResponseSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.skillApi.getSkill(ctx.workspaceScope, input.slug);
+			}),
+		save: workspaceProcedure
+			.input(runtimeSkillSaveRequestSchema)
+			.output(runtimeSkillSaveResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.skillApi.saveSkill(ctx.workspaceScope, input);
+			}),
+		remove: workspaceProcedure
+			.input(runtimeSkillLookupRequestSchema)
+			.output(runtimeSkillRemoveResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.skillApi.removeSkill(ctx.workspaceScope, input.slug);
+			}),
 	}),
 });
 

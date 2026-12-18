@@ -35,6 +35,7 @@ import {
 	type ClineSdkUserInstructionService,
 	createClineSdkSessionHost,
 } from "./sdk-runtime-boundary";
+import { createSkillCreateTool } from "./skill-create-tool";
 import { createTaskHandoffTool } from "./task-handoff-tool";
 import { createTaskLandTool } from "./task-land-tool";
 import { createTaskToolHooks } from "./task-tool-hooks";
@@ -298,11 +299,15 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						repoPath: request.workspacePath.trim(),
 					})
 				: null;
+		// Authoring a skill is a Kanban-owned write, so the tool is offered wherever the agent
+		// works: a task worktree (the skill lands with the task) or the home chat (global scope).
+		const skillTool = request.cwd ? createSkillCreateTool({ cwd: request.cwd }) : null;
 		const extraTools = [
 			...(mcpToolBundle?.tools ?? []),
 			...(landTool ? [landTool] : []),
 			...(timeReportTool ? [timeReportTool] : []),
 			...(handoffTool ? [handoffTool] : []),
+			...(skillTool ? [skillTool] : []),
 		];
 		const hasExtraTools = extraTools.length > 0;
 		const hasCompletingTools = Boolean(landTool || timeReportTool);
@@ -372,6 +377,11 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 				localRuntime: {
 					modelCatalogDefaults: CLINE_MODEL_CATALOG_DEFAULTS,
 					...(request.userInstructionService ? { userInstructionService: request.userInstructionService } : {}),
+					// Let the runtime build its own skills extension from the service above: that
+					// registers the `skills` tool (with the available-skill catalog in its
+					// description) and the `/slug` commands. Skills only — rules are injected by
+					// Kanban itself, and declaring them here would duplicate that block.
+					configExtensions: ["skills"],
 					logger: runtimeLogger,
 					...(hasExtraTools ? { extraTools } : {}),
 					// A completing tool ends the run on a returned result, so a failed payload has to

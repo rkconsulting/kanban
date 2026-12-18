@@ -27,6 +27,9 @@ export interface TaskDraft {
 	images?: TaskImage[];
 	agentId?: RuntimeAgentId;
 	clineSettings?: RuntimeTaskClineSettings;
+	/** Skill applied on the launch turn (id + display-name snapshot); `null` clears it. */
+	skillId?: string | null;
+	skillName?: string | null;
 	baseRef: string;
 }
 
@@ -346,6 +349,12 @@ export function addTaskToColumnWithResult(
 			images: draft.images,
 			agentId: draft.agentId,
 			clineSettings: draft.clineSettings,
+			...(draft.skillId
+				? {
+						skillId: draft.skillId,
+						...(draft.skillName ? { skillName: draft.skillName } : {}),
+					}
+				: {}),
 			baseRef: draft.baseRef,
 		},
 		createBrowserUuid,
@@ -544,6 +553,15 @@ export function updateTask(board: BoardData, taskId: string, draft: TaskDraft): 
 							: undefined,
 				agentId: draft.agentId,
 				clineSettings: draft.clineSettings,
+				// A draft that mentions the skill owns it — `null` clears it, an id sets it. A draft
+				// that does not mention it (a title rename, a model change) leaves the card's skill
+				// alone, so editing one field can never silently drop the skill.
+				...("skillId" in draft
+					? {
+							skillId: draft.skillId ?? undefined,
+							skillName: draft.skillId ? (draft.skillName ?? undefined) : undefined,
+						}
+					: {}),
 				baseRef,
 				updatedAt: Date.now(),
 			};

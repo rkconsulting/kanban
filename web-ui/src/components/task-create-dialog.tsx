@@ -25,11 +25,17 @@ import { BranchSelectDropdown } from "@/components/branch-select-dropdown";
 import { DiscardTaskDraftDialog } from "@/components/discard-task-draft-dialog";
 import { TaskAgentModelPicker, useTaskAgentModelPicker } from "@/components/task-agent-model-picker";
 import { TaskPromptComposer } from "@/components/task-prompt-composer";
+import { TaskSkillPicker } from "@/components/task-skill-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useUnsavedDraftGuard } from "@/hooks/use-unsaved-draft-guard";
-import type { RuntimeAgentId, RuntimeClineReasoningEffort, RuntimeTaskClineSettings } from "@/runtime/types";
+import type {
+	RuntimeAgentId,
+	RuntimeClineReasoningEffort,
+	RuntimeSkillSummary,
+	RuntimeTaskClineSettings,
+} from "@/runtime/types";
 import { LocalStorageKey } from "@/storage/local-storage-store";
 import type { TaskAutoReviewMode, TaskImage } from "@/types";
 import { isMacPlatform, pasteShortcutLabel } from "@/utils/platform";
@@ -108,12 +114,17 @@ function parseListItems(text: string): string[] {
 }
 
 /**
- * The prompt, its attached images and the multi-row drafts are the state worth losing when this
- * dialog is dismissed. Row edits stay local to `taskPrompts` until "Back to single prompt", so
- * they belong in the signature too.
+ * The prompt, its attached images, the multi-row drafts and the picked skill are the state worth
+ * losing when this dialog is dismissed. Row edits stay local to `taskPrompts` until "Back to single
+ * prompt", and the skill is a pick that is not part of the prompt text, so both belong here too.
  */
-function buildTaskDraftSignature(prompt: string, images: TaskImage[], taskPrompts: string[]): string {
-	return [prompt, images.map((image) => image.id).join(","), taskPrompts.join("\u0000")].join("\u0000");
+function buildTaskDraftSignature(
+	prompt: string,
+	images: TaskImage[],
+	taskPrompts: string[],
+	skillId: string | null,
+): string {
+	return [prompt, images.map((image) => image.id).join(","), taskPrompts.join("\u0000"), skillId ?? ""].join("\u0000");
 }
 
 export function TaskCreateDialog({
@@ -150,6 +161,11 @@ export function TaskCreateDialog({
 	defaultProviderId,
 	defaultModelId,
 	defaultReasoningEffort,
+	skills = [],
+	skillId = null,
+	skillName = null,
+	onSkillSelect,
+	onManageSkills,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -191,6 +207,13 @@ export function TaskCreateDialog({
 	defaultModelId?: string | null;
 	/** Default Cline reasoning effort from runtimeConfig.clineProviderSettings.reasoningEffort */
 	defaultReasoningEffort?: RuntimeClineReasoningEffort | null;
+	/** Skills the task may apply on its launch turn. */
+	skills?: RuntimeSkillSummary[];
+	skillId?: string | null;
+	skillName?: string | null;
+	onSkillSelect?: (skill: RuntimeSkillSummary | null) => void;
+	/** Opens the skills manager; the picker offers it as "Manage skills". */
+	onManageSkills?: () => void;
 }): ReactElement {
 	const [mode, setMode] = useState<"single" | "multi">("single");
 	// The new-task dialog is when time tracking starts for a card (see the hint in the body).
@@ -255,10 +278,10 @@ export function TaskCreateDialog({
 	}, [onOpenChange]);
 	const { isDiscardConfirmOpen, requestClose, cancelDiscard, confirmDiscard } = useUnsavedDraftGuard({
 		open,
-		draftSignature: buildTaskDraftSignature(prompt, images, taskPrompts),
+		draftSignature: buildTaskDraftSignature(prompt, images, taskPrompts, skillId),
 		// A new task always starts empty, so anything present counts as unsaved work. Editing opens
 		// with the stored task, so only a change against that baseline is worth confirming.
-		...(isEdit ? {} : { pristineSignature: buildTaskDraftSignature("", [], []) }),
+		...(isEdit ? {} : { pristineSignature: buildTaskDraftSignature("", [], [], null) }),
 		onDiscard: handleDiscardDraft,
 	});
 
@@ -615,6 +638,15 @@ export function TaskCreateDialog({
 					)}
 
 					<div className="flex flex-col gap-2.5 mt-4 pt-4 border-t border-border">
+						{onSkillSelect ? (
+							<TaskSkillPicker
+								skills={skills}
+								value={skillId}
+								selectedName={skillName}
+								onChange={onSkillSelect}
+								{...(onManageSkills ? { onManageSkills } : {})}
+							/>
+						) : null}
 						<label
 							htmlFor={startInPlanModeId}
 							className="flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"

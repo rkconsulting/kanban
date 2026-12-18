@@ -10,6 +10,7 @@ import { disposeCliTelemetryService } from "./cline-sdk/cline-telemetry-service.
 import { registerHooksCommand } from "./commands/hooks";
 import { registerMemoryCommand } from "./commands/memory";
 import { registerProjectCommand } from "./commands/project";
+import { registerSkillCommand } from "./commands/skill";
 import { registerTaskCommand } from "./commands/task";
 import { registerWorkspaceCommand } from "./commands/workspace";
 import { loadGlobalRuntimeConfig, loadRuntimeConfig } from "./config/runtime-config";
@@ -740,6 +741,7 @@ function createProgram(invocationArgs: string[]): Command {
 	registerTaskCommand(program);
 	registerHooksCommand(program);
 	registerMemoryCommand(program);
+	registerSkillCommand(program);
 	registerWorkspaceCommand(program);
 	registerProjectCommand(program);
 

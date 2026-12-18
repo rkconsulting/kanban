@@ -4,7 +4,7 @@
 import { FolderOpen } from "lucide-react";
 import type { Dispatch, ReactElement, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
+import { buildSkillPromotionPrompt } from "@/agent-actions/skill-promotion-prompt";
 import { AddProjectDialog } from "@/components/add-project-dialog";
 import { notifyError, showAppToast } from "@/components/app-toaster";
 import { CardDetailView } from "@/components/card-detail-view";
@@ -19,6 +19,7 @@ import { ProjectNavigationPanel } from "@/components/project-navigation-panel";
 import { ProjectSwitchingOverlay } from "@/components/project-switching-overlay";
 import { ReconnectingBanner } from "@/components/reconnecting-banner";
 import { RuntimeSettingsDialog, type RuntimeSettingsSection } from "@/components/runtime-settings-dialog";
+import { SkillsDialog } from "@/components/skills-dialog";
 import { StartupOnboardingDialog } from "@/components/startup-onboarding-dialog";
 import { TaskCreateDialog } from "@/components/task-create-dialog";
 import { TaskInlineCreateCard } from "@/components/task-inline-create-card";
@@ -57,6 +58,7 @@ import { parseRemovedProjectPathFromStreamError, useProjectNavigation } from "@/
 import { useProjectUiState } from "@/hooks/use-project-ui-state";
 import { useReviewReadyNotifications } from "@/hooks/use-review-ready-notifications";
 import { useShortcutActions } from "@/hooks/use-shortcut-actions";
+import { useSkills } from "@/hooks/use-skills";
 import { useStartupOnboarding } from "@/hooks/use-startup-onboarding";
 import { useTaskBranchOptions } from "@/hooks/use-task-branch-options";
 import { useTaskEditor } from "@/hooks/use-task-editor";
@@ -76,7 +78,7 @@ import { useRuntimeProjectConfig } from "@/runtime/use-runtime-project-config";
 import { useTerminalConnectionReady } from "@/runtime/use-terminal-connection-ready";
 import { useWorkspacePersistence } from "@/runtime/use-workspace-persistence";
 import { saveWorkspaceState } from "@/runtime/workspace-state-query";
-import { applyTaskDetailClineSettingsChange, findCardSelection } from "@/state/board-state";
+import { addTaskToColumnWithResult, applyTaskDetailClineSettingsChange, findCardSelection } from "@/state/board-state";
 import { updateProjectBoard, updateProjectSessions } from "@/stores/project-state-store";
 import {
 	getTaskWorkspaceInfo,
@@ -91,6 +93,7 @@ import { countRunningTasksAcrossProjects } from "@/utils/running-task-count";
 
 export default function App(): ReactElement {
 	const terminalThemeColors = useTerminalThemeColors();
+	const [isSkillsDialogOpen, setIsSkillsDialogOpen] = useState(false);
 	const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 	const [settingsInitialSection, setSettingsInitialSection] = useState<RuntimeSettingsSection | null>(null);
 	const [isProjectMemoryOpen, setIsProjectMemoryOpen] = useState(false);
@@ -442,6 +445,10 @@ export default function App(): ReactElement {
 		setNewTaskAgentId,
 		newTaskClineSettings,
 		setNewTaskClineSettings,
+		newTaskSkillId,
+		setNewTaskSkillId,
+		newTaskSkillName,
+		setNewTaskSkillName,
 		editingTaskId,
 		isEditTaskDialogOpen,
 		editTaskPrompt,
@@ -461,6 +468,10 @@ export default function App(): ReactElement {
 		setEditTaskAgentId,
 		editTaskClineSettings,
 		setEditTaskClineSettings,
+		editTaskSkillId,
+		setEditTaskSkillId,
+		editTaskSkillName,
+		setEditTaskSkillName,
 		handleOpenCreateTask,
 		handleCancelCreateTask,
 		handleOpenEditTask,
@@ -923,6 +934,33 @@ export default function App(): ReactElement {
 	// gives each copy a document-level click-outside handler that closes the other.
 	// While the edit dialog is open, neither inline editor should mount.
 	const inlineEditorTaskId = isEditTaskDialogOpen ? null : editingTaskId;
+	const skillsActive = isInlineTaskCreateOpen || isEditTaskDialogOpen || isSkillsDialogOpen;
+	const { skills: availableSkills } = useSkills({ workspaceId: currentProjectId, active: skillsActive });
+
+	// Promoting a skill is a task: one deterministic command writes the skill and rewrites the
+	// project's skills index, and the landing commits both. Handing it to the board keeps every
+	// guardrail (worktree, integration, push, review) in play.
+	const handlePromoteSkill = useCallback(
+		(skill: { name: string; slug: string; description: string }) => {
+			const baseRef = newTaskBranchRef || defaultTaskBranchRef;
+			if (!baseRef) {
+				notifyError("A promotion task needs a base branch, and this project has none yet.");
+				return;
+			}
+			const created = addTaskToColumnWithResult(board, "backlog", {
+				title: `Promote skill: ${skill.name}`,
+				prompt: buildSkillPromotionPrompt(skill),
+				baseRef,
+			});
+			setBoard(created.board);
+			setIsSkillsDialogOpen(false);
+			showAppToast({
+				intent: "success",
+				message: `Promotion task created for "${skill.name}" — start it from Backlog.`,
+			});
+		},
+		[board, defaultTaskBranchRef, newTaskBranchRef, setBoard],
+	);
 	const homeBoardOwnsInlineEditor = !selectedCard;
 	const detailOwnsInlineEditor = Boolean(selectedCard);
 
@@ -1331,6 +1369,14 @@ export default function App(): ReactElement {
 					onPromptChange={setNewTaskPrompt}
 					images={newTaskImages}
 					onImagesChange={setNewTaskImages}
+					skills={availableSkills}
+					skillId={newTaskSkillId}
+					skillName={newTaskSkillName}
+					onSkillSelect={(skill) => {
+						setNewTaskSkillId(skill?.id ?? null);
+						setNewTaskSkillName(skill?.name ?? null);
+					}}
+					onManageSkills={() => setIsSkillsDialogOpen(true)}
 					onCreate={handleCreateTask}
 					onCreateAndStart={handleCreateAndStartTask}
 					onCreateStartAndOpen={handleCreateStartAndOpenTask}
@@ -1366,6 +1412,14 @@ export default function App(): ReactElement {
 					onPromptChange={setEditTaskPrompt}
 					images={editTaskImages}
 					onImagesChange={setEditTaskImages}
+					skills={availableSkills}
+					skillId={editTaskSkillId}
+					skillName={editTaskSkillName}
+					onSkillSelect={(skill) => {
+						setEditTaskSkillId(skill?.id ?? null);
+						setEditTaskSkillName(skill?.name ?? null);
+					}}
+					onManageSkills={() => setIsSkillsDialogOpen(true)}
 					onCreate={handleSaveEditedTask}
 					onCreateAndStart={() => {
 						handleSaveAndStartEditedTask();
@@ -1391,6 +1445,12 @@ export default function App(): ReactElement {
 					defaultProviderId={defaultTaskClineProviderId}
 					defaultModelId={runtimeProjectConfig?.clineProviderSettings?.modelId ?? null}
 					defaultReasoningEffort={runtimeProjectConfig?.clineProviderSettings?.reasoningEffort ?? null}
+				/>
+				<SkillsDialog
+					open={isSkillsDialogOpen}
+					onOpenChange={setIsSkillsDialogOpen}
+					workspaceId={currentProjectId}
+					onPromote={handlePromoteSkill}
 				/>
 				<ClearTrashDialog
 					open={isClearTrashDialogOpen}

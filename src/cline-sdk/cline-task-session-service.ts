@@ -24,7 +24,6 @@ import type {
 } from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { resolveTaskSpendUsd } from "../core/task-spend";
-import { resolveSessionMemoryInjection } from "../memory/session-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
@@ -35,6 +34,7 @@ import {
 	type QueuedTurnInput,
 } from "../queued-turn/queued-turn";
 import { armQueuedTurn, clearQueuedTurn, readQueuedTurn, takeQueuedTurn } from "../queued-turn/queued-turn-store";
+import { resolveSessionContextInjection } from "../skills/session-context-injection";
 import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
 import { readTaskTimeRecord, saveTaskTimeReport } from "../time-tracking/time-tracking-store";
 import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
@@ -344,6 +344,16 @@ export interface ClineTaskSessionService {
 	noteTaskSessionWarning(taskId: string, message: string): RuntimeTaskSessionSummary | null;
 	dispose(): Promise<void>;
 }
+
+/**
+ * How long a reply typed while a start is still binding waits for that start.
+ *
+ * Its own budget on purpose: the interrupt-settle timeout is a much shorter value aimed at a turn
+ * that is unwinding, and reusing it here made a quick reply fall back to a cold start as soon as
+ * the start did any real work (the system prompt, memory, the skills index). Waiting is always
+ * better than opening a second session for the same task.
+ */
+const DEFAULT_START_IN_FLIGHT_TIMEOUT_MS = 5_000;
 
 export interface CreateInMemoryClineTaskSessionServiceOptions {
 	createSessionRuntime?: (options: CreateInMemoryClineSessionRuntimeOptions) => ClineSessionRuntime;
@@ -882,7 +892,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			await Promise.race([
 				pending,
 				new Promise<void>((resolve) => {
-					timer = setTimeout(resolve, this.turnInterruptSettleTimeoutMs);
+					timer = setTimeout(resolve, DEFAULT_START_IN_FLIGHT_TIMEOUT_MS);
 				}),
 			]);
 		} finally {
@@ -1516,9 +1526,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				if (appendedSystemPrompt) {
 					systemPrompt = `${systemPrompt}\n\n${appendedSystemPrompt}`;
 				}
-				// One seam for both memory layers (machine-wide, then repo-local), so a
-				// session can never pick up one without the other.
-				const memoryPrompt = await resolveSessionMemoryInjection({ repoPath: request.workspacePath });
+				// One seam for both context layers (memory: machine-wide then repo-local; then the
+				// skills index), so a session can never pick up one without the other.
+				const memoryPrompt = await resolveSessionContextInjection({
+					repoPath: request.workspacePath,
+					cwd: request.cwd,
+				});
 				if (memoryPrompt) {
 					systemPrompt = `${systemPrompt}\n\n${memoryPrompt}`;
 				}

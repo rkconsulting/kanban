@@ -21,6 +21,10 @@ export interface RuntimeCreateTaskInput {
 	images?: RuntimeTaskImage[];
 	agentId?: RuntimeAgentId;
 	clineSettings?: RuntimeTaskClineSettings;
+	/** Skill applied on the launch turn; the body is never stored on the card. */
+	skillId?: string;
+	/** Display name of that skill, for the detail view. */
+	skillName?: string;
 	baseRef: string;
 }
 
@@ -33,7 +37,21 @@ export interface RuntimeUpdateTaskInput {
 	images?: RuntimeTaskImage[];
 	agentId?: RuntimeAgentId | null;
 	clineSettings?: RuntimeTaskClineSettings | null;
+	skillId?: string | null;
+	skillName?: string | null;
 	baseRef: string;
+}
+
+function normalizeSkillFields(
+	skillId: string | null | undefined,
+	skillName: string | null | undefined,
+): { skillId?: string; skillName?: string } {
+	const id = skillId?.trim();
+	if (!id) {
+		return {};
+	}
+	const name = skillName?.trim();
+	return { skillId: id, ...(name ? { skillName: name } : {}) };
 }
 
 function normalizeTaskAutoReviewMode(value: RuntimeTaskAutoReviewMode | null | undefined): RuntimeTaskAutoReviewMode {
@@ -309,6 +327,7 @@ export function addTaskToColumn(
 		images: cloneTaskImages(input.images),
 		...(input.agentId ? { agentId: input.agentId } : {}),
 		...(input.clineSettings !== undefined ? { clineSettings: cloneTaskClineSettings(input.clineSettings) } : {}),
+		...normalizeSkillFields(input.skillId, input.skillName),
 		baseRef,
 		createdAt: now,
 		updatedAt: now,
@@ -630,6 +649,12 @@ export function updateTask(
 						: input.clineSettings === null
 							? undefined
 							: cloneTaskClineSettings(input.clineSettings),
+				// `undefined` keeps the card's skill, `null` clears it — the same convention the
+				// agent override above follows, so "edit this task" cannot silently drop a skill.
+				...normalizeSkillFields(
+					input.skillId === undefined ? card.skillId : input.skillId,
+					input.skillId === undefined ? card.skillName : input.skillName,
+				),
 				baseRef,
 				updatedAt: now,
 			};

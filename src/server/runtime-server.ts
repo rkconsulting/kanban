@@ -58,6 +58,7 @@ import { createMemoryApi } from "../trpc/memory-api";
 import { createProjectsApi } from "../trpc/projects-api";
 import { createRuntimeApi } from "../trpc/runtime-api";
 import { createSecretsApi } from "../trpc/secrets-api";
+import { createSkillApi } from "../trpc/skills-api";
 import { createTimeTrackingApi } from "../trpc/time-tracking-api";
 import { createUsageApi } from "../trpc/usage-api";
 import { createWorkspaceApi } from "../trpc/workspace-api";
@@ -378,6 +379,7 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			zohoSprintsCatalogApi: createZohoSprintsCatalogApi(),
 			usageApi: createUsageApi({ recorder: usageRecorder }),
 			secretsApi: createSecretsApi(),
+			skillApi: createSkillApi(),
 		};
 	};
 

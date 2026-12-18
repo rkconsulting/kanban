@@ -33,6 +33,7 @@ kanban/
 | `cline-sdk/` | native Cline integration behind local boundary modules |
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, project-creation guards + the new-projects location, runtime config, persisted state, prompts |
+| `skills/` | Agent Skills support: the two writable roots derived from the runtime's own search list, `SKILL.md` discovery (mirrors the runtime), the launch-prompt block, the session skills index, and the portable doc-index block |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
 | `time-tracking/` | per-task time records (focused user time, before-task time, manual positions, generated reports), the machine-wide settings/prompt defaults (en/de), the pure totals + between-turn-reading maths, and the invoice-format report renderer |
 | `time-tracking/zoho-sprints/` | publishing a finalized report into Zoho Sprints: the data-centre host map, the OAuth/token client, the typed Sprints client (form-encoded writes, `action` parameters), the machine-local connection + mapping stores, and the pure publish plan |
@@ -1087,6 +1088,71 @@ Key invariants:
   the user stopped. The muted chip stays visible so the switch can be found and undone; re-enabling
   applies from the **next** finished turn, because the turn the user vetoed is marked handled.
 
+### Skills (reusable instruction sets)
+
+A skill is a folder with a `SKILL.md` (YAML frontmatter `name` + `description`, then Markdown
+instructions). The Cline runtime already discovers them, exposes them as `/slug` commands and, when
+`configExtensions: ["skills"]` is passed, registers its own `skills` tool — so Kanban adds no new
+format, only authoring, application and portability.
+
+```text
+~/.cline/skills/<slug>/SKILL.md            global (default; machine-local, never committed)
+<repo>/.clinerules/skills/<slug>/SKILL.md  project (committed with the repo)
+<repo>/.agents/skills, ~/Documents/Cline/skills   listed read-only (runtime scans them too)
+
+writeWorkspaceSkill (cline-skills.ts)
+   roots from resolveSkillsConfigSearchPaths (skill-paths.ts derives both writable ones)
+   slug from the name (Agent Skills rules), frontmatter rendered, parsed back by the SDK
+   rename = new directory + old removed; anything outside the two roots is refused
+
+runtime.skills.{list,get,save,remove}      (trpc/skills-api.ts; every mutation returns the list)
+kanban skill list|show|promote             (commands/skill.ts — file-level, no runtime)
+skill_create                               (skill-create-tool.ts, extraTools for every session)
+
+launch turn
+   card.skillId -> resolveSkillForLaunch (worktree, then repo)
+      -> resolveTaskSessionPrompt: protocol -> skill block -> user request
+      -> transcript strips the block (prompts/task-skill-prompt.ts)
+
+session context (both session paths)
+   resolveSessionContextInjection = memory block + skills index
+      -> listWorkspaceSkills(cwd, then repo) -> renderSkillsIndexBlock (grouped, budgeted)
+
+portability
+   PromoteSkillDialog action -> Backlog task with a fixed brief
+      -> kanban skill promote <slug>  copies the skill + rewrites the doc index block
+         (skills-doc-index.ts, <!-- kanban:skills:start/end -->, idempotent)
+      -> task_land commits and pushes it
+```
+
+Key invariants:
+
+- **The runtime is the authority on where a skill lives.** `skill-paths.ts` derives both writable
+  roots from `resolveSkillsConfigSearchPaths`, and a test asserts membership — an SDK upgrade that
+  moves a directory fails the suite instead of orphaning every skill.
+- **Global is the default** when creating a skill (UI and tool). A project skill is an explicit
+  choice: it is committed, and promoting one also names it in the project's agent docs so Codex,
+  Copilot, Claude Code and friends can find it. `resolveSkillsDocTarget` prefers `AGENTS.md`, then
+  `CLAUDE.md`, then `LLM_RULES.md`, and the block between markers is rewritten in place.
+- **The card stores a reference, never the body** (`skillId` + a `skillName` snapshot). The body is
+  resolved at launch, so editing a skill improves the next run and `board.json` stays small.
+- **The launch block is deterministic**: a picked skill is inlined at the one prompt seam both the
+  Cline session and the PTY adapters use — it never depends on the agent deciding to load it. The
+  user's request stays the last thing in the prompt, and the block is delimited so the transcript
+  can strip it.
+- **The agent can also load a skill ad hoc**: the runtime's `skills` tool (its description carries
+  the available names) plus Kanban's index block, which lists names, descriptions and
+  `SKILL.md` paths (an agent with file reads needs no tool). The index is budgeted and skips
+  disabled skills; a session with no skills gets no block at all.
+- **A deleted skill never breaks a launch**: the turn starts without it and the log says why; the
+  card and the detail picker still name it, marked missing.
+- **`skill_create` writes into the task worktree** for `scope: project`, so the skill lands with the
+  task's own commit; `scope: global` writes the machine-local root. Nothing outside the two roots is
+  ever written, and an overwrite of a different skill needs `overwrite: true`.
+- **Promotion is a task, not a runtime write into the checkout**: the UI files a Backlog card whose
+  brief runs `kanban skill promote` and lands. The command itself is idempotent
+  (`already_present`), so re-running it is harmless.
+
 ## Web UI (`web-ui/src/`)
 
 | Path | Responsibility |
@@ -1811,6 +1877,11 @@ Key invariants:
   successful create is never followed by a discard confirmation.
 - `mod+enter` / `alt+shift+enter` are disabled while the confirmation is showing, so a hotkey
   cannot create a task behind the alert.
+- The signature also covers the picked **skill** (`skillId`): it is a choice that is not part of
+  the prompt text, so an overlay click would otherwise throw it away. The picker
+  (`components/task-skill-picker.tsx`) renders `No skill` plus the project's and the machine's skills
+  with their descriptions, marks a card's skill as `(missing)` when it no longer exists, and offers
+  `Manage skills` -> `SkillsDialog` (list + editor + delete + `Copy into this project`).
 
 ### Task prompt box
 

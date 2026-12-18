@@ -58,6 +58,11 @@ export interface UseTaskEditorResult {
 	setNewTaskAgentId: Dispatch<SetStateAction<RuntimeAgentId | undefined>>;
 	newTaskClineSettings: RuntimeTaskClineSettings | undefined;
 	setNewTaskClineSettings: Dispatch<SetStateAction<RuntimeTaskClineSettings | undefined>>;
+	/** Skill applied on the launch turn; kept across "Create more" because it is the kind of work. */
+	newTaskSkillId: string | null;
+	setNewTaskSkillId: Dispatch<SetStateAction<string | null>>;
+	newTaskSkillName: string | null;
+	setNewTaskSkillName: Dispatch<SetStateAction<string | null>>;
 	editingTaskId: string | null;
 	/** True when the inline edit is expanded into the full create/edit dialog. */
 	isEditTaskDialogOpen: boolean;
@@ -78,6 +83,11 @@ export interface UseTaskEditorResult {
 	setEditTaskAgentId: Dispatch<SetStateAction<RuntimeAgentId | undefined>>;
 	editTaskClineSettings: RuntimeTaskClineSettings | undefined;
 	setEditTaskClineSettings: Dispatch<SetStateAction<RuntimeTaskClineSettings | undefined>>;
+	/** Set on an existing backlog task; `null` means the task has no skill. */
+	editTaskSkillId: string | null;
+	setEditTaskSkillId: Dispatch<SetStateAction<string | null>>;
+	editTaskSkillName: string | null;
+	setEditTaskSkillName: Dispatch<SetStateAction<string | null>>;
 	handleOpenCreateTask: () => void;
 	handleCancelCreateTask: () => void;
 	handleOpenEditTask: (task: BoardCard, options?: OpenEditTaskOptions) => void;
@@ -135,6 +145,12 @@ export function useTaskEditor({
 	const [newTaskClineSettings, setNewTaskClineSettings] = useState<RuntimeTaskClineSettings | undefined>(undefined);
 	const [editTaskAgentId, setEditTaskAgentId] = useState<RuntimeAgentId | undefined>(undefined);
 	const [editTaskClineSettings, setEditTaskClineSettings] = useState<RuntimeTaskClineSettings | undefined>(undefined);
+	// The skill is a reference, never content: the picker stores the id it resolved, and the
+	// runtime inlines the instructions when the task is launched.
+	const [newTaskSkillId, setNewTaskSkillId] = useState<string | null>(null);
+	const [newTaskSkillName, setNewTaskSkillName] = useState<string | null>(null);
+	const [editTaskSkillId, setEditTaskSkillId] = useState<string | null>(null);
+	const [editTaskSkillName, setEditTaskSkillName] = useState<string | null>(null);
 
 	// `defaultTaskBranchRef` is the single source of the preselect: the project's stored default when
 	// it still exists, else the checkout's current branch. A branch picked for one task is one-off and
@@ -196,6 +212,8 @@ export function useTaskEditor({
 			setEditTaskAutoReviewMode("commit");
 			setEditTaskImages([]);
 			setEditTaskBranchRef("");
+			setEditTaskSkillId(null);
+			setEditTaskSkillName(null);
 		}
 	}, [board, editingTaskId]);
 
@@ -245,6 +263,8 @@ export function useTaskEditor({
 			setEditTaskBranchRef(fallbackBranch);
 			setEditTaskAgentId(task.agentId);
 			setEditTaskClineSettings(task.clineSettings);
+			setEditTaskSkillId(task.skillId ?? null);
+			setEditTaskSkillName(task.skillName ?? null);
 		},
 		[defaultTaskBranchRef, setSelectedTaskId],
 	);
@@ -259,6 +279,8 @@ export function useTaskEditor({
 		setEditTaskAutoReviewMode("commit");
 		setEditTaskImages([]);
 		setEditTaskBranchRef("");
+		setEditTaskSkillId(null);
+		setEditTaskSkillName(null);
 	}, []);
 
 	const handleExpandTaskEditToModal = useCallback(() => {
@@ -297,6 +319,8 @@ export function useTaskEditor({
 		setEditTaskBranchRef("");
 		setEditTaskAgentId(undefined);
 		setEditTaskClineSettings(undefined);
+		setEditTaskSkillId(null);
+		setEditTaskSkillName(null);
 	}, [editingTaskId, setBoard, setSelectedTaskId]);
 
 	const handleSaveEditedTask = useCallback((): string | null => {
@@ -326,6 +350,8 @@ export function useTaskEditor({
 				images: editTaskImages,
 				agentId: editTaskAgentId,
 				clineSettings: editTaskClineSettings,
+				skillId: editTaskSkillId,
+				skillName: editTaskSkillName,
 				baseRef,
 			});
 			return updated.updated ? updated.board : currentBoard;
@@ -341,6 +367,8 @@ export function useTaskEditor({
 		setEditTaskBranchRef("");
 		setEditTaskAgentId(undefined);
 		setEditTaskClineSettings(undefined);
+		setEditTaskSkillId(null);
+		setEditTaskSkillName(null);
 		return savedTaskId;
 	}, [
 		editTaskAgentId,
@@ -348,6 +376,8 @@ export function useTaskEditor({
 		editTaskAutoReviewMode,
 		editTaskBranchRef,
 		editTaskClineSettings,
+		editTaskSkillId,
+		editTaskSkillName,
 		editTaskPrompt,
 		editTaskImages,
 		editTaskStartInPlanMode,
@@ -394,6 +424,8 @@ export function useTaskEditor({
 				images: newTaskImages,
 				agentId: newTaskAgentId,
 				clineSettings: newTaskClineSettings,
+				skillId: newTaskSkillId,
+				skillName: newTaskSkillName,
 				baseRef,
 			});
 			setBoard(created.board);
@@ -421,6 +453,8 @@ export function useTaskEditor({
 			newTaskBranchRef,
 			newTaskClineSettings,
 			newTaskImages,
+			newTaskSkillId,
+			newTaskSkillName,
 			newTaskPrompt,
 			newTaskStartInPlanMode,
 			defaultTaskBranchRef,
@@ -452,6 +486,8 @@ export function useTaskEditor({
 					images: newTaskImages,
 					agentId: newTaskAgentId,
 					clineSettings: newTaskClineSettings,
+					skillId: newTaskSkillId,
+					skillName: newTaskSkillName,
 					baseRef,
 				});
 				updatedBoard = created.board;
@@ -484,6 +520,8 @@ export function useTaskEditor({
 			newTaskBranchRef,
 			newTaskClineSettings,
 			newTaskImages,
+			newTaskSkillId,
+			newTaskSkillName,
 			newTaskStartInPlanMode,
 			defaultTaskBranchRef,
 			selectedAgentId,
@@ -511,6 +549,10 @@ export function useTaskEditor({
 		setNewTaskImages([]);
 		setNewTaskAgentId(undefined);
 		setNewTaskClineSettings(undefined);
+		setEditTaskSkillId(null);
+		setEditTaskSkillName(null);
+		setNewTaskSkillId(null);
+		setNewTaskSkillName(null);
 	}, []);
 
 	return {
@@ -532,6 +574,10 @@ export function useTaskEditor({
 		setNewTaskAgentId,
 		newTaskClineSettings,
 		setNewTaskClineSettings,
+		newTaskSkillId,
+		setNewTaskSkillId,
+		newTaskSkillName,
+		setNewTaskSkillName,
 		editingTaskId,
 		isEditTaskDialogOpen,
 		editTaskPrompt,
@@ -551,6 +597,10 @@ export function useTaskEditor({
 		setEditTaskAgentId,
 		editTaskClineSettings,
 		setEditTaskClineSettings,
+		editTaskSkillId,
+		setEditTaskSkillId,
+		editTaskSkillName,
+		setEditTaskSkillName,
 		handleOpenCreateTask,
 		handleCancelCreateTask,
 		handleOpenEditTask,

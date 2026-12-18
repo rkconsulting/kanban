@@ -23,6 +23,7 @@ import { createClineMcpRuntimeService } from "../cline-sdk/cline-mcp-runtime-ser
 import { createClineMcpSettingsService } from "../cline-sdk/cline-mcp-settings-service";
 import { createClineProviderService } from "../cline-sdk/cline-provider-service";
 import { joinSessionWarningMessages } from "../cline-sdk/cline-session-state";
+import { resolveSkillForLaunch } from "../cline-sdk/cline-skills";
 import { isClineClearSlashCommand } from "../cline-sdk/cline-slash-commands";
 import type { ClineTaskSessionService, TaskProngLaunchRequest } from "../cline-sdk/cline-task-session-service";
 import type { RuntimeConfigState } from "../config/runtime-config";
@@ -60,6 +61,7 @@ import {
 	parseTaskSessionStopRequest,
 } from "../core/api-validation";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
+import { reportRuntimeWarning } from "../core/runtime-logger";
 import { resolveTaskTitle } from "../core/task-title.js";
 import { openInBrowser } from "../server/browser";
 import { hydrateTaskImages } from "../state/card-image-store";
@@ -417,9 +419,6 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				if (body.resumeFromTrash) {
 					deps.broadcastTaskChatCleared?.(workspaceScope.workspaceId, body.taskId);
 				}
-				// Every task prompt opens with the task status protocol block so auto-continue can
-				// tell "finished" apart from "out of turn"; the user's own request stays last.
-				const taskPrompt = resolveTaskSessionPrompt({ taskId: body.taskId, prompt: body.prompt });
 				// A card stores its images as keys in the content-addressed store; the agent needs
 				// the bytes, and this launch is the only place they are needed. Resolving here (and
 				// not in the browser) is what lets `board.json` stay free of base64.
@@ -436,6 +435,37 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 							baseRef: body.baseRef,
 						});
 				const taskCwd = taskWorktree?.path ?? workspaceScope.workspacePath;
+				// The skill a task picked is inlined here, at the one seam both the Cline session
+				// and the PTY adapters take their prompt from, so applying it never depends on the
+				// agent deciding to load something. A skill that has since been deleted is not
+				// applied: the card and the detail view still name it, and the log says why.
+				const requestedSkillId = body.skillId?.trim();
+				const taskSkill = requestedSkillId
+					? await resolveSkillForLaunch({
+							repoPath: workspaceScope.workspacePath,
+							worktreePath: taskCwd,
+							skillId: requestedSkillId,
+						}).catch(() => null)
+					: null;
+				if (requestedSkillId && !taskSkill) {
+					reportRuntimeWarning(
+						`Task ${body.taskId} asked for skill "${requestedSkillId}", which no longer exists; starting without it.`,
+					);
+				}
+				// Every task prompt opens with the task status protocol block so auto-continue can
+				// tell "finished" apart from "out of turn"; the selected skill follows it, and the
+				// user's own request stays last.
+				const taskPrompt = resolveTaskSessionPrompt({
+					taskId: body.taskId,
+					prompt: body.prompt,
+					skill: taskSkill
+						? {
+								name: taskSkill.name,
+								description: taskSkill.description,
+								instructions: taskSkill.instructions,
+							}
+						: null,
+				});
 				// A resume reopens a conversation instead of producing a turn, so there is nothing
 				// new to checkpoint.
 				const shouldCaptureTurnCheckpoint = !isResume && !isHomeAgentSessionId(body.taskId);

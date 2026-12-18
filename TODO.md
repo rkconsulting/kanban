@@ -552,6 +552,45 @@ existed; only the project was missing.
 - [x] Docs: `CHANGELOG-RKC.md` (new, mandatory on every change — see `AGENTS.md` and project memory),
       `AGENTS.md`, `STRUCTURE.md`.
 
+## Shipped — skills (reusable instruction sets)
+
+- [x] `src/skills/skill-paths.ts` — the two writable roots derived from
+      `resolveSkillsConfigSearchPaths` (project `.clinerules/skills`, global `<CLINE_DIR>/skills`),
+      Agent-Skills slug rules, scope classification, the managed-file guard.
+- [x] `src/skills/skill-discovery.ts` — mirrors the runtime's discovery (a `SKILL.md` in a search
+      directory or one level down), first-found wins so a project skill shadows a global one.
+- [x] `src/cline-sdk/cline-skills.ts` — list/find/resolve-for-launch/write/remove through the SDK's
+      own parser; rename moves the directory; writes and deletes are confined to the two roots.
+- [x] `src/cline-sdk/cline-skill-promotion.ts` + `src/skills/skills-doc-index.ts` — copy a global
+      skill into a repo and rewrite the `<!-- kanban:skills -->` block of its agent instructions
+      (AGENTS.md → CLAUDE.md → LLM_RULES.md), idempotently.
+- [x] `src/core/api-contract.ts` + `src/trpc/skills-api.ts` + `runtime.skills.*` — workspace-scoped
+      CRUD; every mutation returns the refreshed list.
+- [x] `src/prompts/task-skill-prompt.ts` + `resolveTaskSessionPrompt` — the delimited skill block,
+      ordered protocol → skill → user request, with `stripTaskSkillPrompt` for the transcript.
+- [x] `src/skills/session-context-injection.ts` — `resolveSessionContextInjection` (memory + the
+      budgeted skills index: names, descriptions, `SKILL.md` paths) used by the Cline system prompt
+      and the PTY adapters alike.
+- [x] `cline-session-runtime.ts` — `configExtensions: ["skills"]`, i.e. the runtime's own `skills`
+      tool (the agent's load tool) and `/slug` commands.
+- [x] `src/cline-sdk/skill-create-tool.ts` — `skill_create` for every session; project scope writes
+      into the task worktree so it lands with the task.
+- [x] `src/commands/skill.ts` — `kanban skill list|show|promote`.
+- [x] web-ui: `use-skills`, `task-skill-picker` (in both task dialogs), `skills-dialog` +
+      `skill-editor-form`, `use-task-editor` skill state, `use-task-sessions` sends `skillId`,
+      `App` promotion handler (files a Backlog task with a fixed brief).
+- [x] Tests: `test/runtime/skills/` (roots guard, discovery/shadowing, overwrite refusal, rename,
+      foreign-delete refusal, promotion idempotency, prompt order/strip, index block).
+
+Follow-ups (not shipped):
+
+- [ ] Enable/disable a skill from the dialog (the SDK's `toggleSkillFrontmatter` is not exported from
+      the package root, so it needs either a frontmatter writer or an upstream export).
+- [ ] `kanban skill create|edit|delete` (CLI currently exposes list/show/promote only).
+- [ ] Show the skill on the board card (deliberately deferred: the corner group is full).
+- [ ] Promote a skill into another project (today the dialog files into the current project only).
+- [ ] Scheduled/recurring tasks (the SDK's `~/.cline/cron/*.cron.md` specs are the natural base).
+
 ## Shipped — the transcript footer tells the truth, and stops reserving dead space
 
 The line above the composer said "Thinking..." for the entire turn (while the model was called,

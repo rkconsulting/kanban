@@ -12,9 +12,9 @@ import type {
 import { buildKanbanCommandParts } from "../core/kanban-command";
 import { quoteShellArg } from "../core/shell";
 import { lockedFileSystem } from "../fs/locked-file-system";
-import { resolveSessionMemoryInjection } from "../memory/session-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
+import { resolveSessionContextInjection } from "../skills/session-context-injection";
 import { getRuntimeHomePath } from "../state/workspace-state";
 import { configureCodexHooks, hasCodexConfigOverride } from "./codex-hook-config";
 import { createHookRuntimeEnv } from "./hook-runtime-context";
@@ -51,7 +51,7 @@ export interface AgentAdapterLaunchInput {
 	appendedSystemPrompt?: string;
 	/**
 	 * Memory block injected into every session: machine-wide global memory, then
-	 * the repo's own memory. Built by `resolveSessionMemoryInjection` so no
+	 * the repo's own memory, then the skills index. Built by `resolveSessionContextInjection` so no
 	 * adapter can receive only one half of it.
 	 */
 	memoryPrompt?: string;
@@ -1473,9 +1473,14 @@ export async function prepareAgentLaunch(input: AgentAdapterLaunchInput): Promis
 				images: input.images,
 			});
 	const appendedSystemPrompt = resolveHomeAgentAppendSystemPrompt(input.taskId) ?? undefined;
+	// One seam for both layers (memory: machine then repo; then the skills index), so a PTY
+	// agent can never be handed one without the other.
 	const memoryPrompt = input.resumeSession
 		? undefined
-		: ((await resolveSessionMemoryInjection({ repoPath: input.workspacePath })) ?? undefined);
+		: ((await resolveSessionContextInjection({
+				repoPath: input.workspacePath,
+				cwd: input.cwd,
+			})) ?? undefined);
 	return await ADAPTERS[input.agentId].prepare({
 		...input,
 		prompt: preparedPrompt,

@@ -216,6 +216,9 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 					rows: geometry.rows,
 					agentId: task.agentId,
 					clineSettings: task.clineSettings,
+					// A reference only: the runtime resolves the skill and inlines its instructions
+					// into this launch turn. A resume reopens the existing conversation instead.
+					skillId: isResume ? undefined : task.skillId,
 				});
 				if (!payload.ok || !payload.summary) {
 					return {

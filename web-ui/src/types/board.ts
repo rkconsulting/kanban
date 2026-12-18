@@ -46,6 +46,12 @@ export interface BoardCard {
 	images?: TaskImage[];
 	agentId?: RuntimeAgentId;
 	clineSettings?: RuntimeTaskClineSettings;
+	/**
+	 * Skill applied on the launch turn. The card stores the id and a display-name snapshot, never
+	 * the instructions — those are resolved at start and inlined into that turn's prompt.
+	 */
+	skillId?: string;
+	skillName?: string;
 	baseRef: string;
 	createdAt: number;
 	updatedAt: number;

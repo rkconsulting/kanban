@@ -547,3 +547,38 @@ Misc. tribal knowledge
 - **The cut is a position in the persisted conversation, not a row id.** Transcript ids are random per hydration and one persisted message expands into several rows, so `cline-chat-fork.ts` resolves the clicked row to the Nth **human** turn (a `tool_result` carrier is a `user` message in the SDK format but renders no bubble — counting it shifts every cut by one) and checks the turn's text. An ordinal that no longer holds that text falls back to a **unique** text match (compaction or an auto-continue nudge can drift the positions) and otherwise fails closed as `stale_transcript`; never guess a nearby turn.
 - **A replaced conversation must be emptied before it is re-read.** `loadTaskSessionMessages` is merged with `mergeTaskChatMessages`, so `useClineChatSession.reloadChat()` sets `[]`, clears the optimistic bubbles and *then* bumps the reload token. A plain reload would union the old prong's tail back in, which looks exactly like the fork not working. The runtime also broadcasts `task_chat_cleared` on every prong action for the same reason the live store buffer must not keep the old branch.
 - **A prong action is a conversation replacement, not a send**: `useClineChatMessageActions` owns both dialogs and the switcher, and each one calls `reloadChat()` on success. The fork dialog is an **edit form** (pre-filled with the stripped turn), never a confirmation — nothing is destroyed; the prune dialog is an `AlertDialog` whose confirm is a plain `Button` so it stays open while the runtime works and while it reports why it refused (`session_busy` / `no_history` / `stale_transcript`).
+
+## Skills
+
+A skill is a folder with a `SKILL.md` (Agent Skills format: YAML `name` + `description`, then
+Markdown instructions). Do not invent a storage location or a parser: `@clinebot/core` already
+discovers them from its own search list, exposes `/slug` commands, and registers a `skills` tool
+when `localRuntime.configExtensions: ["skills"]` is passed (that one option is the agent's "load
+tool"; it is skills-only so Kanban's own rules injection is not duplicated). The two directories
+Kanban owns are derived **from that search list** in `src/skills/skill-paths.ts` —
+`<repo>/.clinerules/skills` (project, committed) and `~/.cline/skills` (global, machine-local,
+the default for new skills) — and `skill-paths.test.ts` asserts both are members, so an SDK upgrade
+that moves one fails the suite instead of orphaning every skill.
+
+A task's skill is a **reference on the card** (`skillId` + a `skillName` snapshot), never its body:
+`runtime-api.startTaskSession` resolves it and `resolveTaskSessionPrompt` inlines it as a delimited
+block between the status protocol and the user's request, which is the only order that keeps the
+request last. `stripTaskSkillPrompt` removes it again for the transcript, for the same reason the
+protocol trailer is stripped at render. Do not move the inline into `sendTaskSessionInput`: a
+skill applies to the launch turn, and a resumed conversation already carries it.
+
+Agent discoverability has two halves and both are needed. The runtime's `skills` tool carries only
+the *names* in its description, and a PTY agent has no tool at all, so the session context seam
+(`resolveSessionContextInjection` = memory + skills index, used by the Cline system prompt **and**
+the PTY adapters) adds a budgeted index with descriptions and `SKILL.md` paths. Wire a new session
+path through that one function, never through the memory module alone.
+
+`skill_create` is the agent's authoring tool, and it writes where the agent already works: a
+`project` skill goes into the **task worktree**, so it reaches the branch through the task's own
+land (the same rule as `.clinerules` capture), while `global` goes to the machine-local root.
+Nothing outside those two roots is ever written, and overwriting a different skill requires
+`overwrite: true`. Portability is a **task**, not a runtime write into the user's checkout:
+promoting a skill files a Backlog card whose brief runs `kanban skill promote <slug>` (deterministic
+copy + an idempotent `<!-- kanban:skills -->` block in AGENTS.md/CLAUDE.md/LLM_RULES.md) and lands
+it. Never append that doc block by hand from a background path: `skills-doc-index.ts` rewrites the
+marked block in place so a second promotion cannot add a second copy.

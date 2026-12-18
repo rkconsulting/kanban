@@ -6,6 +6,7 @@
 // `resolveTaskSessionPrompt`, so that rule exists once.
 
 import { isHomeAgentSessionId } from "../core/home-agent-session";
+import { prependTaskSkillPrompt, type TaskSkillPromptSkill } from "../prompts/task-skill-prompt";
 import { hasTaskStatusProtocol, renderTaskStatusProtocol } from "./task-status-marker";
 
 /**
@@ -25,10 +26,20 @@ export function prependTaskStatusProtocol(prompt: string): string {
  * Prompt handed to the agent for a task session. Home sidebar sessions are chat, not tasks, so
  * they keep the user's prompt verbatim — instructing those would fight the person typing in the
  * panel.
+ *
+ * Order is deliberate: the protocol block, then the selected skill's instructions, then the
+ * user's own request last. The skill sits above the request because it is the "how", while the
+ * request is the "what" — and because a prompt whose last paragraph is the user's is the one the
+ * agent answers.
  */
-export function resolveTaskSessionPrompt(input: { taskId: string; prompt: string }): string {
+export function resolveTaskSessionPrompt(input: {
+	taskId: string;
+	prompt: string;
+	skill?: TaskSkillPromptSkill | null;
+}): string {
 	if (isHomeAgentSessionId(input.taskId)) {
 		return input.prompt;
 	}
-	return prependTaskStatusProtocol(input.prompt);
+	const withSkill = input.skill ? prependTaskSkillPrompt(input.prompt, input.skill) : input.prompt;
+	return prependTaskStatusProtocol(withSkill);
 }
