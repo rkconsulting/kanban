@@ -84,6 +84,8 @@ import type {
 	RuntimeLinkedCheckoutsResponse,
 	RuntimeLinkedCheckoutTaskRequest,
 	RuntimeLinkedCheckoutToggleRequest,
+	RuntimeLinkedProjectsResponse,
+	RuntimeLinkedProjectsSaveRequest,
 	RuntimeNewProjectSettings,
 	RuntimeNewProjectSettingsSaveRequest,
 	RuntimeOpenFileRequest,
@@ -234,6 +236,8 @@ import {
 	runtimeLinkedCheckoutsResponseSchema,
 	runtimeLinkedCheckoutTaskRequestSchema,
 	runtimeLinkedCheckoutToggleRequestSchema,
+	runtimeLinkedProjectsResponseSchema,
+	runtimeLinkedProjectsSaveRequestSchema,
 	runtimeNewProjectSettingsSaveRequestSchema,
 	runtimeNewProjectSettingsSchema,
 	runtimeOpenFileRequestSchema,
@@ -520,6 +524,11 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeGitCommitDiffRequest,
 		) => Promise<RuntimeGitCommitDiffResponse>;
+		loadLinkedProjects: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeLinkedProjectsResponse>;
+		saveLinkedProjects: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeLinkedProjectsSaveRequest,
+		) => Promise<RuntimeLinkedProjectsResponse>;
 		loadLinkedCheckouts: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeLinkedCheckoutTaskRequest,
@@ -1018,6 +1027,15 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeGitCommitDiffResponseSchema)
 			.query(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.loadCommitDiff(ctx.workspaceScope, input);
+			}),
+		getLinkedProjects: workspaceProcedure.output(runtimeLinkedProjectsResponseSchema).query(async ({ ctx }) => {
+			return await ctx.workspaceApi.loadLinkedProjects(ctx.workspaceScope);
+		}),
+		saveLinkedProjects: workspaceProcedure
+			.input(runtimeLinkedProjectsSaveRequestSchema)
+			.output(runtimeLinkedProjectsResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.saveLinkedProjects(ctx.workspaceScope, input);
 			}),
 		getLinkedCheckouts: workspaceProcedure
 			.input(runtimeLinkedCheckoutTaskRequestSchema)

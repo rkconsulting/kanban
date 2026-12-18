@@ -7,6 +7,24 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **Linked projects are now usable end to end.** A relation between two registered projects is
+  stored by Kanban (`~/.cline/kanban/project-links/<workspaceId>.json`, ids only, never a path) and
+  created from a new **Linked projects** dialog in the top bar, next to project memory: a
+  multiselect of registered projects with a short explanation, and a warning row for a link whose
+  project was unregistered. Nothing about it goes into the repository, so the relation cannot dirty
+  a checkout or travel with a clone. A task still grants its own checkout from its **Linked
+  checkouts** section — there is no auto-grant.
+- Agents can reach the same two steps only when the user asked for it: `kanban workspace links` /
+  `kanban workspace link <project> --user-approved` and
+  `kanban workspace checkouts grant <label> --user-approved`. Removing a link or a grant stays a UI
+  action, and `kanban workspace checkouts disable` is gone.
+- The task's system prompt now names the project's linked projects (and which are granted), so an
+  agent knows a linked project needs a grant rather than a handoff, and that every other project
+  goes through `kanban task handoff`. That removes the "does this need a link first?" turn from
+  every cross-project request.
+- General Settings is widened to the same content width as the project-memory dialog (the sidebar
+  and padding are accounted for), which the dense sections needed.
+
 - Task **time tracking**: each task now records the agent's working time per turn (`agentTimeMs`
   on the session summary, settled at real turn boundaries and clamped against a machine sleep) and
   the time a card sits focused in the detail view (a 15 s tick that credits nothing while the tab is

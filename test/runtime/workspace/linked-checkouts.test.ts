@@ -4,8 +4,6 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { getProjectMemoryConfigPath } from "../../../src/memory/project-memory-paths";
-import { saveLinkedProjectDeclarations } from "../../../src/workspace/linked-checkout-declarations";
 import { writeLinkedCheckoutOptIns } from "../../../src/workspace/linked-checkout-optins";
 import {
 	captureLinkedCheckoutStates,
@@ -13,10 +11,14 @@ import {
 	materializeLinkedCheckout,
 } from "../../../src/workspace/linked-checkout-provisioning";
 import { readLinkedCheckoutStatus, resolveLinkedCheckoutGrants } from "../../../src/workspace/linked-checkouts";
+import { getLinkedProjectLinksPath } from "../../../src/workspace/linked-project-links";
 import { createGitTestEnv } from "../../utilities/git-env";
+import { seedLinkedProjects } from "../../utilities/linked-projects";
 import { createTempDir } from "../../utilities/temp-dir";
 
 const TASK_ID = "task-1";
+const APP_WORKSPACE_ID = "ws-app";
+const LIB_WORKSPACE_ID = "ws-lib";
 
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, { cwd, encoding: "utf8", env: createGitTestEnv() }).trim();
@@ -74,8 +76,14 @@ describe("linked-checkouts", () => {
 		home.cleanup();
 	});
 
+	async function declareLibLink(): Promise<void> {
+		await seedLinkedProjects({ workspaceId: APP_WORKSPACE_ID, repoPath: appRepo }, [
+			{ label: "lib", project: { workspaceId: LIB_WORKSPACE_ID, repoPath: libRepo } },
+		]);
+	}
+
 	async function grantLib(): Promise<void> {
-		await saveLinkedProjectDeclarations(appRepo, [{ label: "lib", path: "../lib" }]);
+		await declareLibLink();
 		await writeLinkedCheckoutOptIns(TASK_ID, ["lib"]);
 	}
 
@@ -90,9 +98,10 @@ describe("linked-checkouts", () => {
 
 	describe("grants", () => {
 		it("resolves only the labels the task opted into", async () => {
-			await saveLinkedProjectDeclarations(appRepo, [
-				{ label: "lib", path: "../lib" },
-				{ label: "other", path: "../other" },
+			await seedLinkedProjects({ workspaceId: APP_WORKSPACE_ID, repoPath: appRepo }, [
+				{ label: "lib", project: { workspaceId: LIB_WORKSPACE_ID, repoPath: libRepo } },
+				// A link whose project Kanban no longer knows: reported, never granted.
+				{ label: "other", project: { workspaceId: "ws-gone", repoPath: join(home.path, "gone") } },
 			]);
 			await writeLinkedCheckoutOptIns(TASK_ID, ["lib"]);
 
@@ -180,13 +189,15 @@ describe("linked-checkouts", () => {
 			expect(existsSync(join(grant.checkoutPath, "lib.txt"))).toBe(true);
 		});
 
-		it("keeps project memory outside the checkout container", async () => {
+		it("keeps links in Kanban's own store, never inside the project checkout", async () => {
 			await grantLib();
 			const grant = await resolveLibGrant();
 			await materializeLinkedCheckout(grant);
 
-			// `<repo>/.kanban/memory.md` belongs to the main checkout; the container lives in the worktree.
-			expect(getProjectMemoryConfigPath(appRepo)).toBe(join(appRepo, ".kanban", "config.json"));
+			// A link describes this Kanban install, so it must not dirty the repository and must
+			// not travel with a clone. The checkout container stays inside the worktree.
+			expect(getLinkedProjectLinksPath(APP_WORKSPACE_ID).startsWith(appRepo)).toBe(false);
+			expect(existsSync(join(appRepo, ".kanban", "config.json"))).toBe(false);
 			expect(grant.checkoutPath.startsWith(worktreePath)).toBe(true);
 		});
 	});

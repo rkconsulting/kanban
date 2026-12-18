@@ -146,6 +146,56 @@ describe("TopBar script shortcut onboarding", () => {
 		expect(onOpenProjectMemory).toHaveBeenCalledTimes(1);
 	});
 
+	it("opens linked projects from the header button", async () => {
+		const onOpenProjectLinks = vi.fn();
+
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<TopBar
+						openTargetOptions={[]}
+						selectedOpenTargetId="vscode"
+						onSelectOpenTarget={() => {}}
+						onOpenWorkspace={() => {}}
+						canOpenWorkspace={false}
+						isOpeningWorkspace={false}
+						onOpenProjectLinks={onOpenProjectLinks}
+					/>
+				</TooltipProvider>,
+			);
+		});
+
+		const linksButton = container.querySelector("[data-testid='open-project-links-button']");
+		expect(linksButton).toBeInstanceOf(HTMLButtonElement);
+		expect(linksButton?.getAttribute("aria-label")).toBe("Linked projects");
+
+		await act(async () => {
+			linksButton?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+			(linksButton as HTMLButtonElement | null)?.click();
+		});
+
+		expect(onOpenProjectLinks).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides the linked projects button while project actions are unavailable", async () => {
+		await act(async () => {
+			root.render(
+				<TopBar
+					openTargetOptions={[]}
+					selectedOpenTargetId="vscode"
+					onSelectOpenTarget={() => {}}
+					onOpenWorkspace={() => {}}
+					canOpenWorkspace={false}
+					isOpeningWorkspace={false}
+					onOpenProjectLinks={() => {}}
+					hideProjectDependentActions
+				/>,
+			);
+		});
+
+		expect(container.querySelector("[data-testid='open-project-links-button']")).toBeNull();
+	});
+
 	it("hides the project memory button while project actions are unavailable", async () => {
 		await act(async () => {
 			root.render(

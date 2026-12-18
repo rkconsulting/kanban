@@ -24,6 +24,7 @@ import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
 import { readTaskTimeRecord, saveTaskTimeReport } from "../time-tracking/time-tracking-store";
 import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
 import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
+import { loadLinkedProjectLinks } from "../workspace/linked-project-links";
 import { readTaskLandResult } from "../workspace/task-land-result-store";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
 import { type KanbanClineCompactionConfig, resolveCompactionTriggerTokens } from "./cline-compaction-settings";
@@ -1266,11 +1267,22 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 								worktreePath: request.cwd,
 							}).catch(() => [])
 						: [];
+				// Links are project-level and the grants are task-level, so the contract can say
+				// both: which projects already belong here, and which of them this task may use.
+				const linkedProjectLinks =
+					request.workspacePath && !isHomeAgentSessionId(request.taskId)
+						? await loadLinkedProjectLinks(request.workspacePath).catch(() => [])
+						: [];
 				const worktreeContract = buildTaskWorktreeContract({
 					worktreePath: request.cwd,
 					repoPath: request.workspacePath ?? null,
 					baseRef: request.baseRef ?? "",
 					linkedCheckouts,
+					linkedProjects: linkedProjectLinks.map((link) => ({
+						label: link.label,
+						projectName: link.projectName,
+						granted: linkedCheckouts.some((checkout) => checkout.label === link.label),
+					})),
 				});
 				if (worktreeContract) {
 					systemPrompt = `${systemPrompt}\n\n${worktreeContract}`;

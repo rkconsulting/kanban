@@ -19,6 +19,9 @@ export interface LinkedCheckoutsSectionProps {
 }
 
 function describeCheckout(checkout: RuntimeLinkedCheckout): string {
+	if (checkout.linkMissing) {
+		return "This link points at a project that is no longer registered, so it grants nothing. Remove it in Linked projects.";
+	}
 	if (!checkout.enabled) {
 		return `Declared by this project (${checkout.repoPath}).`;
 	}
@@ -80,6 +83,9 @@ export function LinkedCheckoutsSection({
 						<div className="min-w-0">
 							<div className="flex items-center gap-1.5">
 								<span className="truncate text-[12px] text-text-primary">{checkout.label}</span>
+								{checkout.linkMissing ? (
+									<span className="text-[11px] text-status-orange">unregistered</span>
+								) : null}
 								{checkout.enabled && !checkout.exists ? (
 									<span className="text-[11px] text-status-orange">missing</span>
 								) : null}
@@ -94,7 +100,7 @@ export function LinkedCheckoutsSection({
 						<Button
 							size="sm"
 							variant={checkout.enabled ? "default" : "primary"}
-							disabled={pendingLabel === checkout.label}
+							disabled={pendingLabel === checkout.label || checkout.linkMissing}
 							onClick={() => {
 								void setEnabled(checkout.label, !checkout.enabled);
 							}}

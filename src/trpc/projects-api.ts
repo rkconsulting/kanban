@@ -27,6 +27,7 @@ import type { TerminalSessionManager } from "../terminal/session-manager";
 import { cloneGitRepository } from "../workspace/git-clone";
 import { ensureInitialCommit, initializeGitRepository } from "../workspace/initialize-repo";
 import { isKanbanWorktreePath, resolveOwningRepositoryPath } from "../workspace/kanban-worktree-roots";
+import { deleteLinkedProjectLinks } from "../workspace/linked-project-links";
 import { isPathWithinRoot } from "../workspace/path-sandbox";
 import { deleteTaskWorktree } from "../workspace/task-worktree";
 import type { RuntimeTrpcContext } from "./app-router";
@@ -232,6 +233,8 @@ export function createProjectsApi(deps: CreateProjectsApiDependencies): RuntimeT
 					throw new Error(`Could not remove project index entry for "${body.projectId}".`);
 				}
 				await removeWorkspaceStateFiles(body.projectId);
+				// Links the removed project owned go with it; links *to* it stay and read as missing.
+				await deleteLinkedProjectLinks(body.projectId).catch(() => undefined);
 				deps.disposeWorkspace(body.projectId, {
 					stopTerminalSessions: false,
 				});

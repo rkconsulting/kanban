@@ -994,7 +994,10 @@ export function RuntimeSettingsDialog({
 	const currentThemeDef = THEMES.find((t) => t.id === draftThemeId);
 
 	return (
-		<Dialog open={open} onOpenChange={handleDialogOpenChange} contentClassName="!max-w-[780px]">
+		// 908 = 180 (sidebar) + 40 (`px-5` body padding) + 688, which is the content width of the
+		// project-memory dialog (720 - `p-4`). Settings is the dense surface of the two, so it gets
+		// the same real estate to work with instead of the old 780 (564 px of content).
+		<Dialog open={open} onOpenChange={handleDialogOpenChange} contentClassName="!max-w-[908px]">
 			<DialogHeader title="Settings" icon={<Settings size={16} />} />
 			<div className="flex h-[min(480px,60vh)]">
 				<SettingsNav items={navItems} activeId={activeSection} onSelect={handleNavSelect} />

@@ -9,6 +9,7 @@ import {
 	ChevronDown,
 	CircleArrowDown,
 	Command,
+	FolderGit2,
 	GitBranch,
 	Menu,
 	Play,
@@ -339,6 +340,7 @@ export function TopBar({
 	isGitHistoryOpen,
 	onOpenSettings,
 	onOpenProjectMemory,
+	onOpenProjectLinks,
 	showDebugButton,
 	onOpenDebugDialog,
 	shortcuts,
@@ -379,6 +381,7 @@ export function TopBar({
 	isGitHistoryOpen?: boolean;
 	onOpenSettings?: (section?: SettingsSection) => void;
 	onOpenProjectMemory?: () => void;
+	onOpenProjectLinks?: () => void;
 	showDebugButton?: boolean;
 	onOpenDebugDialog?: () => void;
 	shortcuts?: RuntimeProjectShortcut[];
@@ -732,6 +735,21 @@ export function TopBar({
 								onClick={onOpenProjectMemory}
 								aria-label="Project memory"
 								data-testid="open-project-memory-button"
+								className={cn("ml-0.5", isMobile && MOBILE_TOUCH_TARGET)}
+							/>
+						</Tooltip>
+					) : null}
+
+					{/* Linked projects: project-scoped, like memory, so it hides with the other project actions */}
+					{onOpenProjectLinks && !hideProjectDependentActions ? (
+						<Tooltip side="bottom" content="Linked projects: which other projects this one belongs with.">
+							<Button
+								variant="ghost"
+								size="sm"
+								icon={<FolderGit2 size={16} />}
+								onClick={onOpenProjectLinks}
+								aria-label="Linked projects"
+								data-testid="open-project-links-button"
 								className={cn("ml-0.5", isMobile && MOBILE_TOUCH_TARGET)}
 							/>
 						</Tooltip>

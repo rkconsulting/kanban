@@ -14,6 +14,7 @@ import type {
 	RuntimeLinkedCheckoutPublishResponse,
 	RuntimeLinkedCheckoutPublishResult,
 	RuntimeLinkedCheckoutsResponse,
+	RuntimeLinkedProjectsResponse,
 	RuntimeTaskLandResponse,
 	RuntimeTaskLandStatusResponse,
 	RuntimeTaskSessionSummary,
@@ -32,6 +33,7 @@ import {
 } from "../core/api-validation";
 import {
 	invalidateGitRepositoryInfo,
+	listWorkspaceIndexEntries,
 	loadWorkspaceBoardById,
 	loadWorkspaceContext,
 	saveWorkspaceState,
@@ -55,6 +57,11 @@ import { normalizeLinkedCheckoutLabel } from "../workspace/linked-checkout-paths
 import { materializeLinkedCheckout } from "../workspace/linked-checkout-provisioning";
 import { publishLinkedCheckout } from "../workspace/linked-checkout-publish";
 import { getLinkedCheckoutStatuses, resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
+import {
+	buildLinkedProjectLinks,
+	resolveLinkedProjectLinks,
+	writeLinkedProjectLinks,
+} from "../workspace/linked-project-links";
 import { searchWorkspaceFiles } from "../workspace/search-workspace-files";
 import { landTaskWork } from "../workspace/task-land";
 import { buildTaskLandCommitSubject } from "../workspace/task-land-message";
@@ -623,6 +630,39 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				cwd: diffCwd,
 				commitHash: input.commitHash,
 			});
+		},
+		loadLinkedProjects: async (workspaceScope): Promise<RuntimeLinkedProjectsResponse> => {
+			const linkedProjects = await resolveLinkedProjectLinks(workspaceScope.workspaceId);
+			return {
+				workspaceId: workspaceScope.workspaceId,
+				workspacePath: workspaceScope.workspacePath,
+				linkedProjects: linkedProjects.map((link) => ({
+					label: link.label,
+					projectId: link.projectId,
+					projectName: link.projectName,
+					missing: link.missing,
+				})),
+			};
+		},
+		saveLinkedProjects: async (workspaceScope, input): Promise<RuntimeLinkedProjectsResponse> => {
+			const registered = await listWorkspaceIndexEntries();
+			const links = buildLinkedProjectLinks({
+				selfWorkspaceId: workspaceScope.workspaceId,
+				registered,
+				requested: input.links,
+			});
+			await writeLinkedProjectLinks(workspaceScope.workspaceId, links);
+			const linkedProjects = await resolveLinkedProjectLinks(workspaceScope.workspaceId);
+			return {
+				workspaceId: workspaceScope.workspaceId,
+				workspacePath: workspaceScope.workspacePath,
+				linkedProjects: linkedProjects.map((link) => ({
+					label: link.label,
+					projectId: link.projectId,
+					projectName: link.projectName,
+					missing: link.missing,
+				})),
+			};
 		},
 		loadLinkedCheckouts: async (workspaceScope, input): Promise<RuntimeLinkedCheckoutsResponse> => {
 			const taskId = input.taskId.trim();

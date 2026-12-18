@@ -4,15 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { saveLinkedProjectDeclarations } from "../../../src/workspace/linked-checkout-declarations";
 import { writeLinkedCheckoutOptIns } from "../../../src/workspace/linked-checkout-optins";
 import { materializeLinkedCheckout } from "../../../src/workspace/linked-checkout-provisioning";
 import { publishLinkedCheckout } from "../../../src/workspace/linked-checkout-publish";
 import { resolveLinkedCheckoutGrants } from "../../../src/workspace/linked-checkouts";
 import { createGitTestEnv } from "../../utilities/git-env";
+import { seedLinkedProjects } from "../../utilities/linked-projects";
 import { createTempDir } from "../../utilities/temp-dir";
 
 const TASK_ID = "task-1";
+const APP_WORKSPACE_ID = "ws-app";
+const LIB_WORKSPACE_ID = "ws-lib";
 
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, { cwd, encoding: "utf8", env: createGitTestEnv() }).trim();
@@ -80,7 +82,9 @@ describe("publishLinkedCheckout", () => {
 	});
 
 	async function grantLib() {
-		await saveLinkedProjectDeclarations(appRepo, [{ label: "lib", path: "../lib" }]);
+		await seedLinkedProjects({ workspaceId: APP_WORKSPACE_ID, repoPath: appRepo }, [
+			{ label: "lib", project: { workspaceId: LIB_WORKSPACE_ID, repoPath: libRepo } },
+		]);
 		await writeLinkedCheckoutOptIns(TASK_ID, ["lib"]);
 		const grants = await resolveLinkedCheckoutGrants({ repoRoot: appRepo, taskId: TASK_ID, worktreePath });
 		const grant = grants[0];

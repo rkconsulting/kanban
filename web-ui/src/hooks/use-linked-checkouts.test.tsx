@@ -26,6 +26,7 @@ const CHECKOUT: RuntimeLinkedCheckout = {
 	baseRef: "main",
 	checkoutPath: "/worktree/.kanban/checkouts/shared-lib",
 	enabled: true,
+	linkMissing: false,
 	exists: true,
 	headCommit: "abc1234",
 	changedFiles: 0,

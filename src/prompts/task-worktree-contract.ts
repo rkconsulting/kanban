@@ -29,6 +29,14 @@ export interface TaskWorktreeLinkedCheckoutGrant {
 	baseRef: string;
 }
 
+/** A project this one is linked to, and whether this task was granted its checkout. */
+export interface TaskWorktreeContractLinkedProject {
+	label: string;
+	/** Folder name of the linked project, so the agent can match it to the user's words. */
+	projectName: string;
+	granted: boolean;
+}
+
 export interface TaskWorktreeContractInput {
 	/** The task worktree this session runs in (the agent's cwd). */
 	worktreePath: string;
@@ -38,6 +46,8 @@ export interface TaskWorktreeContractInput {
 	baseRef: string;
 	/** Extra repositories the user granted this task. */
 	linkedCheckouts?: TaskWorktreeLinkedCheckoutGrant[];
+	/** Projects linked to this one in Kanban. Empty is a fact the agent needs too. */
+	linkedProjects?: TaskWorktreeContractLinkedProject[];
 }
 
 function resolveBaseRefCheckoutHint(repoPath?: string | null): string {
@@ -69,6 +79,41 @@ function buildLinkedCheckoutLines(linkedCheckouts: TaskWorktreeLinkedCheckoutGra
 	];
 }
 
+/**
+ * Where a cross-project request goes.
+ *
+ * The project's links are stated as data for the same reason the perimeter is: an agent that
+ * has to guess whether "also update bts-mcp" means a granted checkout or a handoff spends a
+ * turn asking. Naming the linked projects (and the exact command to widen a task) turns that
+ * into one short question when a grant is missing and no question at all when it is not.
+ */
+function buildLinkedProjectLines(linkedProjects: TaskWorktreeContractLinkedProject[]): string[] {
+	const header = ["", "### Linked projects (Kanban)"];
+	if (linkedProjects.length === 0) {
+		return [
+			...header,
+			"",
+			"This project is not linked to any other project in Kanban.",
+			"",
+			"- For work in another project, `kanban task handoff --project-path <path> --brief-file -` is the correct tool — and only for a project the user asked about. Never describe a project as linked when it is not.",
+			"- Never create a link or a grant on your own initiative: `kanban workspace links add <project> --user-approved` exists for when the user explicitly asks to connect two projects, and only the user removes a link.",
+		];
+	}
+	return [
+		...header,
+		"",
+		`This project is linked to: ${linkedProjects
+			.map((project) => `\`${project.label}\` (${project.projectName})${project.granted ? " — granted here" : ""}`)
+			.join(", ")}.`,
+		"",
+		"- A linked project already belongs with this one, so do not hand work to it:",
+		"  - if it is granted here, work in its checkout (listed above);",
+		"  - if it is not granted here, ask the user to grant it for this task — one short question — and only then run `kanban workspace checkouts grant <label> --user-approved`.",
+		"- For any other project, `kanban task handoff --project-path <path> --brief-file -` is the correct tool, and only for a project the user asked about. Never describe a project as linked when it is not on this list.",
+		"- Never create a link or a grant on your own initiative: `kanban workspace links add <project> --user-approved` exists for when the user explicitly asks to connect two projects, and only the user removes a link (Kanban → Linked projects).",
+	];
+}
+
 export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): string | null {
 	const worktreePath = input.worktreePath.trim();
 	const baseRef = input.baseRef.trim();
@@ -76,6 +121,7 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		return null;
 	}
 	const linkedCheckouts = input.linkedCheckouts ?? [];
+	const linkedProjects = input.linkedProjects ?? [];
 
 	return [
 		"## Kanban task worktree",
@@ -88,8 +134,6 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		`- ${baseRef} is checked out by the user at ${resolveBaseRefCheckoutHint(input.repoPath)}. Running \`git checkout ${baseRef}\` here therefore fails by design. Never work around that by changing directory or by moving the task elsewhere.`,
 		"- Every other directory under ~/.cline/worktrees/ belongs to another task. Never read, write or run git in one of them.",
 		"- Do not clone other repositories into this worktree (no `tmp/` copies): Kanban cannot see them, they are deleted with the worktree, and their work never reaches the branch.",
-		"- If the work belongs in a second repository, prefer doing it here. Check what this task was granted with `kanban workspace checkouts list`: a granted checkout is listed above, and you read, edit, build and test there. That is what the grant is for.",
-		"- Only when no checkout was granted, file the work as a follow-up with `kanban task handoff --project-path <path> --brief-file -`, piping the brief. It creates the task in that project and links it back to this one, so Kanban can return the user here when it lands.",
 		"- To create a **new** project (a folder Kanban will own), run `kanban project create <name>` only when the user asks for it. It creates the folder under the configured new-projects location, initializes git with an initial commit, and registers it in Kanban; then file the work into it with the handoff above, using the path it prints. Never run mkdir or git init for a new project by hand, and never create one inside an existing repository. A submodule is created from inside the project that owns it, not as a new Kanban project.",
 		"- A handoff is not a summary. `kanban task handoff` refuses a brief that does not fill in Goal, Decisions already made, Scope here, Out of scope, Contract and Acceptance, because the next agent starts without this conversation and would otherwise re-derive it and ask the user the same questions. State the interface both sides code against.",
 		"- File the follow-up as soon as you know it exists, not at the end of the turn: this task cannot be finished before that one lands.",
@@ -102,6 +146,7 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		`- A successful \`task_land\` ends your turn by itself: the sections you passed are the report the user reads, and the card moves to Review for a human. Do not plan to write a summary afterwards, and do not call \`task_land\` again just to report — a landing that FAILS is the case where you get the turn back.`,
 		"- If you have no `task_land` tool (a CLI agent outside Cline), land with `kanban task land --message '<subject>'`. Your shell commands are cut off after 30 seconds, but `kanban task land` is only their client: the land runs inside Kanban, so a `Command timed out after 30000ms` line is not a land failure and does not mean the work was not pushed. Never mark the task blocked because of it - run `kanban task land --status` for what actually happened, and report from that.",
 		...buildLinkedCheckoutLines(linkedCheckouts),
+		...buildLinkedProjectLines(linkedProjects),
 		"- If a step seems to require touching a directory outside this perimeter, do not reach into it: work through a granted checkout, or hand the work off. Widening the perimeter is the user's decision, made once, in Kanban.",
 	].join("\n");
 }

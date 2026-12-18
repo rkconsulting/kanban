@@ -1019,8 +1019,8 @@ export type RuntimeWorkspaceStateNotifyResponse = z.infer<typeof runtimeWorkspac
 
 /**
  * A granted checkout: a second repository this task may read and write, materialised as a
- * linked git worktree inside the task worktree. Declared per project (`linkedProjects` in
- * `.kanban/config.json`), opted into per task.
+ * linked git worktree inside the task worktree. The relation is a machine-local link between
+ * two registered projects; the task opts in separately.
  */
 export const runtimeLinkedCheckoutSchema = z.object({
 	label: z.string(),
@@ -1032,6 +1032,8 @@ export const runtimeLinkedCheckoutSchema = z.object({
 	checkoutPath: z.string(),
 	/** Whether this task opted in. */
 	enabled: z.boolean(),
+	/** The linked project is no longer registered, so there is nothing to grant. */
+	linkMissing: z.boolean(),
 	exists: z.boolean(),
 	headCommit: z.string().nullable(),
 	changedFiles: z.number().nullable(),
@@ -1083,6 +1085,43 @@ export const runtimeLinkedCheckoutPublishResponseSchema = z.object({
 	results: z.array(runtimeLinkedCheckoutPublishResultSchema),
 });
 export type RuntimeLinkedCheckoutPublishResponse = z.infer<typeof runtimeLinkedCheckoutPublishResponseSchema>;
+
+/**
+ * A link between two registered Kanban projects: "this project often needs that one".
+ *
+ * The relation is stored machine-locally (like the project index) and holds only ids, so the
+ * name and path always come from the live registry. `missing` means the linked project was
+ * unregistered; the link is reported so the user can drop it, and it grants nothing.
+ */
+export const runtimeLinkedProjectSchema = z.object({
+	label: z.string(),
+	projectId: z.string(),
+	projectName: z.string(),
+	missing: z.boolean(),
+});
+export type RuntimeLinkedProject = z.infer<typeof runtimeLinkedProjectSchema>;
+
+export const runtimeLinkedProjectsResponseSchema = z.object({
+	workspaceId: z.string(),
+	workspacePath: z.string(),
+	linkedProjects: z.array(runtimeLinkedProjectSchema),
+});
+export type RuntimeLinkedProjectsResponse = z.infer<typeof runtimeLinkedProjectsResponseSchema>;
+
+/**
+ * Save the whole link list for one project. A project is identified by its id, and the label
+ * is derived from its name unless the caller supplies one, so the UI only has to know which
+ * projects are selected.
+ */
+export const runtimeLinkedProjectsSaveRequestSchema = z.object({
+	links: z.array(
+		z.object({
+			projectId: z.string().min(1),
+			label: z.string().min(1).optional(),
+		}),
+	),
+});
+export type RuntimeLinkedProjectsSaveRequest = z.infer<typeof runtimeLinkedProjectsSaveRequestSchema>;
 
 export const runtimeProjectTaskCountsSchema = z.object({
 	backlog: z.number(),

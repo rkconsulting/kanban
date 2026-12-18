@@ -13,6 +13,7 @@ import { DebugDialog } from "@/components/debug-dialog";
 import { AgentTerminalPanel } from "@/components/detail-panels/agent-terminal-panel";
 import { GitHistoryView } from "@/components/git-history-view";
 import { KanbanBoard } from "@/components/kanban-board";
+import { LinkedProjectsDialog } from "@/components/linked-projects-dialog";
 import { ProjectMemoryDialog } from "@/components/project-memory-dialog";
 import { ProjectNavigationPanel } from "@/components/project-navigation-panel";
 import { ProjectSwitchingOverlay } from "@/components/project-switching-overlay";
@@ -92,6 +93,7 @@ export default function App(): ReactElement {
 	const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 	const [settingsInitialSection, setSettingsInitialSection] = useState<RuntimeSettingsSection | null>(null);
 	const [isProjectMemoryOpen, setIsProjectMemoryOpen] = useState(false);
+	const [isProjectLinksOpen, setIsProjectLinksOpen] = useState(false);
 	const [homeSidebarSection, setHomeSidebarSection] = useState<"projects" | "agent">("projects");
 	const [isClearTrashDialogOpen, setIsClearTrashDialogOpen] = useState(false);
 	const [isGitHistoryOpen, setIsGitHistoryOpen] = useState(false);
@@ -610,6 +612,9 @@ export default function App(): ReactElement {
 	const handleOpenProjectMemory = useCallback(() => {
 		setIsProjectMemoryOpen(true);
 	}, []);
+	const handleOpenProjectLinks = useCallback(() => {
+		setIsProjectLinksOpen(true);
+	}, []);
 	const handleToggleGitHistory = useCallback(() => {
 		if (hasNoProjects) {
 			return;
@@ -960,6 +965,7 @@ export default function App(): ReactElement {
 						isTerminalLoading={selectedCard ? isDetailTerminalStarting : isHomeTerminalStarting}
 						onOpenSettings={handleOpenSettings}
 						onOpenProjectMemory={hasNoProjects ? undefined : handleOpenProjectMemory}
+						onOpenProjectLinks={hasNoProjects ? undefined : handleOpenProjectLinks}
 						showDebugButton={debugModeEnabled}
 						onOpenDebugDialog={debugModeEnabled ? handleOpenDebugDialog : undefined}
 						shortcuts={shortcuts}
@@ -1191,6 +1197,11 @@ export default function App(): ReactElement {
 					workspaceId={currentProjectId}
 					workspacePath={workspacePath}
 					onOpenChange={setIsProjectMemoryOpen}
+				/>
+				<LinkedProjectsDialog
+					open={isProjectLinksOpen}
+					workspaceId={currentProjectId}
+					onOpenChange={setIsProjectLinksOpen}
 				/>
 				<RuntimeSettingsDialog
 					open={isSettingsOpen}

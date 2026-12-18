@@ -124,14 +124,39 @@ describe("buildTaskWorktreeContract", () => {
 		expect(text).toContain("Widening the perimeter is the user's decision");
 	});
 
-	it("leads a cross-project need with the grant, then a handoff", () => {
+	it("routes an unlinked project to a handoff", () => {
 		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
 
-		expect(text).toContain("kanban workspace checkouts");
+		expect(text).toContain("This project is not linked to any other project in Kanban.");
 		expect(text).toContain("kanban task handoff --project-path <path> --brief-file -");
+		// Without a link there is nothing to grant, so the grant command must not be offered.
+		expect(text).not.toContain("checkouts grant");
 		// The refusal is the point: a thin brief never becomes a task.
 		expect(text).toContain("A handoff is not a summary");
 		expect(text).toContain("File the follow-up as soon as you know it exists");
+	});
+
+	it("names the linked projects and routes them to a grant instead of a handoff", () => {
+		const text =
+			buildTaskWorktreeContract({
+				worktreePath: WORKTREE,
+				repoPath: REPO,
+				baseRef: "main",
+				linkedProjects: [
+					{ label: "bts-mcp", projectName: "bts-mcp", granted: false },
+					{ label: "scripts", projectName: "scripts", granted: true },
+				],
+			}) ?? "";
+
+		// The agent must know which projects already belong here, before it asks anything.
+		expect(text).toContain("This project is linked to: `bts-mcp` (bts-mcp), `scripts` (scripts) — granted here.");
+		expect(text).toContain("do not hand work to it");
+		expect(text).toContain("ask the user to grant it for this task");
+		expect(text).toContain("kanban workspace checkouts grant <label> --user-approved");
+		// Linking and granting never happen on the agent's own initiative.
+		expect(text).toContain("kanban workspace links add <project> --user-approved");
+		expect(text).toContain("Never create a link or a grant on your own initiative");
+		expect(text).not.toContain("This project is not linked to any other project");
 	});
 
 	it("names the one command that creates a new project, only on the user's request", () => {

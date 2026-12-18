@@ -11,6 +11,7 @@ import { loadWorkspaceContext } from "../state/workspace-state";
 import type { RuntimeAppRouter } from "../trpc/app-router";
 import { getTaskWorktreesRootPath, isTaskWorktreePath } from "../workspace/kanban-worktree-roots";
 import { resolveLinkedCheckoutWorktreePath } from "../workspace/linked-checkout-paths";
+import { registerWorkspaceLinksCommands } from "./workspace-links";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -82,6 +83,22 @@ function createRuntimeTrpcClient(workspaceId: string) {
 interface CheckoutCommandOptions {
 	task?: string;
 	projectPath?: string;
+	userApproved?: boolean;
+}
+
+/**
+ * Granting is a permission decision, so it needs the user's explicit request.
+ *
+ * See `workspace-links.ts` — the flag cannot prove the caller asked, so the contract also
+ * forbids granting on the agent's own initiative. This is the checkpoint we can enforce.
+ */
+function requireUserApproval(options: CheckoutCommandOptions): void {
+	if (options.userApproved) {
+		return;
+	}
+	throw new Error(
+		"Refusing to grant a checkout without --user-approved. Ask the user first, and pass the flag only when they explicitly said yes.",
+	);
 }
 
 export function registerWorkspaceCommand(program: Command): void {
@@ -104,10 +121,13 @@ export function registerWorkspaceCommand(program: Command): void {
 		});
 	});
 
-	shared(checkouts.command("enable"))
-		.argument("<label>", "Linked project label declared in .kanban/config.json.")
+	shared(checkouts.command("grant"))
+		.alias("enable")
+		.argument("<label>", "Label of a project linked to this one (see `kanban workspace links`).")
+		.option("--user-approved", "Required: pass only when the user explicitly asked for this grant.")
 		.action(async (label: string, options: CheckoutCommandOptions) => {
 			await runCommand(async () => {
+				requireUserApproval(options);
 				const { taskId, workspaceId } = await resolveTaskScope(options, process.cwd());
 				const response = await createRuntimeTrpcClient(workspaceId).workspace.setLinkedCheckoutEnabled.mutate({
 					taskId,
@@ -118,19 +138,7 @@ export function registerWorkspaceCommand(program: Command): void {
 			});
 		});
 
-	shared(checkouts.command("disable"))
-		.argument("<label>", "Linked project label.")
-		.action(async (label: string, options: CheckoutCommandOptions) => {
-			await runCommand(async () => {
-				const { taskId, workspaceId } = await resolveTaskScope(options, process.cwd());
-				const response = await createRuntimeTrpcClient(workspaceId).workspace.setLinkedCheckoutEnabled.mutate({
-					taskId,
-					label,
-					enabled: false,
-				});
-				return { ok: true, ...response };
-			});
-		});
+	// Revoking is deliberately not a CLI verb: only the user removes access, from the UI.
 
 	shared(checkouts.command("publish"))
 		.option("--label <label>", "Publish one checkout instead of all of them.")
@@ -145,4 +153,6 @@ export function registerWorkspaceCommand(program: Command): void {
 				return { ...response };
 			});
 		});
+
+	registerWorkspaceLinksCommands(workspace, { runCommand, createRuntimeTrpcClient });
 }

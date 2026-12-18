@@ -1668,13 +1668,14 @@ loses on the next rebuild, while the clone's files pollute the task's own diff. 
 - [x] `src/prompts/task-worktree-contract.ts`: the perimeter is this worktree **plus** the granted
       checkouts, named inline; "do not clone other repositories into this worktree", "ask the user or
       file a linked task", "widening the perimeter is the user's decision"
-- [x] `<repo>/.kanban/config.json` → `linkedProjects` (committed, per project) via
-      `linked-checkout-declarations.ts`; per-task opt-in in
+- [x] Links between registered projects in `~/.cline/kanban/project-links/<workspaceId>.json`
+      (`linked-project-links.ts`, ids only — name/path derived from the live index, an
+      unregistered project reads as `missing`); per-task opt-in in
       `~/.cline/kanban/task-linked-checkouts/<task>.json` (`linked-checkout-optins.ts`).
-      Declaring never grants
+      Linking never grants, and the relation never dirties the repository
 - [x] `linked-checkouts.ts`: materialises `git worktree add --detach` of the linked repo at
       `<worktree>/.kanban/checkouts/<label>`, container self-ignored (`*`), base ref resolved from
-      the declaration → linked repo's branch → `origin/HEAD`
+      the linked repo's branch → `origin/HEAD`
 - [x] `linked-checkout-publish.ts` owns publishing (commit with hooks → push `HEAD:refs/heads/<base>`
       → `base-branch-sync`), so the agent never runs raw git in the other repo and cannot report a
       pushed status it did not push
@@ -1683,19 +1684,23 @@ loses on the next rebuild, while the clone's files pollute the task's own diff. 
       `ensureLinkedCheckoutsForTask` restores them through the existing `warning` channel
 - [x] `loadWorkspaceContext` remaps `<worktree>/.kanban/checkouts/…` to the linked repo's checkout,
       so a `kanban …` call from there cannot mint a phantom project
-- [x] `config/project-config.ts`: `.kanban/config.json` has two owners now (memory overrides +
-      linked projects), so writers merge their own keys instead of replacing the document
-- [x] `kanban workspace checkouts list|enable|disable|publish` (`src/commands/workspace.ts`), tRPC
-      `workspace.getLinkedCheckouts|setLinkedCheckoutEnabled|publishLinkedCheckouts`, and the task
-      detail section (`LinkedCheckoutsSection` + `use-linked-checkouts`) for the user's grant
+- [x] `config/project-config.ts`: `.kanban/config.json` is written by more than one feature over
+      time, so writers merge their own keys instead of replacing the document (project links moved
+      out of it: they are machine-local now)
+- [x] `kanban workspace links | link <project> --user-approved` (`workspace-links.ts`) and
+      `kanban workspace checkouts list|grant <label> --user-approved|publish` (`workspace.ts`), tRPC
+      `workspace.getLinkedProjects|saveLinkedProjects|getLinkedCheckouts|setLinkedCheckoutEnabled|publishLinkedCheckouts`,
+      the top bar's `LinkedProjectsDialog` (registered-project multiselect) and the task detail
+      section (`LinkedCheckoutsSection`) for grants. Removing a link or a grant is UI-only
 - [x] Tests: contract wording (incl. no copyable status claim), label/path guards, declarations
       (self/worktree/dupe rejection, shared config file), opt-ins, and a real-git test proving the
       task worktree's `git status` and `git ls-files --others` stay clean with a checkout inside it
 - [ ] Model-initiated request (`kanban workspace checkouts request`) surfacing an approval in the UI —
       deliberately not shipped: widening the perimeter must stay a user action
 - [x] Cross-project handoff: shipped as `kanban task handoff --project-path … --link-back` (see the
-      top section). Still open from that workstream: a way to *declare* a linked project
-      (`saveLinkedProjectDeclarations` has no caller), `task create --linked <label>`, and publishing
+      top section), and the contract now names the project's linked projects so an agent knows whether
+      a cross-project request needs a grant (linked) or a handoff (not linked) before it asks. Still
+      open from that workstream: `task create --linked <label>` (grant at creation) and publishing
       granted checkouts from `kanban task land`
 
 ## Shipped — a Kanban worktree can no longer become a project

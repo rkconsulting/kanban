@@ -5,9 +5,9 @@
 // inside the task worktree. The agent is then told about that path by the injected worktree
 // contract, so it never has to clone anything into `tmp/` or step outside the sandbox.
 import { runGit } from "./git-utils";
-import { loadLinkedProjectDeclarations } from "./linked-checkout-declarations";
 import { readLinkedCheckoutOptIns } from "./linked-checkout-optins";
 import { getLinkedCheckoutPath } from "./linked-checkout-paths";
+import { loadLinkedProjectLinks } from "./linked-project-links";
 
 export interface LinkedCheckoutGrant {
 	label: string;
@@ -21,6 +21,8 @@ export interface LinkedCheckoutGrant {
 
 export interface LinkedCheckoutStatus extends LinkedCheckoutGrant {
 	enabled: boolean;
+	/** The linked project is no longer registered in Kanban, so there is nothing to grant. */
+	linkMissing: boolean;
 	exists: boolean;
 	headCommit: string | null;
 	changedFiles: number | null;
@@ -44,7 +46,7 @@ async function resolveGrantBaseRef(repoPath: string, declaredBaseRef: string): P
 	return originHead.ok ? originHead.stdout.replace(/^origin\//u, "").trim() : "";
 }
 
-/** Declarations the task opted into, with the base ref each checkout starts from. */
+/** Links the task opted into, with the base ref each checkout starts from. */
 export async function resolveLinkedCheckoutGrants(options: {
 	repoRoot: string;
 	taskId: string;
@@ -54,17 +56,19 @@ export async function resolveLinkedCheckoutGrants(options: {
 	if (optIns.length === 0) {
 		return [];
 	}
-	const declarations = await loadLinkedProjectDeclarations(options.repoRoot);
+	const links = await loadLinkedProjectLinks(options.repoRoot);
 	const grants: LinkedCheckoutGrant[] = [];
-	for (const declaration of declarations) {
-		if (!optIns.includes(declaration.label)) {
+	for (const link of links) {
+		// A link whose project was unregistered cannot be materialised: there is no checkout
+		// to point at, and guessing a stale path is how an agent ends up outside its perimeter.
+		if (link.missing || !optIns.includes(link.label)) {
 			continue;
 		}
 		grants.push({
-			label: declaration.label,
-			repoPath: declaration.repoPath,
-			baseRef: await resolveGrantBaseRef(declaration.repoPath, declaration.baseRef),
-			checkoutPath: getLinkedCheckoutPath(options.worktreePath, declaration.label),
+			label: link.label,
+			repoPath: link.projectPath,
+			baseRef: await resolveGrantBaseRef(link.projectPath, ""),
+			checkoutPath: getLinkedCheckoutPath(options.worktreePath, link.label),
 		});
 	}
 	return grants;
@@ -109,23 +113,26 @@ export async function getLinkedCheckoutStatuses(options: {
 	taskId: string;
 	worktreePath: string;
 }): Promise<LinkedCheckoutStatus[]> {
-	const [declarations, optIns] = await Promise.all([
-		loadLinkedProjectDeclarations(options.repoRoot),
+	const [links, optIns] = await Promise.all([
+		loadLinkedProjectLinks(options.repoRoot),
 		readLinkedCheckoutOptIns(options.taskId),
 	]);
 	const statuses: LinkedCheckoutStatus[] = [];
-	for (const declaration of declarations) {
-		const enabled = optIns.includes(declaration.label);
+	for (const link of links) {
+		// A link to an unregistered project is reported, never granted: the UI shows it as
+		// broken so the user can unlink it, and no checkout is materialised for it.
+		const enabled = !link.missing && optIns.includes(link.label);
 		const grant: LinkedCheckoutGrant = {
-			label: declaration.label,
-			repoPath: declaration.repoPath,
-			baseRef: declaration.baseRef,
-			checkoutPath: getLinkedCheckoutPath(options.worktreePath, declaration.label),
+			label: link.label,
+			repoPath: link.projectPath,
+			// Only a granted checkout will publish anywhere, so only it needs a resolved base ref.
+			baseRef: enabled ? await resolveGrantBaseRef(link.projectPath, "") : "",
+			checkoutPath: getLinkedCheckoutPath(options.worktreePath, link.label),
 		};
 		const status = enabled
 			? await readLinkedCheckoutStatus(grant)
 			: { exists: false, headCommit: null, changedFiles: null, aheadCount: null, behindCount: null, error: null };
-		statuses.push({ ...grant, enabled, ...status });
+		statuses.push({ ...grant, enabled, linkMissing: link.missing, ...status });
 	}
 	return statuses;
 }

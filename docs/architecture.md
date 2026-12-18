@@ -248,11 +248,15 @@ with the owning repository named in the error.
 
 A task can legitimately need a second, related repository. Rather than an absolute "stay in
 one directory" rule, the perimeter is data: the task worktree plus any checkouts Kanban
-*granted* this task. A project declares related repositories in
-`<repo>/.kanban/config.json` (`linkedProjects`, committed, so the relation is shared), and a
-single task opts in by label (`~/.cline/kanban/task-linked-checkouts/<task>.json`). Only the
-user widens the perimeter — from the task detail section or
-`kanban workspace checkouts enable|disable`. Kanban then materialises a linked worktree of the
+*granted* this task. A **link** records that two registered projects belong together
+(`~/.cline/kanban/project-links/<workspaceId>.json`, machine-local, ids only — never paths, so
+a moved repository keeps its links and an unregistered one shows up as missing), and a single
+task opts in by label (`~/.cline/kanban/task-linked-checkouts/<task>.json`). The relation is
+deliberately not stored in the repository: it describes this Kanban install, and a dirty
+config file in the checkout would block base-branch fast-forwards. Only the user widens the
+perimeter — links from the top bar's **Linked projects** dialog, grants from the task detail
+section; an agent may create either only when the user explicitly asked
+(`--user-approved`), and nothing but the UI removes one. There is no auto-grant. Kanban then materialises a linked worktree of the
 other repository at `<task worktree>/.kanban/checkouts/<label>`: inside the worktree, so the
 contract stays literally true, and inside a self-ignoring container, so the task's own
 `git status` / Changes view never show it. Publishing is Kanban's job as well
@@ -483,7 +487,7 @@ Different state lives in different places on purpose.
 | selected agent, shortcuts, Kanban prompt templates | Kanban runtime config | these are Kanban preferences |
 | per-project UI or workflow state | workspace state or project config | this is workspace-scoped product state |
 | per-project memory | `<repo>/.kanban/memory.md` + `.kanban/config.json` | memories are versioned with the project; config carries project overrides |
-| related repositories a project declares | `<repo>/.kanban/config.json` → `linkedProjects` | which repos belong together is a property of the project |
+| related repositories a project links | `~/.cline/kanban/project-links/<workspaceId>.json` | the relation describes this Kanban install; `{ label, projectId }` keeps identity derived |
 | which of them a task may use | `~/.cline/kanban/task-linked-checkouts/<task>.json` | granting is per task, and only the user grants |
 | global memory | `~/.cline/kanban/global-memory.md` + `global-memory.json` | it describes this machine, so there is no repository to version it with |
 | raw memory history archive | local runtime home (`~/.cline/kanban/workspaces/<id>/archive`) | full messages must never enter git; only distilled memories do |
@@ -582,7 +586,7 @@ When you are making a change, this table is often more useful than a file list.
 | per-project memory, consolidation, or memory prompts | `src/memory/*`, `sdk-provider-boundary.ts` for the LLM call, and the session start path | committing raw messages or importing `@clinebot/*` outside the boundary |
 | live board updates | the runtime state hub and browser stream consumers | falling back to polling or duplicating summary logic |
 | home sidebar agent behavior | the synthetic home session lifecycle | treating the sidebar like a normal task with a real worktree |
-| a task that needs a second repository | granted checkouts: project `linkedProjects` + the per-task opt-in, and `kanban workspace checkouts …` | letting an agent clone a repo into the worktree, or grant itself a checkout |
+| a task that needs a second repository | granted checkouts: project links (`Kanban → Linked projects`) + the per-task grant, and `kanban workspace checkouts …` | letting an agent clone a repo into the worktree, or create a link/grant without an explicit user request |
 | new architectural boundaries | the existing lint rules and ownership model | adding a rule that is too broad and becomes a nuisance |
 
 ## What A New Engineer Should Expect

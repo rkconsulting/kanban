@@ -41,10 +41,20 @@ Verified in the code before any change:
 
 ### Phase 2 — make the grant reachable
 
-- [ ] `kanban workspace link|unlink <label> <path>` + tRPC `workspace.saveLinkedProjects`
-      (`saveLinkedProjectDeclarations` is the whole implementation; it still has no caller).
-- [ ] Declare from the UI: `LinkedCheckoutsSection` needs an empty state plus an "add related repository"
-      row, otherwise the feature is invisible until someone hand-edits committed JSON.
+- [x] Links live outside the repository (`~/.cline/kanban/project-links/<workspaceId>.json`, ids only)
+      because the relation describes this Kanban install, not the source; `linked-project-links.ts`
+      owns the store, `buildLinkedProjectLinks` validates against the live index and derives unique
+      labels, and removing a project drops the links it owned.
+- [x] `kanban workspace links | link <project> --user-approved` + tRPC
+      `workspace.getLinkedProjects|saveLinkedProjects`; grants are
+      `kanban workspace checkouts grant <label> --user-approved`. Nothing but the UI removes one, and
+      there is no auto-grant.
+- [x] The top bar's **Linked projects** dialog (registered-project multiselect, missing-link warnings)
+      is where the user declares them; the detail band still owns the per-task grant. General Settings
+      is widened to the project-memory dialog's content width (908 = 180 sidebar + 40 padding + 688).
+- [x] The worktree contract lists the project's linked projects and which are granted, so an agent
+      knows a linked project needs a grant (not a handoff) and that any other project goes through
+      `kanban task handoff` — instead of asking "does this need a link first?" every time.
 - [ ] Grant at creation: `task create --linked <label>` and a checkbox list in the new-task dialog, so it
       is not a second manual step after the task exists.
 - [ ] `kanban task land` publishes granted checkouts (or the commit prompt names

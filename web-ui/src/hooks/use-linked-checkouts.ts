@@ -13,6 +13,7 @@ import {
 } from "@/runtime/linked-checkouts-query";
 import type { RuntimeLinkedCheckout, RuntimeLinkedCheckoutsResponse } from "@/runtime/types";
 import { useTrpcQuery } from "@/runtime/use-trpc-query";
+import { useLinkedProjectsRevision } from "@/stores/linked-projects-revision-store";
 
 export interface UseLinkedCheckoutsResult {
 	linkedCheckouts: RuntimeLinkedCheckout[];
@@ -30,7 +31,13 @@ export function useLinkedCheckouts(
 	taskId: string,
 	enabled: boolean,
 ): UseLinkedCheckoutsResult {
-	const queryFn = useCallback(async () => await fetchLinkedCheckouts(workspaceId, taskId), [workspaceId, taskId]);
+	// A link saved from the Linked projects dialog changes what this task can be granted, and this
+	// panel is not remounted by that save — so the revision is part of the query identity.
+	const linkedProjectsRevision = useLinkedProjectsRevision();
+	const queryFn = useCallback(
+		async () => await fetchLinkedCheckouts(workspaceId, taskId),
+		[workspaceId, taskId, linkedProjectsRevision],
+	);
 	const query = useTrpcQuery<RuntimeLinkedCheckoutsResponse>({ enabled, queryFn });
 	const [pendingLabel, setPendingLabel] = useState<string | null>(null);
 	const [isPublishing, setIsPublishing] = useState(false);

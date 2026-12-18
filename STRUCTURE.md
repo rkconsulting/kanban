@@ -245,13 +245,13 @@ Kanban granted for this task — instead of an absolute "one directory" rule tha
 say no. Only the user widens it; an agent can ask, never grant itself.
 
 ```text
-<repo>/.kanban/config.json   linkedProjects: [{ label, path, baseRef? }]   (committed, per project)
-~/.cline/kanban/task-linked-checkouts/<task>.json   { labels }             (per task opt-in)
+~/.cline/kanban/project-links/<workspaceId>.json   { links: [{ label, projectId }] }  (machine-local)
+~/.cline/kanban/task-linked-checkouts/<task>.json  { labels }                          (per task opt-in)
 
 resolveLinkedCheckoutGrants (repoRoot, taskId, worktreePath)
-   = declarations ∩ opt-in, with the base ref resolved from the linked repo
+   = links ∩ opt-in, with the base ref resolved from the linked repo
         -> cline-task-session-service.startTaskSession -> buildTaskWorktreeContract
-                                                                  (grant list in the prompt)
+                                                                  (link + grant lists in the prompt)
 
 materializeLinkedCheckout
    -> <worktree>/.kanban/checkouts/<label>  = git worktree add --detach <linked repo>
@@ -261,8 +261,10 @@ ensureTaskWorktreeIfDoesntExist / deleteTaskWorktree
    -> ensureLinkedCheckoutsForTask      re-create a missing checkout from the saved head/patch
    -> captureLinkedCheckoutsForTask     head commit + dirty patch into task-worktree-state
 
-kanban workspace checkouts list|enable|disable|publish      workspace.getLinkedCheckouts / …
-web-ui detail section (LinkedCheckoutsSection)              same tRPC procedures
+kanban workspace links | link <project> --user-approved        project-level relation
+kanban workspace checkouts list|grant <label>|publish          per-task grant + publish
+web-ui LinkedProjectsDialog (top bar)                          links, multiselect of projects
+web-ui detail section (LinkedCheckoutsSection)                 per-task grant/revoke + publish
 ```
 
 Key invariants:
@@ -272,10 +274,24 @@ Key invariants:
   self-ignoring so the nested checkout never appears in `git ls-files --others`, the Changes
   view or `changedFiles`. A sibling directory under `~/.cline/worktrees/` would contradict the
   contract's own "every other directory there belongs to another task" line.
-- **Declaring is not granting.** `.kanban/config.json` says "this project often needs that
-  repo"; the per-task opt-in (`task-linked-checkouts/<task>.json`) is what materialises a
-  checkout and what the contract lists. The contract must never name a path the task did not
-  opt into.
+- **Links are machine-local, never in the repository.** `~/.cline/kanban/project-links/<workspaceId>.json`
+  holds `{ label, projectId }` only: name and path come from the live project index at read time
+  (a repository that moves keeps its links, an unregistered one resolves as `missing`). Nothing
+  about the relation goes into git — a dirty config file in the checkout blocks base-branch
+  fast-forwards, and the relation is a property of this Kanban install, not of the source.
+- **Linking is not granting.** A link says "this project often needs that repo"; the per-task
+  opt-in (`task-linked-checkouts/<task>.json`) is what materialises a checkout and what the
+  contract lists. The contract must never name a path the task did not opt into, and there is no
+  auto-grant: every task is granted explicitly.
+- **Who may change what.** The user creates links in the top bar's **Linked projects** dialog and
+  grants per task in the detail band. An agent may create either only when the user explicitly
+  asked (`kanban workspace links add … --user-approved`,
+  `kanban workspace checkouts grant … --user-approved`), and no CLI verb removes a link or a
+  grant — removal is the user's, in the UI.
+- **The contract names the links, not just the grants.** The session prompt lists the project's
+  linked projects and says a linked project is worked in (or its grant requested), while a
+  handoff is the tool for everything else. Without that list an agent asks whether the second
+  repository "needs a link first" on every cross-project turn.
 - **Kanban publishes, not the agent.** `kanban workspace checkouts publish` commits (normal
   commit, hooks included), pushes `HEAD:refs/heads/<base>` and fast-forwards the linked repo's
   checkout through `base-branch-sync`. The contract forbids a hand-run `git push` in a linked
@@ -1704,7 +1720,7 @@ Key invariants:
 - Cline provider settings, keys, OAuth tokens: SDK-backed provider store.
 - Cline chat history: SDK persisted session artifacts (source of truth on reload).
 - Project memory: `<repo>/.kanban/memory.md` (committed; automatic passes commit it themselves)
-  + `.kanban/config.json` (project overrides: toggles, size budget, `linkedProjects`).
+  + `.kanban/config.json` (project overrides: toggles, size budget).
   Both features share that one file through `config/project-config.ts`, which merges a writer's
   own keys instead of replacing the document.
 - Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
