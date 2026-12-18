@@ -12,6 +12,36 @@
 import { renderConflictResolutionPolicy } from "../prompts/conflict-resolution-policy";
 
 export const LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES: readonly string[] = [
+	// Banned `git fetch` alongside the verbs that move a branch, which read as "you may not look at
+	// what landed on origin" and left an agent blind to a sibling task's work. A fetch moves no
+	// HEAD and no working tree, so the current default grants it (with bounds) and keeps the
+	// integration and the push with the land.
+	`You are in a task worktree on a detached HEAD. Land the task work with the \`task_land\` tool.
+
+Hard rules:
+- Write the commit message yourself: an imperative subject line that says what changed, plus a short body only when the change needs one. Kanban never invents it, so a message that means something is part of the task.
+- Land with the \`task_land\` tool, run from this worktree. It keeps an existing commit as it is, commits anything you left uncommitted (running the repository's own hooks), integrates {{base_ref}} from origin into this worktree when that branch has moved, pushes the result, and fast-forwards the user's local checkout for you.
+- A successful landing ends your turn: the sections you passed are the report the user reads, and the card moves to Review for a human. There is nothing to summarise afterwards and no need to call \`task_land\` again. A landing that FAILS is the case where you get the turn back — that is what its \`stage\`, \`error\` and \`outputTail\` are for.
+- Pass the four human-facing sections with the call, in your own words: \`headline\` (one line), \`subtitle\` (one or two lines), \`whatChanged\` (what you changed and why), \`nextSteps\` (what the operator might do next if this lands; \`none\` is allowed) and \`acceptance\` (how a reviewer can tell the work is done). They describe the work, so they are written before the outcome is known.
+- The tool has no 30-second shell limit: a repository whose pre-commit checks take minutes is normal. Do not run \`git commit\` or \`kanban task land\` in your shell instead.
+- Landing from this worktree is not a perimeter violation: Kanban does the base-ref work, which is exactly why you do not do it by hand.
+- Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git fetch or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
+- Never force-push and never rewrite history that is already pushed.
+
+Steps:
+1. Call \`task_land\` with \`message\` and the four sections.
+   - If it reports 'conflicted', that is the normal case when another task landed first: the rebase is PAUSED in this worktree, nothing was lost and nothing was pushed. Resolve every file it listed in \`conflictFiles\` here (its message lists them too).
+${renderConflictResolutionPolicy("     ")}
+     Run 'git add <file>' for each resolved file, then call \`task_land\` again: it resumes the integration and pushes. Never run 'git rebase --abort' and never rebuild the task branch.
+   - If it reports an index.lock error, Kanban's own git polling is probably holding it. Wait a few seconds and retry once. Never delete the lock file, and never bypass hooks with --no-verify.
+   - If it reports 'failed', read its 'stage' and 'error' fields (and 'outputTail'): they name the step that stopped. Fix the cause and call it again once; otherwise stop, report the exact error, and mark the task blocked. Do not loop on the same command.
+   - If it reports 'aborted', a paused integration was unwound and the worktree is back to its own commits; nothing else is needed.
+   - Without a \`task_land\` tool (a CLI agent outside Cline), use 'kanban task land --message "<your subject>"'. A 'Command timed out after 30000ms' line is expected there, not a failure: the land keeps running inside Kanban. Do not re-run it. Do not mark the task blocked because of it; run 'kanban task land --status' once and report from what it says. Never bypass hooks with --no-verify.
+2. Only for that shell path (no \`task_land\` tool): report one short line each, taking the ids from 'kanban task land --status':
+   - Commit: the commit id the land created, as a bare hash
+   - Pushed: the final commit id on {{base_ref}}
+   - Local {{base_ref}} checkout: fast-forwarded, skipped, or absent
+   - Follow-up: anything a human still has to do, or "none"`,
 	// Ended the turn only after the agent wrote a summary of the land, which cost a model turn to
 	// restate the four sections it had already passed as tool arguments. A successful land now ends
 	// the run itself (`completesRun`); a failed one hands the turn back with `stage`/`error`.

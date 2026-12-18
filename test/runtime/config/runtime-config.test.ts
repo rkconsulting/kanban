@@ -427,6 +427,36 @@ describe.sequential("runtime-config auto agent selection", () => {
 		}
 	});
 
+	it("lets the commit prompt read origin while keeping the branch moves with Kanban", async () => {
+		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-origin-read-");
+		const { path: tempProject, cleanup: cleanupProject } = createTempDir(
+			"kanban-project-runtime-config-origin-read-",
+		);
+
+		try {
+			await withTemporaryEnv({ home: tempHome }, async () => {
+				const current = await loadRuntimeConfig(tempProject);
+				const commitPrompt = current.commitPromptTemplateDefault;
+
+				// A fetch moves no HEAD and no working tree, so it is no longer in the banned list;
+				// it is how the agent checks whether a sibling task's work affects this one.
+				expect(commitPrompt).toContain("git fetch origin {{base_ref}}");
+				expect(commitPrompt).not.toContain("git merge, git fetch or git push by hand");
+				expect(commitPrompt).toContain("git pull");
+				// The generation that banned the fetch stays registered, so a config still holding
+				// it migrates instead of pinning an agent that cannot look at origin.
+				expect(
+					LEGACY_DEFAULT_COMMIT_PROMPT_TEMPLATES.some((prompt) =>
+						prompt.includes("git merge, git fetch or git push by hand"),
+					),
+				).toBe(true);
+			});
+		} finally {
+			cleanupProject();
+			cleanupHome();
+		}
+	});
+
 	it("normalizes unsupported configured agents to the default launch agent", async () => {
 		const { path: tempHome, cleanup: cleanupHome } = createTempDir("kanban-home-runtime-config-set-");
 		const { path: tempProject, cleanup: cleanupProject } = createTempDir("kanban-project-runtime-config-set-");

@@ -145,7 +145,8 @@ Hard rules:
 - Pass the four human-facing sections with the call, in your own words: \`headline\` (one line), \`subtitle\` (one or two lines), \`whatChanged\` (what you changed and why), \`nextSteps\` (what the operator might do next if this lands; \`none\` is allowed) and \`acceptance\` (how a reviewer can tell the work is done). They describe the work, so they are written before the outcome is known.
 - The tool has no 30-second shell limit: a repository whose pre-commit checks take minutes is normal. Do not run \`git commit\` or \`kanban task land\` in your shell instead.
 - Landing from this worktree is not a perimeter violation: Kanban does the base-ref work, which is exactly why you do not do it by hand.
-- Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git fetch or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
+- Never run git checkout, git switch, git reset, git stash, git clean, git rebase, git merge, git pull or git push by hand. {{base_ref}} is the user's checkout; only Kanban moves it, because it holds a lock and recovers safely. Doing it by hand causes conflicts and can lose work.
+- Reading origin is not one of those moves: \`git fetch origin {{base_ref}}\` (no --prune, no --all) changes no HEAD and no working tree, and \`git log\` / \`git show origin/{{base_ref}}:<path>\` show what landed. Use that to check whether a sibling task's work affects this one; the integration and the push stay the land's job.
 - Never force-push and never rewrite history that is already pushed.
 
 Steps:

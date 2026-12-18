@@ -47,6 +47,31 @@ describe("buildTaskWorktreeContract", () => {
 		expect(contract).toContain("Never run git checkout, git switch, git reset, git stash or git clean");
 	});
 
+	it("lets the agent refresh and read origin without moving a branch", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		// Reading what landed is not a git move: it changes no HEAD and no working tree, and it is
+		// how an agent finds out that the work it builds on has already landed.
+		expect(text).toContain("git fetch origin main");
+		expect(text).toContain("git show origin/main:<path>");
+		expect(text).toContain("adapt your own files");
+		// Bounded: a prune would delete refs the checkout and the runtime read.
+		expect(text).toContain("no `--prune`, no `--all`");
+		// The integration still belongs to Kanban, and no copyable rebase command ships.
+		expect(text).not.toContain("git rebase origin/main");
+		expect(text).toContain("git pull");
+	});
+
+	it("points a waiting task at a dependency instead of git", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		// A "this has to wait for that card" request is board structure, not a git problem.
+		expect(text).toContain("kanban task link --task-id");
+		expect(text).toContain("--linked-task-id");
+		// Dependencies change what the user can start, so an agent never invents one.
+		expect(text).toContain("on your own initiative");
+	});
+
 	it("asks for a commit and a push, never a publication", () => {
 		const contract = buildTaskWorktreeContract({
 			worktreePath: WORKTREE,

@@ -54,6 +54,19 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Changed
 
+- **The task worktree contract states the git rules by effect, so the agent can see what landed.**
+  `git fetch origin <base ref>` (no `--prune`, no `--all`) and reading `origin/<base ref>`
+  (`git log HEAD..origin/<base>`, `git diff HEAD...origin/<base>`, `git show origin/<base>:<path>`)
+  are now explicitly allowed — a fetch moves no HEAD and no working tree — while `push`, `merge`,
+  `rebase`, `pull`, `checkout`, `switch`, `reset`, `stash` and `clean` stay Kanban's, with the reason
+  attached (the land lock, the `.kanban/` memory merge, a resumable paused rebase). That is how a
+  task that was planned before a more urgent one landed can read the landed work and adapt its own
+  files instead of being blind to origin until its own landing. The commit prompt default says the
+  same, and the generation that banned `git fetch` is registered in
+  `legacy-default-prompt-templates.ts` so a config still holding it migrates.
+- The contract now routes a "this has to wait for another card" request to `kanban task link` (a
+  board dependency) instead of leaving the agent to improvise with git, and says an agent never
+  adds, reorders or removes dependencies on its own.
 - `kanban task create` / `kanban task handoff` pointed at a folder that is not a git repository now
   says to run `kanban project create <path>` instead of only reporting the bare git error.
 - This file is mandatory on every change (see `AGENTS.md` and the project memory).

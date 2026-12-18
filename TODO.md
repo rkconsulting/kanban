@@ -1,5 +1,28 @@
 # TODO
 
+## Shipped — the worktree contract allows the fetch, not the rebase
+
+An agent in a task worktree could read nothing from `origin`, because the commit prompt banned
+`git fetch` next to the verbs that move a branch. A fetch moves no HEAD and no working tree, so the
+rules are now stated by effect: refresh and read origin, adapt your own files, leave integration and
+pushing to the land.
+
+- [x] `src/prompts/task-worktree-contract.ts` — `git fetch origin <base ref>` (bounded: no
+      `--prune`/`--all`) plus reading `origin/<base ref>`, with the reason an early rebase would only
+      move the same conflict earlier; `push/merge/rebase/pull/checkout/switch/reset/stash/clean`
+      stay Kanban's, with the reason (land lock, `.kanban/` memory merge, resumable paused rebase).
+- [x] `src/config/runtime-config.ts` — commit prompt default grants the read and drops `fetch` from
+      the banned list; `src/config/legacy-default-prompt-templates.ts` registers the retired text so
+      a config holding it migrates.
+- [x] `kanban task link` guidance in the contract for a "this has to wait for that card" request,
+      with the dependency never invented by the agent.
+- [x] Tests: `task-worktree-contract.test.ts` (fetch granted and bounded, no copyable
+      `git rebase origin/<base>`, dependency line) and `runtime-config.test.ts` (commit prompt reads
+      origin, retired generation registered). Both mutation-checked.
+- [ ] Future: a `kanban task sync` (fetch + landed-commit report + integration under the land lock,
+      with a `git merge-tree` conflict prediction and the existing stash ladder) — only if a task
+      turns out to need to *build* against a merged base mid-flight. Design agreed but not built.
+
 ## Shipped — task time tracking, and a report the agent finalizes on demand
 
 A card now knows how long its agent worked and how long it sat in front of the user, and one

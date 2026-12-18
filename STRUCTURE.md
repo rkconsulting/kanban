@@ -1557,7 +1557,14 @@ Key invariants:
 - `src/prompts/task-worktree-contract.ts` is appended to the Cline system prompt at
   session start. It states that the worktree is a detached HEAD, that checking out the
   base ref fails by design, and that sibling `~/.cline/worktrees/<id>/` directories
-  belong to other tasks. For a second repository it leads with the grant
+  belong to other tasks. Its git rules are stated by **effect**: `git fetch origin
+  <base ref>` (no `--prune`, no `--all`) and reading `origin/<base ref>` are allowed,
+  because they move no HEAD and no working tree and are how an agent discovers that the
+  work it builds on has landed; `push`, `merge`, `rebase`, `pull`, `checkout`, `switch`,
+  `reset`, `stash` and `clean` stay Kanban's, with the reason (the land lock, the
+  `.kanban/` memory merge, a resumable paused rebase). A "this has to wait for another
+  card" request is routed to `kanban task link` (a board dependency) rather than git.
+  For a second repository it leads with the grant
   (`kanban workspace checkouts list`) and only then with `kanban task handoff`, because a
   handoff is the fallback, not the first move. Every command and flag it names must exist in the
   CLI — it once advertised `kanban task create --project <path>`, which the CLI rejects, and
