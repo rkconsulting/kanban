@@ -35,8 +35,9 @@ import {
 	type ClineSdkUserInstructionService,
 	createClineSdkSessionHost,
 } from "./sdk-runtime-boundary";
-import { createTaskLandHooks } from "./task-land-completion";
 import { createTaskLandTool } from "./task-land-tool";
+import { createTaskToolHooks } from "./task-tool-hooks";
+import { createTimeTrackingReportTool, type TimeTrackingReportToolInput } from "./time-tracking-tool";
 
 export { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
 
@@ -113,6 +114,8 @@ export interface StartClineSessionRuntimeRequest {
 	onTaskLandResult?: (result: RuntimeTaskLandResponse) => void;
 	/** Called once per landed commit with its review. */
 	onTaskLandReview?: (review: RuntimeTaskReview) => void;
+	/** Called once per finalized time report the tool writes. */
+	onTimeReport?: (input: TimeTrackingReportToolInput) => Promise<void> | void;
 }
 
 export interface StartClineSessionRuntimeResult {
@@ -228,6 +231,9 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			baseRef: request.baseRef,
 			onTaskLandResult: request.onTaskLandResult,
 			onTaskLandReview: request.onTaskLandReview,
+			// Same reasoning as the land tool: the time-tracking tool is rebuilt per start, so a
+			// restart must keep its writer or the finalize turn would report success into nothing.
+			onTimeReport: request.onTimeReport,
 		});
 		this.bindTaskSession(request.taskId, requestedSessionId);
 
@@ -263,8 +269,23 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						},
 					})
 				: null;
-		const extraTools = [...(mcpToolBundle?.tools ?? []), ...(landTool ? [landTool] : [])];
+		// The finalize turn answers with structured sections through this tool. Kanban executes the
+		// write, so a report is either recorded whole or reported back as a failure the agent can fix.
+		const timeReportTool =
+			!isHomeAgentSessionId(request.taskId) && request.workspacePath?.trim() && request.onTimeReport
+				? createTimeTrackingReportTool({
+						onReport: async (input) => {
+							await request.onTimeReport?.(input);
+						},
+					})
+				: null;
+		const extraTools = [
+			...(mcpToolBundle?.tools ?? []),
+			...(landTool ? [landTool] : []),
+			...(timeReportTool ? [timeReportTool] : []),
+		];
 		const hasExtraTools = extraTools.length > 0;
+		const hasCompletingTools = Boolean(landTool || timeReportTool);
 
 		// A turn cut off mid-tool leaves a `tool_use` with no `tool_result`, which the AI SDK refuses
 		// to build a request from. The stored session cannot be rewritten, so every copy Kanban hands
@@ -332,10 +353,10 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 					...(request.userInstructionService ? { userInstructionService: request.userInstructionService } : {}),
 					logger: runtimeLogger,
 					...(hasExtraTools ? { extraTools } : {}),
-					// A land is the one tool whose success may end the turn, so its failure has to be
-					// reported back to the agent loop as an error result (`lifecycle.completesRun` only
-					// looks at `isError`). Only a task session has the tool at all.
-					...(landTool ? { hooks: createTaskLandHooks() } : {}),
+					// A completing tool ends the run on a returned result, so a failed payload has to
+					// be re-reported as an error (`lifecycle.completesRun` only looks at `isError`).
+					// Only a task session has these tools at all.
+					...(hasCompletingTools ? { hooks: createTaskToolHooks() } : {}),
 				},
 				...(request.requestToolApproval
 					? { capabilities: { requestToolApproval: request.requestToolApproval } }

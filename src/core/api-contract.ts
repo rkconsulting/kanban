@@ -796,8 +796,198 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	lastLand: runtimeTaskLastLandSchema.nullable().optional(),
 	/** The review of the last landed commit. */
 	lastAutoReview: runtimeTaskReviewSchema.nullable().optional(),
+	/**
+	 * Time the task's agent has spent working, summed over every settled turn. Live and cheap, so
+	 * the board reads it from the summary it already receives; a summary rebuild carries it
+	 * (`session-summary-carry.ts`), exactly like the task's spend.
+	 *
+	 * User time is NOT here: it is flushed by a client heartbeat every minute, and writing it into
+	 * the summary would rewrite `sessions.json` and re-broadcast the board on every tick.
+	 */
+	agentTimeMs: z.number().int().nonnegative().optional(),
+	/**
+	 * When the turn in flight started, so its duration can be settled at the turn end — or at a
+	 * shutdown/restart boundary, which settles it at `updatedAt` rather than at "now" so a killed
+	 * runtime cannot book the downtime as agent work.
+	 */
+	turnStartedAt: z.number().nullable().optional(),
+	/** When this task's time-tracking report was last finalized (on demand). */
+	timeReportFinalizedAt: z.number().nullable().optional(),
 });
 export type RuntimeTaskSessionSummary = z.infer<typeof runtimeTaskSessionSummarySchema>;
+
+/**
+ * One manually entered time position (deployment, testing, a support call). Added when the user
+ * finalizes a task's time tracking, and woven into the report by the finalizing agent turn.
+ */
+export const runtimeTaskTimeManualKindSchema = z.enum(["deployment", "testing", "support", "documentation", "other"]);
+export type RuntimeTaskTimeManualKind = z.infer<typeof runtimeTaskTimeManualKindSchema>;
+
+export const runtimeTaskTimeManualEntrySchema = z.object({
+	id: z.string(),
+	kind: runtimeTaskTimeManualKindSchema,
+	/** Free text, required for `other` and optional otherwise. */
+	label: z.string().nullable(),
+	/** Duration in milliseconds; the UI offers 30-minute steps. */
+	ms: z.number().int().positive(),
+	at: z.number(),
+});
+export type RuntimeTaskTimeManualEntry = z.infer<typeof runtimeTaskTimeManualEntrySchema>;
+
+/**
+ * The finalizing agent's structured report. The model supplies content and hours; Kanban renders
+ * the invoice-style markdown itself, so the format cannot drift with the model's mood.
+ */
+export const runtimeTaskTimeReportLineSchema = z.object({
+	/** Short topic, e.g. "Anpassung Refund" / "Refund fix". */
+	label: z.string(),
+	hours: z.number().nonnegative(),
+	description: z.string(),
+});
+export type RuntimeTaskTimeReportLine = z.infer<typeof runtimeTaskTimeReportLineSchema>;
+
+export const runtimeTaskTimeReportSectionsSchema = z.object({
+	/** One-line task title. */
+	task: z.string(),
+	/** What did not work or was missing. */
+	problem: z.string(),
+	changes: z.array(runtimeTaskTimeReportLineSchema),
+	/** Testing / QA lines. */
+	testing: z.array(runtimeTaskTimeReportLineSchema),
+	/** Team support lines (bugfix / coordination); may be empty. */
+	support: z.array(runtimeTaskTimeReportLineSchema),
+	/** The entry's total, which the agent rounds to a half hour. */
+	totalHours: z.number().nonnegative(),
+});
+export type RuntimeTaskTimeReportSections = z.infer<typeof runtimeTaskTimeReportSectionsSchema>;
+
+export const runtimeTaskTimeReportSchema = z.object({
+	id: z.string(),
+	generatedAt: z.number(),
+	language: z.enum(["en", "de"]),
+	/** `agent` is the finalizing turn's tool call; `oneshot` is the provider fallback. */
+	source: z.enum(["agent", "oneshot"]),
+	markdown: z.string(),
+	/** Tracked total the report was generated against, for the "tracked vs reported" note. */
+	trackedMs: z.number().int().nonnegative().nullable(),
+});
+export type RuntimeTaskTimeReport = z.infer<typeof runtimeTaskTimeReportSchema>;
+
+/** The durable per-task time record. Kept out of `sessions.json` on purpose (see `agentTimeMs`). */
+export const runtimeTaskTimeRecordSchema = z.object({
+	taskId: z.string(),
+	/** Focused detail-view time, flushed by the client heartbeat. */
+	userMs: z.number().int().nonnegative(),
+	/** Time spent in the new-task dialog before the card was created. */
+	beforeTaskMs: z.number().int().nonnegative(),
+	manual: z.array(runtimeTaskTimeManualEntrySchema),
+	reports: z.array(runtimeTaskTimeReportSchema),
+	finalizedAt: z.number().nullable(),
+	updatedAt: z.number(),
+});
+export type RuntimeTaskTimeRecord = z.infer<typeof runtimeTaskTimeRecordSchema>;
+
+/** Between-turn reading time, derived from transcript timestamps at read time. */
+export const runtimeTaskTimeBetweenTurnSchema = z.object({
+	totalMs: z.number().int().nonnegative(),
+	meanMs: z.number().int().nonnegative(),
+	samples: z.number().int().nonnegative(),
+});
+export type RuntimeTaskTimeBetweenTurn = z.infer<typeof runtimeTaskTimeBetweenTurnSchema>;
+
+export const runtimeTaskTimeResponseSchema = z.object({
+	taskId: z.string(),
+	enabled: z.boolean(),
+	agentTimeMs: z.number().int().nonnegative(),
+	userMs: z.number().int().nonnegative(),
+	beforeTaskMs: z.number().int().nonnegative(),
+	manual: z.array(runtimeTaskTimeManualEntrySchema),
+	manualMs: z.number().int().nonnegative(),
+	/** Null when the transcript has no completed turn pair yet. */
+	betweenTurn: runtimeTaskTimeBetweenTurnSchema.nullable(),
+	/** agent + user + before-task + manual; the buckets overlap on purpose. */
+	totalMs: z.number().int().nonnegative(),
+	report: runtimeTaskTimeReportSchema.nullable(),
+	finalizedAt: z.number().nullable(),
+});
+export type RuntimeTaskTimeResponse = z.infer<typeof runtimeTaskTimeResponseSchema>;
+
+export const runtimeTaskTimeGetRequestSchema = z.object({ taskId: z.string().min(1) });
+export type RuntimeTaskTimeGetRequest = z.infer<typeof runtimeTaskTimeGetRequestSchema>;
+
+export const runtimeTaskTimeViewRequestSchema = z.object({
+	taskId: z.string().min(1),
+	/** Focused milliseconds the client measured since its last flush. */
+	deltaMs: z.number().int().nonnegative(),
+	/** Persist now (blur, unmount, page hide) instead of waiting for the coarse flush. */
+	flush: z.boolean().optional(),
+});
+export type RuntimeTaskTimeViewRequest = z.infer<typeof runtimeTaskTimeViewRequestSchema>;
+
+export const runtimeTaskTimeViewResponseSchema = z.object({
+	ok: z.boolean(),
+	userMs: z.number().int().nonnegative(),
+	error: z.string().optional(),
+});
+export type RuntimeTaskTimeViewResponse = z.infer<typeof runtimeTaskTimeViewResponseSchema>;
+
+export const runtimeTaskTimeBeforeTaskRequestSchema = z.object({
+	taskId: z.string().min(1),
+	ms: z.number().int().nonnegative(),
+});
+export type RuntimeTaskTimeBeforeTaskRequest = z.infer<typeof runtimeTaskTimeBeforeTaskRequestSchema>;
+
+export const runtimeTaskTimeManualInputSchema = runtimeTaskTimeManualEntrySchema.partial({ id: true, at: true });
+export type RuntimeTaskTimeManualInput = z.infer<typeof runtimeTaskTimeManualInputSchema>;
+
+export const runtimeTaskTimeFinalizeRequestSchema = z.object({
+	taskId: z.string().min(1),
+	/** Positions added for this finalization; replaces the record's list. */
+	manual: z.array(runtimeTaskTimeManualInputSchema).max(20).optional(),
+	language: z.enum(["en", "de"]).optional(),
+});
+export type RuntimeTaskTimeFinalizeRequest = z.infer<typeof runtimeTaskTimeFinalizeRequestSchema>;
+
+export const runtimeTaskTimeFinalizeResponseSchema = z.object({
+	ok: z.boolean(),
+	/** True when a turn was dispatched onto the task's session. */
+	dispatched: z.boolean(),
+	/** Why nothing was dispatched (`disabled`, `no_session`, `agent_busy`, …). */
+	reason: z.string().nullable(),
+	error: z.string().optional(),
+});
+export type RuntimeTaskTimeFinalizeResponse = z.infer<typeof runtimeTaskTimeFinalizeResponseSchema>;
+
+export const runtimeTimeTrackingLanguageSchema = z.enum(["en", "de"]);
+export type RuntimeTimeTrackingLanguage = z.infer<typeof runtimeTimeTrackingLanguageSchema>;
+
+/**
+ * Time-tracking settings. Machine-wide defaults (the prompts are language templates, the rest is
+ * how this install tracks), so every project shares them; a report's own language is stored with
+ * the report.
+ */
+export const runtimeTimeTrackingSettingsSchema = z.object({
+	enabled: z.boolean(),
+	trackUserTime: z.boolean(),
+	measureBeforeTaskTime: z.boolean(),
+	language: runtimeTimeTrackingLanguageSchema,
+	style: z.string(),
+	format: z.string(),
+	summaryPrompt: z.object({ en: z.string(), de: z.string() }),
+	summaryPromptDefault: z.object({ en: z.string(), de: z.string() }),
+});
+export type RuntimeTimeTrackingSettings = z.infer<typeof runtimeTimeTrackingSettingsSchema>;
+
+export const runtimeTimeTrackingSettingsSaveRequestSchema = z.object({
+	enabled: z.boolean().optional(),
+	trackUserTime: z.boolean().optional(),
+	measureBeforeTaskTime: z.boolean().optional(),
+	language: runtimeTimeTrackingLanguageSchema.optional(),
+	style: z.string().optional(),
+	format: z.string().optional(),
+	summaryPrompt: z.object({ en: z.string().optional(), de: z.string().optional() }).optional(),
+});
+export type RuntimeTimeTrackingSettingsSaveRequest = z.infer<typeof runtimeTimeTrackingSettingsSaveRequestSchema>;
 
 export const runtimeWorkspaceStateResponseSchema = z.object({
 	repoPath: z.string(),

@@ -44,6 +44,7 @@ import {
 	updateToolCallProgress,
 } from "./cline-session-state";
 import { formatClineToolCallLabel, getClineToolCallDisplay } from "./cline-tool-call-display";
+import { beginTurnTimingPatch, settleTurnTimingPatch } from "./cline-turn-timing";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
 import {
 	buildTaskLandCompletedTurnPatch,
@@ -51,6 +52,7 @@ import {
 	type TaskLandCompletion,
 } from "./task-land-completion";
 import { TASK_LAND_TOOL_NAME } from "./task-land-tool";
+import { readTimeTrackingReportCompletion } from "./time-tracking-completion";
 
 const AUTO_COMPACTION_MESSAGE = "Compacting conversation to stay within the model's context limit…";
 
@@ -466,6 +468,8 @@ function settleTaskLandCompletion(input: ApplyClineSessionEventInput, completion
 	clearActiveTurnState(entry);
 	emitSummary(input, {
 		...patch,
+		// A landing ends the turn, so the agent's working time is booked here too.
+		...settleTurnTimingPatch(entry.summary),
 		...(isPlanTurn(entry, input)
 			? { state: "idle", reviewReason: null }
 			: { state: "awaiting_review", reviewReason: "hook" }),
@@ -588,6 +592,8 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 						reviewReason: "error",
 						warningMessage: creditLimitError ? null : displayMessage,
 						...buildContextLimitHitPatch(detailedErrorMessage),
+						// A terminal error ends the turn, so its working time is booked here.
+						...settleTurnTimingPatch(entry.summary),
 					}),
 			lastOutputAt: now(),
 			lastHookAt: now(),
@@ -736,7 +742,10 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 	if (agentEvent?.type === "run-finished") {
 		const result = asRecord(agentEvent.result);
-		const finalText = typeof result?.outputText === "string" ? result.outputText.trim() : "";
+		const rawFinalText = typeof result?.outputText === "string" ? result.outputText.trim() : "";
+		// A completing tool's payload is not model prose: a finalized time report ends the run with
+		// its own JSON, and writing that to the transcript would read as if the agent had said it.
+		const finalText = readTimeTrackingReportCompletion(rawFinalText) ? "" : rawFinalText;
 		const status = typeof result?.status === "string" ? result.status : "completed";
 		// A landing that succeeded ended the run itself, so `finalText` is the tool's payload
 		// rather than model prose. It is not written to the transcript: the widget already tells
@@ -764,6 +773,8 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
 			...buildTurnFinishedSummaryPatch(entry, finalText, resolveTurnReportability(entry, input)),
+			// The turn ended, so the agent's working time is booked (a no-op if already settled).
+			...settleTurnTimingPatch(entry.summary),
 			...(status === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: isPlanTurn(entry, input)
@@ -777,7 +788,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 	}
 
 	if (agentEvent?.type === "done") {
-		const finalText = typeof agentEvent.text === "string" ? agentEvent.text.trim() : "";
+		const doneText = typeof agentEvent.text === "string" ? agentEvent.text.trim() : "";
+		// Same rule as `run-finished`: a completed tool's payload is not model prose.
+		const finalText = readTimeTrackingReportCompletion(doneText) ? "" : doneText;
 		const doneReason = typeof agentEvent.reason === "string" ? agentEvent.reason : "completed";
 		// Same as `run-finished`: the SDK reports a run ending twice, and a landing that ended the
 		// run carries the tool's payload as the text both times.
@@ -804,6 +817,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 
 		const summaryPatch: Partial<RuntimeTaskSessionSummary> = {
 			...buildTurnFinishedSummaryPatch(entry, finalText, resolveTurnReportability(entry, input)),
+			...settleTurnTimingPatch(entry.summary),
 			...(doneReason === "aborted"
 				? resolveAbortedTurnPatch(entry)
 				: isPlanTurn(entry, input)
@@ -931,9 +945,13 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		) {
 			summaryPatch.state = "awaiting_review";
 			summaryPatch.reviewReason = "hook";
+			// The turn is parked on a question for the user, which is not agent working time, so
+			// the clock stops here and re-arms on the next activity.
+			Object.assign(summaryPatch, settleTurnTimingPatch(entry.summary));
 		} else if (!isUserAttentionTool && canReturnToRunning(entry.summary.reviewReason)) {
 			summaryPatch.state = "running";
 			summaryPatch.reviewReason = null;
+			Object.assign(summaryPatch, beginTurnTimingPatch(entry.summary));
 		}
 		emitSummary(input, summaryPatch);
 		return;
@@ -978,6 +996,8 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		if (isUserAttentionTool && canReturnToRunning(entry.summary.reviewReason)) {
 			summaryPatch.state = "running";
 			summaryPatch.reviewReason = null;
+			// The user answered, so the agent is working again: re-arm the clock.
+			Object.assign(summaryPatch, beginTurnTimingPatch(entry.summary));
 		}
 		emitSummary(input, summaryPatch);
 		return;
@@ -1062,6 +1082,8 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		clearActiveTurnState(entry);
 		emitSummary(input, {
 			...(aborted ? resolveAbortedTurnPatch(entry) : { state: "awaiting_review", reviewReason: "exit" }),
+			// The turn is over once the SDK says the run ended, so book its working time.
+			...settleTurnTimingPatch(entry.summary),
 			lastOutputAt: now(),
 		});
 		return;
@@ -1097,6 +1119,8 @@ function emitTurnCanceled(input: ApplyClineSessionEventInput): void {
 	emitSummary(input, {
 		state: "idle",
 		reviewReason: null,
+		// A canceled turn still spent working time; book it and stop the clock.
+		...settleTurnTimingPatch(input.entry.summary),
 		lastOutputAt: now(),
 		lastHookAt: now(),
 		latestHookActivity: {

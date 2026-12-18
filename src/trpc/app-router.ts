@@ -129,8 +129,15 @@ import type {
 	RuntimeTaskSessionStartResponse,
 	RuntimeTaskSessionStopRequest,
 	RuntimeTaskSessionStopResponse,
+	RuntimeTaskTimeBeforeTaskRequest,
+	RuntimeTaskTimeFinalizeRequest,
+	RuntimeTaskTimeResponse,
+	RuntimeTaskTimeViewRequest,
+	RuntimeTaskTimeViewResponse,
 	RuntimeTaskWorkspaceInfoRequest,
 	RuntimeTaskWorkspaceInfoResponse,
+	RuntimeTimeTrackingSettings,
+	RuntimeTimeTrackingSettingsSaveRequest,
 	RuntimeUpdateStatusResponse,
 	RuntimeWorkspaceChangesRequest,
 	RuntimeWorkspaceChangesResponse,
@@ -273,8 +280,17 @@ import {
 	runtimeTaskSessionStartResponseSchema,
 	runtimeTaskSessionStopRequestSchema,
 	runtimeTaskSessionStopResponseSchema,
+	runtimeTaskTimeBeforeTaskRequestSchema,
+	runtimeTaskTimeFinalizeRequestSchema,
+	runtimeTaskTimeFinalizeResponseSchema,
+	runtimeTaskTimeGetRequestSchema,
+	runtimeTaskTimeResponseSchema,
+	runtimeTaskTimeViewRequestSchema,
+	runtimeTaskTimeViewResponseSchema,
 	runtimeTaskWorkspaceInfoRequestSchema,
 	runtimeTaskWorkspaceInfoResponseSchema,
+	runtimeTimeTrackingSettingsSaveRequestSchema,
+	runtimeTimeTrackingSettingsSchema,
 	runtimeUpdateStatusResponseSchema,
 	runtimeWorkspaceChangesRequestSchema,
 	runtimeWorkspaceChangesResponseSchema,
@@ -537,6 +553,23 @@ export interface RuntimeTrpcContext {
 	};
 	hooksApi: {
 		ingest: (input: RuntimeHookIngestRequest) => Promise<RuntimeHookIngestResponse>;
+	};
+	timeTrackingApi: {
+		getTaskTime: (scope: RuntimeTrpcWorkspaceScope, taskId: string) => Promise<RuntimeTaskTimeResponse>;
+		recordTaskView: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskTimeViewRequest,
+		) => Promise<RuntimeTaskTimeViewResponse>;
+		recordBeforeTaskTime: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskTimeBeforeTaskRequest,
+		) => Promise<RuntimeTaskTimeViewResponse>;
+		getSettings: () => Promise<RuntimeTimeTrackingSettings>;
+		saveSettings: (input: RuntimeTimeTrackingSettingsSaveRequest) => Promise<RuntimeTimeTrackingSettings>;
+		prepareFinalize: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskTimeFinalizeRequest,
+		) => Promise<{ prompt: string | null; reason: string | null }>;
 	};
 	memoryApi: {
 		getProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryResponse>;
@@ -1047,6 +1080,62 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeHookIngestResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.hooksApi.ingest(input);
+			}),
+	}),
+	// Task time tracking. The clock is runtime-owned (agent time on the summary, focused user time
+	// from the client heartbeat); finalizing is an explicit user action that dispatches one turn.
+	timeTracking: t.router({
+		get: workspaceProcedure
+			.input(runtimeTaskTimeGetRequestSchema)
+			.output(runtimeTaskTimeResponseSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.timeTrackingApi.getTaskTime(ctx.workspaceScope, input.taskId);
+			}),
+		recordView: workspaceProcedure
+			.input(runtimeTaskTimeViewRequestSchema)
+			.output(runtimeTaskTimeViewResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.timeTrackingApi.recordTaskView(ctx.workspaceScope, input);
+			}),
+		recordBeforeTaskTime: workspaceProcedure
+			.input(runtimeTaskTimeBeforeTaskRequestSchema)
+			.output(runtimeTaskTimeViewResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.timeTrackingApi.recordBeforeTaskTime(ctx.workspaceScope, input);
+			}),
+		finalize: workspaceProcedure
+			.input(runtimeTaskTimeFinalizeRequestSchema)
+			.output(runtimeTaskTimeFinalizeResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				const prepared = await ctx.timeTrackingApi.prepareFinalize(ctx.workspaceScope, input);
+				if (!prepared.prompt) {
+					return { ok: false, dispatched: false, reason: prepared.reason ?? "disabled" };
+				}
+				// A real turn on the task's own session: the agent writes the report through the
+				// `time_tracking_report` tool, so Kanban owns the record and the settlement.
+				const sent = await ctx.runtimeApi.sendTaskChatMessage(ctx.workspaceScope, {
+					taskId: input.taskId,
+					text: prepared.prompt,
+				});
+				if (!sent.ok) {
+					return {
+						ok: false,
+						dispatched: false,
+						reason: "send_failed",
+						...(sent.error ? { error: sent.error } : {}),
+					};
+				}
+				return { ok: true, dispatched: true, reason: null };
+			}),
+		// Settings are machine-wide (one file for this install), like the memory prompts.
+		getSettings: t.procedure.output(runtimeTimeTrackingSettingsSchema).query(async ({ ctx }) => {
+			return await ctx.timeTrackingApi.getSettings();
+		}),
+		saveSettings: t.procedure
+			.input(runtimeTimeTrackingSettingsSaveRequestSchema)
+			.output(runtimeTimeTrackingSettingsSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.timeTrackingApi.saveSettings(input);
 			}),
 	}),
 	memory: t.router({

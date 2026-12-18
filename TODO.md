@@ -1,5 +1,47 @@
 # TODO
 
+## Shipped — task time tracking, and a report the agent finalizes on demand
+
+A card now knows how long its agent worked and how long it sat in front of the user, and one
+explicit click turns that — plus deployment/support positions the tracker cannot see — into an
+invoice-style entry. Nothing about the old behaviour changed for anyone who leaves the feature off.
+
+- [x] `src/cline-sdk/cline-turn-timing.ts` — `beginTurnTimingPatch` / `settleTurnTimingPatch` /
+      `settleStaleTurnTimingPatch`, armed on dispatch and settled at **real** turn ends only
+      (`run-finished`, `done`, land completion, terminal `error`, session `ended`,
+      `emitTurnCanceled`), parked/re-armed around a user-attention tool, clamped by
+      `MAX_TURN_CONTRIBUTION_MS`. The session-status branch also calls `clearActiveTurnState`, so
+      the negative case is pinned in the adapter suite.
+- [x] `api-contract.ts` — summary `agentTimeMs` / `turnStartedAt` / `timeReportFinalizedAt`, plus
+      the time record, report, totals, settings and request/response schemas.
+- [x] `src/time-tracking/` — store (`~/.cline/kanban/time-tracking/<project>-<hash>.json`, locked,
+      one file per project, 30-minute manual steps), machine-wide settings with both prompt
+      templates (English default, German from the supplied invoice prompt), pure totals and
+      between-turn reading maths, and the deterministic invoice renderer (comma vs dot, Swiss
+      "ss").
+- [x] `src/cline-sdk/time-tracking-tool.ts` — `time_tracking_report` as an `extraTools` handler:
+      structured sections in, record written by Kanban, `lifecycle.completesRun`, failure flipped
+      to `isError` by the new shared `task-tool-hooks.ts`; `readTimeTrackingReportCompletion`
+      keeps the tool's JSON out of the transcript.
+- [x] `timeTracking` tRPC router + `time-tracking-api.ts` — get/recordView/recordBeforeTaskTime/
+      finalize/getSettings/saveSettings. User time is accumulated in memory and persisted coarsely,
+      so a heartbeat never rewrites `sessions.json`. `finalize` saves the positions and dispatches
+      one turn through `runtime.sendTaskChatMessage`.
+- [x] Web UI — `useTaskViewTracking` (15 s ticks; visible + focused + a selected card; sleep-sized
+      gaps dropped), `useTaskTime`, a `TaskTimeSection` band in the detail sidebar (agent, you,
+      manual, between-turn estimate, finalized marker) opening `TaskTimeDialog` (manual rows,
+      finalize, editable report + copy), the new-task dialog measuring `open → create` and saying
+      so in-app, and Settings → Time tracking (toggles, language, style/format, both prompts).
+- [x] Tests: turn-timing maths (incl. the double-report no-op and the stale-turn settlement), the
+      adapter's status-event negative case, the store (clamp, 30-minute steps, corrupt file), the
+      totals/reading/render pure functions, the tool's validation and completion rules, and the
+      tracking hook (hidden tab, defocus, sleep gap, unmount flush, no card). Runtime 132 files /
+      1323 tests, web-ui 899 tests, both typechecks and `biome check` clean.
+
+Next: a monthly, multi-project report (the supplied prompt's own shape) reusing the same renderer,
+and the Zoho Sprints hand-off (project mapping + an explicit publish action) behind an interface
+seam — neither is started.
+
 ## Shipped — an agent can create the project a handoff needs
 
 An agent that had planned a new project could not bring it into existence: the CLI had no project

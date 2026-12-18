@@ -23,6 +23,7 @@ import {
 	RefreshCw,
 	Settings,
 	SlidersHorizontal,
+	Timer,
 	Wand2,
 	X,
 } from "lucide-react";
@@ -53,6 +54,7 @@ import {
 	type RuntimeShortcutIconOption,
 	type RuntimeShortcutPickerIconId,
 } from "@/components/shared/runtime-shortcut-icons";
+import { TimeTrackingSection } from "@/components/shared/time-tracking-section";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
@@ -168,6 +170,7 @@ type SettingsNavId =
 	| "context"
 	| "action-prompts"
 	| "auto-continue"
+	| "time-tracking"
 	| "notifications"
 	| "appearance"
 	| "memory"
@@ -184,6 +187,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	{ id: "context", label: "Context", icon: <Gauge size={16} />, clineOnly: true },
 	{ id: "action-prompts", label: "Action Prompts", icon: <Wand2 size={16} /> },
 	{ id: "auto-continue", label: "Auto-continue", icon: <RefreshCw size={16} /> },
+	{ id: "time-tracking", label: "Time tracking", icon: <Timer size={16} /> },
 	{ id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
 	{ id: "appearance", label: "Appearance", icon: <Palette size={16} /> },
 	{ id: "memory", label: "Memory", icon: <Brain size={16} /> },
@@ -1167,6 +1171,12 @@ export function RuntimeSettingsDialog({
 					<SettingsSectionHeader id="auto-continue" title="Auto-continue" icon={<RefreshCw size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<AutoContinueSection workspaceId={workspaceId} />
+					</div>
+
+					{/* ---- Time tracking ---- */}
+					<SettingsSectionHeader id="time-tracking" title="Time tracking" icon={<Timer size={16} />} />
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<TimeTrackingSection />
 					</div>
 
 					{/* ---- Notifications ---- */}

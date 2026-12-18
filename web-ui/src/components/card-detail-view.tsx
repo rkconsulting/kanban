@@ -13,6 +13,7 @@ import type { DiffLineComment } from "@/components/detail-panels/diff-viewer-pan
 import { FileTreePanel } from "@/components/detail-panels/file-tree-panel";
 import { DefaultBaseRefSection } from "@/components/shared/default-base-ref-section";
 import { LinkedCheckoutsSection } from "@/components/shared/linked-checkouts-section";
+import { TaskTimeSection } from "@/components/shared/task-time-section";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
@@ -753,6 +754,11 @@ export function CardDetailView({
 							missingDefaultBaseRef={missingDefaultBaseRef}
 							isSaving={isDefaultBaseRefSaving}
 							onDefaultBaseRefChange={onDefaultBaseRefChange}
+						/>
+						<TaskTimeSection
+							taskId={selection.card.id}
+							workspaceId={currentProjectId}
+							enabled={isRuntimeAvailable}
 						/>
 						<LinkedCheckoutsSection
 							taskId={selection.card.id}

@@ -10,7 +10,6 @@
 // so the SDK cannot see that this particular call failed; it only knows `isError` on the result.
 // Flipping that flag is what this module exists for, and it is deliberately the only place that
 // decides a land's outcome from the tool's own payload.
-import type { AgentHooks, AgentToolResult } from "@clinebot/shared";
 
 import type { RuntimeTaskLandResponse, RuntimeTaskSessionSummary } from "../core/api-contract";
 import { now } from "./cline-session-state";
@@ -119,23 +118,4 @@ export function isUnfinishedTaskLandOutput(output: unknown): boolean {
 		return false;
 	}
 	return (output as Record<string, unknown>).ok !== true;
-}
-
-/**
- * The turn's result says whether the land finished the job: a success ends the run (`completesRun`)
- * and a failure is marked as an error result so the agent loop keeps going.
- */
-export function createTaskLandHooks(): AgentHooks {
-	return {
-		afterTool: ({ tool, result }) => {
-			if (tool.name !== TASK_LAND_TOOL_NAME || result.isError === true) {
-				return undefined;
-			}
-			if (!isUnfinishedTaskLandOutput(result.output)) {
-				return undefined;
-			}
-			const marked: AgentToolResult = { ...result, isError: true };
-			return { result: marked };
-		},
-	};
 }

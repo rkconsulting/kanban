@@ -9,6 +9,7 @@
 // Shutdown (`TerminalSessionManager.settleSessionsForShutdown`) and startup recovery
 // (`recoverRestartedWorkspaceSessions`, which covers a SIGKILL/crash) share this one rule so the
 // two paths cannot disagree about what a restarted session looks like.
+import { settleStaleTurnTimingPatch } from "../cline-sdk/cline-turn-timing";
 import type { RuntimeTaskSessionSummary } from "../core/api-contract";
 
 /** Shown once in the composer after a restart cut a turn short; cleared by the next dispatch. */
@@ -27,9 +28,14 @@ export function settleRestartedSessionSummary(
 	summary: RuntimeTaskSessionSummary,
 	now: number = Date.now(),
 ): RuntimeTaskSessionSummary {
+	// A turn that was open when the runtime died is settled at `updatedAt`, never at "now": the
+	// machine was not working on this task in between, so the downtime is not agent time.
+	const timing = settleStaleTurnTimingPatch(summary);
+	const hasTiming = Object.keys(timing).length > 0;
 	if (summary.state === "running") {
 		return {
 			...summary,
+			...timing,
 			state: "idle",
 			pid: null,
 			startedAt: null,
@@ -44,9 +50,13 @@ export function settleRestartedSessionSummary(
 	if (summary.state === "awaiting_review" && summary.pid !== null) {
 		return {
 			...summary,
+			...timing,
 			pid: null,
 			updatedAt: now,
 		};
+	}
+	if (hasTiming) {
+		return { ...summary, ...timing, updatedAt: now };
 	}
 	return summary;
 }

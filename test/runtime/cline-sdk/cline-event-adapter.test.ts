@@ -753,6 +753,23 @@ describe("applyClineSessionEvent", () => {
 		expect(result.summaries.at(-1)?.state).toBe("idle");
 	});
 
+	it("does not book agent time for a bare session-status event", () => {
+		// `clearActiveTurnState` runs in the status branch too, so timing settled from there would
+		// accrue for a session that never ran a turn. Only a real turn end books time.
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		entry.summary.agentTimeMs = 5000;
+		entry.summary.turnStartedAt = Date.now() - 60_000;
+
+		const result = applyEvent({
+			entry,
+			event: { type: "status", payload: { sessionId: "session-1", status: "idle" } },
+		});
+
+		expect(result.entry.summary.agentTimeMs).toBe(5000);
+		expect(result.entry.summary.turnStartedAt).not.toBeNull();
+	});
+
 	it("keeps awaiting-review sessions in review when a stale running status event arrives", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "awaiting_review";

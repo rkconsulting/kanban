@@ -2,12 +2,12 @@ import type { AgentTool, AgentToolResult } from "@clinebot/shared";
 import { describe, expect, it } from "vitest";
 import {
 	buildTaskLandCompletedTurnPatch,
-	createTaskLandHooks,
 	isUnfinishedTaskLandOutput,
 	readTaskLandCompletion,
 	readTaskLandTurnCompletion,
 } from "../../../src/cline-sdk/task-land-completion";
 import { TASK_LAND_TOOL_NAME } from "../../../src/cline-sdk/task-land-tool";
+import { createTaskToolHooks } from "../../../src/cline-sdk/task-tool-hooks";
 import type { RuntimeTaskLandResponse } from "../../../src/core/api-contract";
 
 const report = {
@@ -43,7 +43,7 @@ function landTool(): AgentTool {
 }
 
 async function runAfterTool(output: unknown, options: { toolName?: string; isError?: boolean } = {}) {
-	const hooks = createTaskLandHooks();
+	const hooks = createTaskToolHooks();
 	const tool = { ...landTool(), name: options.toolName ?? TASK_LAND_TOOL_NAME };
 	const result: AgentToolResult = { output, ...(options.isError ? { isError: true } : {}) };
 	// The SDK's afterTool hook is the only place a returned (not thrown) tool result can be
@@ -181,7 +181,7 @@ describe("isUnfinishedTaskLandOutput", () => {
 	});
 });
 
-describe("createTaskLandHooks", () => {
+describe("createTaskToolHooks", () => {
 	it("marks a failed landing as an error so the agent keeps the turn", async () => {
 		const result = await runAfterTool({ ok: false, outcome: "conflicted", stage: "integrate" });
 		expect(result?.result?.isError).toBe(true);

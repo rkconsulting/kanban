@@ -47,5 +47,9 @@ export function resolveCarriedSummaryPatch(
 		// The task average is a statement about the whole task, like its spend, so a rebuilt summary
 		// continues it instead of starting the readout over.
 		outputRateAverage: previousSummary.outputRateAverage ?? null,
+		// Agent time is the task's, not the session's: a rebuild must not reset hours already
+		// worked. `turnStartedAt` is deliberately NOT carried — a replaced session has no turn.
+		agentTimeMs: previousSummary.agentTimeMs ?? 0,
+		timeReportFinalizedAt: previousSummary.timeReportFinalizedAt ?? null,
 	};
 }

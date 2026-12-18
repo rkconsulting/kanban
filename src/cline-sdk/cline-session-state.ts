@@ -125,6 +125,9 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		reportedGitStatus: null,
 		latestTurnCheckpoint: null,
 		previousTurnCheckpoint: null,
+		agentTimeMs: 0,
+		turnStartedAt: null,
+		timeReportFinalizedAt: null,
 	};
 }
 

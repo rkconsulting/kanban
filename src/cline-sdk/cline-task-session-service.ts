@@ -20,6 +20,9 @@ import { resolveSessionMemoryInjection } from "../memory/session-memory-injectio
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
+import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
+import { readTaskTimeRecord, saveTaskTimeReport } from "../time-tracking/time-tracking-store";
+import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
 import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { readTaskLandResult } from "../workspace/task-land-result-store";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
@@ -75,6 +78,7 @@ import {
 	type ClineTurnSettleTracker,
 	createClineTurnSettleTracker,
 } from "./cline-turn-settle";
+import { beginTurnTimingPatch } from "./cline-turn-timing";
 import {
 	type ClineRuntimeSetupLease,
 	type ClineWatcherRegistry,
@@ -92,6 +96,7 @@ import { resolveCarriedSummaryPatch } from "./session-summary-carry";
 import { buildTaskLandCompletedTurnPatch, readTaskLandTurnCompletion } from "./task-land-completion";
 import { toLastLand } from "./task-land-summary";
 import { readPersistedSessionCostUsd, resolveCarriedSpendPatch } from "./task-spend-carry";
+import { TIME_TRACKING_REPORT_TOOL_NAME, type TimeTrackingReportToolInput } from "./time-tracking-tool";
 
 export type { ClineTaskMessage } from "./cline-session-state";
 
@@ -845,6 +850,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			mode,
 			reviewReason: null,
 			warningMessage: null,
+			// Arms the agent-time clock. A steer onto a live turn settles the segment so far and
+			// re-arms, so no minute of a running turn is lost or counted twice.
+			...beginTurnTimingPatch(entry.summary),
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			latestHookActivity: {
@@ -1292,6 +1300,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					},
 					onTaskLandReview: (review) => {
 						this.setLastAutoReview(request.taskId, review);
+					},
+					onTimeReport: async (input) => {
+						await this.recordTaskTimeReport(
+							request.taskId,
+							request.workspacePath,
+							entry.summary.agentTimeMs ?? 0,
+							input,
+						);
 					},
 				});
 				const warningMessage = formatStartWarnings(startResult.warnings);
@@ -1839,6 +1855,56 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * A landing that still needs the agent (`conflicted`, `failed`) hands the turn back and only
 	 * records the observation, exactly as the completing-tool contract requires.
 	 */
+	/**
+	 * Writes the finalized time report the `time_tracking_report` tool produced and marks the task
+	 * finalized on its summary. Throws when the record cannot be written, which the tool returns to
+	 * the agent as a failure it can retry.
+	 */
+	private async recordTaskTimeReport(
+		taskId: string,
+		repoPath: string | undefined,
+		agentTimeMs: number,
+		input: TimeTrackingReportToolInput,
+	): Promise<void> {
+		const root = repoPath?.trim();
+		if (!root) {
+			throw new Error("Time tracking needs the task's repository path.");
+		}
+		const record = await readTaskTimeRecord(root, taskId);
+		const totals = resolveTaskTimeTotals({
+			taskId,
+			enabled: true,
+			agentTimeMs,
+			record,
+			betweenTurn: null,
+			report: null,
+		});
+		const report = buildTimeTrackingReport({
+			sections: input.sections,
+			language: input.language,
+			source: "agent",
+			trackedMs: totals.totalMs,
+		});
+		await saveTaskTimeReport(root, taskId, report);
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		if (entry) {
+			this.emitSummary(
+				updateSummary(entry, {
+					timeReportFinalizedAt: report.generatedAt,
+					latestHookActivity: {
+						activityText: "Time report finalized",
+						toolName: TIME_TRACKING_REPORT_TOOL_NAME,
+						toolInputSummary: null,
+						finalMessage: "Time report finalized",
+						hookEventName: "time_report_finalized",
+						notificationType: null,
+						source: "cline-sdk",
+					},
+				}),
+			);
+		}
+	}
+
 	recordTaskLandOutcome(taskId: string, result: RuntimeTaskLandResponse): RuntimeTaskSessionSummary | null {
 		const recorded = this.setLastLand(taskId, toLastLand(result));
 		const entry = this.messageRepository.getTaskEntry(taskId);

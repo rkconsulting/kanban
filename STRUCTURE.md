@@ -27,12 +27,13 @@ kanban/
 | `commands/` | CLI subcommands: `task` (+ `handoff`), `project create`, `workspace checkouts`, `memory`, `hooks`, and the shared `command-output` / `content-input` / `task-board-client` plumbing |
 | `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget |
 | `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, assets |
-| `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`) |
+| `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`, `time-tracking-api`) |
 | `terminal/` | PTY sessions, terminal state mirror, websocket bridge, restart settlement of session summaries |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, project-creation guards + the new-projects location, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
+| `time-tracking/` | per-task time records (focused user time, before-task time, manual positions, generated reports), the machine-wide settings/prompt defaults (en/de), the pure totals + between-turn-reading maths, and the invoice-format report renderer |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
 ### Native Cline boundary (`src/cline-sdk/`)
@@ -1652,6 +1653,47 @@ Key invariants:
 - The project-memory prompt needs the **main repo root** (`projectRepoPath`), because
   `<repo>/.kanban/memory.md` is not inside the task worktree; the `.clinerules` prompt
   targets the task worktree instead so the learning can be committed with the task.
+
+### Task time tracking
+
+- **Agent time lives on the session summary** (`agentTimeMs`), settled at real turn ends only:
+  `cline-turn-timing.ts` arms `turnStartedAt` on dispatch, books the elapsed span and clears it
+  at `run-finished` / `done` / `settleTaskLandCompletion` / terminal `error` / session `ended` /
+  `emitTurnCanceled`, and parks it (settle + re-arm) when a turn stops on a user-attention tool.
+  `clearActiveTurnState` is **not** a turn boundary — the adapter also calls it for a bare
+  session-status event — so timing settled from there would book time for a session that never
+  ran a turn. Contributions are clamped (`MAX_TURN_CONTRIBUTION_MS`), and a summary rebuild
+  carries the total (`session-summary-carry.ts`); a shutdown/restart settles a stale start at
+  `updatedAt`, never at "now", so downtime is not agent time.
+- **User time is a coarse heartbeat**, never summary state: `useTaskViewTracking` samples every
+  15 s and credits a tick only when a card is selected, the tab is visible and the window is
+  focused; a gap larger than one tick is discarded, which is what makes a sleeping machine book
+  nothing (no idle detector, no wake-up handler). The client flushes about once a minute (and on
+  blur / hide / unmount); `time-tracking-api.ts` accumulates in memory and persists coarsely, so a
+  heartbeat never rewrites `sessions.json` or re-broadcasts the board.
+- **Before-task time** is measured by the new-task dialog (`open` → create) and its handlers
+  report the id plus the elapsed time; the dialog also says so in-app, because that is when
+  tracking starts for the card.
+- **Records are machine-local**: `~/.cline/kanban/time-tracking/<project>-<hash>.json`
+  (`KANBAN_TIME_TRACKING_STORE_DIR` overrides the directory), one file per project, `{ tasks }`,
+  written under `lockedFileSystem`. A record holds `userMs`, `beforeTaskMs`, up to 20 manual
+  positions (30-minute steps) and the last five reports; `finalizedAt` is mirrored onto the
+  summary as `timeReportFinalizedAt` so the board knows a task is finalized without a fetch.
+- **Finalizing is on demand and is an agent turn**: `timeTracking.finalize` saves the manual
+  positions and sends one prompt through `runtime.sendTaskChatMessage`; the agent answers with
+  the `time_tracking_report` tool (`src/cline-sdk/time-tracking-tool.ts`), which Kanban executes
+  and writes. The tool declares `lifecycle.completesRun`, and the shared `createTaskToolHooks()`
+  (`task-tool-hooks.ts`) re-marks a failed payload as `isError` so only a failure keeps the turn.
+  Kanban renders the markdown itself (`time-tracking-report.ts`): the model supplies content and
+  hours, the layout, decimal separator, "ss" spelling and half-hour rule stay deterministic.
+  `readTimeTrackingReportCompletion` keeps the tool's JSON out of the transcript.
+- **The buckets overlap on purpose**: watching the agent work counts on both clocks, so the readout
+  and the report keep agent / user / before-task / manual separate; the between-turn reading span
+  is derived from message timestamps at read time and is reported as an estimate, never added to
+  `totalMs`.
+- Settings (machine-wide, like the memory prompts): `~/.cline/kanban/time-tracking.json` —
+  `enabled`, `trackUserTime`, `measureBeforeTaskTime`, `language` (default `en`), style, number
+  format and the two report prompt templates; edited in Settings → Time tracking.
 
 ## Configuration & persistence
 

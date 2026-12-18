@@ -1,0 +1,128 @@
+// The finalization prompt and its two built-in language templates.
+//
+// The model supplies content and hours as structured tool arguments; Kanban renders the invoice
+// format itself (`time-tracking-report.ts`), so these templates describe *what* to say rather than
+// how to lay it out. Everything in `{{…}}` is documented next to the builder so the settings UI can
+// list the tokens automatically.
+import type { RuntimeTimeTrackingLanguage } from "../core/api-contract";
+
+export const TIME_TRACKING_PROMPT_TOKENS = [
+	"language",
+	"style",
+	"format",
+	"task_title",
+	"task_prompt",
+	"commits",
+	"files",
+	"time_tracking",
+	"manual_positions",
+	"reading_estimate",
+] as const;
+
+export const DEFAULT_TIME_TRACKING_PROMPT_EN = `You are writing one invoice-style time-tracking report line for a single task.
+
+Call the \`time_tracking_report\` tool exactly once with the sections below. Do not write the report in prose and do not finish the turn with a summary — the tool call IS the deliverable.
+
+Language: {{language}}. {{style}}
+Output conventions: {{format}}
+
+The task: {{task_title}}
+The user's original request: {{task_prompt}}
+
+What the agent actually did, from git:
+{{commits}}
+Changed files:
+{{files}}
+
+Measured time on this task:
+{{time_tracking}}
+
+Manually entered positions. These MUST appear in the report with the given durations:
+{{manual_positions}}
+
+Average time the user spent reading between agent turns (an estimate, for context only):
+{{reading_estimate}}
+
+Rules:
+- Group the work into a few purposes, not one line per commit.
+- "changes" describes the adjustments, "testing" the QA work, and "support" only coordination or hand-over that the commits actually show. A pure feature has no support line.
+- Every line carries realistic hours with one decimal. Keep the sum of the lines equal to totalHours.
+- Round totalHours to the nearest half hour (…,0 or …,5).
+- Never invent work that the commits and the request do not support. When something is unclear, describe it generally.
+- Keep the problem statement in the user's domain language and keep product names.`;
+
+export const DEFAULT_TIME_TRACKING_PROMPT_DE = `Du schreibst eine rechnungsartige Zeiterfassungs-Position für eine einzelne Aufgabe.
+
+Rufe das Tool \`time_tracking_report\` genau einmal mit den unten genannten Abschnitten auf. Schreibe den Report nicht als Prosa und beende den Turn nicht mit einer Zusammenfassung — der Tool-Aufruf IST das Ergebnis.
+
+Sprache: {{language}}. {{style}}
+Ausgabe-Konventionen: {{format}}
+
+Die Aufgabe: {{task_title}}
+Die ursprüngliche Anfrage: {{task_prompt}}
+
+Was der Agent laut Git tatsächlich gemacht hat:
+{{commits}}
+Geänderte Dateien:
+{{files}}
+
+Gemessene Zeit für diese Aufgabe:
+{{time_tracking}}
+
+Manuell erfasste Positionen. Diese MÜSSEN mit den angegebenen Dauern im Report erscheinen:
+{{manual_positions}}
+
+Durchschnittliche Lesezeit des Nutzers zwischen den Agent-Turns (Schätzung, nur als Kontext):
+{{reading_estimate}}
+
+Regeln:
+- Fasse die Arbeit zu wenigen Themen zusammen, nicht eine Zeile pro Commit.
+- "changes" beschreibt die Anpassungen, "testing" die QA-Arbeit und "support" nur Abstimmung oder Übergabe, die die Commits wirklich belegen. Ein reines Feature hat keine Support-Zeile.
+- Jede Zeile bekommt realistische Stunden mit einer Nachkommastelle. Die Summe der Zeilen muss totalHours ergeben.
+- Runde totalHours auf die nächste halbe Stunde (…,0 oder …,5).
+- Erfinde keine Arbeit, die Commits und Anfrage nicht hergeben. Wenn etwas unklar ist, formuliere allgemein.
+- Die Problembeschreibung bleibt in der Fachsprache des Nutzers, Produktnamen bleiben erhalten.`;
+
+export const DEFAULT_TIME_TRACKING_PROMPTS: Record<RuntimeTimeTrackingLanguage, string> = {
+	en: DEFAULT_TIME_TRACKING_PROMPT_EN,
+	de: DEFAULT_TIME_TRACKING_PROMPT_DE,
+};
+
+export interface TimeTrackingPromptVars {
+	language: string;
+	style: string;
+	format: string;
+	taskTitle: string;
+	taskPrompt: string;
+	commits: string;
+	files: string;
+	timeTracking: string;
+	manualPositions: string;
+	readingEstimate: string;
+}
+
+function applyTokens(template: string, vars: TimeTrackingPromptVars): string {
+	const replacements: Record<string, string> = {
+		language: vars.language,
+		style: vars.style,
+		format: vars.format,
+		task_title: vars.taskTitle,
+		task_prompt: vars.taskPrompt,
+		commits: vars.commits,
+		files: vars.files,
+		time_tracking: vars.timeTracking,
+		manual_positions: vars.manualPositions,
+		reading_estimate: vars.readingEstimate,
+	};
+	return template.replace(/\{\{(\w+)\}\}/gu, (match, token: string) => replacements[token] ?? match);
+}
+
+/** Renders the saved template; an empty template falls back to the built-in one for the language. */
+export function renderTimeTrackingPrompt(input: {
+	template: string;
+	language: RuntimeTimeTrackingLanguage;
+	vars: TimeTrackingPromptVars;
+}): string {
+	const template = input.template.trim().length > 0 ? input.template : DEFAULT_TIME_TRACKING_PROMPTS[input.language];
+	return applyTokens(template, input.vars);
+}

@@ -47,6 +47,7 @@ import { createHooksApi } from "../trpc/hooks-api";
 import { createMemoryApi } from "../trpc/memory-api";
 import { createProjectsApi } from "../trpc/projects-api";
 import { createRuntimeApi } from "../trpc/runtime-api";
+import { createTimeTrackingApi } from "../trpc/time-tracking-api";
 import { createWorkspaceApi } from "../trpc/workspace-api";
 import { getWebUiDir, normalizeRequestPath, readAsset } from "./assets";
 import { handleHttpRequest, handleSocketUpgrade } from "./middleware";
@@ -268,6 +269,7 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 				broadcastTaskReadyForReview: deps.runtimeStateHub.broadcastTaskReadyForReview,
 			}),
 			memoryApi: createMemoryApi(),
+			timeTrackingApi: createTimeTrackingApi({ getScopedClineTaskSessionService }),
 		};
 	};
 

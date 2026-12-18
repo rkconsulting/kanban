@@ -128,6 +128,7 @@ export function TaskCreateDialog({
 	onCreateMultiple,
 	onCreateAndStartMultiple,
 	onCreateStartAndOpen,
+	onTasksCreated,
 	onDelete,
 	startInPlanMode,
 	onStartInPlanModeChange,
@@ -161,6 +162,8 @@ export function TaskCreateDialog({
 	onCreateMultiple: (prompts: string[], options?: { keepDialogOpen?: boolean }) => string[];
 	onCreateAndStartMultiple?: (prompts: string[], options?: { keepDialogOpen?: boolean }) => string[];
 	onCreateStartAndOpen?: (options?: { keepDialogOpen?: boolean }) => string | null;
+	/** Called with the created ids and how long this dialog was open (time tracking). */
+	onTasksCreated?: (taskIds: string[], dialogOpenMs: number) => void;
 	/** When provided in edit variant, shows a "delete task permanently" action. */
 	onDelete?: () => void;
 	startInPlanMode: boolean;
@@ -190,6 +193,23 @@ export function TaskCreateDialog({
 	defaultReasoningEffort?: RuntimeClineReasoningEffort | null;
 }): ReactElement {
 	const [mode, setMode] = useState<"single" | "multi">("single");
+	// The new-task dialog is when time tracking starts for a card (see the hint in the body).
+	const openedAtRef = useRef<number | null>(null);
+	useEffect(() => {
+		if (open) {
+			openedAtRef.current = Date.now();
+		}
+	}, [open]);
+	const reportCreated = useCallback(
+		(taskIds: string[]) => {
+			const openedAt = openedAtRef.current;
+			if (!openedAt || taskIds.length === 0) {
+				return;
+			}
+			onTasksCreated?.(taskIds, Date.now() - openedAt);
+		},
+		[onTasksCreated],
+	);
 	const [createMore, setCreateMore] = useState(false);
 	const [composerResetKey, setComposerResetKey] = useState(0);
 	const [taskPrompts, setTaskPrompts] = useState<string[]>([]);
@@ -338,24 +358,33 @@ export function TaskCreateDialog({
 
 	const handleCreateSingle = useCallback(() => {
 		const createdTaskId = onCreate({ keepDialogOpen: createMore });
+		if (createdTaskId) {
+			reportCreated([createdTaskId]);
+		}
 		if (createMore && createdTaskId) {
 			resetForCreateMore();
 		}
-	}, [createMore, onCreate, resetForCreateMore]);
+	}, [createMore, onCreate, reportCreated, resetForCreateMore]);
 
 	const handleCreateAndStartSingle = useCallback(() => {
 		const createdTaskId = onCreateAndStart?.({ keepDialogOpen: createMore });
+		if (createdTaskId) {
+			reportCreated([createdTaskId]);
+		}
 		if (createMore && createdTaskId) {
 			resetForCreateMore();
 		}
-	}, [createMore, onCreateAndStart, resetForCreateMore]);
+	}, [createMore, onCreateAndStart, reportCreated, resetForCreateMore]);
 
 	const handleCreateStartAndOpenSingle = useCallback(() => {
 		const createdTaskId = onCreateStartAndOpen?.({ keepDialogOpen: createMore });
+		if (createdTaskId) {
+			reportCreated([createdTaskId]);
+		}
 		if (createMore && createdTaskId) {
 			resetForCreateMore();
 		}
-	}, [createMore, onCreateStartAndOpen, resetForCreateMore]);
+	}, [createMore, onCreateStartAndOpen, reportCreated, resetForCreateMore]);
 
 	const handleRunSingleStartAction = useCallback(
 		(action: TaskCreateStartAction) => {
@@ -375,10 +404,11 @@ export function TaskCreateDialog({
 			return;
 		}
 		const createdTaskIds = onCreateMultiple(validPrompts, { keepDialogOpen: createMore });
+		reportCreated(createdTaskIds);
 		if (createMore && createdTaskIds.length > 0) {
 			resetForCreateMore();
 		}
-	}, [createMore, getValidPrompts, onCreateMultiple, resetForCreateMore]);
+	}, [createMore, getValidPrompts, onCreateMultiple, reportCreated, resetForCreateMore]);
 
 	const handleCreateAndStartAll = useCallback(() => {
 		const validPrompts = getValidPrompts();
@@ -386,10 +416,11 @@ export function TaskCreateDialog({
 			return;
 		}
 		const createdTaskIds = onCreateAndStartMultiple?.(validPrompts, { keepDialogOpen: createMore }) ?? [];
+		reportCreated(createdTaskIds);
 		if (createMore && createdTaskIds.length > 0) {
 			resetForCreateMore();
 		}
-	}, [createMore, getValidPrompts, onCreateAndStartMultiple, resetForCreateMore]);
+	}, [createMore, getValidPrompts, onCreateAndStartMultiple, reportCreated, resetForCreateMore]);
 
 	const handleInputKeyDown = useCallback(
 		(index: number, event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -666,6 +697,11 @@ export function TaskCreateDialog({
 						) : null}
 					</div>
 				</DialogBody>
+				{!isEdit ? (
+					<div className="px-5 pb-2 text-[11px] text-text-tertiary">
+						Time tracking starts when this dialog opens.
+					</div>
+				) : null}
 				<DialogFooter>
 					{isEdit ? (
 						<>
