@@ -78,6 +78,14 @@ describe("estimateConversationTokens", () => {
 	});
 });
 
+/** The compacted messages, or null — the report's own sizes are asserted only where they matter. */
+function compactMessages(
+	messages: ClineSdkPersistedMessage[],
+	options: Parameters<typeof compactPersistedMessagesForContextOverflow>[1] = {},
+): ClineSdkPersistedMessage[] | null {
+	return compactPersistedMessagesForContextOverflow(messages, options)?.messages ?? null;
+}
+
 describe("compactPersistedMessagesForContextOverflow", () => {
 	it("keeps every user instruction when dropping assistant prose is enough", () => {
 		const conversation = [
@@ -88,7 +96,7 @@ describe("compactPersistedMessagesForContextOverflow", () => {
 			userMessage("And the last bit."),
 		];
 
-		const compacted = compactPersistedMessagesForContextOverflow(conversation, { maxRetainedTokens: 500 });
+		const compacted = compactMessages(conversation, { maxRetainedTokens: 500 });
 
 		expect(compacted).not.toBeNull();
 		expect(compacted?.map((message) => message.role)).toEqual(["user", "user", "user"]);
@@ -108,7 +116,7 @@ describe("compactPersistedMessagesForContextOverflow", () => {
 		];
 		const target = 2_000;
 
-		const compacted = compactPersistedMessagesForContextOverflow(conversation, { maxRetainedTokens: target });
+		const compacted = compactMessages(conversation, { maxRetainedTokens: target });
 
 		expect(compacted).not.toBeNull();
 		expect(estimateConversationTokens(compacted ?? [])).toBeLessThanOrEqual(target);
@@ -129,7 +137,7 @@ describe("compactPersistedMessagesForContextOverflow", () => {
 			assistantMessage("On it."),
 		];
 		// A target small enough that truncation alone cannot reach it.
-		const compacted = compactPersistedMessagesForContextOverflow(conversation, { maxRetainedTokens: 120 });
+		const compacted = compactMessages(conversation, { maxRetainedTokens: 120 });
 
 		expect(compacted).not.toBeNull();
 		const callIds = new Set(
@@ -159,14 +167,14 @@ describe("compactPersistedMessagesForContextOverflow", () => {
 			toolResult("call-new", `newest-output ${"n".repeat(600)}`),
 		];
 
-		const compacted = compactPersistedMessagesForContextOverflow(conversation, { maxRetainedTokens: 400 });
+		const compacted = compactMessages(conversation, { maxRetainedTokens: 400 });
 
 		expect(compacted).not.toBeNull();
 		expect((compacted ?? []).map(messageText).join(" ")).toContain("newest-output");
 	});
 
 	it("drops exactly one older half when no budget is given", () => {
-		const compacted = compactPersistedMessagesForContextOverflow(buildConversation(6, 40));
+		const compacted = compactMessages(buildConversation(6, 40));
 
 		expect(compacted?.length).toBe(6);
 		expect(messageText(compacted?.[0] ?? userMessage(""))).toContain("Previous conversation history was removed");
@@ -177,6 +185,76 @@ describe("compactPersistedMessagesForContextOverflow", () => {
 		expect(compactPersistedMessagesForContextOverflow([assistantMessage("hi")])).toBeNull();
 		expect(
 			compactPersistedMessagesForContextOverflow(buildConversation(2, 10), { maxRetainedTokens: 10_000 }),
+		).toBeNull();
+	});
+
+	/**
+	 * The regression behind "Compact now says the conversation is already short enough" while the
+	 * meter read 909k of a 664k budget: Cline stores a tool result's payload as an array of plain
+	 * `{ query, result }` objects, which the estimate read as "[tool_result]" — one token — and the
+	 * truncation stages could not shorten at all.
+	 */
+	it("counts and shortens an array tool-result payload, keeping its shape", () => {
+		const parts = Array.from({ length: 4 }, (_, index) => ({
+			query: `query-${index}`,
+			result: `head-${index}\n${"r".repeat(50_000)}\ntail-${index}`,
+		}));
+		const conversation: ClineSdkPersistedMessage[] = [
+			userMessage("Search for it."),
+			toolCall("call-1", "search_codebase"),
+			{ role: "user", content: [{ type: "tool_result", tool_use_id: "call-1", content: parts as never }] },
+			assistantMessage("Done searching."),
+			userMessage("Continue."),
+		];
+
+		expect(estimateConversationTokens(conversation)).toBeGreaterThan(40_000);
+
+		const compacted = compactMessages(conversation, { maxRetainedTokens: 2_000 });
+
+		expect(compacted).not.toBeNull();
+		const block = (compacted ?? [])
+			.flatMap((message) => (Array.isArray(message.content) ? message.content : []))
+			.find((candidate) => candidate.type === "tool_result");
+		const partsAfter = (block as { content: { query: string; result: string }[] } | undefined)?.content ?? [];
+		expect(partsAfter).toHaveLength(4);
+		expect(partsAfter[0]?.query).toBe("query-0");
+		expect(partsAfter[0]?.result).toContain("head-0");
+		expect(partsAfter[0]?.result).toContain("tail-0");
+		expect(partsAfter[0]?.result).toContain("characters truncated");
+	});
+
+	it("shortens a conversation the estimate believed was already small enough", () => {
+		const conversation = [
+			userMessage("Ship it."),
+			toolCall("call-1"),
+			toolResult("call-1", "t".repeat(8_000)),
+			assistantMessage(`plan ${"p".repeat(8_000)}`),
+			userMessage("Now the rest."),
+		];
+
+		// The estimate puts this well under the target; the provider measured 900k. The measurement
+		// is what decides, so the ladder has to run.
+		const report = compactPersistedMessagesForContextOverflow(conversation, {
+			maxRetainedTokens: 500_000,
+			measuredPromptTokens: 900_000,
+		});
+
+		expect(report).not.toBeNull();
+		expect(report?.estimateScale).toBeGreaterThan(1);
+		expect(report?.stagesApplied).toBeGreaterThan(0);
+	});
+
+	it("reports honestly when the ladder changes nothing", () => {
+		// One instruction and one reply: there is no stage this policy may apply, and the caller's
+		// decision must not turn that into a fabricated success.
+		const conversation = [userMessage("Just this."), assistantMessage("And this.")];
+
+		expect(
+			compactPersistedMessagesForContextOverflow(conversation, {
+				maxRetainedTokens: 500_000,
+				measuredPromptTokens: 900_000,
+				force: true,
+			}),
 		).toBeNull();
 	});
 });

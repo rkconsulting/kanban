@@ -21,6 +21,7 @@ describe("describeCompactionConfig", () => {
 			thresholdRatio: 0.85,
 			promptBudgetTokens: 1_000_000,
 			triggerTokens: 850_000,
+			retentionRatio: null,
 			preserveRecentTokens: 20_000,
 		});
 	});
@@ -53,6 +54,7 @@ describe("describeCompactionConfig", () => {
 			thresholdRatio: null,
 			promptBudgetTokens: null,
 			triggerTokens: null,
+			retentionRatio: null,
 			preserveRecentTokens: null,
 		});
 	});

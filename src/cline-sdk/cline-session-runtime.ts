@@ -11,7 +11,7 @@ import type {
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { recordTaskLandResult } from "../workspace/task-land-result-store";
 import { describeCompactionConfig } from "./cline-compaction-diagnostics";
-import type { KanbanClineCompactionConfig } from "./cline-compaction-settings";
+import { type KanbanClineCompactionConfig, toSdkCompactionConfig } from "./cline-compaction-settings";
 import { extractClineSessionId } from "./cline-event-adapter";
 import {
 	type ClineMcpRuntimeService,
@@ -357,7 +357,8 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						maxConsecutiveMistakes: DEFAULT_CLINE_MAX_CONSECUTIVE_MISTAKES,
 					},
 					systemPrompt: request.systemPrompt,
-					...(request.compaction ? { compaction: request.compaction } : {}),
+					// `retentionRatio` is Kanban's own reduction target and must not reach the SDK.
+					...(request.compaction ? { compaction: toSdkCompactionConfig(request.compaction) } : {}),
 				},
 				initialMessages: repairedHistory?.messages ?? request.initialMessages,
 				interactive: true,

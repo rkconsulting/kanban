@@ -519,6 +519,25 @@ export const runtimeTaskHookActivitySchema = z.object({
 });
 export type RuntimeTaskHookActivity = z.infer<typeof runtimeTaskHookActivitySchema>;
 
+/**
+ * The last compaction Kanban performed on a task's conversation, plus the task's running total.
+ *
+ * `measuredBefore` is the prompt size the provider reported; `measuredAfter` is the size the *next*
+ * completed request reported, so both figures are the provider's own rather than our estimate. It
+ * stays null until that request happens — a compaction's saving is unknowable before then, and
+ * inventing a number is exactly what this field exists to avoid.
+ */
+export const runtimeTaskCompactionStatsSchema = z.object({
+	count: z.number().int().positive(),
+	at: z.number(),
+	reason: z.enum(["proactive", "overflow", "manual"]),
+	measuredBefore: z.number().int().nonnegative().nullable().optional(),
+	measuredAfter: z.number().int().nonnegative().nullable().optional(),
+	/** Σ (before − after) over compactions whose after-size was measured. */
+	savedTokensTotal: z.number().int().nonnegative().optional(),
+});
+export type RuntimeTaskCompactionStats = z.infer<typeof runtimeTaskCompactionStatsSchema>;
+
 export const runtimeTaskTurnCheckpointSchema = z.object({
 	turn: z.number().int().positive(),
 	ref: z.string(),
@@ -720,6 +739,14 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	 * "you are over the model limit" signal the board can show.
 	 */
 	contextLimitHit: z.object({ limit: z.number().int().positive(), at: z.number() }).nullable().optional(),
+	/**
+	 * The last compaction of this task's conversation, with its measured sizes.
+	 *
+	 * It lives on the summary (and so in `sessions.json`) for the same reason the spend does: the
+	 * card, the composer and the tooltip all read one field, and reopening a task keeps the history
+	 * of what compaction did. Optional so summaries written by older builds stay valid.
+	 */
+	lastCompaction: runtimeTaskCompactionStatsSchema.nullable().optional(),
 	/**
 	 * Generation speed of the last request that completed — what "tokens/sec" means for this task.
 	 * Measured by the runtime from the streamed chunks of that one request, so it lags by exactly the
@@ -2241,9 +2268,20 @@ export type RuntimeTaskContextCompactRequest = z.infer<typeof runtimeTaskContext
 export const runtimeTaskContextCompactResponseSchema = z.object({
 	ok: z.boolean(),
 	summary: runtimeTaskSessionSummarySchema.nullable(),
-	/** `compacted` on success; otherwise the reason nothing was dropped. */
-	outcome: z.enum(["compacted", "no_history", "nothing_to_drop", "session_busy", "failed"]),
+	/**
+	 * `compacted` on success; otherwise why nothing was dropped.
+	 *
+	 * `nothing_reducible` is the honest one: a history existed and the ladder ran, but every stage
+	 * left it unchanged (one instruction plus output it had already shortened). It is deliberately
+	 * not worded as "already short enough" — that claim belongs to a measurement, not to our own
+	 * char-based estimate.
+	 */
+	outcome: z.enum(["compacted", "no_history", "nothing_reducible", "session_busy", "failed"]),
 	error: z.string().optional(),
+	/** The provider-measured prompt size before the attempt, so the UI can be specific. */
+	measuredTokens: z.number().int().nonnegative().optional(),
+	/** The measured prompt size at which Kanban compacts on its own. */
+	triggerTokens: z.number().int().positive().optional(),
 });
 export type RuntimeTaskContextCompactResponse = z.infer<typeof runtimeTaskContextCompactResponseSchema>;
 

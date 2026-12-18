@@ -68,6 +68,29 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 - The task worktree contract names `kanban project create` as the one sanctioned way to create a
   project, only when the user asks for one.
 
+### Fixed
+
+- **Context compaction now follows the provider's measurement instead of its own estimate.** A card
+  could read `909k/664.6k` with auto-compaction on while "Compact now" answered "already short
+  enough" (and the pre-flight guard silently sent the request unchanged). Three causes, each real:
+  the prompt budget subtracted the catalog `maxTokens` — a *capability* figure — so DeepSeek's 1 M
+  window got a 664 k budget; the token estimate read Cline's array-shaped tool results
+  (`[{ query, result }]`) as one token **and** every truncation stage skipped them, hiding roughly
+  half of a long task's bytes; and a char-based estimate was allowed to overrule a measurement the
+  provider had already made. The budget now reserves `min(maxTokens, 32 000)`, one shared reader
+  counts *and* shortens those array payloads in place, and `compactPersistedMessagesForContextOverflow`
+  scales its target by the measured/estimated ratio and never refuses a compaction the caller asked
+  for. The manual control is now the decision itself, its outcomes are honest (`nothing_reducible`
+  instead of "already short enough"), and every non-failure is reported as a plain, quantified toast
+  rather than a red error.
+- A compaction that changes anything records its statistics on the session summary
+  (`lastCompaction`: count, reason, `measuredBefore`, and `measuredAfter` once the next request
+  reports its own size), shows them in the Compact button's tooltip, and writes the sizes into the
+  transcript note. While the session is being stopped and restarted for it, the composer's activity
+  line says "Compacting context", so the seconds it takes no longer look like a hang.
+- A pre-flight compaction that cannot shorten anything any more now leaves a warning instead of
+  dispatching the request silently and letting the provider's rejection arrive as a mystery.
+
 ### Changed
 
 - **The task worktree contract states the git rules by effect, so the agent can see what landed.**

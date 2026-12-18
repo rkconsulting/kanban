@@ -349,6 +349,7 @@ function buildUsageSummaryPatch(
 	agentEvent: RawClineSdkAgentEvent,
 	previousUsage: RuntimeTaskSessionUsage | null | undefined,
 	previousAverage: RuntimeTaskSessionSummary["outputRateAverage"],
+	previousLastCompaction: RuntimeTaskSessionSummary["lastCompaction"],
 	generationWindow: GenerationWindow | undefined,
 ): Partial<RuntimeTaskSessionSummary> {
 	const record = asRecord(agentEvent);
@@ -365,10 +366,40 @@ function buildUsageSummaryPatch(
 	const measurementPatch = outputRate
 		? { outputRate, outputRateAverage: accumulateOutputRateAverage(previousAverage, outputRate) }
 		: {};
+	const compactionPatch = resolvePostCompactionMeasurement(previousLastCompaction, contextTokens, at);
 	return {
 		...patch,
+		...compactionPatch,
 		...(!usage ? {} : { usage }),
 		...measurementPatch,
+	};
+}
+
+/**
+ * Closes the loop on the last compaction with the provider's own after-figure.
+ *
+ * A compaction records the prompt it replaced; the size *after* it is unknowable until the next
+ * request completes, and estimating it would defeat the point of keeping the measurement. So the
+ * first usage event after a compaction fills `measuredAfter` and adds the saving to the task total,
+ * once — `measuredAfter !== null` is the guard, so later requests cannot keep re-counting it.
+ */
+function resolvePostCompactionMeasurement(
+	previous: RuntimeTaskSessionSummary["lastCompaction"],
+	contextTokens: number | null,
+	at: number,
+): Partial<RuntimeTaskSessionSummary> {
+	if (!previous || previous.measuredAfter != null || contextTokens === null) {
+		return {};
+	}
+	const measuredAfter = Math.floor(contextTokens);
+	const saved = Math.max(0, (previous.measuredBefore ?? 0) - measuredAfter);
+	return {
+		lastCompaction: {
+			...previous,
+			measuredAfter,
+			savedTokensTotal: (previous.savedTokensTotal ?? 0) + saved,
+			at,
+		},
 	};
 }
 
@@ -544,6 +575,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			agentEvent,
 			entry.summary.usage,
 			entry.summary.outputRateAverage,
+			entry.summary.lastCompaction,
 			entry.generationWindow,
 		);
 		// This request is finished, so its stream span is spent. The next one opens its own bracket

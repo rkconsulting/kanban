@@ -3103,6 +3103,8 @@ describe("InMemoryClineTaskSessionService", () => {
 				ok: false,
 				summary: expect.objectContaining({ taskId: "task-1" }),
 				outcome: "no_history",
+				// The trigger is known, so the UI can be specific instead of vague.
+				triggerTokens: 34_000,
 			});
 		});
 
@@ -3117,6 +3119,88 @@ describe("InMemoryClineTaskSessionService", () => {
 			expect(result.outcome).toBe("compacted");
 			expect(result.summary?.contextTokens).toBeNull();
 			expect(result.summary?.state).toBe("idle");
+		});
+
+		it("acts on the measured prompt even when the estimate says the history is small", async () => {
+			const { service, runtime } = createTrackedService();
+			// A conversation the char-based estimate puts far under the target, which the provider
+			// nevertheless measured at 900k — the shape that made "Compact now" report "already
+			// short enough" while the meter read over budget.
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(
+				createPersistedSnapshot([
+					{ role: "user", content: "Ship it." },
+					{ role: "assistant", content: `plan ${"p".repeat(8_000)}` },
+					{ role: "user", content: "Now the rest." },
+				]),
+			);
+			await startedAndSettled(service, runtime, 900_000);
+			runtime.startTaskSessionMock.mockClear();
+
+			const result = await service.compactTaskSession("task-1");
+
+			expect(result.outcome).toBe("compacted");
+			expect(runtime.startTaskSessionMock).toHaveBeenCalled();
+			// The stats are recorded from the measurement, with the after-size still unknown.
+			expect(service.getSummary("task-1")?.lastCompaction).toEqual(
+				expect.objectContaining({
+					count: 1,
+					reason: "manual",
+					measuredBefore: 900_000,
+					measuredAfter: null,
+				}),
+			);
+		});
+
+		it("says nothing can be reduced instead of claiming the conversation is short", async () => {
+			const { service, runtime } = createTrackedService();
+			// One instruction and one reply: no stage may touch either, so a click has to come back
+			// with the honest outcome rather than "already short enough".
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(
+				createPersistedSnapshot([
+					{ role: "user", content: "Just this." },
+					{ role: "assistant", content: "And this." },
+				]),
+			);
+			await startedAndSettled(service, runtime, 900_000);
+
+			const result = await service.compactTaskSession("task-1");
+
+			expect(result.ok).toBe(false);
+			expect(result.outcome).toBe("nothing_reducible");
+			expect(result.measuredTokens).toBe(900_000);
+			expect(result.triggerTokens).toBe(34_000);
+		});
+
+		it("records the measured after-size from the next completed request", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(longConversation());
+			await startedAndSettled(service, runtime, 900_000);
+			await service.compactTaskSession("task-1");
+
+			// The compaction restarted the session, so the next request belongs to the new one.
+			const restartedSessionId = runtime.getTaskSessionId("task-1") ?? "";
+			runtime.emitAgentEvent(restartedSessionId, { type: "usage", inputTokens: 120_000, outputTokens: 10 });
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.lastCompaction?.measuredAfter).toBe(120_000);
+			});
+			expect(service.getSummary("task-1")?.lastCompaction?.savedTokensTotal).toBe(780_000);
+		});
+
+		it("warns when the pre-flight guard cannot shorten anything", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(
+				createPersistedSnapshot([
+					{ role: "user", content: "Just this." },
+					{ role: "assistant", content: "And this." },
+				]),
+			);
+			await startedAndSettled(service, runtime, 900_000);
+
+			await service.sendTaskSessionInput("task-1", "continue pls");
+
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.warningMessage).toContain("nothing in it could be shortened");
+			});
 		});
 	});
 });

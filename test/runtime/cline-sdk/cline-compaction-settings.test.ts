@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
 	buildKanbanCompactionConfig,
 	COMPACTION_AGGRESSIVENESS_PRESETS,
+	DEFAULT_COMPACTION_RETENTION_RATIO,
+	normalizeCompactionRetentionRatio,
 	resolveCompactionTriggerTokens,
 	resolveContextWindowTokens,
 	resolveEffectiveContextWindowTokens,
+	resolveOutputReservationTokens,
+	toSdkCompactionConfig,
 } from "../../../src/cline-sdk/cline-compaction-settings";
 
 function buildConfig(
@@ -16,6 +20,7 @@ function buildConfig(
 		strategyOverride: null,
 		contextWindowOverride: null,
 		resolvedContextWindow: null,
+		retentionRatio: null,
 		...overrides,
 	});
 }
@@ -97,7 +102,59 @@ describe("buildKanbanCompactionConfig", () => {
 	});
 });
 
+describe("resolveOutputReservationTokens", () => {
+	it("caps a capability-sized catalog maximum at the configured reservation", () => {
+		// DeepSeek advertises 384k of output on a 1M window; reserving that whole figure handed the
+		// conversation a 664k budget, which is what made a 700k first turn look impossible.
+		expect(resolveOutputReservationTokens(384_000, null)).toBe(32_000);
+	});
+
+	it("honours a configured reservation", () => {
+		expect(resolveOutputReservationTokens(384_000, 64_000)).toBe(64_000);
+	});
+
+	it("never reserves more output than the model can emit", () => {
+		expect(resolveOutputReservationTokens(8_000, null)).toBe(8_000);
+		expect(resolveOutputReservationTokens(4_096, 64_000)).toBe(4_096);
+	});
+
+	it("uses the configured reservation when the model's cap is unknown", () => {
+		expect(resolveOutputReservationTokens(null, null)).toBe(32_000);
+		expect(resolveOutputReservationTokens(null, 16_000)).toBe(16_000);
+	});
+});
+
+describe("normalizeCompactionRetentionRatio", () => {
+	it("accepts a share of the trigger", () => {
+		expect(normalizeCompactionRetentionRatio(0.6)).toBe(0.6);
+	});
+
+	it("falls back to the default for anything that is not a share", () => {
+		expect(normalizeCompactionRetentionRatio(null)).toBe(DEFAULT_COMPACTION_RETENTION_RATIO);
+		expect(normalizeCompactionRetentionRatio(0)).toBe(DEFAULT_COMPACTION_RETENTION_RATIO);
+		expect(normalizeCompactionRetentionRatio(1)).toBe(DEFAULT_COMPACTION_RETENTION_RATIO);
+		expect(normalizeCompactionRetentionRatio(1.5)).toBe(DEFAULT_COMPACTION_RETENTION_RATIO);
+	});
+});
+
+describe("toSdkCompactionConfig", () => {
+	it("keeps Kanban's own reduction target out of the SDK", () => {
+		const config = buildConfig({ retentionRatio: 0.6 });
+
+		const sdkConfig = toSdkCompactionConfig(config);
+
+		expect(sdkConfig).not.toHaveProperty("retentionRatio");
+		expect(sdkConfig.thresholdRatio).toBe(config.thresholdRatio);
+	});
+});
+
 describe("resolveEffectiveContextWindowTokens", () => {
+	it("gives a 1M window a prompt budget a conversation can actually reach", () => {
+		const reservation = resolveOutputReservationTokens(384_000, null);
+
+		expect(resolveEffectiveContextWindowTokens(1_048_576, reservation)).toBe(1_016_576);
+	});
+
 	it("reserves the model's output cap from the prompt budget", () => {
 		expect(resolveEffectiveContextWindowTokens(1_048_576, 65_536)).toBe(983_040);
 	});

@@ -11,15 +11,11 @@ import { notifyError, showAppToast } from "@/components/app-toaster";
 import { resolveContextUtilization } from "@/components/detail-panels/cline-context-usage-meter";
 import { Button } from "@/components/ui/button";
 import { compactTaskContext } from "@/runtime/context-compaction-query";
+import type { RuntimeTaskCompactionStats, RuntimeTaskContextCompactResponse } from "@/runtime/types";
+import { formatTokenCount } from "@/utils/format-usage";
 
 /** Matches the meter's warning band, so the button appears exactly when the bar turns yellow. */
 const COMPACT_OFFER_UTILIZATION = 0.7;
-
-const OUTCOME_MESSAGES: Record<string, string> = {
-	nothing_to_drop: "Nothing to compact: this conversation is already short enough.",
-	no_history: "Nothing to compact yet: this task has no saved conversation.",
-	session_busy: "The agent is working. Stop the turn before compacting.",
-};
 
 export interface ClineContextCompactButtonProps {
 	taskId: string;
@@ -28,8 +24,55 @@ export interface ClineContextCompactButtonProps {
 	contextWindowTokens: number | null | undefined;
 	contextBudgetTokens?: number | null;
 	contextLimitHit?: { limit: number; at: number } | null;
+	/** What compaction did last time, so the tooltip can report its own history. */
+	lastCompaction?: RuntimeTaskCompactionStats | null;
 	/** A running turn owns the history, so compaction is offered but disabled. */
 	isRunning: boolean;
+}
+
+/**
+ * What the click reports when it did not compact.
+ *
+ * None of these are errors — a no-op with a reason is the honest answer, and a red toast would make
+ * the app look broken. Only `failed` (and a thrown request) is an error.
+ */
+function describeOutcome(
+	outcome: RuntimeTaskContextCompactResponse["outcome"],
+	numbers: { measured?: number; trigger?: number },
+): string | null {
+	switch (outcome) {
+		case "nothing_reducible": {
+			const context =
+				typeof numbers.measured === "number" && typeof numbers.trigger === "number"
+					? `the prompt measured ${formatTokenCount(numbers.measured)} tokens against a ${formatTokenCount(numbers.trigger)} token trigger, and `
+					: "";
+			return `Nothing could be reduced: ${context}the rest of the history is already as short as this compaction allows.`;
+		}
+		case "no_history":
+			return "Nothing to compact yet: this task has no saved conversation.";
+		case "session_busy":
+			return "The agent is working. Stop the turn before compacting.";
+		default:
+			return null;
+	}
+}
+
+/** "909.0k → 341.0k measured, 2 so far" — the statistics, only from the provider's own sizes. */
+function describeHistory(lastCompaction: RuntimeTaskCompactionStats | null | undefined): string | null {
+	if (!lastCompaction) {
+		return null;
+	}
+	const before = lastCompaction.measuredBefore;
+	const after = lastCompaction.measuredAfter;
+	if (typeof before !== "number") {
+		return null;
+	}
+	const sizes =
+		typeof after === "number"
+			? `${formatTokenCount(before)} → ${formatTokenCount(after)} measured`
+			: `${formatTokenCount(before)} measured, new size pending`;
+	const times = lastCompaction.count === 1 ? "once" : `${lastCompaction.count} times`;
+	return `Last compaction: ${sizes}, ${times}`;
 }
 
 export function ClineContextCompactButton({
@@ -39,6 +82,7 @@ export function ClineContextCompactButton({
 	contextWindowTokens,
 	contextBudgetTokens,
 	contextLimitHit,
+	lastCompaction,
 	isRunning,
 }: ClineContextCompactButtonProps): React.ReactElement | null {
 	const [isCompacting, setIsCompacting] = useState(false);
@@ -63,8 +107,19 @@ export function ClineContextCompactButton({
 				showAppToast({ intent: "success", message: "Compacted the conversation." });
 				return;
 			}
-			const message = OUTCOME_MESSAGES[result.outcome] ?? result.error ?? "Could not compact the conversation.";
-			notifyError(message, { key: `compact:${taskId}` });
+			if (result.outcome === "failed") {
+				notifyError(result.error ?? "Could not compact the conversation.", { key: `compact:${taskId}` });
+				return;
+			}
+			// A no-op with a reason is not a failure: a red toast would read as a broken app, so
+			// these are plainly worded and, where the runtime knows them, quantified.
+			const message = describeOutcome(result.outcome, {
+				...(result.measuredTokens === undefined ? {} : { measured: result.measuredTokens }),
+				...(result.triggerTokens === undefined ? {} : { trigger: result.triggerTokens }),
+			});
+			if (message) {
+				showAppToast({ message });
+			}
 		} catch (error) {
 			notifyError(error instanceof Error ? error.message : String(error), { key: `compact:${taskId}` });
 		} finally {
@@ -77,6 +132,7 @@ export function ClineContextCompactButton({
 		return null;
 	}
 
+	const history = describeHistory(lastCompaction);
 	return (
 		<Button
 			className="ml-1"
@@ -86,11 +142,14 @@ export function ClineContextCompactButton({
 				void handleClick();
 			}}
 			size="xs"
-			title={
+			title={[
 				isRunning
 					? "Compact conversation (stop the turn first)"
-					: "Compact conversation: drop the older history so the next request fits the context budget"
-			}
+					: "Compact conversation: drop the older history so the next request fits the context budget",
+				history,
+			]
+				.filter(Boolean)
+				.join("\n")}
 			variant="ghost"
 		>
 			{isCompacting ? "Compacting…" : "Compact"}

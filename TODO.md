@@ -440,10 +440,42 @@ reached the compaction retry at all.
 - [x] Docs: `AGENTS.md` (the SDK estimate gap, the measured-truth guard, the budget floor, the two
       overflow shapes), `STRUCTURE.md` ("Context compaction"), this file.
 
-Follow-up worth doing: `cline-task-session-service.ts` is ~1980 lines. The compaction orchestration it
-just gained (`compactBeforeDispatchIfOverBudget`, `recoverFromContextOverflow`,
-`compactTaskConversation`, `resolveCompactionTargetTokens`, `noteContextCompaction`) is cohesive enough
-to extract into its own module behind a small dependency interface.
+Follow-up worth doing: `cline-task-session-service.ts` is ~2200 lines. The compaction orchestration it
+carries (`compactBeforeDispatchIfOverBudget`, `recoverFromContextOverflow`, `compactTaskConversation`,
+`resolveCompactionTargetTokens`, `resolveMeasuredPromptTokens`, `noteContextCompaction`) is cohesive
+enough to extract into its own module behind a small dependency interface; the pure parts
+(`cline-compaction-report.ts`) and the tuning (`compaction-tuning.ts`) are already out.
+
+## Shipped — compaction follows the measurement, not its own estimate
+
+Reported: a card read `909k/664.6k` with auto-compaction on and "Compact now" answered "already short
+enough". Three defects behind it, all measurable in the real conversation:
+
+- [x] `resolveOutputReservationTokens` — the budget reserved the catalog `maxTokens` (DeepSeek: 384k
+      on a 1M window), so every conversation got a 664k prompt budget. It now reserves
+      `min(maxTokens, 32 000)`, giving that model 1 016 576 and a `balanced` trigger of 864 090.
+- [x] `readToolResultPayloadText` (in `cline-message-truncation.ts`) — Cline stores a tool result's
+      payload as an array of plain `{ query, result }` objects. The estimate counted each as
+      `"[tool_result]"` (one token) and every truncation stage skipped them, so 218 blocks / ~547k
+      chars of a real task were invisible to both.
+- [x] `compactPersistedMessagesForContextOverflow` — returns a `ContextCompactionReport`, scales its
+      target by `measuredPromptTokens ÷ estimate`, and never lets the estimate refuse a compaction the
+      caller decided on (`measuredPromptTokens` or `force`). `null` now means "nothing may change".
+- [x] `compaction-tuning.ts` — `~/.cline/kanban/compaction.json`: `outputReserveTokens` (32 000) and
+      `retentionRatio` (0.8 of the trigger), hand-edited, no Settings field (the reason is the fixed
+      key list in `runtime-config.ts`). Stripped before the SDK sees the compaction config.
+- [x] `compactTaskSession` — the click is the decision (`force: true`), and the outcome set is
+      `compacted | nothing_reducible | no_history | session_busy | failed` plus
+      `measuredTokens`/`triggerTokens`. The pre-flight guard warns when nothing could be shortened
+      instead of dispatching silently.
+- [x] `RuntimeTaskSessionSummary.lastCompaction` + the activity line — statistics from the provider's
+      own sizes (`measuredAfter` arrives with the next request), carried across a rebuild, shown in
+      the Compact button's tooltip; the transcript note names both sizes and admits a shortfall.
+- [x] Tests: reservation cap + the 1M case, array payloads counted and shortened in place, a
+      measured-over-estimate compaction, `nothing_reducible`, the pre-flight warning, the
+      after-size fill-in, the note's wording, the tuning store, and the button's plain/specific
+      toasts. Mutation-checked: reverting the caller override or the array reader fails its test.
+      Runtime and web-ui suites green, both typechecks clean, `biome check` clean.
 
 ## Shipped — auto-continue badge joins the card corner
 

@@ -6,7 +6,9 @@ import {
 	type KanbanClineCompactionConfig,
 	resolveContextWindowTokens,
 	resolveEffectiveContextWindowTokens,
+	resolveOutputReservationTokens,
 } from "./cline-compaction-settings";
+import { type CompactionTuning, loadCompactionTuning } from "./compaction-tuning";
 import { resolveSdkModelLimits, type SdkModelLimits } from "./sdk-provider-boundary";
 
 export type RuntimeCompactionSettings = Pick<
@@ -46,6 +48,7 @@ export async function resolveKanbanCompactionConfig(
 	input: ResolveKanbanCompactionConfigInput,
 ): Promise<ResolvedKanbanCompactionConfig> {
 	const limits = await resolveModelLimits(input.providerId, input.modelId);
+	const tuning = loadCompactionTuning();
 	const contextWindowTokens = resolveContextWindowTokens(
 		input.runtimeConfig.contextWindowOverride,
 		limits.contextWindowTokens,
@@ -56,8 +59,9 @@ export async function resolveKanbanCompactionConfig(
 		strategyOverride: input.runtimeConfig.compactionStrategy,
 		contextWindowOverride: input.runtimeConfig.contextWindowOverride,
 		resolvedContextWindow: limits.contextWindowTokens,
+		retentionRatio: tuning.retentionRatio,
 	});
-	const compaction = applyOutputReservation(resolvedCompaction, contextWindowTokens, limits);
+	const compaction = applyOutputReservation(resolvedCompaction, contextWindowTokens, limits, tuning);
 	return {
 		compaction,
 		contextWindowTokens,
@@ -73,8 +77,10 @@ function applyOutputReservation(
 	compaction: KanbanClineCompactionConfig,
 	contextWindowTokens: number | null,
 	limits: SdkModelLimits,
+	tuning: CompactionTuning,
 ): KanbanClineCompactionConfig {
-	const effectiveWindow = resolveEffectiveContextWindowTokens(contextWindowTokens, limits.maxOutputTokens);
+	const reservation = resolveOutputReservationTokens(limits.maxOutputTokens, tuning.outputReserveTokens);
+	const effectiveWindow = resolveEffectiveContextWindowTokens(contextWindowTokens, reservation);
 	if (effectiveWindow === null || effectiveWindow === contextWindowTokens) {
 		return compaction;
 	}

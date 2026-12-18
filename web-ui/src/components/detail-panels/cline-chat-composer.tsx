@@ -600,6 +600,7 @@ export function ClineChatComposer({
 					contextWindowTokens={contextWindowTokens}
 					contextBudgetTokens={summary?.contextBudgetTokens ?? null}
 					contextLimitHit={summary?.contextLimitHit ?? null}
+					lastCompaction={summary?.lastCompaction ?? null}
 					isRunning={summary?.state === "running"}
 				/>
 				{showOutputRateMeter ? (

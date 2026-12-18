@@ -13,7 +13,7 @@
 //      first). Dropping one side would leave the orphan the AI SDK refuses.
 //
 // Every stage is oldest-first, and the newest exchange stays verbatim until nothing else is left.
-import { prependMessageNotice, shrinkMessage } from "./cline-message-truncation";
+import { prependMessageNotice, readToolResultPayloadText, shrinkMessage } from "./cline-message-truncation";
 import type { ClineSdkPersistedMessage } from "./sdk-runtime-boundary";
 
 export interface CompactForContextOverflowOptions {
@@ -23,6 +23,34 @@ export interface CompactForContextOverflowOptions {
 	 * overflow retry which has no budget to aim at.
 	 */
 	maxRetainedTokens?: number;
+	/**
+	 * The prompt size the provider measured for this conversation, when one is known.
+	 *
+	 * This is the only honest token count we ever get: the char-based estimate below under-reads
+	 * JSON/code-heavy tool output by roughly half (a 1.9 M-character conversation measured 909 k
+	 * tokens, an estimate of 433 k). When a measurement exists it calibrates the yardstick, so
+	 * `maxRetainedTokens` is compared in *measured* space instead of trusting the estimate.
+	 */
+	measuredPromptTokens?: number | null;
+	/**
+	 * Compact even if the estimate says the conversation already fits. The caller sets it when it
+	 * has a reason the estimate cannot see: the user asked for a compaction, or the provider just
+	 * rejected a request for context size.
+	 */
+	force?: boolean;
+}
+
+export interface ContextCompactionReport {
+	messages: ClineSdkPersistedMessage[];
+	/** Our own chars/4 estimate, before and after — the figures the log line reports. */
+	estimateBefore: number;
+	estimateAfter: number;
+	/** Measured ÷ estimated, i.e. how much the provider charged beyond our yardstick (1 = as-is). */
+	estimateScale: number;
+	/** How many ladder stages actually changed something. */
+	stagesApplied: number;
+	/** The result reached `maxRetainedTokens` (in measured space). False means best effort. */
+	targetMet: boolean;
 }
 
 const PREVIEW_CHARS = 300;
@@ -64,31 +92,32 @@ export function estimateConversationTokens(messages: readonly ClineSdkPersistedM
 }
 
 function readMessageText(message: ClineSdkPersistedMessage): string {
-	return typeof message.content === "string"
-		? message.content
-		: message.content
-				.map((block) => {
-					if (block.type === "text") {
-						return block.text;
-					}
-					if (block.type === "file") {
-						return block.path;
-					}
-					if (block.type === "tool_use") {
-						return `${block.name} ${JSON.stringify(block.input)}`;
-					}
-					if (block.type === "tool_result") {
-						return typeof block.content === "string" ? block.content : "[tool_result]";
-					}
-					if (block.type === "thinking") {
-						return block.thinking;
-					}
-					if (block.type === "redacted_thinking") {
-						return "[redacted_thinking]";
-					}
-					return "[image]";
-				})
-				.join(" ");
+	return typeof message.content === "string" ? message.content : message.content.map(readContentBlockText).join(" ");
+}
+
+/**
+ * Everything a block contributes to the prompt, counted the way the truncation stages shorten it.
+ *
+ * A file block's *content* is a whole file, and a tool result's payload may be an array of plain
+ * objects; reading only `path` or only string content made both the largest shapes free.
+ */
+function readContentBlockText(block: Exclude<ClineSdkPersistedMessage["content"], string>[number]): string {
+	switch (block.type) {
+		case "text":
+			return block.text;
+		case "file":
+			return `${block.path} ${block.content}`;
+		case "tool_use":
+			return `${block.name} ${JSON.stringify(block.input)}`;
+		case "tool_result":
+			return readToolResultPayloadText(block.content);
+		case "thinking":
+			return block.thinking;
+		case "redacted_thinking":
+			return "[redacted_thinking]";
+		default:
+			return "[image]";
+	}
 }
 
 function readMessagePreview(message: ClineSdkPersistedMessage): string {
@@ -259,34 +288,77 @@ function dropOlderHalf(messages: ClineSdkPersistedMessage[]): ClineSdkPersistedM
 	return null;
 }
 
+function readPositiveTokenCount(value: number | null | undefined): number | null {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
+}
+
+/** A measured/estimated ratio outside this band is not a tokenizer: it is a bad measurement. */
+const MIN_ESTIMATE_SCALE = 0.25;
+const MAX_ESTIMATE_SCALE = 10;
+
+function clampEstimateScale(scale: number): number {
+	return Math.min(MAX_ESTIMATE_SCALE, Math.max(MIN_ESTIMATE_SCALE, scale));
+}
+
 /**
- * A conversation that fits `maxRetainedTokens`, or `null` when it is already small enough.
+ * A compacted conversation, or `null` when there is genuinely nothing this policy may change.
  *
  * Applied in order, stopping as soon as the target is met: drop assistant prose → truncate tool
  * output → drop whole tool exchanges → truncate older user bodies. The result always keeps every
  * user instruction and the newest exchange, and never leaves a `tool_result` without its call.
+ *
+ * **The measurement decides, the estimate only guides.** `chars / 4` reads JSON/code-heavy tool
+ * output at roughly half its real cost (a 1.9 M-character conversation measured 909 k tokens), so
+ * when the caller passes `measuredPromptTokens` the estimate is scaled by the ratio the provider
+ * just demonstrated. Without that, the "already short enough" early return refused to compact a
+ * conversation that was measurably over its budget — which is the bug this whole path exists for.
  */
 export function compactPersistedMessagesForContextOverflow(
 	messages: ClineSdkPersistedMessage[],
 	options: CompactForContextOverflowOptions = {},
-): ClineSdkPersistedMessage[] | null {
+): ContextCompactionReport | null {
 	if (messages.length < 2 || indexOfFirstInstruction(messages) < 0) {
 		return null;
 	}
+	const estimateBefore = estimateConversationTokens(messages);
+	const measured = readPositiveTokenCount(options.measuredPromptTokens);
+	const estimateScale = measured === null || estimateBefore <= 0 ? 1 : clampEstimateScale(measured / estimateBefore);
 	const target = options.maxRetainedTokens;
+
 	if (target === undefined || !Number.isFinite(target) || target <= 0) {
-		return dropOlderHalf(messages);
+		const dropped = dropOlderHalf(messages);
+		if (!dropped) {
+			return null;
+		}
+		return {
+			messages: dropped,
+			estimateBefore,
+			estimateAfter: estimateConversationTokens(dropped),
+			estimateScale,
+			stagesApplied: 1,
+			targetMet: true,
+		};
 	}
-	if (estimateConversationTokens(messages) <= target) {
+
+	// The caller told us to act (a click, a provider rejection, or a measurement past the trigger),
+	// so the estimate may not overrule it. Only the estimate's own view may stop a compaction nobody
+	// asked for.
+	const callerDecided = measured !== null || options.force === true;
+	const targetInEstimateSpace = Math.max(1, Math.floor(target / estimateScale));
+	if (!callerDecided && estimateBefore <= targetInEstimateSpace) {
 		return null;
 	}
 
 	let working = messages.slice();
 	let changed = false;
+	let stagesApplied = 0;
 	const apply = (stage: CompactionStageResult): boolean => {
 		working = stage.messages;
+		if (stage.changed) {
+			stagesApplied += 1;
+		}
 		changed = changed || stage.changed;
-		return estimateConversationTokens(working) <= target;
+		return estimateConversationTokens(working) <= targetInEstimateSpace;
 	};
 
 	const stages = [
@@ -296,8 +368,10 @@ export function compactPersistedMessagesForContextOverflow(
 		() => dropToolExchanges(working),
 		() => truncateOlderUserMessages(working),
 	];
+	let targetMet = false;
 	for (const stage of stages) {
-		if (apply(stage())) {
+		targetMet = apply(stage());
+		if (targetMet) {
 			break;
 		}
 	}
@@ -306,5 +380,13 @@ export function compactPersistedMessagesForContextOverflow(
 	}
 
 	const noticeIndex = Math.max(0, indexOfFirstInstruction(working));
-	return prependMessageNotice(working, noticeIndex, COMPACTION_NOTICE);
+	const compacted = prependMessageNotice(working, noticeIndex, COMPACTION_NOTICE);
+	return {
+		messages: compacted,
+		estimateBefore,
+		estimateAfter: estimateConversationTokens(compacted),
+		estimateScale,
+		stagesApplied,
+		targetMet,
+	};
 }

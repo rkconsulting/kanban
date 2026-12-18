@@ -3,16 +3,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ClineContextCompactButton } from "@/components/detail-panels/cline-context-compact-button";
+import type { RuntimeTaskCompactionStats } from "@/runtime/types";
 
 const compactTaskContextMock = vi.hoisted(() => vi.fn());
+const notifyErrorMock = vi.hoisted(() => vi.fn());
+const showAppToastMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/runtime/context-compaction-query", () => ({
 	compactTaskContext: compactTaskContextMock,
 }));
 
 vi.mock("@/components/app-toaster", () => ({
-	notifyError: vi.fn(),
-	showAppToast: vi.fn(),
+	notifyError: notifyErrorMock,
+	showAppToast: showAppToastMock,
 }));
 
 interface RenderOptions {
@@ -20,6 +23,7 @@ interface RenderOptions {
 	contextBudgetTokens?: number | null;
 	contextWindowTokens?: number | null;
 	contextLimitHit?: { limit: number; at: number } | null;
+	lastCompaction?: RuntimeTaskCompactionStats | null;
 	isRunning?: boolean;
 	workspaceId?: string | null;
 }
@@ -37,6 +41,8 @@ describe("ClineContextCompactButton", () => {
 		document.body.appendChild(container);
 		root = createRoot(container);
 		compactTaskContextMock.mockReset();
+		notifyErrorMock.mockReset();
+		showAppToastMock.mockReset();
 	});
 
 	afterEach(() => {
@@ -62,6 +68,7 @@ describe("ClineContextCompactButton", () => {
 					contextWindowTokens={options.contextWindowTokens ?? 1_048_576}
 					contextBudgetTokens={options.contextBudgetTokens ?? 983_040}
 					contextLimitHit={options.contextLimitHit ?? null}
+					lastCompaction={options.lastCompaction ?? null}
 					isRunning={options.isRunning ?? false}
 				/>,
 			);
@@ -126,5 +133,65 @@ describe("ClineContextCompactButton", () => {
 		});
 
 		expect(compactTaskContextMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("reports a no-op plainly, with the numbers, instead of as an error", async () => {
+		compactTaskContextMock.mockResolvedValue({
+			ok: false,
+			summary: null,
+			outcome: "nothing_reducible",
+			measuredTokens: 909_000,
+			triggerTokens: 863_900,
+		});
+		render({ contextTokens: 909_000 });
+
+		await act(async () => {
+			findButton()?.click();
+		});
+
+		expect(notifyErrorMock).not.toHaveBeenCalled();
+		expect(showAppToastMock).toHaveBeenCalledWith({
+			message: expect.stringContaining("909k tokens against a 863.9k token trigger"),
+		});
+	});
+
+	it("never claims the conversation is short when a no-op has no numbers", async () => {
+		compactTaskContextMock.mockResolvedValue({ ok: false, summary: null, outcome: "nothing_reducible" });
+		render({ contextTokens: 800_000 });
+
+		await act(async () => {
+			findButton()?.click();
+		});
+
+		const message = String(showAppToastMock.mock.calls[0]?.[0]?.message ?? "");
+		expect(message).toContain("Nothing could be reduced");
+		expect(message).not.toContain("short enough");
+	});
+
+	it("keeps a real failure as an error", async () => {
+		compactTaskContextMock.mockResolvedValue({
+			ok: false,
+			summary: null,
+			outcome: "failed",
+			error: "Session restart failed.",
+		});
+		render({ contextTokens: 800_000 });
+
+		await act(async () => {
+			findButton()?.click();
+		});
+
+		expect(notifyErrorMock).toHaveBeenCalledWith("Session restart failed.", expect.anything());
+	});
+
+	it("reports the last compaction's measured sizes in its tooltip", () => {
+		render({
+			contextTokens: 800_000,
+			lastCompaction: { count: 2, at: 1, reason: "manual", measuredBefore: 909_000, measuredAfter: 341_000 },
+		});
+
+		const title = findButton()?.getAttribute("title") ?? "";
+		expect(title).toContain("909k → 341k measured");
+		expect(title).toContain("2 times");
 	});
 });

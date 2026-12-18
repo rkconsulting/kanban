@@ -38,6 +38,9 @@ export function resolveCarriedSummaryPatch(
 		contextBudgetTokens: previousSummary.contextBudgetTokens ?? null,
 		contextTokensAt: previousSummary.contextTokensAt ?? null,
 		contextLimitHit: previousSummary.contextLimitHit ?? null,
+		// Compaction statistics are the task's history, not the run's: reopening a card must not
+		// make it look like nothing was ever compacted.
+		lastCompaction: previousSummary.lastCompaction ?? null,
 		outputRate: previousSummary.outputRate ?? null,
 
 		lastLand: previousSummary.lastLand ?? null,

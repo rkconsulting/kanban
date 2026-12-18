@@ -5,6 +5,7 @@
 import type { AutoContinueDeliveryUpdate, AutoContinueRecord } from "../auto-continue/auto-continue-record";
 import type {
 	RuntimeClineReasoningEffort,
+	RuntimeTaskCompactionStats,
 	RuntimeTaskContextCompactResponse,
 	RuntimeTaskImage,
 	RuntimeTaskLandResponse,
@@ -27,7 +28,12 @@ import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { loadLinkedProjectHandoffSettingsForRepo, loadLinkedProjectLinks } from "../workspace/linked-project-links";
 import { readTaskLandResult } from "../workspace/task-land-result-store";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
-import { type KanbanClineCompactionConfig, resolveCompactionTriggerTokens } from "./cline-compaction-settings";
+import { describeCompactionNote, formatTokenCount } from "./cline-compaction-report";
+import {
+	type KanbanClineCompactionConfig,
+	normalizeCompactionRetentionRatio,
+	resolveCompactionTriggerTokens,
+} from "./cline-compaction-settings";
 import {
 	extractContextLimitTokens,
 	formatContextOverflowMessageWithDetail,
@@ -35,7 +41,7 @@ import {
 	isContextOverflowMessage,
 } from "./cline-context-overflow-compaction";
 import { applyClineSessionEvent } from "./cline-event-adapter";
-import { compactPersistedMessagesForContextOverflow } from "./cline-history-compaction";
+import { type ContextCompactionReport, compactPersistedMessagesForContextOverflow } from "./cline-history-compaction";
 import {
 	type ClineMessageRepository,
 	createInMemoryClineMessageRepository,
@@ -921,8 +927,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 		// The caller decides whether a turn may be interrupted (see `preCompact`): by now the summary
 		// already reads `running` for the input being dispatched.
-		const measured = entry.summary.contextTokens;
-		if (typeof measured !== "number") {
+		const measured = this.resolveMeasuredPromptTokens(entry);
+		if (measured === null) {
 			return;
 		}
 		const trigger = resolveCompactionTriggerTokens(
@@ -932,7 +938,20 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (trigger === null || measured < trigger) {
 			return;
 		}
-		await this.compactTaskConversation(taskId, entry, { prompt: "", reason: "proactive" });
+		const compacted = await this.compactTaskConversation(taskId, entry, { prompt: "", reason: "proactive" });
+		if (compacted) {
+			return;
+		}
+		// Nothing could be shortened, and the request is going out anyway. Saying so turns a later
+		// provider rejection into an explained event instead of a mystery.
+		this.emitSummary(
+			updateSummary(entry, {
+				warningMessage: joinSessionWarningMessages(
+					entry.summary.warningMessage,
+					`This conversation measured ${formatTokenCount(measured)} tokens against a ${formatTokenCount(trigger)} compaction trigger, but nothing in it could be shortened, so the request was sent unchanged.`,
+				),
+			}),
+		);
 	}
 
 	private async dispatchResolvedTaskInput(input: {
@@ -999,11 +1018,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (!entry) {
 			return null;
 		}
+		// A provider that just refused the request outranks any estimate: this compaction happens
+		// whether or not our own yardstick thinks the conversation is small enough.
 		return await this.compactTaskConversation(input.taskId, entry, {
 			prompt: input.prompt,
 			mode: input.mode,
 			images: input.images,
 			reason: "overflow",
+			force: true,
 		});
 	}
 
@@ -1013,6 +1035,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * Shared by the pre-flight guard, the overflow recovery and the "Compact now" button, so all three
 	 * drop history the same way and say the same thing. `prompt` is the turn the caller wanted to run
 	 * (empty for a plain compaction); it rides on the restarted session as its input.
+	 *
+	 * `force` is the caller's decision, not ours: a click, or a provider that just rejected the
+	 * request, outranks an estimate — which is the whole reason this path exists.
 	 */
 	private async compactTaskConversation(
 		taskId: string,
@@ -1022,17 +1047,37 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			mode?: RuntimeTaskSessionMode;
 			images?: RuntimeTaskImage[];
 			reason: "proactive" | "overflow" | "manual";
+			force?: boolean;
 		},
-	): Promise<{ result: unknown; warnings?: string[] } | null> {
+	): Promise<{ result: unknown; warnings?: string[]; report: ContextCompactionReport } | null> {
 		const snapshot = await this.sessionRuntime.readPersistedTaskSession(taskId).catch(() => null);
 		const target = this.resolveCompactionTargetTokens(taskId);
-		const compactedMessages = compactPersistedMessagesForContextOverflow(snapshot?.messages ?? [], {
+		const measured = this.resolveMeasuredPromptTokens(entry);
+		const report = compactPersistedMessagesForContextOverflow(snapshot?.messages ?? [], {
 			...(target === null ? {} : { maxRetainedTokens: target }),
+			...(measured === null ? {} : { measuredPromptTokens: measured }),
+			...(input.force ? { force: true } : {}),
 		});
-		if (!compactedMessages) {
+		if (!report) {
 			return null;
 		}
 
+		// Rewriting history needs seconds of stop + start, and until now that looked exactly like a
+		// hang. The activity line the composer and the card already render is what says otherwise.
+		this.emitSummary(
+			updateSummary(entry, {
+				lastHookAt: now(),
+				latestHookActivity: {
+					activityText: "Compacting context",
+					toolName: null,
+					toolInputSummary: null,
+					finalMessage: null,
+					hookEventName: "auto_compaction",
+					notificationType: null,
+					source: "kanban",
+				},
+			}),
+		);
 		const mode: RuntimeTaskSessionMode = input.mode ?? entry.summary.mode ?? "act";
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		const restartedSession = await this.sessionRuntime.restartTaskSession({
@@ -1040,45 +1085,66 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			prompt: input.prompt,
 			mode,
 			...(input.images ? { images: input.images } : {}),
-			initialMessages: compactedMessages,
+			initialMessages: report.messages,
 		});
-		this.noteContextCompaction(taskId, entry, input.reason);
+		this.noteContextCompaction(taskId, entry, input.reason, report);
 		return {
 			result: restartedSession.result,
 			warnings: restartedSession.warnings,
+			report,
 		};
 	}
 
-	/** What the compacted conversation should estimate at: comfortably under the trigger. */
+	/**
+	 * The prompt size the provider reported for this conversation, when it reported one.
+	 *
+	 * A rejected request reports no usage at all, so the ceiling it named is the only figure left —
+	 * and it is the ceiling that was exceeded, which is measurement enough to justify compacting.
+	 */
+	private resolveMeasuredPromptTokens(entry: ClineTaskSessionEntry): number | null {
+		const measured = entry.summary.contextTokens;
+		if (typeof measured === "number" && Number.isFinite(measured) && measured > 0) {
+			return Math.floor(measured);
+		}
+		const limitHit = entry.summary.contextLimitHit?.limit;
+		return typeof limitHit === "number" && Number.isFinite(limitHit) && limitHit > 0 ? Math.floor(limitHit) : null;
+	}
+
+	/** What the compacted conversation should aim at: a configurable share of the trigger. */
 	private resolveCompactionTargetTokens(taskId: string): number | null {
 		const compaction = this.compactionByTaskId.get(taskId);
 		const trigger = resolveCompactionTriggerTokens(
 			compaction?.contextWindowTokens ?? null,
 			compaction?.thresholdRatio ?? null,
 		);
-		// Aim below the trigger, so the next request does not trip the same guard again.
-		return trigger === null ? null : Math.floor(trigger * 0.8);
+		if (trigger === null) {
+			return null;
+		}
+		// Aim below the trigger so the next request does not trip the same guard again. The share is
+		// configurable without a UI (`~/.cline/kanban/compaction.json`); "keep more" is never a
+		// reduction, so an unset or out-of-band value falls back to the default.
+		const ratio = normalizeCompactionRetentionRatio(compaction?.retentionRatio ?? null);
+		return Math.max(1, Math.floor(trigger * ratio));
 	}
 
 	/**
-	 * Tells the user what happened and forgets the measured prompt size.
+	 * Tells the user what happened, records the statistics and forgets the measured prompt size.
 	 *
 	 * The old figure described a conversation that no longer exists, so the meter would keep showing
 	 * it (and keep the pre-flight guard tripping) until the next request reports its own. Clearing it
-	 * says "unknown until the next request" instead of inventing a number.
+	 * says "unknown until the next request" instead of inventing a number — and the next usage event
+	 * fills in the *measured* after-size on `lastCompaction`, which is the only honest saving we can
+	 * report.
 	 */
 	private noteContextCompaction(
 		taskId: string,
 		entry: ClineTaskSessionEntry,
-		reason: "proactive" | "overflow" | "manual",
+		reason: RuntimeTaskCompactionStats["reason"],
+		report: ContextCompactionReport,
 	): void {
-		const message =
-			reason === "overflow"
-				? "The provider rejected that request for context size, so Kanban compacted the conversation and retried it."
-				: reason === "proactive"
-					? "The conversation was nearing the model's context limit, so Kanban compacted it before sending."
-					: "Compacted the conversation to fit the model's context limit.";
-		const note = createMessage(taskId, "system", message);
+		const measuredBefore = this.resolveMeasuredPromptTokens(entry);
+		const previous = entry.summary.lastCompaction ?? null;
+		const note = createMessage(taskId, "system", describeCompactionNote(reason, report, measuredBefore));
 		entry.messages.push(note);
 		this.emitMessage(taskId, note);
 		this.emitSummary(
@@ -1086,6 +1152,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				contextTokens: null,
 				contextTokensAt: null,
 				contextLimitHit: null,
+				lastCompaction: {
+					count: (previous?.count ?? 0) + 1,
+					at: now(),
+					reason,
+					measuredBefore,
+					measuredAfter: null,
+					savedTokensTotal: previous?.savedTokensTotal ?? 0,
+				},
 			}),
 		);
 	}
@@ -1622,6 +1696,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	async compactTaskSession(taskId: string): Promise<RuntimeTaskContextCompactResponse> {
 		const entry = this.messageRepository.getTaskEntry(taskId);
+		const measuredTokens = entry ? this.resolveMeasuredPromptTokens(entry) : null;
+		const triggerTokens = entry ? this.resolveCompactionTriggerTokens(taskId) : null;
 		if (!entry) {
 			return { ok: false, summary: null, outcome: "no_history" };
 		}
@@ -1631,21 +1707,32 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			return { ok: false, summary: cloneSummary(entry.summary), outcome: "session_busy" };
 		}
 		try {
+			// A click is the decision, not a question: the ladder runs regardless of what the
+			// char-based estimate thinks, and reports what it could actually do.
 			const compacted = await this.compactTaskConversation(taskId, entry, {
 				prompt: "",
 				reason: "manual",
+				force: true,
 			});
 			if (!compacted) {
 				const hasHistory = Boolean(await this.sessionRuntime.readPersistedTaskSession(taskId).catch(() => null));
 				return {
 					ok: false,
 					summary: cloneSummary(entry.summary),
-					outcome: hasHistory ? "nothing_to_drop" : "no_history",
+					outcome: hasHistory ? "nothing_reducible" : "no_history",
+					...(measuredTokens === null ? {} : { measuredTokens }),
+					...(triggerTokens === null ? {} : { triggerTokens }),
 				};
 			}
 			const summary = updateSummary(entry, { state: "idle", reviewReason: null, lastOutputAt: now() });
 			this.emitSummary(summary);
-			return { ok: true, summary: cloneSummary(summary), outcome: "compacted" };
+			return {
+				ok: true,
+				summary: cloneSummary(summary),
+				outcome: "compacted",
+				...(measuredTokens === null ? {} : { measuredTokens }),
+				...(triggerTokens === null ? {} : { triggerTokens }),
+			};
 		} catch (error) {
 			return {
 				ok: false,
@@ -1654,6 +1741,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				error: toErrorMessage(error),
 			};
 		}
+	}
+
+	/** The measured prompt at which Kanban's own guard compacts; null when the config is unknown. */
+	private resolveCompactionTriggerTokens(taskId: string): number | null {
+		const compaction = this.compactionByTaskId.get(taskId);
+		return resolveCompactionTriggerTokens(
+			compaction?.contextWindowTokens ?? null,
+			compaction?.thresholdRatio ?? null,
+		);
 	}
 
 	async reloadTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null> {
