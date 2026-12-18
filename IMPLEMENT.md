@@ -62,10 +62,13 @@ Verified in the code before any change:
 
 ### Phase 3 — redirect the user
 
-- [ ] Surface the handoff records in the runtime/UI: the origin is blocked by a follow-up in another
-      project, and the follow-up knows its origin.
-- [ ] Navigate with the existing detail-task URL (`buildDetailTaskUrl` / `parseDetailTaskIdFromSearch`)
-      plus the target project id, so a click crosses projects without a new routing concept.
+- [x] Surface a handoff in the UI: the `task_handoff` widget in the origin's transcript lists each
+      created task (project, title, both links) and its live position, with auto-start under the
+      origin project's policy (`handoff.watchTasks` + `handoff_tasks_updated`, no polling). A reload
+      renders it from the persisted tool message and re-resolves the targets from the records.
+- [x] Navigate with the existing detail-task URL plus the target project id: `CreatedTask.url` is
+      `/<projectId>?task=<id>` (`core/task-deep-link.ts`), so a click crosses projects without a new
+      routing concept. The link only navigates; the runtime starts the task.
 - [ ] When the follow-up lands, send the user back to the origin task.
 - [ ] Drop the records when either task is trashed (`deleteTaskHandoffsForTask` exists, unused).
 

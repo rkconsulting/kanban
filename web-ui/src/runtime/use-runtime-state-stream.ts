@@ -14,6 +14,7 @@ import type {
 	RuntimeWorkspaceStateResponse,
 } from "@/runtime/types";
 import { clearTaskChatMessages, ingestTaskChatMessage, resetChatMessageStore } from "@/stores/chat-message-store";
+import { ingestHandoffTaskStatuses } from "@/stores/handoff-task-status-store";
 
 const STREAM_RECONNECT_BASE_DELAY_MS = 500;
 const STREAM_RECONNECT_MAX_DELAY_MS = 5_000;
@@ -174,6 +175,12 @@ export function useRuntimeStateStream(requestedWorkspaceId: string | null): UseR
 							return;
 						}
 						dispatch({ type: "task_ready_for_review", payload });
+						return;
+					}
+					if (payload.type === "handoff_tasks_updated") {
+						// Cross-project by design: the origin's browser only subscribes to its own
+						// workspace, so these tasks are pushed for the widgets that display them.
+						ingestHandoffTaskStatuses(payload.tasks);
 						return;
 					}
 					if (payload.type === "mcp_auth_updated") {

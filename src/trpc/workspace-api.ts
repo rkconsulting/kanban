@@ -59,6 +59,7 @@ import { publishLinkedCheckout } from "../workspace/linked-checkout-publish";
 import { getLinkedCheckoutStatuses, resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import {
 	buildLinkedProjectLinks,
+	readLinkedProjectHandoffSettings,
 	resolveLinkedProjectLinks,
 	writeLinkedProjectLinks,
 } from "../workspace/linked-project-links";
@@ -632,7 +633,10 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 			});
 		},
 		loadLinkedProjects: async (workspaceScope): Promise<RuntimeLinkedProjectsResponse> => {
-			const linkedProjects = await resolveLinkedProjectLinks(workspaceScope.workspaceId);
+			const [linkedProjects, handoffSettings] = await Promise.all([
+				resolveLinkedProjectLinks(workspaceScope.workspaceId),
+				readLinkedProjectHandoffSettings(workspaceScope.workspaceId),
+			]);
 			return {
 				workspaceId: workspaceScope.workspaceId,
 				workspacePath: workspaceScope.workspacePath,
@@ -642,6 +646,7 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 					projectName: link.projectName,
 					missing: link.missing,
 				})),
+				handoffSettings,
 			};
 		},
 		saveLinkedProjects: async (workspaceScope, input): Promise<RuntimeLinkedProjectsResponse> => {
@@ -651,8 +656,13 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				registered,
 				requested: input.links,
 			});
-			await writeLinkedProjectLinks(workspaceScope.workspaceId, links);
-			const linkedProjects = await resolveLinkedProjectLinks(workspaceScope.workspaceId);
+			// Links and the handoff policy are one dialog and one Save: an absent policy keeps
+			// whatever is stored, so an older caller cannot silently reset it.
+			await writeLinkedProjectLinks(workspaceScope.workspaceId, links, input.handoffSettings);
+			const [linkedProjects, handoffSettings] = await Promise.all([
+				resolveLinkedProjectLinks(workspaceScope.workspaceId),
+				readLinkedProjectHandoffSettings(workspaceScope.workspaceId),
+			]);
 			return {
 				workspaceId: workspaceScope.workspaceId,
 				workspacePath: workspaceScope.workspacePath,
@@ -662,6 +672,7 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 					projectName: link.projectName,
 					missing: link.missing,
 				})),
+				handoffSettings,
 			};
 		},
 		loadLinkedCheckouts: async (workspaceScope, input): Promise<RuntimeLinkedCheckoutsResponse> => {

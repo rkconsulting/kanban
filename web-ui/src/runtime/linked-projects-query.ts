@@ -11,7 +11,10 @@ export async function fetchLinkedProjects(workspaceId: string | null): Promise<R
 
 export async function saveLinkedProjects(
 	workspaceId: string | null,
-	input: { links: Array<{ projectId: string; label?: string }> },
+	input: {
+		links: Array<{ projectId: string; label?: string }>;
+		handoffSettings?: RuntimeLinkedProjectsResponse["handoffSettings"];
+	},
 ): Promise<RuntimeLinkedProjectsResponse> {
 	return await getRuntimeTrpcClient(workspaceId).workspace.saveLinkedProjects.mutate(input);
 }

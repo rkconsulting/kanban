@@ -44,6 +44,12 @@ export interface TaskWorktreeContractLinkedProject {
 	granted: boolean;
 }
 
+/** This project's handoff policy, so the agent can tell the user what a link will do. */
+export interface TaskWorktreeContractHandoffSettings {
+	autoStart: boolean;
+	maxTasksPerCall: number;
+}
+
 export interface TaskWorktreeContractInput {
 	/** The task worktree this session runs in (the agent's cwd). */
 	worktreePath: string;
@@ -55,6 +61,26 @@ export interface TaskWorktreeContractInput {
 	linkedCheckouts?: TaskWorktreeLinkedCheckoutGrant[];
 	/** Projects linked to this one in Kanban. Empty is a fact the agent needs too. */
 	linkedProjects?: TaskWorktreeContractLinkedProject[];
+	/** Absent means "use the defaults" (auto-start on, four tasks per call). */
+	handoffSettings?: TaskWorktreeContractHandoffSettings;
+}
+
+const DEFAULT_CONTRACT_HANDOFF_SETTINGS: TaskWorktreeContractHandoffSettings = {
+	autoStart: true,
+	maxTasksPerCall: 4,
+};
+
+/**
+ * What a handoff does in this project.
+ *
+ * The agent states this to the user when it hands over a link, so it has to be the project's own
+ * setting rather than an assumption: "it will start automatically" is wrong on a project where
+ * the user turned that off.
+ */
+function buildHandoffPolicyLine(settings: TaskWorktreeContractHandoffSettings): string {
+	return settings.autoStart
+		? `- This project starts handed-off tasks automatically (up to ${settings.maxTasksPerCall} per call, configurable in Kanban -> Linked projects). Say so when you give the user a link; start it with \`autoStart: false\` only when the user asked you not to.`
+		: "- This project does not start handed-off tasks automatically; the user opens the link to start one. Start it with `autoStart: true` only when the user explicitly asks you to.";
 }
 
 function resolveBaseRefCheckoutHint(repoPath?: string | null): string {
@@ -94,7 +120,20 @@ function buildLinkedCheckoutLines(linkedCheckouts: TaskWorktreeLinkedCheckoutGra
  * turn asking. Naming the linked projects (and the exact command to widen a task) turns that
  * into one short question when a grant is missing and no question at all when it is not.
  */
-function buildLinkedProjectLines(linkedProjects: TaskWorktreeContractLinkedProject[]): string[] {
+/** The rules that apply to any handoff, whichever project it targets. */
+function buildHandoffLines(settings: TaskWorktreeContractHandoffSettings): string[] {
+	return [
+		"- For work in a project this one cannot reach in place, use the `task_handoff` tool with the full brief (without the tool: `kanban task handoff --project-path <path> --brief-file -`). It creates the follow-up, links it back here and prints one link per task — give those links to the user. Never describe a project as linked when it is not.",
+		"- A handoff to a project this one is not linked to needs the user's explicit go-ahead: name the project and ask once. Never file it on your own initiative.",
+		"- A hand-made clone or checkout of another repository inside this worktree is not the alternative: it dies with the worktree and its work never reaches that project's branch. That is what a handoff is for.",
+		buildHandoffPolicyLine(settings),
+	];
+}
+
+function buildLinkedProjectLines(
+	linkedProjects: TaskWorktreeContractLinkedProject[],
+	settings: TaskWorktreeContractHandoffSettings,
+): string[] {
 	const header = ["", "### Linked projects (Kanban)"];
 	if (linkedProjects.length === 0) {
 		return [
@@ -102,8 +141,7 @@ function buildLinkedProjectLines(linkedProjects: TaskWorktreeContractLinkedProje
 			"",
 			"This project is not linked to any other project in Kanban.",
 			"",
-			"- For work in another project, `kanban task handoff --project-path <path> --brief-file -` is the correct tool — and only for a project the user asked about. Never describe a project as linked when it is not.",
-			"- Never create a link or a grant on your own initiative: `kanban workspace links add <project> --user-approved` exists for when the user explicitly asks to connect two projects, and only the user removes a link.",
+			...buildHandoffLines(settings),
 		];
 	}
 	return [
@@ -116,7 +154,8 @@ function buildLinkedProjectLines(linkedProjects: TaskWorktreeContractLinkedProje
 		"- A linked project already belongs with this one, so do not hand work to it:",
 		"  - if it is granted here, work in its checkout (listed above);",
 		"  - if it is not granted here, ask the user to grant it for this task — one short question — and only then run `kanban workspace checkouts grant <label> --user-approved`.",
-		"- For any other project, `kanban task handoff --project-path <path> --brief-file -` is the correct tool, and only for a project the user asked about. Never describe a project as linked when it is not on this list.",
+		"- Handing off is for a project that is *not* on this list, when the work genuinely belongs in a separate task there.",
+		...buildHandoffLines(settings),
 		"- Never create a link or a grant on your own initiative: `kanban workspace links add <project> --user-approved` exists for when the user explicitly asks to connect two projects, and only the user removes a link (Kanban → Linked projects).",
 	];
 }
@@ -129,6 +168,7 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 	}
 	const linkedCheckouts = input.linkedCheckouts ?? [];
 	const linkedProjects = input.linkedProjects ?? [];
+	const handoffSettings = input.handoffSettings ?? DEFAULT_CONTRACT_HANDOFF_SETTINGS;
 
 	return [
 		"## Kanban task worktree",
@@ -155,7 +195,7 @@ export function buildTaskWorktreeContract(input: TaskWorktreeContractInput): str
 		`- A successful \`task_land\` ends your turn by itself: the sections you passed are the report the user reads, and the card moves to Review for a human. Do not plan to write a summary afterwards, and do not call \`task_land\` again just to report — a landing that FAILS is the case where you get the turn back.`,
 		"- If you have no `task_land` tool (a CLI agent outside Cline), land with `kanban task land --message '<subject>'`. Your shell commands are cut off after 30 seconds, but `kanban task land` is only their client: the land runs inside Kanban, so a `Command timed out after 30000ms` line is not a land failure and does not mean the work was not pushed. Never mark the task blocked because of it - run `kanban task land --status` for what actually happened, and report from that.",
 		...buildLinkedCheckoutLines(linkedCheckouts),
-		...buildLinkedProjectLines(linkedProjects),
+		...buildLinkedProjectLines(linkedProjects, handoffSettings),
 		"- If a step seems to require touching a directory outside this perimeter, do not reach into it: work through a granted checkout, or hand the work off. Widening the perimeter is the user's decision, made once, in Kanban.",
 	].join("\n");
 }

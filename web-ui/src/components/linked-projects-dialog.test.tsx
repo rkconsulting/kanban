@@ -18,10 +18,13 @@ function link(projectId: string, label: string, missing = false): RuntimeLinkedP
 	return { projectId, label, projectName: label, missing };
 }
 
+const DEFAULT_HANDOFF = { autoStart: true, maxTasksPerCall: 4 };
+
 function state(overrides: Partial<UseLinkedProjectsResult> = {}): UseLinkedProjectsResult {
 	return {
 		linkedProjects: [],
 		availableProjects: [project("ws-lib", "lib"), project("ws-mcp", "mcp")],
+		handoffSettings: DEFAULT_HANDOFF,
 		workspacePath: "/projects/app",
 		isLoading: false,
 		isSaving: false,
@@ -68,6 +71,21 @@ describe("LinkedProjectsDialog", () => {
 		return label?.querySelector("[role='checkbox']") ?? null;
 	}
 
+	function switchElement(): HTMLElement | null {
+		return document.querySelector("[role='switch']");
+	}
+
+	function numberInput(): HTMLInputElement | null {
+		return document.querySelector("#linked-projects-handoff-max");
+	}
+
+	// React tracks the previous value on the node, so a plain `input.value = …` is ignored.
+	function setInputValue(input: HTMLInputElement, value: string): void {
+		const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+		setter?.call(input, value);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	}
+
 	it("lists every registered project and pre-checks the linked ones", async () => {
 		useLinkedProjectsMock.mockReturnValue(state({ linkedProjects: [link("ws-lib", "lib")] }));
 		await render();
@@ -90,8 +108,46 @@ describe("LinkedProjectsDialog", () => {
 			buttonByLabel("Save")?.click();
 		});
 
-		expect(save).toHaveBeenCalledWith([{ projectId: "ws-lib", label: "lib" }, { projectId: "ws-mcp" }]);
+		expect(save).toHaveBeenCalledWith(
+			[{ projectId: "ws-lib", label: "lib" }, { projectId: "ws-mcp" }],
+			DEFAULT_HANDOFF,
+		);
 		expect(onOpenChange).toHaveBeenCalledWith(false);
+	});
+
+	it("shows the handoff policy and saves it with the links", async () => {
+		const save = vi.fn(async () => true);
+		useLinkedProjectsMock.mockReturnValue(state({ save }));
+		await render();
+
+		expect(document.querySelector("[data-testid='linked-projects-handoff-settings']")).not.toBeNull();
+		expect(switchElement()?.getAttribute("data-state")).toBe("checked");
+		expect(numberInput()?.value).toBe("4");
+		expect(buttonByLabel("Save")?.disabled).toBe(true);
+
+		await act(async () => {
+			switchElement()?.click();
+		});
+		await act(async () => {
+			buttonByLabel("Save")?.click();
+		});
+
+		expect(save).toHaveBeenCalledWith([], { autoStart: false, maxTasksPerCall: 4 });
+	});
+
+	it("clamps the auto-start batch limit to 1-8", async () => {
+		const save = vi.fn(async () => true);
+		useLinkedProjectsMock.mockReturnValue(state({ save }));
+		await render();
+
+		await act(async () => {
+			setInputValue(numberInput()!, "12");
+		});
+		await act(async () => {
+			buttonByLabel("Save")?.click();
+		});
+
+		expect(save).toHaveBeenCalledWith([], { autoStart: true, maxTasksPerCall: 8 });
 	});
 
 	it("keeps the dialog open when the save fails", async () => {
@@ -124,6 +180,6 @@ describe("LinkedProjectsDialog", () => {
 			buttonByLabel("Save")?.click();
 		});
 
-		expect(save).toHaveBeenCalledWith([]);
+		expect(save).toHaveBeenCalledWith([], DEFAULT_HANDOFF);
 	});
 });

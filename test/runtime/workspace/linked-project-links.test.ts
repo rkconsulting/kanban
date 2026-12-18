@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
 	buildLinkedProjectLinks,
+	DEFAULT_LINKED_PROJECT_HANDOFF_SETTINGS,
 	deleteLinkedProjectLinks,
 	deriveLinkedProjectLabel,
 	findWorkspaceIdForRepoPath,
 	getLinkedProjectLinksPath,
 	MAX_LINKED_PROJECTS,
+	normalizeLinkedProjectHandoffSettings,
 	normalizeLinkedProjectLinks,
+	readLinkedProjectHandoffSettings,
 	readLinkedProjectLinks,
 	resolveLinkedProjectLinks,
 	writeLinkedProjectLinks,
@@ -157,5 +160,46 @@ describe("linked-project-links", () => {
 		await expect(readLinkedProjectLinks(APP.workspaceId)).resolves.toEqual([
 			{ label: "lib", projectId: LIB.workspaceId },
 		]);
+	});
+
+	it("reads the handoff defaults when the project has no settings yet", async () => {
+		await expect(readLinkedProjectHandoffSettings(APP.workspaceId)).resolves.toEqual(
+			DEFAULT_LINKED_PROJECT_HANDOFF_SETTINGS,
+		);
+		await writeLinkedProjectLinks(APP.workspaceId, []);
+		// A file written before the policy existed (or by a links-only save) reads as the defaults.
+		await expect(readLinkedProjectHandoffSettings(APP.workspaceId)).resolves.toEqual({
+			autoStart: true,
+			maxTasksPerCall: 4,
+		});
+	});
+
+	it("round-trips the handoff policy with the links", async () => {
+		await writeLinkedProjectLinks(APP.workspaceId, [{ label: "lib", projectId: LIB.workspaceId }], {
+			autoStart: false,
+			maxTasksPerCall: 6,
+		});
+
+		await expect(readLinkedProjectHandoffSettings(APP.workspaceId)).resolves.toEqual({
+			autoStart: false,
+			maxTasksPerCall: 6,
+		});
+		// Saving links alone keeps the stored policy: one Save in the dialog must not reset it.
+		await writeLinkedProjectLinks(APP.workspaceId, [{ label: "lib", projectId: LIB.workspaceId }]);
+		await expect(readLinkedProjectHandoffSettings(APP.workspaceId)).resolves.toEqual({
+			autoStart: false,
+			maxTasksPerCall: 6,
+		});
+	});
+
+	it("sanitizes an untrusted handoff block", () => {
+		expect(normalizeLinkedProjectHandoffSettings(undefined)).toEqual({ autoStart: true, maxTasksPerCall: 4 });
+		expect(normalizeLinkedProjectHandoffSettings({ autoStart: false })).toEqual({
+			autoStart: false,
+			maxTasksPerCall: 4,
+		});
+		expect(normalizeLinkedProjectHandoffSettings({ maxTasksPerCall: 99 })).toMatchObject({ maxTasksPerCall: 8 });
+		expect(normalizeLinkedProjectHandoffSettings({ maxTasksPerCall: 0 })).toMatchObject({ maxTasksPerCall: 1 });
+		expect(normalizeLinkedProjectHandoffSettings({ maxTasksPerCall: "lots" })).toMatchObject({ maxTasksPerCall: 4 });
 	});
 });

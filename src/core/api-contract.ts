@@ -1101,17 +1101,30 @@ export const runtimeLinkedProjectSchema = z.object({
 });
 export type RuntimeLinkedProject = z.infer<typeof runtimeLinkedProjectSchema>;
 
+/**
+ * How this project's handoffs behave. `maxTasksPerCall` only bounds auto-started work: each
+ * started task is a worktree plus an agent session. Without auto-start the count is unbounded.
+ */
+export const runtimeLinkedProjectHandoffSettingsSchema = z.object({
+	autoStart: z.boolean(),
+	maxTasksPerCall: z.number().int().min(1).max(8),
+});
+export type RuntimeLinkedProjectHandoffSettings = z.infer<typeof runtimeLinkedProjectHandoffSettingsSchema>;
+
 export const runtimeLinkedProjectsResponseSchema = z.object({
 	workspaceId: z.string(),
 	workspacePath: z.string(),
 	linkedProjects: z.array(runtimeLinkedProjectSchema),
+	/** This project's handoff policy, edited in the same dialog. Machine-local, never committed. */
+	handoffSettings: runtimeLinkedProjectHandoffSettingsSchema,
 });
 export type RuntimeLinkedProjectsResponse = z.infer<typeof runtimeLinkedProjectsResponseSchema>;
 
 /**
  * Save the whole link list for one project. A project is identified by its id, and the label
  * is derived from its name unless the caller supplies one, so the UI only has to know which
- * projects are selected.
+ * projects are selected. `handoffSettings` is optional so an older client saving only links
+ * leaves the policy untouched.
  */
 export const runtimeLinkedProjectsSaveRequestSchema = z.object({
 	links: z.array(
@@ -1120,6 +1133,7 @@ export const runtimeLinkedProjectsSaveRequestSchema = z.object({
 			label: z.string().min(1).optional(),
 		}),
 	),
+	handoffSettings: runtimeLinkedProjectHandoffSettingsSchema.optional(),
 });
 export type RuntimeLinkedProjectsSaveRequest = z.infer<typeof runtimeLinkedProjectsSaveRequestSchema>;
 
@@ -1220,6 +1234,50 @@ export type RuntimeStateStreamTaskReadyForReviewMessage = z.infer<
 	typeof runtimeStateStreamTaskReadyForReviewMessageSchema
 >;
 
+/**
+ * Live position of a handed-off task, as the origin task's widget shows it.
+ *
+ * It is deliberately not workspace-scoped: the target card lives in another project, and the
+ * origin's browser only subscribes to its own workspace. Only tasks a client asked to watch
+ * (`handoff.watchTasks`) are ever pushed.
+ */
+export const runtimeHandoffTaskStatusSchema = z.object({
+	taskId: z.string(),
+	/** Project the task lives in; the widget links to it. */
+	workspaceId: z.string(),
+	column: runtimeBoardColumnIdSchema.nullable(),
+	sessionState: runtimeTaskSessionStateSchema.nullable(),
+	updatedAt: z.number(),
+});
+export type RuntimeHandoffTaskStatus = z.infer<typeof runtimeHandoffTaskStatusSchema>;
+
+export const runtimeStateStreamHandoffTasksMessageSchema = z.object({
+	type: z.literal("handoff_tasks_updated"),
+	tasks: z.array(runtimeHandoffTaskStatusSchema),
+});
+export type RuntimeStateStreamHandoffTasksMessage = z.infer<typeof runtimeStateStreamHandoffTasksMessageSchema>;
+
+/**
+ * Ask the runtime to push status for the targets of this task's handoffs.
+ *
+ * A registration, not a subscription with an identity: the runtime keeps the watched task ids
+ * and fans their changes out to every connected client. It replaces polling — the widget calls
+ * this once on mount and then reads the stream.
+ */
+export const runtimeHandoffWatchRequestSchema = z.object({
+	originTaskId: z.string().min(1),
+});
+export type RuntimeHandoffWatchRequest = z.infer<typeof runtimeHandoffWatchRequestSchema>;
+
+/** Read-once seed for a widget that just mounted (the stream keeps it fresh afterwards). */
+export const runtimeHandoffTaskStatusRequestSchema = runtimeHandoffWatchRequestSchema;
+export type RuntimeHandoffTaskStatusRequest = z.infer<typeof runtimeHandoffTaskStatusRequestSchema>;
+
+export const runtimeHandoffTaskStatusResponseSchema = z.object({
+	tasks: z.array(runtimeHandoffTaskStatusSchema),
+});
+export type RuntimeHandoffTaskStatusResponse = z.infer<typeof runtimeHandoffTaskStatusResponseSchema>;
+
 export const runtimeStateStreamTaskChatMessageSchema = z.object({
 	type: z.literal("task_chat_message"),
 	workspaceId: z.string(),
@@ -1262,6 +1320,7 @@ export const runtimeStateStreamMessageSchema = z.discriminatedUnion("type", [
 	runtimeStateStreamProjectsMessageSchema,
 	runtimeStateStreamWorkspaceMetadataMessageSchema,
 	runtimeStateStreamTaskReadyForReviewMessageSchema,
+	runtimeStateStreamHandoffTasksMessageSchema,
 	runtimeStateStreamTaskChatMessageSchema,
 	runtimeStateStreamTaskChatClearedMessageSchema,
 	runtimeStateStreamMcpAuthUpdatedMessageSchema,

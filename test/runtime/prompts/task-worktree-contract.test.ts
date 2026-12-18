@@ -247,4 +247,39 @@ describe("buildTaskWorktreeContract", () => {
 		expect(plain).not.toContain("GIT_STATUS: pushed");
 		expect(granted).not.toContain("GIT_STATUS: pushed");
 	});
+
+	it("names the handoff tool and the permission it needs", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		expect(text).toContain("task_handoff");
+		expect(text).toContain("kanban task handoff");
+		expect(text).toContain("needs the user's explicit go-ahead");
+		// A hand-made checkout is named as the non-alternative, so an agent does not improvise one.
+		expect(text).toContain(
+			"A hand-made clone or checkout of another repository inside this worktree is not the alternative",
+		);
+		expect(text).toContain("give those links to the user");
+	});
+
+	it("states the project's auto-start policy instead of assuming it", () => {
+		const on =
+			buildTaskWorktreeContract({
+				worktreePath: WORKTREE,
+				repoPath: REPO,
+				baseRef: "main",
+				handoffSettings: { autoStart: true, maxTasksPerCall: 6 },
+			}) ?? "";
+		const off =
+			buildTaskWorktreeContract({
+				worktreePath: WORKTREE,
+				repoPath: REPO,
+				baseRef: "main",
+				handoffSettings: { autoStart: false, maxTasksPerCall: 4 },
+			}) ?? "";
+
+		expect(on).toContain("starts handed-off tasks automatically");
+		expect(on).toContain("up to 6 per call");
+		expect(off).toContain("does not start handed-off tasks automatically");
+		expect(off).not.toContain("starts handed-off tasks automatically");
+	});
 });

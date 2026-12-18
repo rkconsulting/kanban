@@ -8,6 +8,7 @@ import type {
 	RuntimeClineMcpServerAuthStatus,
 	RuntimeStateStreamClineSessionContextUpdatedMessage,
 	RuntimeStateStreamErrorMessage,
+	RuntimeStateStreamHandoffTasksMessage,
 	RuntimeStateStreamMcpAuthUpdatedMessage,
 	RuntimeStateStreamMessage,
 	RuntimeStateStreamProjectsMessage,
@@ -21,7 +22,9 @@ import type {
 	RuntimeTaskSessionSummary,
 	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
+import { listHandoffTaskWatchesForWorkspace } from "../state/task-handoff-tracking";
 import type { TerminalSessionManager } from "../terminal/session-manager";
+import { buildHandoffTaskStatusSignature, resolveHandoffTaskStatuses } from "../workspace/task-handoff-status";
 import { createWorkspaceMetadataMonitor } from "./workspace-metadata-monitor";
 import type { ResolvedWorkspaceStreamTarget, WorkspaceRegistry } from "./workspace-registry";
 
@@ -38,7 +41,7 @@ export interface DisposeRuntimeStateWorkspaceOptions {
 export interface CreateRuntimeStateHubDependencies {
 	workspaceRegistry: Pick<
 		WorkspaceRegistry,
-		"resolveWorkspaceForStream" | "buildProjectsPayload" | "buildWorkspaceStateSnapshot"
+		"resolveWorkspaceForStream" | "buildProjectsPayload" | "buildWorkspaceStateSnapshot" | "getWorkspacePathById"
 	>;
 }
 
@@ -82,6 +85,9 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 	// than the session summaries that trigger the rebuild.
 	let lastProjectsPayloadSignature: string | null = null;
 	const lastWorkspaceStateSignatureByWorkspaceId = new Map<string, string>();
+	// Frames for a handed-off task only change when its column or session does; an unchanged
+	// snapshot must not be re-sent on every checkpoint broadcast.
+	const lastHandoffStatusSignatureByWorkspaceId = new Map<string, string>();
 	const runtimeStateWebSocketServer = new WebSocketServer({ noServer: true });
 	const workspaceMetadataMonitor = createWorkspaceMetadataMonitor({
 		onMetadataUpdated: (workspaceId, workspaceMetadata) => {
@@ -125,6 +131,54 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 	// without bumping the board revision.
 	const buildWorkspaceStateSignature = (workspaceState: RuntimeWorkspaceStateResponse): string =>
 		`${workspaceState.revision}#${workspaceState.git.currentBranch ?? ""}#${workspaceState.git.defaultBranch ?? ""}#${workspaceState.git.branches.join(",")}`;
+
+	/**
+	 * Push the current position of this workspace's watched handoff targets.
+	 *
+	 * The origin task's browser only subscribes to its own workspace, so a widget that shows a
+	 * follow-up in another project cannot learn about it from the workspace-scoped stream. This
+	 * is the deliberate exception: a global frame carrying only the tasks a client asked to
+	 * watch (`handoff.watchTasks`), emitted from the two places that already know a workspace
+	 * changed, and deduped so a checkpoint burst costs one frame.
+	 */
+	const emitHandoffTaskStatuses = async (
+		workspaceId: string,
+		workspaceState?: RuntimeWorkspaceStateResponse,
+	): Promise<void> => {
+		if (runtimeStateClients.size === 0) {
+			return;
+		}
+		const watches = listHandoffTaskWatchesForWorkspace(workspaceId);
+		if (watches.length === 0) {
+			return;
+		}
+		try {
+			let state = workspaceState;
+			if (!state) {
+				const workspacePath = deps.workspaceRegistry.getWorkspacePathById(workspaceId);
+				if (!workspacePath) {
+					return;
+				}
+				state = await deps.workspaceRegistry.buildWorkspaceStateSnapshot(workspaceId, workspacePath);
+			}
+			const tasks = resolveHandoffTaskStatuses(
+				state,
+				workspaceId,
+				watches.map((watch) => watch.taskId),
+			);
+			const signature = buildHandoffTaskStatusSignature(tasks);
+			if (lastHandoffStatusSignatureByWorkspaceId.get(workspaceId) === signature) {
+				return;
+			}
+			lastHandoffStatusSignatureByWorkspaceId.set(workspaceId, signature);
+			const payload: RuntimeStateStreamHandoffTasksMessage = { type: "handoff_tasks_updated", tasks };
+			for (const client of runtimeStateClients) {
+				sendRuntimeStateMessage(client, payload);
+			}
+		} catch {
+			// Transient read failures resync on the next change; a dropped frame is recoverable.
+		}
+	};
 
 	const broadcastRuntimeProjectsUpdated = async (preferredCurrentProjectId: string | null): Promise<void> => {
 		if (runtimeStateClients.size === 0) {
@@ -196,6 +250,9 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			}
 		}
 		void broadcastRuntimeProjectsUpdated(workspaceId);
+		// Session-state changes (running -> review) never touch the board, so the widget's
+		// spinner would otherwise wait for a column move that may not come.
+		void emitHandoffTaskStatuses(workspaceId);
 	};
 
 	const queueTaskSessionSummaryBroadcast = (workspaceId: string, summary: RuntimeTaskSessionSummary) => {
@@ -344,6 +401,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		disposeTaskSessionSummaryBroadcast(workspaceId);
 		disposeTaskChatBroadcast(workspaceId);
 		lastWorkspaceStateSignatureByWorkspaceId.delete(workspaceId);
+		lastHandoffStatusSignatureByWorkspaceId.delete(workspaceId);
 		workspaceMetadataMonitor.disposeWorkspace(workspaceId);
 
 		if (!options?.disconnectClients) {
@@ -400,6 +458,8 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 				workspacePath,
 				board: workspaceState.board,
 			});
+			// A card reaching Done is a column move, i.e. exactly this broadcast.
+			void emitHandoffTaskStatuses(workspaceId, workspaceState);
 		} catch {
 			// Ignore transient state read failures; next update will resync.
 		}
@@ -697,6 +757,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			runtimeStateClientsByWorkspaceId.clear();
 			runtimeStateWorkspaceIdByClient.clear();
 			lastWorkspaceStateSignatureByWorkspaceId.clear();
+			lastHandoffStatusSignatureByWorkspaceId.clear();
 			lastProjectsPayloadSignature = null;
 			await new Promise<void>((resolveCloseWebSockets) => {
 				runtimeStateWebSocketServer.close(() => {

@@ -6,18 +6,33 @@
 import { AlertTriangle, FolderGit2, Link2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { SettingToggleRow } from "@/components/shared/setting-toggle-row";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import type { LinkedProjectSelection } from "@/hooks/use-linked-projects";
 import { useLinkedProjects } from "@/hooks/use-linked-projects";
+import type { RuntimeLinkedProjectHandoffSettings } from "@/runtime/types";
 import { formatPathForDisplay } from "@/utils/path-display";
 
 export interface LinkedProjectsDialogProps {
 	open: boolean;
 	workspaceId: string | null;
 	onOpenChange: (open: boolean) => void;
+}
+
+/** Mirrors the runtime defaults; only used until the stored settings load. */
+const DEFAULT_HANDOFF_SETTINGS: RuntimeLinkedProjectHandoffSettings = {
+	autoStart: true,
+	maxTasksPerCall: 4,
+};
+
+function areSameHandoffSettings(
+	left: RuntimeLinkedProjectHandoffSettings,
+	right: RuntimeLinkedProjectHandoffSettings,
+): boolean {
+	return left.autoStart === right.autoStart && left.maxTasksPerCall === right.maxTasksPerCall;
 }
 
 function selectionFromLinks(linkedProjects: Array<{ projectId: string; label: string }>): LinkedProjectSelection[] {
@@ -37,21 +52,25 @@ export function LinkedProjectsDialog({
 	workspaceId,
 	onOpenChange,
 }: LinkedProjectsDialogProps): React.ReactElement {
-	const { linkedProjects, availableProjects, workspacePath, isLoading, isSaving, save } = useLinkedProjects(
-		workspaceId,
-		open,
-	);
+	const { linkedProjects, availableProjects, handoffSettings, workspacePath, isLoading, isSaving, save } =
+		useLinkedProjects(workspaceId, open);
 	const savedSelection = useMemo(() => selectionFromLinks(linkedProjects), [linkedProjects]);
+	const savedHandoff = useMemo(() => handoffSettings ?? DEFAULT_HANDOFF_SETTINGS, [handoffSettings]);
 	const [selection, setSelection] = useState<LinkedProjectSelection[]>([]);
+	const [handoff, setHandoff] = useState<RuntimeLinkedProjectHandoffSettings>(DEFAULT_HANDOFF_SETTINGS);
 
 	// Re-seed only when the stored links change, so an in-progress edit survives a refetch.
 	useEffect(() => {
 		setSelection(savedSelection);
 	}, [savedSelection]);
 
+	useEffect(() => {
+		setHandoff(savedHandoff);
+	}, [savedHandoff]);
+
 	const missingLinks = linkedProjects.filter((link) => link.missing);
 	const selectedIds = new Set(selection.map((entry) => entry.projectId));
-	const isDirty = !isSameSelection(selection, savedSelection);
+	const isDirty = !isSameSelection(selection, savedSelection) || !areSameHandoffSettings(handoff, savedHandoff);
 
 	const toggleProject = useCallback((projectId: string, checked: boolean) => {
 		setSelection((current) => {
@@ -66,10 +85,10 @@ export function LinkedProjectsDialog({
 	}, []);
 
 	const handleSave = useCallback(async () => {
-		if (await save(selection)) {
+		if (await save(selection, handoff)) {
 			onOpenChange(false);
 		}
-	}, [onOpenChange, save, selection]);
+	}, [handoff, onOpenChange, save, selection]);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange} contentClassName="!max-w-[720px]">
@@ -112,6 +131,56 @@ export function LinkedProjectsDialog({
 						))}
 					</div>
 				)}
+
+				{/* A handoff is the other half of this dialog: a linked project is worked in place,
+				    everything else is handed off. The policy is stored beside the links and never
+				    committed, so a project's checkout cannot start agents differently for the team. */}
+				<div
+					className="mt-4 rounded-md border border-border bg-surface-2/40 px-3 py-2.5"
+					data-testid="linked-projects-handoff-settings"
+				>
+					<div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
+						Task handoffs
+					</div>
+					<p className="mb-2 text-[12px] text-text-secondary">
+						A handoff files a follow-up task in another project. When it starts automatically, the agent's next
+						turn does not depend on someone clicking Start. The agent may override this for a single handoff only
+						when you tell it to.
+					</p>
+					<SettingToggleRow
+						label="Start handed-off tasks automatically"
+						checked={handoff.autoStart}
+						disabled={isSaving}
+						onChange={(checked) => setHandoff((current) => ({ ...current, autoStart: checked }))}
+					/>
+					<div className="mt-2 flex items-center gap-2">
+						<label htmlFor="linked-projects-handoff-max" className="text-[13px] text-text-primary">
+							Tasks per handoff
+						</label>
+						<input
+							id="linked-projects-handoff-max"
+							type="number"
+							min={1}
+							max={8}
+							value={handoff.maxTasksPerCall}
+							disabled={isSaving || !handoff.autoStart}
+							onChange={(event) => {
+								const next = Number.parseInt(event.target.value, 10);
+								if (!Number.isFinite(next)) {
+									return;
+								}
+								setHandoff((current) => ({
+									...current,
+									maxTasksPerCall: Math.min(8, Math.max(1, next)),
+								}));
+							}}
+							className="w-16 rounded-md border border-border bg-surface-2 px-2 py-1 text-sm text-text-primary disabled:opacity-40"
+						/>
+						<span className="text-[12px] text-text-tertiary">
+							Only bounds auto-started work — each started task is a worktree and a session.
+						</span>
+					</div>
+				</div>
 
 				{missingLinks.length > 0 ? (
 					<div className="mt-3 rounded-md border border-status-orange/40 bg-status-orange/10 px-3 py-2">

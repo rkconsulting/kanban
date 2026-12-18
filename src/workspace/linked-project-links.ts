@@ -16,11 +16,29 @@ import { basename, join, resolve } from "node:path";
 import { lockedFileSystem } from "../fs/locked-file-system";
 import { listWorkspaceIndexEntries } from "../state/workspace-state";
 import { MAX_LINKED_CHECKOUT_LABEL_LENGTH, normalizeLinkedCheckoutLabel } from "./linked-checkout-paths";
+import {
+	DEFAULT_LINKED_PROJECT_HANDOFF_SETTINGS,
+	type LinkedProjectHandoffSettings,
+	normalizeLinkedProjectHandoffSettings,
+	readLinkedProjectHandoffSettingsAtPath,
+} from "./linked-project-handoff-settings";
 import { KANBAN_RUNTIME_HOME_DIR_NAME } from "./task-worktree-path";
 
 const LINKED_PROJECT_LINKS_DIR_NAME = "project-links";
 const LINKED_PROJECT_LINKS_FILE_SUFFIX = ".json";
 export const MAX_LINKED_PROJECTS = 8;
+
+// The handoff policy that lives in this file is defined in its own module; re-exported here so a
+// caller has one import for "this project's machine-local settings".
+export {
+	DEFAULT_HANDOFF_AUTO_START,
+	DEFAULT_HANDOFF_MAX_TASKS_PER_CALL,
+	DEFAULT_LINKED_PROJECT_HANDOFF_SETTINGS,
+	type LinkedProjectHandoffSettings,
+	MAX_HANDOFF_MAX_TASKS_PER_CALL,
+	MIN_HANDOFF_MAX_TASKS_PER_CALL,
+	normalizeLinkedProjectHandoffSettings,
+} from "./linked-project-handoff-settings";
 
 /** What the store persists: a label plus the linked project's derived id. */
 export interface LinkedProjectLinkRecord {
@@ -41,6 +59,8 @@ export interface ResolvedLinkedProjectLink {
 interface LinkedProjectLinksFile {
 	workspaceId: string;
 	links: LinkedProjectLinkRecord[];
+	/** Absent in files written before the handoff settings existed; read as the defaults. */
+	handoff?: LinkedProjectHandoffSettings;
 	savedAt: number;
 }
 
@@ -122,12 +142,36 @@ export async function readLinkedProjectLinks(workspaceId: string): Promise<Linke
 	}
 }
 
-export async function writeLinkedProjectLinks(workspaceId: string, raw: unknown): Promise<LinkedProjectLinkRecord[]> {
+/** This project's handoff policy. A missing or unreadable file reads as the defaults. */
+export async function readLinkedProjectHandoffSettings(workspaceId: string): Promise<LinkedProjectHandoffSettings> {
+	return await readLinkedProjectHandoffSettingsAtPath(getLinkedProjectLinksPath(workspaceId));
+}
+
+/**
+ * Write this project's links and handoff policy together.
+ *
+ * One file and one write keep the dialog's single Save honest: it must not be possible to save
+ * the links and silently leave an older policy behind.
+ */
+export async function writeLinkedProjectLinks(
+	workspaceId: string,
+	raw: unknown,
+	handoff?: unknown,
+): Promise<LinkedProjectLinkRecord[]> {
 	const normalizedWorkspaceId = normalizeWorkspaceId(workspaceId);
 	const links = normalizeLinkedProjectLinks(raw);
+	const settings =
+		handoff === undefined
+			? await readLinkedProjectHandoffSettings(normalizedWorkspaceId)
+			: normalizeLinkedProjectHandoffSettings(handoff);
 	await lockedFileSystem.writeJsonFileAtomic(
 		getLinkedProjectLinksPath(normalizedWorkspaceId),
-		{ workspaceId: normalizedWorkspaceId, links, savedAt: Date.now() } satisfies LinkedProjectLinksFile,
+		{
+			workspaceId: normalizedWorkspaceId,
+			links,
+			handoff: settings,
+			savedAt: Date.now(),
+		} satisfies LinkedProjectLinksFile,
 		{ lock: null },
 	);
 	return links;
@@ -233,4 +277,13 @@ export async function loadLinkedProjectLinks(repoRoot: string): Promise<Resolved
 		return [];
 	}
 	return await resolveLinkedProjectLinks(workspaceId);
+}
+
+/** Handoff policy of the project whose main checkout is `repoRoot`; defaults when unknown. */
+export async function loadLinkedProjectHandoffSettingsForRepo(repoRoot: string): Promise<LinkedProjectHandoffSettings> {
+	const workspaceId = await findWorkspaceIdForRepoPath(repoRoot);
+	if (!workspaceId) {
+		return DEFAULT_LINKED_PROJECT_HANDOFF_SETTINGS;
+	}
+	return await readLinkedProjectHandoffSettings(workspaceId);
 }

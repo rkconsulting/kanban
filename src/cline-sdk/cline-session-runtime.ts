@@ -35,6 +35,7 @@ import {
 	type ClineSdkUserInstructionService,
 	createClineSdkSessionHost,
 } from "./sdk-runtime-boundary";
+import { createTaskHandoffTool } from "./task-handoff-tool";
 import { createTaskLandTool } from "./task-land-tool";
 import { createTaskToolHooks } from "./task-tool-hooks";
 import { createTimeTrackingReportTool, type TimeTrackingReportToolInput } from "./time-tracking-tool";
@@ -279,10 +280,22 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						},
 					})
 				: null;
+		// Filing a follow-up in another project is a tool call, not a shell command: it creates
+		// the task through the same guards as the CLI, starts it when the project's policy says
+		// so, and returns one link per task for the transcript widget.
+		const handoffTool =
+			!isHomeAgentSessionId(request.taskId) && request.workspacePath?.trim()
+				? createTaskHandoffTool({
+						taskId: request.taskId,
+						worktreePath: request.cwd,
+						repoPath: request.workspacePath.trim(),
+					})
+				: null;
 		const extraTools = [
 			...(mcpToolBundle?.tools ?? []),
 			...(landTool ? [landTool] : []),
 			...(timeReportTool ? [timeReportTool] : []),
+			...(handoffTool ? [handoffTool] : []),
 		];
 		const hasExtraTools = extraTools.length > 0;
 		const hasCompletingTools = Boolean(landTool || timeReportTool);

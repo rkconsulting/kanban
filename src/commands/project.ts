@@ -11,8 +11,8 @@ import type { Command } from "commander";
 import { getKanbanRuntimeOrigin } from "../core/runtime-endpoint";
 import { loadNewProjectSettings } from "../projects/new-project-settings";
 import { resolveProjectCreateTarget } from "../projects/project-creation";
+import { createRuntimeTrpcClient } from "../workspace/task-board-client";
 import { fail, printJson, toErrorMessage } from "./command-output";
-import { createRuntimeTrpcClient } from "./task-board-client";
 
 export async function runProjectCreate(input: { cwd: string; target: string }): Promise<void> {
 	try {

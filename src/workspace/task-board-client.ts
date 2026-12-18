@@ -1,8 +1,11 @@
-// Runtime plumbing shared by the `kanban task …` subcommands.
+// Runtime plumbing shared by the `kanban task …` subcommands and the `task_handoff` tool.
 //
-// Extracted from `task.ts` so a second command module (`task-handoff.ts`) can create a task
-// without importing the 1400-line command registrar, and so the workspace/board access rules
-// live in one place.
+// It lives in `workspace/` rather than `commands/` because the native Cline agent's tool runs
+// inside the same runtime process and must create tasks through the same guards as the CLI
+// (`projects.add` refuses Kanban worktrees, nesting and project-owned paths). Extracting it here
+// keeps one creation path instead of a second, laxer one behind the tool.
+import { basename } from "node:path";
+
 import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
 
 import type {
@@ -11,8 +14,9 @@ import type {
 	RuntimeTaskClineSettings,
 	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
-import { buildKanbanRuntimeUrl, getRuntimeFetch } from "../core/runtime-endpoint";
+import { buildKanbanRuntimeUrl, getKanbanRuntimeOrigin, getRuntimeFetch } from "../core/runtime-endpoint";
 import { addTaskToColumn } from "../core/task-board-mutations";
+import { buildTaskDeepLink } from "../core/task-deep-link";
 import { resolveProjectInputPath } from "../projects/project-path";
 import { loadWorkspaceContext, mutateWorkspaceState } from "../state/workspace-state";
 import type { RuntimeAppRouter } from "../trpc/app-router";
@@ -69,6 +73,19 @@ export async function resolveWorkspaceRepoPath(
 }
 
 export async function ensureRuntimeWorkspace(workspaceRepoPath: string): Promise<string> {
+	return (await ensureRuntimeWorkspaceProject(workspaceRepoPath)).projectId;
+}
+
+/**
+ * Register the project if needed and report its identity.
+ *
+ * `projects.add` is the only writer that applies the project guards (no Kanban worktrees, no
+ * nesting, no path owned by another project), so a caller that needs a project id goes through it
+ * rather than minting an index entry by hand.
+ */
+export async function ensureRuntimeWorkspaceProject(
+	workspaceRepoPath: string,
+): Promise<{ projectId: string; projectName: string }> {
 	const runtimeClient = createRuntimeTrpcClient(null);
 	const added = await runtimeClient.projects.add.mutate({
 		path: workspaceRepoPath,
@@ -76,7 +93,7 @@ export async function ensureRuntimeWorkspace(workspaceRepoPath: string): Promise
 	if (!added.ok || !added.project) {
 		throw new Error(added.error ?? `Could not register project ${workspaceRepoPath} in Kanban runtime.`);
 	}
-	return added.project.id;
+	return { projectId: added.project.id, projectName: added.project.name };
 }
 
 export async function notifyRuntimeWorkspaceStateUpdated(
@@ -133,6 +150,11 @@ export interface CreatedTask {
 	id: string;
 	column: "backlog";
 	workspacePath: string;
+	/** Project (runtime workspace) the task belongs to, and its display name. */
+	projectId: string;
+	projectName: string;
+	/** Opens the task in the web UI; navigation only, never a side effect. */
+	url: string;
 	title: string;
 	prompt: string;
 	baseRef: string;
@@ -141,6 +163,14 @@ export interface CreatedTask {
 	autoReviewMode: "commit" | "pr";
 	agentId?: RuntimeAgentId;
 	clineSettings?: RuntimeTaskClineSettings;
+}
+
+/** The project must already be registered; used by the agent's handoff tool. */
+async function requireRegisteredProject(
+	workspaceRepoPath: string,
+): Promise<{ projectId: string; projectName: string }> {
+	const context = await loadWorkspaceContext(workspaceRepoPath, { autoCreateIfMissing: false });
+	return { projectId: context.workspaceId, projectName: basename(workspaceRepoPath) };
 }
 
 export interface CreateTaskInput {
@@ -154,12 +184,24 @@ export interface CreateTaskInput {
 	autoReviewMode?: "commit" | "pr";
 	agentId?: RuntimeAgentId;
 	clineSettings?: RuntimeTaskClineSettings;
+	/**
+	 * Refuse a project Kanban does not know instead of registering it. The agent's handoff tool
+	 * sets this: a handoff files work into an existing project, and minting one as a side effect
+	 * is how a stray folder becomes a board.
+	 */
+	requireRegistered?: boolean;
 }
 
 /** Create a backlog task and return it in the shape the CLI reports. */
 export async function createTask(input: CreateTaskInput): Promise<CreatedTask> {
-	const workspaceRepoPath = await resolveWorkspaceRepoPath(input.projectPath, input.cwd);
-	const workspaceId = await ensureRuntimeWorkspace(workspaceRepoPath);
+	const workspaceRepoPath = await resolveWorkspaceRepoPath(input.projectPath, input.cwd, {
+		autoCreateIfMissing: input.requireRegistered !== true,
+	});
+	const project =
+		input.requireRegistered === true
+			? await requireRegisteredProject(workspaceRepoPath)
+			: await ensureRuntimeWorkspaceProject(workspaceRepoPath);
+	const workspaceId = project.projectId;
 	const runtimeClient = createRuntimeTrpcClient(workspaceId);
 	const projectDefaultBaseRef = await fetchProjectDefaultBaseRef(runtimeClient);
 	const created: RuntimeBoardCard = await updateRuntimeWorkspaceState(runtimeClient, workspaceRepoPath, (state) => {
@@ -192,6 +234,13 @@ export async function createTask(input: CreateTaskInput): Promise<CreatedTask> {
 		id: created.id,
 		column: "backlog",
 		workspacePath: workspaceRepoPath,
+		projectId: project.projectId,
+		projectName: project.projectName,
+		url: buildTaskDeepLink({
+			origin: getKanbanRuntimeOrigin(),
+			projectId: project.projectId,
+			taskId: created.id,
+		}),
 		title: created.title ?? created.id,
 		prompt: created.prompt,
 		baseRef: created.baseRef,

@@ -1,5 +1,38 @@
 # TODO
 
+## Shipped — task handoffs: the tool, the auto-start policy, the link and the widget
+
+A handoff used to be a shell command whose JSON the agent had to re-type, and the follow-up sat in
+Backlog until someone clicked Start. It is now one tool call that files the task through the same
+guards, starts it under a per-project policy, and shows its progress in the origin's transcript.
+
+- [x] `src/cline-sdk/task-handoff-tool.ts` — `task_handoff` for task sessions only (not
+      `completesRun`): validates every brief before creating anything, refuses the origin project,
+      caps a call at the project's `maxTasksPerCall` when auto-starting (10 otherwise), and reports
+      created tasks even when a later one fails.
+- [x] `src/workspace/linked-project-links.ts` — the machine-local links file also stores
+      `handoff: { autoStart, maxTasksPerCall }` (defaults on / 4, clamped to 1–8); a links-only
+      save keeps the stored policy, so the dialog's one Save cannot reset it.
+- [x] `web-ui/src/components/linked-projects-dialog.tsx` — a *Task handoffs* block (toggle + batch
+      limit) saved with the links; `RuntimeLinkedProjectsResponse`/save request carry it.
+- [x] `src/workspace/task-start.ts` — `startTaskInProject` extracted from `kanban task start`
+      (worktree → session → card move), shared with the tool's auto-start;
+      `src/workspace/task-board-client.ts` moved out of `commands/` so the tool creates tasks
+      through the CLI's guards (the tool also refuses an unregistered project).
+- [x] `src/prompts/task-worktree-contract.ts` — names `task_handoff`, the explicit user go-ahead for
+      non-linked projects, the "a hand-made checkout is not the alternative" rule, and the project's
+      auto-start policy.
+- [x] `src/core/task-deep-link.ts` + `CreatedTask.url` — one link shape (`/<projectId>?task=<id>`),
+      navigation only.
+- [x] Zero-poll status: `handoff.watchTasks` registers the origin's targets once, the status is
+      seeded once on mount/focus (`handoff.getTaskStatuses`), and the hub pushes a deduped global
+      `handoff_tasks_updated` frame from the two places that already know a workspace changed.
+      `stores/handoff-task-status-store.ts` feeds
+      `components/detail-panels/task-handoff-widget.tsx` (review ≠ done).
+- [x] Tests: the tool (brief, same project, cap, override, failed start, partial batch), the status
+      resolver and signature, the deep link, the handoff settings round-trip/clamp, the contract
+      lines, the widget and its phase table, and the status store.
+
 ## Shipped — the worktree contract allows the fetch, not the rebase
 
 An agent in a task worktree could read nothing from `origin`, because the commit prompt banned

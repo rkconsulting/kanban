@@ -229,6 +229,9 @@ import {
 	runtimeGlobalMemorySettingsSaveRequestSchema,
 	runtimeGlobalShorthandRemoveRequestSchema,
 	runtimeGlobalShorthandSaveRequestSchema,
+	runtimeHandoffTaskStatusRequestSchema,
+	runtimeHandoffTaskStatusResponseSchema,
+	runtimeHandoffWatchRequestSchema,
 	runtimeHookIngestRequestSchema,
 	runtimeHookIngestResponseSchema,
 	runtimeLinkedCheckoutPublishRequestSchema,
@@ -308,6 +311,7 @@ import {
 	runtimeWorktreeEnsureRequestSchema,
 	runtimeWorktreeEnsureResponseSchema,
 } from "../core/api-contract";
+import { readHandoffTaskStatuses, watchHandoffTargets } from "../state/task-handoff-tracking";
 
 export interface RuntimeTrpcWorkspaceScope {
 	workspaceId: string;
@@ -1054,6 +1058,23 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeLinkedCheckoutPublishResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.publishLinkedCheckouts(ctx.workspaceScope, input);
+			}),
+	}),
+	// Live position of handed-off tasks, shown by the `task_handoff` widget in the origin's
+	// transcript. Deliberately not workspace-scoped: the target lives in another project, which is
+	// exactly why the runtime has to push it instead of the browser fetching it.
+	handoff: t.router({
+		watchTasks: t.procedure
+			.input(runtimeHandoffWatchRequestSchema)
+			.output(runtimeHandoffTaskStatusResponseSchema)
+			.mutation(async ({ input }) => {
+				return { tasks: await watchHandoffTargets(input.originTaskId) };
+			}),
+		getTaskStatuses: t.procedure
+			.input(runtimeHandoffTaskStatusRequestSchema)
+			.output(runtimeHandoffTaskStatusResponseSchema)
+			.query(async ({ input }) => {
+				return { tasks: await readHandoffTaskStatuses(input.originTaskId) };
 			}),
 	}),
 	projects: t.router({

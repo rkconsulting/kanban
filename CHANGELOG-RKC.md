@@ -7,6 +7,22 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **A handoff is a tool, a link and a live tracker.** `task_handoff` (native Cline sessions) files
+  the follow-up through the same guards as `kanban task handoff`, links it back, and returns one
+  link per task for the transcript widget. The widget lists the project, the title and both links
+  (project board and the task), with a spinner while the handed-off agent works, an amber "In
+  review" when it stops for a human, and a green check only once the card is Done.
+- **Auto-start is a per-project setting, not a guess.** Each project's **Linked projects** dialog
+  now carries a *Task handoffs* block: start handed-off tasks automatically (on by default) and
+  the most tasks one call may start (default 4, 2–8). It is stored beside the links, machine-local,
+  never committed. The agent may override it for one handoff only when the user said so, and the
+  worktree contract states the project's actual policy so "it will start by itself" is a fact.
+- The contract now says a handoff to a project this one is not linked to needs the user's explicit
+  go-ahead, and that a hand-made clone/checkout inside the worktree is not the alternative to a
+  handoff.
+- `CreatedTask` (so `kanban task create` too) reports the target `projectId` and an opening `url`
+  (`/<projectId>?task=<id>`), navigation only — auto-start happens in the runtime, not on a click.
+
 - **Linked projects are now usable end to end.** A relation between two registered projects is
   stored by Kanban (`~/.cline/kanban/project-links/<workspaceId>.json`, ids only, never a path) and
   created from a new **Linked projects** dialog in the top bar, next to project memory: a

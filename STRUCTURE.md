@@ -24,7 +24,7 @@ kanban/
 | Path | Responsibility |
 | --- | --- |
 | `cli.ts`, `index.ts` | CLI entry, startup/shutdown, runtime wiring |
-| `commands/` | CLI subcommands: `task` (+ `handoff`), `project create`, `workspace checkouts`, `memory`, `hooks`, and the shared `command-output` / `content-input` / `task-board-client` plumbing |
+| `commands/` | CLI subcommands: `task` (+ `handoff`), `project create`, `workspace checkouts`, `memory`, `hooks`, and the shared `command-output` / `content-input` plumbing |
 | `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget |
 | `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, assets |
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`, `time-tracking-api`) |
@@ -316,22 +316,42 @@ Key invariants:
 
 ### Cross-project handoff
 
-A granted checkout is the preferred way to touch a second repository. When there is none — or when
-the other project's work is genuinely separable — the follow-up is filed with `kanban task handoff`,
-which refuses to create anything until the brief carries the decisions.
+A linked project is worked in place through a granted checkout. When the work genuinely belongs in
+a separate task in another project, the follow-up is filed with the `task_handoff` tool (native
+Cline sessions) or `kanban task handoff` (CLI fallback), both of which refuse to create anything
+until the brief carries the decisions and both use the same creation guards.
 
 ```text
-kanban task handoff --project-path <other> --brief-file -      (stdin; --brief exists, never preferred)
+task_handoff / kanban task handoff --project-path <other> --brief-file -   (stdin; --brief never preferred)
    -> core/task-handoff-brief      validate Goal / Decisions already made / Scope here /
                                    Out of scope / Contract / Acceptance  (+ placeholders, aliases)
         invalid -> { ok: false, error }  naming the sections + a fillable skeleton  (no task is created)
         valid   -> brief + "## Origin" provenance block
-   -> commands/task-board-client   createTask in the target project
+   -> workspace/task-board-client  createTask in the target project (requireRegistered: no new project)
    -> workspace/task-handoffs      <origin>__<target>.json  (machine-local, --link-back default)
+   -> workspace/task-start         start the follow-up under the origin project's handoff policy
+        -> cline-sdk/task-handoff-tool  returns { originTaskId, autostart, tasks[{ url, started }] }
+        -> web-ui task-handoff-widget   rows + live status (watchTasks -> handoff_tasks_updated)
 ```
 
 Key invariants:
 
+- **The handoff policy belongs to the origin project and never enters git.** It is stored beside
+  the links (`~/.cline/kanban/project-links/<workspaceId>.json`, `handoff: { autoStart,
+  maxTasksPerCall }`, defaults on / 4) and edited in the linked-projects dialog. The tool may
+  override it only for one call, and only because the user said so; the contract states the
+  project's actual policy so the agent can tell the user what a link will do. `maxTasksPerCall`
+  bounds auto-started work only.
+- **The widget's status is pushed, not polled.** The runtime stream is workspace-scoped, so the
+  origin's browser never receives the target project's frames: `handoff.watchTasks` registers the
+  origin's targets once, `handoff.getTaskStatuses` seeds the store on mount/focus, and the hub emits
+  one deduped global `handoff_tasks_updated` frame from `flushTaskSessionSummaries` and
+  `broadcastRuntimeWorkspaceStateUpdated`. `stores/handoff-task-status-store.ts` is what the
+  widget reads; `done` means the Done column, review is its own "In review" state.
+- **A task URL only navigates.** `core/task-deep-link.ts` builds `/<projectId>?task=<id>` and is
+  returned as `CreatedTask.url` (so `kanban task create` too). Auto-start is a runtime action at
+  handoff time; a link that also started work would spend money on a page open and would override
+  a project whose auto-start is off.
 - **A handoff is not a summary.** A follow-up starts in another project with none of the conversation
   that produced it, so a thin brief makes the next agent re-derive the analysis and re-ask the user.
   The validation is strict on purpose: an advisory warning would be ignored in exactly the turns that

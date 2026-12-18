@@ -15,7 +15,6 @@ import {
 	addTaskDependency,
 	deleteTasksFromBoard,
 	getTaskColumnId,
-	moveTaskToColumn,
 	type RuntimeAddTaskDependencyResult,
 	removeTaskDependency,
 	trashTaskAndGetReadyLinkedTaskIds,
@@ -30,7 +29,8 @@ import {
 	resolveRuntimeWorkspace,
 	resolveWorkspaceRepoPath,
 	updateRuntimeWorkspaceState,
-} from "./task-board-client";
+} from "../workspace/task-board-client";
+import { startTaskInProject } from "../workspace/task-start";
 import { registerTaskHandoffCommand } from "./task-handoff";
 import { resolveTaskScope } from "./workspace";
 
@@ -537,91 +537,19 @@ async function unlinkTasks(input: { cwd: string; dependencyId: string; projectPa
 }
 
 async function startTask(input: { cwd: string; taskId: string; projectPath?: string }): Promise<JsonRecord> {
-	const workspaceRepoPath = await resolveWorkspaceRepoPath(input.projectPath, input.cwd);
-	const workspaceId = await ensureRuntimeWorkspace(workspaceRepoPath);
-	const runtimeClient = createRuntimeTrpcClient(workspaceId);
-	const runtimeState = await runtimeClient.workspace.getState.query();
-	const fromColumnId = getTaskColumnId(runtimeState.board, input.taskId);
-	if (!fromColumnId) {
-		throw new Error(`Task "${input.taskId}" was not found in workspace ${workspaceRepoPath}.`);
-	}
-
-	if (fromColumnId !== "backlog" && fromColumnId !== "in_progress") {
-		throw new Error(
-			`Task "${input.taskId}" is in "${fromColumnId}" and can only be started from backlog or in_progress.`,
-		);
-	}
-
-	const currentRecord = findTaskRecord(runtimeState, input.taskId);
-	const task = currentRecord?.task;
-	if (!task) {
-		throw new Error(`Task "${input.taskId}" could not be resolved.`);
-	}
-
-	const existingSession = runtimeState.sessions[task.id] ?? null;
-	const shouldStartSession = !existingSession || existingSession.state !== "running";
-
-	if (shouldStartSession) {
-		const ensured = await runtimeClient.workspace.ensureWorktree.mutate({
-			taskId: task.id,
-			baseRef: task.baseRef,
-		});
-		if (!ensured.ok) {
-			throw new Error(ensured.error ?? "Could not ensure task worktree.");
-		}
-
-		const started = await runtimeClient.runtime.startTaskSession.mutate({
-			taskId: task.id,
-			prompt: task.prompt,
-			taskTitle: task.title,
-			startInPlanMode: task.startInPlanMode,
-			baseRef: task.baseRef,
-			agentId: task.agentId,
-			clineSettings: task.clineSettings,
-		});
-		if (!started.ok || !started.summary) {
-			throw new Error(started.error ?? "Could not start task session.");
-		}
-	}
-
-	const moved = await updateRuntimeWorkspaceState(runtimeClient, workspaceRepoPath, (latestState) => {
-		const movement = moveTaskToColumn(latestState.board, input.taskId, "in_progress");
-		if (!movement.task) {
-			throw new Error(`Task "${input.taskId}" could not be resolved.`);
-		}
-		if (!movement.moved) {
-			return {
-				board: latestState.board,
-				value: movement,
-			};
-		}
-		return {
-			board: movement.board,
-			value: movement,
-		};
-	});
-
-	if (!moved.moved) {
+	// The steps (worktree, session, card move) live in `workspace/task-start` because the
+	// `task_handoff` tool's auto-start has to do exactly the same thing.
+	const started = await startTaskInProject(input);
+	if (!started.moved) {
 		return {
 			ok: true,
 			message: `Task "${input.taskId}" is already in progress.`,
-			task: {
-				id: task.id,
-				prompt: task.prompt,
-				column: "in_progress",
-				workspacePath: workspaceRepoPath,
-			},
+			task: started.task,
 		};
 	}
-
 	return {
 		ok: true,
-		task: {
-			id: task.id,
-			prompt: task.prompt,
-			column: "in_progress",
-			workspacePath: workspaceRepoPath,
-		},
+		task: started.task,
 	};
 }
 

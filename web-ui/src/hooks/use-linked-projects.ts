@@ -21,10 +21,15 @@ export interface UseLinkedProjectsResult {
 	linkedProjects: RuntimeLinkedProject[];
 	/** Every registered project except this one, i.e. what the multiselect can offer. */
 	availableProjects: RuntimeProjectSummary[];
+	/** This project's handoff policy, stored beside the links and never committed. */
+	handoffSettings: RuntimeLinkedProjectsResponse["handoffSettings"] | null;
 	workspacePath: string | null;
 	isLoading: boolean;
 	isSaving: boolean;
-	save: (selection: LinkedProjectSelection[]) => Promise<boolean>;
+	save: (
+		selection: LinkedProjectSelection[],
+		handoffSettings?: RuntimeLinkedProjectsResponse["handoffSettings"],
+	) => Promise<boolean>;
 }
 
 async function fetchAvailableProjects(workspaceId: string | null): Promise<RuntimeProjectSummary[]> {
@@ -45,10 +50,16 @@ export function useLinkedProjects(workspaceId: string | null, enabled: boolean):
 	const [isSaving, setIsSaving] = useState(false);
 
 	const save = useCallback(
-		async (selection: LinkedProjectSelection[]): Promise<boolean> => {
+		async (
+			selection: LinkedProjectSelection[],
+			handoffSettings?: RuntimeLinkedProjectsResponse["handoffSettings"],
+		): Promise<boolean> => {
 			setIsSaving(true);
 			try {
-				const response = await saveLinkedProjects(workspaceId, { links: selection });
+				const response = await saveLinkedProjects(workspaceId, {
+					links: selection,
+					...(handoffSettings ? { handoffSettings } : {}),
+				});
 				query.setData(response);
 				bumpLinkedProjectsRevision();
 				showAppToast({
@@ -72,6 +83,7 @@ export function useLinkedProjects(workspaceId: string | null, enabled: boolean):
 	return {
 		linkedProjects: query.data?.linkedProjects ?? [],
 		availableProjects: projectsQuery.data ?? [],
+		handoffSettings: query.data?.handoffSettings ?? null,
 		workspacePath: query.data?.workspacePath ?? null,
 		isLoading: query.isLoading || projectsQuery.isLoading,
 		isSaving,

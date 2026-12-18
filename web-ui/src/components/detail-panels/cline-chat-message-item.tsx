@@ -10,6 +10,7 @@ import {
 	parseToolOutput,
 } from "@/components/detail-panels/cline-chat-message-utils";
 import { ClineMarkdownContent } from "@/components/detail-panels/cline-markdown-content";
+import { TaskHandoffWidget } from "@/components/detail-panels/task-handoff-widget";
 import { TaskLandWidget } from "@/components/detail-panels/task-land-widget";
 import { TaskImageStrip } from "@/components/task-image-strip";
 import { cn } from "@/components/ui/cn";
@@ -185,9 +186,14 @@ export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 	message: ClineChatMessage;
 }): ReactElement {
 	if (message.role === "tool") {
-		// The land is a job the app runs, not a one-line tool call: it gets its own widget.
-		if (parseToolMessageContent(message.content).toolName === "task_land") {
+		// Jobs the app runs get their own widgets: the land's live ladder, and the handoff's list
+		// of follow-up tasks whose position in another project the runtime pushes.
+		const toolName = parseToolMessageContent(message.content).toolName;
+		if (toolName === "task_land") {
 			return <TaskLandWidget message={message} />;
+		}
+		if (toolName === "task_handoff") {
+			return <TaskHandoffWidget message={message} />;
 		}
 		return <ToolMessageBlock message={message} />;
 	}
