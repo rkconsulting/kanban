@@ -1,11 +1,37 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RuntimeProjectTaskCounts } from "../../../src/core/api-contract";
+import { saveNewProjectSettings } from "../../../src/projects/new-project-settings";
 import type { TerminalSessionManager } from "../../../src/terminal/session-manager";
 import { type CreateProjectsApiDependencies, createProjectsApi } from "../../../src/trpc/projects-api";
+
+// Project creation runs the real folder creation plus the git/registration ladder. The ladder is
+// mocked here so the test pins the ordering (guards -> mkdir -> git init) without a real repository.
+const initializeGitRepositoryMock = vi.hoisted(() => vi.fn(async () => ({ ok: true, error: null })));
+const loadWorkspaceContextMock = vi.hoisted(() =>
+	vi.fn(async (repoPath: string) => ({
+		repoPath,
+		workspaceId: "test-workspace",
+		statePath: "/tmp/kanban-test-state",
+		git: { currentBranch: "main", defaultBranch: "main", branches: ["main"] },
+	})),
+);
+
+vi.mock("../../../src/workspace/initialize-repo", () => ({
+	initializeGitRepository: initializeGitRepositoryMock,
+	ensureInitialCommit: vi.fn(async () => ({ ok: true, error: null })),
+}));
+
+vi.mock("../../../src/state/workspace-state", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return {
+		...actual,
+		loadWorkspaceContext: loadWorkspaceContextMock,
+	};
+});
 
 function createTestCwd(): string {
 	const base = join(tmpdir(), `kanban-test-dir-list-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
@@ -336,5 +362,76 @@ describe("addProject", () => {
 		expect(resolveSpy).toHaveBeenCalledWith("my-new-proj", testCwd);
 		// Crucially, it must NOT have been called with the active project path:
 		expect(resolveSpy).not.toHaveBeenCalledWith("my-new-proj", activeProjectPath);
+	});
+});
+
+describe("addProject with createIfMissing", () => {
+	let tempHome: string;
+	let previousHome: string | undefined;
+	let previousUserProfile: string | undefined;
+	let previousSettingsPath: string | undefined;
+
+	beforeEach(() => {
+		tempHome = createTestCwd();
+		previousHome = process.env.HOME;
+		previousUserProfile = process.env.USERPROFILE;
+		previousSettingsPath = process.env.KANBAN_NEW_PROJECTS_SETTINGS_PATH;
+		process.env.HOME = tempHome;
+		process.env.USERPROFILE = tempHome;
+		process.env.KANBAN_NEW_PROJECTS_SETTINGS_PATH = join(tempHome, "new-projects.json");
+	});
+
+	afterEach(() => {
+		if (previousHome === undefined) {
+			delete process.env.HOME;
+		} else {
+			process.env.HOME = previousHome;
+		}
+		if (previousUserProfile === undefined) {
+			delete process.env.USERPROFILE;
+		} else {
+			process.env.USERPROFILE = previousUserProfile;
+		}
+		if (previousSettingsPath === undefined) {
+			delete process.env.KANBAN_NEW_PROJECTS_SETTINGS_PATH;
+		} else {
+			process.env.KANBAN_NEW_PROJECTS_SETTINGS_PATH = previousSettingsPath;
+		}
+		initializeGitRepositoryMock.mockClear();
+		rmSync(tempHome, { recursive: true, force: true });
+	});
+
+	it("creates the folder before initializing git and registering it", async () => {
+		const projectsRoot = join(tempHome, "projects");
+		await saveNewProjectSettings({ root: projectsRoot });
+		const api = createProjectsApi(createDefaultDeps(tempHome));
+		const target = join(projectsRoot, "casabot-foo");
+
+		const result = await api.addProject(null, { path: target, initializeGit: true, createIfMissing: true });
+
+		expect(result.ok).toBe(true);
+		expect(existsSync(target)).toBe(true);
+		expect(initializeGitRepositoryMock).toHaveBeenCalledWith(target);
+	});
+
+	it("refuses a path outside the configured location without creating it", async () => {
+		await saveNewProjectSettings({ root: join(tempHome, "projects") });
+		const api = createProjectsApi(createDefaultDeps(tempHome));
+		const target = join(tempHome, "outside", "casabot-foo");
+
+		const result = await api.addProject(null, { path: target, initializeGit: true, createIfMissing: true });
+
+		expect(result.ok).toBe(false);
+		expect(result.error).toContain("New projects must be created under");
+		expect(existsSync(target)).toBe(false);
+	});
+
+	it("leaves the dashboard add flow untouched: no flag, no creation", async () => {
+		const api = createProjectsApi(createDefaultDeps(tempHome));
+		const target = join(tempHome, "existing-folder");
+
+		await api.addProject(null, { path: target, initializeGit: true });
+
+		expect(existsSync(target)).toBe(false);
 	});
 });

@@ -17,6 +17,7 @@ import {
 	type RuntimeDirectoryListRequest,
 	type RuntimeGitCheckoutRequest,
 	type RuntimeHookIngestRequest,
+	type RuntimeNewProjectSettingsSaveRequest,
 	type RuntimeProjectAddRequest,
 	type RuntimeProjectRemoveRequest,
 	type RuntimeShellSessionStartRequest,
@@ -54,6 +55,7 @@ import {
 	runtimeDirectoryListRequestSchema,
 	runtimeGitCheckoutRequestSchema,
 	runtimeHookIngestRequestSchema,
+	runtimeNewProjectSettingsSaveRequestSchema,
 	runtimeProjectAddRequestSchema,
 	runtimeProjectRemoveRequestSchema,
 	runtimeShellSessionStartRequestSchema,
@@ -294,7 +296,12 @@ export function parseProjectAddRequest(value: unknown): RuntimeProjectAddRequest
 		path,
 		gitUrl,
 		initializeGit: parsed.initializeGit,
+		createIfMissing: parsed.createIfMissing,
 	};
+}
+
+export function parseNewProjectSettingsSaveRequest(value: unknown): RuntimeNewProjectSettingsSaveRequest {
+	return parseWithSchema(runtimeNewProjectSettingsSaveRequestSchema, value);
 }
 
 export function parseProjectRemoveRequest(value: unknown): RuntimeProjectRemoveRequest {

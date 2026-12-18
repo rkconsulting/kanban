@@ -24,14 +24,14 @@ kanban/
 | Path | Responsibility |
 | --- | --- |
 | `cli.ts`, `index.ts` | CLI entry, startup/shutdown, runtime wiring |
-| `commands/` | CLI subcommands: `task` (+ `handoff`), `workspace checkouts`, `memory`, `hooks`, and the shared `content-input` / `task-board-client` plumbing |
+| `commands/` | CLI subcommands: `task` (+ `handoff`), `project create`, `workspace checkouts`, `memory`, `hooks`, and the shared `command-output` / `content-input` / `task-board-client` plumbing |
 | `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget |
 | `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, assets |
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`) |
 | `terminal/` | PTY sessions, terminal state mirror, websocket bridge, restart settlement of session summaries |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
-| `projects/`, `config/`, `state/`, `prompts/` | project paths, runtime config, persisted state, prompts |
+| `projects/`, `config/`, `state/`, `prompts/` | project paths, project-creation guards + the new-projects location, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
@@ -329,6 +329,39 @@ Key invariants:
 - **The command derives the origin task from the cwd** (the worktree path shape, like
   `workspace checkouts`), which is why the contract can name one command with no ids. Filing into the
   same project is refused — that is a plain `kanban task create`.
+
+### Creating a project
+
+A handoff needs a project to file into, and a folder that is not a git repository cannot be
+registered. `kanban project create` is the one agent-facing way to bring a new project into
+existence; it never asks the agent to run `mkdir`/`git init` itself.
+
+```text
+kanban project create <name|path>            (names resolve under the configured location)
+   -> commands/project         read the new-projects location, resolve the argument
+   -> projects/project-creation  guards: location containment, no nesting inside a registered
+                                 project, no Kanban worktree, not home / filesystem root
+   -> projects.add { createIfMissing, initializeGit }
+        -> trpc/projects-api   re-runs the guards, mkdir -p, git init + initial commit, register
+        -> runtime state hub   projects_updated (the sidebar picks the project up live)
+```
+
+Key invariants:
+
+- **The location is a machine-wide setting**, `~/.cline/kanban/new-projects.json` → `root`, edited
+  in Settings → General. It lives in its own file (like auto-continue settings) because
+  `runtime-config.ts` rebuilds `config.json` from a fixed key list on every save — a hand-edited key
+  there would be dropped. A bare name is created under it; an absolute path outside it is refused.
+- **Creation refuses nesting.** `git rev-parse --show-toplevel` resolves a folder inside another
+  repository to the *outer* checkout, so a "new project" there would silently re-register the parent.
+  A submodule belongs to the project that owns it.
+- **Only creation is constrained.** The dashboard's add/clone flow and `task handoff --project-path`
+  targeting an existing project are untouched; the dashboard may keep registering checkouts anywhere.
+- **`createIfMissing` is the switch.** Garden-variety `projects.add` calls do not set it, so creating
+  a folder stays a deliberate act of project creation rather than a side effect of adding a path.
+
+`CHANGELOG-RKC.md` is this fork's own changelog; every change prepends an entry under
+`## Unreleased`. Upstream's `CHANGELOG.md` remains release-prep material.
 
 ### Context compaction
 

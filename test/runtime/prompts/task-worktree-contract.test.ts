@@ -134,6 +134,16 @@ describe("buildTaskWorktreeContract", () => {
 		expect(text).toContain("File the follow-up as soon as you know it exists");
 	});
 
+	it("names the one command that creates a new project, only on the user's request", () => {
+		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
+
+		expect(text).toContain("kanban project create <name>");
+		expect(text).toContain("only when the user asks for it");
+		// Creation runs inside Kanban; an agent must not improvise the mkdir + git init sequence.
+		expect(text).toContain("Never run mkdir or git init for a new project by hand");
+		expect(text).toContain("never create one inside an existing repository");
+	});
+
 	it("never points at a task command flag that does not exist", () => {
 		const text = buildTaskWorktreeContract({ worktreePath: WORKTREE, repoPath: REPO, baseRef: "main" }) ?? "";
 

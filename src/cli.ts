@@ -9,6 +9,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { disposeCliTelemetryService } from "./cline-sdk/cline-telemetry-service.js";
 import { registerHooksCommand } from "./commands/hooks";
 import { registerMemoryCommand } from "./commands/memory";
+import { registerProjectCommand } from "./commands/project";
 import { registerTaskCommand } from "./commands/task";
 import { registerWorkspaceCommand } from "./commands/workspace";
 import { loadGlobalRuntimeConfig, loadRuntimeConfig } from "./config/runtime-config";
@@ -740,6 +741,7 @@ function createProgram(invocationArgs: string[]): Command {
 	registerHooksCommand(program);
 	registerMemoryCommand(program);
 	registerWorkspaceCommand(program);
+	registerProjectCommand(program);
 
 	program
 		.command("mcp")

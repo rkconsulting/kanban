@@ -44,9 +44,19 @@ export async function resolveRuntimeWorkspace(
 ) {
 	const normalizedProjectPath = (projectPath ?? "").trim();
 	const resolvedPath = normalizedProjectPath ? resolveProjectInputPath(normalizedProjectPath, cwd) : cwd;
-	return await loadWorkspaceContext(resolvedPath, {
-		autoCreateIfMissing: options.autoCreateIfMissing ?? true,
-	});
+	try {
+		return await loadWorkspaceContext(resolvedPath, {
+			autoCreateIfMissing: options.autoCreateIfMissing ?? true,
+		});
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		// A target that is not a repository yet is the "I meant to create a project" case, and the
+		// bare git error does not tell the caller what to run instead.
+		if (message.includes("No git repository detected")) {
+			throw new Error(`${message}. Create and register a new project with: kanban project create ${resolvedPath}`);
+		}
+		throw error;
+	}
 }
 
 export async function resolveWorkspaceRepoPath(

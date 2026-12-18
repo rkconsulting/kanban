@@ -1052,9 +1052,31 @@ export const runtimeProjectAddRequestSchema = z
 		path: z.string().optional(),
 		gitUrl: z.string().optional(),
 		initializeGit: z.boolean().optional(),
+		/**
+		 * Create the folder when it does not exist yet. Only project creation sets this (the
+		 * dashboard's add flow points at existing checkouts), and it is the one mode that enforces
+		 * the configured new-projects location.
+		 */
+		createIfMissing: z.boolean().optional(),
 	})
 	.refine((data) => data.path || data.gitUrl, { message: "Either path or gitUrl is required" });
 export type RuntimeProjectAddRequest = z.infer<typeof runtimeProjectAddRequestSchema>;
+
+/**
+ * Where `kanban project create <name>` puts new projects. Machine-wide
+ * (`~/.cline/kanban/new-projects.json`), never committed, and deliberately not workspace-scoped:
+ * a new project does not belong to the project that created it.
+ */
+export const runtimeNewProjectSettingsSchema = z.object({
+	/** Absolute directory new projects are created under. Null means "not configured". */
+	root: z.string().nullable(),
+});
+export type RuntimeNewProjectSettings = z.infer<typeof runtimeNewProjectSettingsSchema>;
+
+export const runtimeNewProjectSettingsSaveRequestSchema = z.object({
+	root: z.string().nullable().optional(),
+});
+export type RuntimeNewProjectSettingsSaveRequest = z.infer<typeof runtimeNewProjectSettingsSaveRequestSchema>;
 
 export const runtimeProjectAddResponseSchema = z.object({
 	ok: z.boolean(),

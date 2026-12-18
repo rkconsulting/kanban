@@ -84,6 +84,8 @@ import type {
 	RuntimeLinkedCheckoutsResponse,
 	RuntimeLinkedCheckoutTaskRequest,
 	RuntimeLinkedCheckoutToggleRequest,
+	RuntimeNewProjectSettings,
+	RuntimeNewProjectSettingsSaveRequest,
 	RuntimeOpenFileRequest,
 	RuntimeOpenFileResponse,
 	RuntimeProjectAddRequest,
@@ -225,6 +227,8 @@ import {
 	runtimeLinkedCheckoutsResponseSchema,
 	runtimeLinkedCheckoutTaskRequestSchema,
 	runtimeLinkedCheckoutToggleRequestSchema,
+	runtimeNewProjectSettingsSaveRequestSchema,
+	runtimeNewProjectSettingsSchema,
 	runtimeOpenFileRequestSchema,
 	runtimeOpenFileResponseSchema,
 	runtimeProjectAddRequestSchema,
@@ -515,6 +519,8 @@ export interface RuntimeTrpcContext {
 	};
 	projectsApi: {
 		listProjects: (preferredWorkspaceId: string | null) => Promise<RuntimeProjectsResponse>;
+		getNewProjectSettings: () => Promise<RuntimeNewProjectSettings>;
+		saveNewProjectSettings: (input: RuntimeNewProjectSettingsSaveRequest) => Promise<RuntimeNewProjectSettings>;
 		addProject: (
 			preferredWorkspaceId: string | null,
 			input: RuntimeProjectAddRequest,
@@ -1003,6 +1009,16 @@ export const runtimeAppRouter = t.router({
 		list: t.procedure.output(runtimeProjectsResponseSchema).query(async ({ ctx }) => {
 			return await ctx.projectsApi.listProjects(ctx.requestedWorkspaceId);
 		}),
+		// Machine-wide settings for `kanban project create`, so deliberately not workspace-scoped.
+		getSettings: t.procedure.output(runtimeNewProjectSettingsSchema).query(async ({ ctx }) => {
+			return await ctx.projectsApi.getNewProjectSettings();
+		}),
+		saveSettings: t.procedure
+			.input(runtimeNewProjectSettingsSaveRequestSchema)
+			.output(runtimeNewProjectSettingsSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.projectsApi.saveNewProjectSettings(input);
+			}),
 		add: t.procedure
 			.input(runtimeProjectAddRequestSchema)
 			.output(runtimeProjectAddResponseSchema)

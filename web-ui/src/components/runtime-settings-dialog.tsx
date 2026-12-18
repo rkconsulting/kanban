@@ -44,6 +44,7 @@ import { ClineSetupSection } from "@/components/shared/cline-setup-section";
 import { ContextManagementSection } from "@/components/shared/context-management-section";
 import { GlobalMemorySection } from "@/components/shared/global-memory-section";
 import { MemoryPromptsSection } from "@/components/shared/memory-prompts-section";
+import { NewProjectsSection } from "@/components/shared/new-projects-section";
 import { ProjectWorktreeSetupSection } from "@/components/shared/project-worktree-setup-section";
 import {
 	getRuntimeShortcutIconComponent,
@@ -1038,6 +1039,8 @@ export function RuntimeSettingsDialog({
 							Allows agents to use tools without stopping for permission. Use at your own risk.
 						</p>
 					</div>
+
+					<NewProjectsSection workspaceId={workspaceId} />
 
 					<BranchSyncSettingsSection
 						autoRebaseDivergedBranch={autoRebaseDivergedBranch}

@@ -2,12 +2,40 @@ import { describe, expect, it } from "vitest";
 
 import {
 	parseHookIngestRequest,
+	parseNewProjectSettingsSaveRequest,
+	parseProjectAddRequest,
 	parseTaskLandRequest,
 	parseTaskLandStatusRequest,
 	parseTaskSessionLivenessRequest,
 	parseTaskSessionStartRequest,
 	parseWorkspaceFileSearchRequest,
 } from "../../src/core/api-validation";
+
+describe("parseProjectAddRequest", () => {
+	it("carries the create-if-missing flag used by project creation", () => {
+		const parsed = parseProjectAddRequest({
+			path: "/tmp/new-project",
+			initializeGit: true,
+			createIfMissing: true,
+		});
+		expect(parsed).toMatchObject({ path: "/tmp/new-project", initializeGit: true, createIfMissing: true });
+	});
+
+	it("leaves the flag absent for the dashboard's add flow", () => {
+		const parsed = parseProjectAddRequest({ path: "/tmp/existing" });
+		expect(parsed.createIfMissing).toBeUndefined();
+	});
+});
+
+describe("parseNewProjectSettingsSaveRequest", () => {
+	it("accepts an absolute location and an explicit clear", () => {
+		expect(parseNewProjectSettingsSaveRequest({ root: "/Users/dev/projects" })).toEqual({
+			root: "/Users/dev/projects",
+		});
+		expect(parseNewProjectSettingsSaveRequest({ root: null })).toEqual({ root: null });
+		expect(parseNewProjectSettingsSaveRequest({})).toEqual({});
+	});
+});
 
 describe("parseWorkspaceFileSearchRequest", () => {
 	it("parses q and limit", () => {

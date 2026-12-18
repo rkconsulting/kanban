@@ -7,7 +7,14 @@ import type {
 	RuntimeProjectSummary,
 	RuntimeProjectTaskCounts,
 } from "../core/api-contract";
-import { parseDirectoryListRequest, parseProjectAddRequest, parseProjectRemoveRequest } from "../core/api-validation";
+import {
+	parseDirectoryListRequest,
+	parseNewProjectSettingsSaveRequest,
+	parseProjectAddRequest,
+	parseProjectRemoveRequest,
+} from "../core/api-validation";
+import { loadNewProjectSettings, saveNewProjectSettings } from "../projects/new-project-settings";
+import { ensureProjectDirectory, validateProjectCreatePath } from "../projects/project-creation";
 import {
 	listWorkspaceIndexEntries,
 	loadWorkspaceContext,
@@ -70,6 +77,10 @@ export function createProjectsApi(deps: CreateProjectsApiDependencies): RuntimeT
 				projects: payload.projects,
 			};
 		},
+		// Machine-wide, so deliberately not workspace-scoped: a new project does not belong to the
+		// project that created it. The CLI reads the same file directly.
+		getNewProjectSettings: async () => loadNewProjectSettings(),
+		saveNewProjectSettings: async (input) => await saveNewProjectSettings(parseNewProjectSettingsSaveRequest(input)),
 		addProject: async (preferredWorkspaceId, input) => {
 			const body = parseProjectAddRequest(input);
 			const preferredWorkspaceContext = preferredWorkspaceId
@@ -112,6 +123,25 @@ export function createProjectsApi(deps: CreateProjectsApiDependencies): RuntimeT
 							? `That path is a Kanban worktree of ${owningRepositoryPath}. Add the repository itself instead — Kanban worktrees are disposable and rebuilt on demand.`
 							: "That path is inside a Kanban-owned worktree directory. Add the repository itself instead — Kanban worktrees are disposable and rebuilt on demand.",
 					} satisfies RuntimeProjectAddResponse;
+				}
+				if (body.createIfMissing) {
+					// Creation is the one mode that owns the folder, so it also owns the guards: the
+					// configured new-projects location, no nesting inside an existing checkout, and no
+					// Kanban-owned directory. The CLI resolves a bare name against the same setting
+					// before it gets here, and this check is the authoritative one.
+					const creation = validateProjectCreatePath({
+						targetPath: projectPath,
+						root: loadNewProjectSettings().root,
+						registeredProjectPaths: (await listWorkspaceIndexEntries()).map((project) => project.repoPath),
+					});
+					if (!creation.ok) {
+						return {
+							ok: false,
+							project: null,
+							error: creation.error,
+						} satisfies RuntimeProjectAddResponse;
+					}
+					await ensureProjectDirectory(projectPath);
 				}
 				await deps.assertPathIsDirectory(projectPath);
 				if (!deps.hasGitRepository(projectPath)) {

@@ -1,5 +1,34 @@
 # TODO
 
+## Shipped — an agent can create the project a handoff needs
+
+An agent that had planned a new project could not bring it into existence: the CLI had no project
+command, `projects.add` requires an existing git repository, and a folder inside another repository
+resolves to the outer checkout. Everything else in the flow (a validated handoff brief) already
+existed; only the project was missing.
+
+- [x] `commands/project.ts` — `kanban project create <name|path>` (alias `projects`): resolves the
+      argument, calls `projects.add` with `createIfMissing` + `initializeGit`, and prints the
+      project plus the handoff command to run next.
+- [x] `projects/project-creation.ts` — the guards (new-projects location containment, no nesting
+      inside a registered project, no Kanban worktree or state directory, not home / filesystem
+      root) and `ensureProjectDirectory` (`mkdir -p`).
+- [x] `projects/new-project-settings.ts` — the machine-wide location in
+      `~/.cline/kanban/new-projects.json` (own file: `runtime-config.ts` rebuilds `config.json` from
+      a fixed key list, so a hand-edited key there is dropped).
+- [x] `projects-api.addProject` — `createIfMissing` branch re-runs the guards, creates the folder,
+      then runs the existing `initializeGit` / registration ladder; every other caller is unchanged.
+- [x] `projects.getSettings` / `projects.saveSettings` (machine-wide) + Settings → General →
+      New projects card (`use-new-project-settings`, `new-projects-section.tsx`).
+- [x] `task-board-client.resolveRuntimeWorkspace` — a non-git target now says to run
+      `kanban project create <path>`.
+- [x] Contract line: `kanban project create <name>` only when the user asks for a new project; no
+      hand-run `mkdir`/`git init`; no project inside an existing repository.
+- [x] Tests: `projects/project-creation.test.ts`, `projects/new-project-settings.test.ts`,
+      `projects-api.test.ts` (create-if-missing ordering + refusals), contract line, API validation.
+- [x] Docs: `CHANGELOG-RKC.md` (new, mandatory on every change — see `AGENTS.md` and project memory),
+      `AGENTS.md`, `STRUCTURE.md`.
+
 ## Shipped — the transcript footer tells the truth, and stops reserving dead space
 
 The line above the composer said "Thinking..." for the entire turn (while the model was called,
