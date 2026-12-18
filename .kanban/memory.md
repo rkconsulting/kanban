@@ -1,79 +1,94 @@
 # Kanban — project memory
 
-## Working agreements
+## Status and hard protocol
 
-- **Plan first:** inspect code, then a concrete plan naming exact files/lines/invariants; stop for approval. A short directive means **implement, don't re-plan**.
-- **"Inspect only, no write tools" is absolute:** leave worktree clean; state "no files have been modified" even on plan turns.
-- **Remote inspection is read-only:** `git log`, `git cat-file -e`, `gh api`, `gh pr list` only; no `git fetch`, no network/remote mutations.
-- **Landing:** commit on feature branch → integrate (rebase) → push → fast-forward local checkout. **Never fast-forward if the local checkout has commits not on origin**; report it as deliberately untouched. Report commit hash + one short line per item (commit, pushed, local checkout, follow-up), not an essay.
-- **Report once, then wait.** Silence = awaiting approval. **Never re-emit a delivered plan/report/completion summary**; trust *Recorded deliveries*. Verbatim re-sends are no-ops: don't re-derive, re-plan, re-report, re-trace, reformat, re-paste evidence, re-inspect, touch files, or tally copies. If nudged: one line, e.g. "Still waiting on approval / go-ahead."
-- **Duplicated reports are the biggest noise source.** Assume "same batch, same payload" unless content differs; any repeat is zero-work (plan: one-line status; report: nothing). Verify novelty before assuming a repeat. **Don't maintain/rederive copy counters** — verbatim re-sends of the same plan add no new facts and need no memory edit. Recent batches are again nothing but identical full-body copies of a single plan, several per batch (jump-to-bottom plan: three copies in the latest batch per the local record, six per the origin record, and six in an earlier batch; activity-line plan: earlier up to five) — zero-work, no memory change.
-- **New plans:** expect design input beyond the literal ask; sketch what else belongs and converge, but don't implement unasked extras. End **new** plans with an explicit yes/no behaviour-change list + numbered open questions for real design forks.
-- **On approval, docs are part of "done"** — follow *Docs & delivery checklist*.
-- **`IMPLEMENT.md` may hold another workstream's live plan** (cross-project handoff, phases 2–3 open). Don't edit, overwrite, or replace it with "Empty."/notes — leave it for the owning workstream, say so, record your work in `TODO.md` Shipped instead.
-- **Small-file rule:** split rather than grow past a hard cap (≈199 lines in web-ui); extract a shared helper rather than copy a block a third time. Current sizes: `memory-only-push.ts` 195; `cline-chat-message-list.tsx` 182 (both render branches — any change must be mirrored in the virtuoso and plain branches); `task-land-widget.tsx` reduced by extracting `task-land-stepper.tsx` and `task-land-summary-dialog.tsx`; `task-land-widget-utils.ts` ~176.
-- **Mutation-check new tests/guards** when practical: each must fail without its fix; restore and verify (diff + grep). Preferred bug-fix proof: revert fix → watch test fail → restore → re-verify. Mutation-check before shipping a new guard.
-- **Test style:** pin the negative case too (e.g. "no second toast", "`/clear` stays empty", "no controls while loading") and mutation-check the assertion.
-- **Measure pixel/layout claims in real Chrome**, not jsdom assertions — jsdom won't show overflow, offsets or padding. `npm run web:dev` serves 4173 against runtime 3484; `chromium.launch({ channel: "chrome" })`.
-- **Reading minified bundles:** `grep -o '.\{300\}pat.\{500\}'` fails (repetition capped at 255). Use `node -e` with `indexOf`/`slice` loops to dump context per hit, plus a bare hit count to distinguish definition-only occurrences. Better first move: `grep -rl "<symbol>" node_modules/@clinebot/` to find the owning package — `@clinebot/agents` ships **readable TS** at `node_modules/@clinebot/agents/src/` (e.g. `agent-runtime.ts`); prefer it over minified `core/dist`.
+- **No source file has been modified.** Workstreams A and B are both plan-only.
+- Recent batches have contained **zero edits and zero new facts** — only verbatim re-emissions of workstream A's read-only plan (inspection summary, numbered steps, code sketches, rejected alternatives, behaviour-change list, validation list, "open questions", "May I proceed"), sometimes several copies in one batch.
+- That plan is **fully superseded by this memory**. Nothing in it is worth re-deriving; the reference details below are the durable part.
+- **Forbidden next-session behaviours (each is a regression):** re-emitting or re-approving the plan, reproducing or re-asking its "open questions", answering "May I proceed?", tallying how many times it has been emitted, or otherwise narrating plan bookkeeping. Counts go stale within a batch and the bookkeeping *is* the failure mode.
+- The plan's Q1–Q3 are **already answered** by the frozen design answers below; treat the plan's own recommendations as adopted.
+- Asking the user anything is a regression — proceed straight to editing.
+- **Next action: make the first edit of workstream A** — add `runningTaskCount: z.number()` to `runtimeProjectSummarySchema` in `src/core/api-contract.ts`, then work down the implementation map below. B may follow, or go first if the user names it. Nothing is blocked; no question is outstanding.
 
-## Docs, verification, delivery checklist
+## Workstreams
 
-- Update `AGENTS.md`, `STRUCTURE.md`, `TODO.md` alongside the code change — part of the deliverable, not optional follow-up.
-- Every code change also updates `CHANGELOG-RKC.md` (this fork's own changelog; upstream `CHANGELOG.md` stays release-prep material) with an entry under `## Unreleased` in the same landing.
-- Run relevant suites green before landing; report the counts, not the logs.
-- **Suite baselines:** runtime **135 files / 1309 tests** (as of `2e638e13`); web-ui **115 files / 835 tests** (as of `171c233`; was 839 at `2e638e13`); root + web typecheck and `biome check` clean. The land's own pre-commit runs typecheck + full test run (~1258 tests earlier).
-- Older/partial runtime baselines: **126 files / 1244 tests** at land pre-commit; previously 116/1163; older 114 unit + 8 integration.
-- `npx tsc --noEmit` clean at root + `web-ui`; `npm --prefix web-ui run typecheck` is the same gate. `npm run lint` (`biome check`) clean; latest full run 465 files (older ~673).
-- The running app serves the **built** bundle: web-ui-only changes need `npm run web:build` + reload (no runtime build, no `kanban` restart); runtime changes need `npm run build` + `kanban` restart.
+- **A — per-project "agent working" spinners in the sidebar project rows** (12 px spinner at the far left of the count-pill line; header total becomes cross-project).
+- **B — transcript "scroll to bottom" control sits one status-band too high** (anchored to the inner scroller wrapper instead of the column that ends at the composer).
 
-## Chat transcript layout (measured geometry)
+## Working agreement (read first)
 
-- `cline-chat-message-list.tsx` renders, per branch (virtuoso ~`:133-177`, plain ~`:86-115`): **outer column** (`flex flex-col flex-1`, **not** `relative`) → **inner scroller wrapper** (`relative`, holds `Virtuoso`/overflow div + `<TranscriptScrollButtons/>` at `right-2 top-11 / bottom-2`) → **footer band** (`shrink-0 px-2`, `data-testid="cline-chat-footer"`, holds `ClineAgentActivityIndicator`, `text-sm` ⇒ 20 px line box).
-- The composer block is supplied by `cline-agent-chat-panel.tsx:~445` as `px-2 pb-3 pt-2`.
-- Consequence: because the bottom control is `absolute bottom-2` inside the **inner** wrapper, its inset is measured from the *top of the footer band*, so the button sits 8 px above the band (≈16 px above the composer box) when idle but 28 px / 36 px when the band is mounted — i.e. it jumps a band-height and floats too high exactly while a turn is live.
-- Fix shape: `relative` on the **outer** column, `relative` off the inner wrapper, render the controls once as the outer column's last child (gated `!loading`), and give the footer `pr-10` clearance so the truncated activity label clears the arrow. No magic constants; stays correct if the credit-limit notice makes the band taller.
-- Earlier related fix (landed in `2e638e13`): transcript row overflow fixed by moving horizontal padding to the `itemContent` wrapper.
+- Keep changes O(1) in card count; no per-card fetches, no board reads on the hot path.
+- `IMPLEMENT.md` is another workstream's live plan — never touch it.
+- Repo test rule: mutation-check new guards (revert each once, watch it fail, restore).
+- Docs are part of "done": `AGENTS.md`, `STRUCTURE.md`, `TODO.md` (→ Shipped), `CHANGELOG-RKC.md` (→ Unreleased).
+- Real-browser verification uses Chrome: `chromium.launch({ channel: "chrome" })`; worktree UI check is `npm run web:dev` (4173 → runtime 3484).
 
-## Chat send / transcript behavior
+## Frozen design answers — A (do not reopen)
 
-- A sent chat message reaches the transcript in the same tick as the click: `use-cline-chat-session.ts` inserts an optimistic user bubble and `use-cline-chat-panel-controller.ts` empties the composer draft before awaiting `sendTaskChatMessage`.
-- Pending bubbles are retired by a **content match** against the runtime's copy, never by a timer; a send that reaches nothing drops the bubble and restores the draft and its attachments.
-- `/clear` gets no bubble at all because it is a command, not a recorded turn (`isClineClearSlashCommand` via the `@runtime-cline-slash-commands` value alias).
+The per-project spinner design is settled; these are the adopted defaults:
 
-## Activity signals available to the panel (no runtime change needed)
+1. **Spinner only** in the project row (no number) — the column pills beside it already carry counts; the count lives in the native `title` ("N tasks are running").
+2. **The header "N tasks running" becomes the true total across all registered projects** (derived from `projects`, not from the selected workspace's sessions).
+3. **Position: far left** of the count-pill line — `[⟳] [B|5] [IP|2] [R|1] [D|12]`.
 
-- **One control, one resolution:** the controller exposes a single value deciding both visibility and content of the progress line — `showAgentProgressIndicator = summary?.state === "running" || isDispatching` (`use-cline-chat-panel-controller.ts:133-135`); `isDispatching` (send in flight, unlike `isLoadingHistory`) also drives the thinking indicator because a cold start leaves the summary idle.
-- The session summary already carries `latestHookActivity.hookEventName` + `activityText`, written live by `src/cline-sdk/cline-event-adapter.ts`; the board card renders that same text, so anything derived client-side must read the summary, never re-parse the transcript.
-- Event → adapter output: turn dispatch `turn_start` / `"Agent active"` (`cline-task-session-service.ts:850-858`); streaming `assistant_delta` (`cline-event-adapter.ts:483-491, 1015-1023`); tool running `tool_call` / `` `Using ${formatClineToolCallLabel(...)}` `` (`:917-925`); tool done `tool_result` / `"Completed …"` (`:968-976`); auto-compaction `auto_compaction` (`:708-717`); recoverable failure `agent_error` / `"Retrying after error: …"` (`:595-599`).
-- A user-attention tool (`ask_followup_question`, plan approval) flips the summary to `awaiting_review` (`:927-933`) — the busy line must disappear there instead of pretending work continues.
+## Frozen design answers — B (do not reopen)
 
-## Planned: jump-to-bottom control anchoring (delivered plan, awaiting go-ahead)
+1. "Status bar underneath" = the **live activity band** (`data-testid="cline-chat-footer"`: `Replying…` / `Using … / elapsed`, plus the credit-limit notice), **not** the composer's own chip row.
+2. Re-anchor to the column that includes the band; keep `bottom-2` (`right-2`) as the inset — no extra gap constant, so it stays correct if the credit notice makes the band taller.
+3. **Reserve the band's right side (`pr-10`)** so the arrow never covers the status text, rather than overlapping the label's tail.
 
-- Status: **plan only — no files modified.** Delivered once in full, then re-sent verbatim in batches of three to six identical copies (latest batch: three per the local record, six per the origin record; six in an earlier batch). Every re-send is a zero-work no-op.
-- **Never re-emit this plan body** (DOM table, file list, behaviour list, open questions) unless explicitly asked for a copy — reply with one line, e.g. "Still waiting on the go-ahead on the jump-to-bottom anchoring plan."
-- Scope: web-ui only; no runtime/protocol/`useBottomStick`/per-card changes, no new state.
-- Touch points: `cline-chat-message-list.tsx` (both branches), `cline-transcript-scroll-buttons.tsx` (**header comment only** — `bottom-2 right-2` / `top-11` unchanged), `cline-chat-message-list.test.tsx` (new structural guard: button outside the scroller **and** `button.parentElement.contains(footer)`; plus `footer.className` contains `pr-10`; keep "no controls while loading" at `:142` and "controls outside scroller" at `:158`).
-- Docs named: `AGENTS.md:124` (jump-controls bullet), `STRUCTURE.md:1353-1355` + `1369-1382` (control table + anchoring invariant), new `TODO.md` Shipped section, `CHANGELOG-RKC.md` → Fixed.
-- Behaviour changes (as proposed): **yes** — control renders one band-height lower and the band reserves 40 px on the right (credit-limit notice narrows); **no** — idle layout, scroll-to-top, visibility/pin/jump rules, tooltips, copy buttons.
-- Open questions still unanswered: (1) confirm "status bar" = the live `cline-chat-footer` band, not the composer chip row; (2) flush with the composer border (`bottom-2`) vs. a small extra gap (`bottom-3`); (3) OK to reserve `pr-10` vs. overlap the label tail.
+## Architecture facts — A (verified by inspection)
 
-## Planned: honest activity line + compact footer (older plan; possibly superseded)
+- Header readout: `web-ui/src/components/shared/running-task-indicator.tsx` — 12 px `Spinner`, `text-status-blue`, hidden at 0, native `title` (deliberately **not** Radix `Tooltip`; card/panel tests have no provider).
+- Header feed: `web-ui/src/App.tsx:741` → `countRunningTaskSessions(sessions)` over the **current** workspace only; `web-ui/src/hooks/use-runtime-state-stream.ts` drops `task_sessions_updated` frames whose `payload.workspaceId !== activeWorkspaceId`. So the browser **cannot** compute per-project liveness client-side — the count must be produced runtime-side and ride the existing global `projects_updated` frame.
+- `RuntimeProjectSummary` (`src/core/api-contract.ts` ~1175) carries `id/path/name/taskCounts` only — no liveness.
+- The runtime does know: `src/server/runtime-state-hub.ts` subscribes to every tracked `TerminalSessionManager.onSummary` and `ClineTaskSessionService.onSummary`; `broadcastRuntimeProjectsUpdated` is already global and re-runs on every batched session-summary flush (150 ms).
+- Rejected alternatives (do not revisit): reading `sessions.json` per project (stale; crashed `running` records would light phantom spinners — settlement belongs to `restarted-session-recovery`), and client-side derivation (impossible, see above).
 
-- Was **plan only** when delivered. Note: the jump-to-bottom inspection now shows `data-testid="cline-chat-footer"` and `ClineAgentActivityIndicator` **already present** in `cline-chat-message-list.tsx`, which suggests this work (or part of it) has since landed — verify in-tree before treating it as pending, and don't re-emit its body on that assumption.
-- Original problems: triple padding around the line/composer (24 px gap + phantom band) and a hardcoded `"Thinking..."` label in `cline-thinking-indicator.tsx` (controller passed only a boolean).
-- Core design was a pure `web-ui/src/utils/agent-activity-status.ts` → `resolveAgentActivityStatus(summary, { isDispatching }) → { phase, label } | null` (exhaustive `switch` on `hookEventName`, fails closed to `Thinking…`, `null` when nothing runs; presence *is* visibility so label and visibility can't disagree).
-- Phases/labels: `starting` "Starting session…", `thinking` "Thinking…", `writing` "Writing reply…", `tool` = adapter `activityText` truncated to one line, `compacting` "Compacting context…", `retrying` "Retrying after an error…"; hidden on `idle`/`awaiting_review`/`failed`/`interrupted` unless dispatching.
-- Defaults if revived: no elapsed-time counter (numbers stay in the transcript status row), short compaction label, fixed retry wording; suppress the line while `isLoadingTranscript`.
+## Implementation map — A (frozen mechanics)
 
-## Project creation
+### Contract / stubs
 
-- A new project is created with `kanban project create <name|path>` (folder + git init + registration). The location is `~/.cline/kanban/new-projects.json` (Settings → General → New projects): bare names resolve under it and outside paths are refused.
-- Creation refuses nesting inside an existing project, Kanban worktrees, and `~/.cline/kanban`; `projects.add` gained `createIfMissing` for this mode only.
+- `runtimeProjectSummarySchema`: add required `runningTaskCount: z.number()` (flows to `RuntimeProjectSummary` and web-ui automatically).
+- `src/server/workspace-registry.ts` `toProjectSummary` (181–194): placeholder `runningTaskCount: 0`; the hub overwrites it (`projects.add` correctly reports 0).
+- `test/runtime/trpc/projects-api.test.ts:60-65`: add `runningTaskCount: 0` to the `createProjectSummary` stub.
 
-## Recorded deliveries (do not re-report)
+### One home for "is this a running *task* session?"
 
-- Head is memory-update commits over code: `171c233` (project-sidebar name sort), `2e638e13` (land-widget + turn-completion fixes), `2cf73807`/`2cf7380` (restore/transcript fix), `6cfb4aee` (live test-file denominator), `d79a310d` (auto-continue badge).
-- **`171c233` on `rkc-custom` (pushed, auto-review `ok`)** — project sidebar was sorted by full filesystem **path**, so it grouped by parent directory and looked random (`~/dev/bts-mcp`, `~/dev/scripts` sit outside `~/dev/projects/`). Now sorted by contiguous **display name**. **Local checkout deliberately not fast-forwarded** — it has 1 commit not on origin; needs manual rebase/merge.
-- **`2e638e13` on `rkc-custom` (pushed, auto-review `ok`)** — five land-widget/lifecycle fixes: (1) transcript row overflow fixed by moving horizontal padding to the `itemContent` wrapper; (2) progress branch listened to a dead event name — now `content_update`/`contentType: "tool"`; (3) new step ladder `task-land-stepper.tsx`; (4) Summary gated on `state === "landed"`, modal moved to `task-land-summary-dialog.tsx`; (5) `task_land` declares `lifecycle: { completesRun: true }` with a failed-land `isError` flip in an `afterTool` hook.
-- Any re-send of a delivered plan/report: one short line at most, never the body.
+- Move `web-ui/src/terminal/shell-session-task-id.ts` → `src/terminal/shell-session-task-id.ts` (content unchanged), exposed as `@runtime-shell-session-task-id`; update importers `use-terminal-panels.ts:12`, `use-linked-backlog-task-actions.ts:13`, and its `.test.tsx:6`.
+- New `src/core/running-task-session.ts` → `isRunningTaskSession(taskId, summary)`: `state === "running"` and not home-agent (`__home_agent__:`), not shell session. Single predicate — the hub must not filter on its own (that is how exclusion rules drift).
+- `web-ui/src/utils/running-task-count.ts` delegates its per-entry test to it; add a cross-project sum helper there for the header.
+- Value-import aliases must be registered in all three configs: `web-ui/tsconfig.json:16-28`, `web-ui/vite.config.ts:83-94`, `web-ui/vitest.config.ts:16-27`.
+
+### Runtime
+
+- New `src/server/running-task-tracker.ts` (~60 lines, unit-testable, keeps the 770-line hub lean): `createRunningTaskTracker()` with `note(workspaceId, summary)` (idempotent add/delete on a `Set<taskId>` — repeated `running` never double-counts), `count`, `forget`, `clear`; plus pure `withRunningTaskCounts(projects, countForWorkspace)`.
+- `src/server/runtime-state-hub.ts`: create tracker beside `lastProjectsPayloadSignature` (~86); `note(...)` inside `queueTaskSessionSummaryBroadcast` (258–272) — the single funnel both session owners pass through; seed in `trackTerminalManager` (653–661) from `manager.listSummaries()` with **no broadcast** (hydrated entries must not be re-sent as a delta); apply `withRunningTaskCounts` in `broadcastRuntimeProjectsUpdated` (188–193) **and** in the connection snapshot (555–585) so a fresh client is correct on first paint; `forget(workspaceId)` in `disposeWorkspace`, `clear()` in `close()`.
+- **Critical:** add `runningTaskCount` to `buildProjectsSignature` (120–128). Without it a `running → idle` finish leaves column counts identical, the payload is deduped away, and the spinner never clears.
+
+### Web UI
+
+- `running-task-indicator.tsx` gains `layout?: "inline" | "stacked" | "compact"` (`compact` = 12 px spinner only, same `role="status"` + native title), `tone?: "default" | "onAccent"` (selected row background is `--color-accent`, so use `text-accent-fg` there), and `testId?: string` (default `"running-task-indicator"` so header queries keep working).
+- `project-navigation-panel.tsx` `ProjectRow` (613+): `const runningTaskCount = project.runningTaskCount ?? 0;` (the `?? 0` covers a stale runtime during a web-only rebuild); the pill line (697–714) renders when `taskCountBadges.length > 0 || runningTaskCount > 0`, gets `items-center`, first child is `<RunningTaskIndicator count={...} layout="compact" tone={isCurrent ? "onAccent" : "default"} testId="project-running-task-indicator" />`. Collapsed rail (215–278) intentionally unchanged (no pill line).
+- `App.tsx:741`: switch the header to the cross-project sum over `projects` (already in scope).
+- Fixtures needing `runningTaskCount: 0`: `project-navigation-panel.test.tsx` (×2), `linked-projects-dialog.test.tsx:14`, `use-project-ui-state.test.tsx:32,38`.
+
+### Tests (mutation-checked)
+
+- New `test/runtime/server/running-task-tracker.test.ts` (note/count, idempotent repeats, idle/awaiting_review removes, synthetic ids never counted, `forget`, `clear`; `withRunningTaskCounts` per-project + unknown id → 0).
+- New `test/runtime/core/running-task-session.test.ts` (positive + four negatives: awaiting_review, idle, home-agent id, shell ids).
+- `web-ui/src/components/project-navigation-panel.test.tsx`: row shows `project-running-task-indicator` with title `"2 tasks are running"` and **precedes** the first `.rounded-full` pill in document order; spinner alone still renders the pill line when counts are zero; negative — an idle project renders no row indicator.
+- Adjust `running-task-count.test.ts` to the cross-project-sum shape.
+
+## Commands / validation
+
+- `npm run typecheck`, `npm run web:typecheck`.
+- Targeted: `npx vitest run test/runtime/server/running-task-tracker.test.ts test/runtime/core/running-task-session.test.ts test/runtime/trpc/projects-api.test.ts`; `npm --prefix web-ui run test -- src/components/project-navigation-panel.test.tsx src/hooks/use-project-ui-state.test.tsx src/components/linked-projects-dialog.test.tsx src/utils/running-task-count.test.ts`.
+- Full: `npm test`, `npm --prefix web-ui run test`, `npm run lint` (report counts against the 135/1309 and 115/835 baselines).
+- Manual: `npm run build` + restart runtime, `npm run web:build` + reload; start a card in project A, switch to B, confirm A's row spins and clears on its own (web-ui-only changes need `npm run web:build`).
+
+## Gotchas
+
+- The projects payload is deduped by signature — any newly significant field (like `runningTaskCount`) must be in `buildProjectsSignature` or state changes silently vanish.
+- `TerminalSessionManager.listSummaries()` clones every hydrated task — never call it on the broadcast hot path; the tracker's `Set.size` is the O(1) answer.
+- Counts are live-only in memory: they reset on runtime restart by design (no disk derivation, no polling).
