@@ -60,12 +60,14 @@ export function LinkedProjectsDialog({
 	const [handoff, setHandoff] = useState<RuntimeLinkedProjectHandoffSettings>(DEFAULT_HANDOFF_SETTINGS);
 
 	// Re-seed only when the stored links change, so an in-progress edit survives a refetch.
+	// Returning the current value when nothing differs is what ends the effect: React bails out
+	// of the re-render, so a refetch that produced an equal selection cannot re-trigger this.
 	useEffect(() => {
-		setSelection(savedSelection);
+		setSelection((current) => (isSameSelection(current, savedSelection) ? current : savedSelection));
 	}, [savedSelection]);
 
 	useEffect(() => {
-		setHandoff(savedHandoff);
+		setHandoff((current) => (areSameHandoffSettings(current, savedHandoff) ? current : savedHandoff));
 	}, [savedHandoff]);
 
 	const missingLinks = linkedProjects.filter((link) => link.missing);

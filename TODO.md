@@ -1,5 +1,25 @@
 # TODO
 
+## Shipped — the board loads again: a seed loop could starve the hydration
+
+The Linked projects dialog is mounted for the whole session, and a closed dialog's query answers
+"nothing yet". That answer was a fresh `[]` on every render, and the dialog seeds its draft selection
+from it in an effect — so the effect re-ran on every render, forever. The loop pinned the main
+thread, and the board's hydration (a deliberate low-priority `startTransition`) was interrupted
+before it could ever commit: the content area kept its spinner while the sidebar and every request
+looked healthy.
+
+- [x] `web-ui/src/hooks/use-linked-projects.ts` — `EMPTY_LINKED_PROJECTS` / `EMPTY_PROJECT_SUMMARIES`
+      module constants, so a disabled or unanswered query returns one stable identity instead of a new
+      `[]` per render.
+- [x] `web-ui/src/components/linked-projects-dialog.tsx` — both re-seed effects use a functional
+      update and return the current value when the selection/policy already matches, so an equal list
+      under a new identity costs no render.
+- [x] Tests: `web-ui/src/hooks/use-linked-projects.test.tsx` (a disabled query answers with the same
+      array across renders) and a dialog case that re-renders with a fresh-but-equal list and asserts
+      the draft is not re-seeded. Mutation-checked: reverting the stable list fails the hook case, and
+      reverting the functional update loops the dialog case until it times out.
+
 ## Shipped — per-project "agent working" spinners in the project sidebar
 
 The header's running-task readout showed only the selected workspace (the runtime stream is

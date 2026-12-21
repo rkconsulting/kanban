@@ -7,6 +7,14 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Fixed
 
+- **The board can no longer sit on its loading spinner forever.** The sidebar's Linked projects dialog
+  is mounted for the whole session, and it seeds its draft selection from `useLinkedProjects` in an
+  effect; that hook answered an unanswered (closed-dialog) query with a fresh `[]` per render, so the
+  seed effect re-ran on every render, without end. The loop pinned the main thread, and the board's
+  hydration — a deliberate low-priority `startTransition` — was interrupted before it could commit:
+  every request had been answered, the sidebar was live, and the content area still spun.
+  `useLinkedProjects` now hands out one stable empty list, and both re-seed effects return the current
+  value when an equal selection or policy arrives under a new array identity.
 - **Teaching a project shorthand from Settings → Memory can no longer look like a dead button.**
   The parser skips a row it cannot read, but nothing validated on the way in, so an unreadable value
   was written to `global-memory.md`, the API answered 200 with an unchanged project list, and no

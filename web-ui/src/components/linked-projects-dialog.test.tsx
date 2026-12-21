@@ -188,4 +188,26 @@ describe("LinkedProjectsDialog", () => {
 
 		expect(save).toHaveBeenCalledWith([], DEFAULT_HANDOFF);
 	});
+
+	it("does not re-seed its draft when equal links arrive as a new array", async () => {
+		// The hook answers with `data ?? []`, so an unanswered (or refetched) query can hand over the
+		// same links under a new identity. Seeding the draft on identity re-renders the dialog on
+		// every render of the app, which starves the board hydration transition.
+		let renderCount = 0;
+		useLinkedProjectsMock.mockImplementation(() => {
+			renderCount += 1;
+			return state({ linkedProjects: [link("ws-lib", "lib")] });
+		});
+		await render();
+		const settledRenderCount = renderCount;
+
+		await act(async () => {
+			root.render(<LinkedProjectsDialog open onOpenChange={onOpenChange} workspaceId="ws-app" />);
+		});
+
+		// A fresh-but-equal list costs at most the one render the parent asked for.
+		expect(renderCount - settledRenderCount).toBeLessThanOrEqual(1);
+		expect(checkboxFor("lib")?.getAttribute("data-state")).toBe("checked");
+		expect(buttonByLabel("Save")?.disabled).toBe(true);
+	});
 });

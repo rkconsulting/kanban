@@ -37,6 +37,15 @@ async function fetchAvailableProjects(workspaceId: string | null): Promise<Runti
 	return response.projects.filter((project) => project.id !== workspaceId);
 }
 
+/*
+	A disabled or not-yet-answered query must not hand out a fresh `[]` on every render: the dialog
+	seeds its draft selection from these arrays in an effect, and an identity that changes per render
+	re-runs that effect forever — a loop that pins the main thread and starves every low-priority
+	update (the board hydration transition) the app is waiting on.
+*/
+const EMPTY_LINKED_PROJECTS: RuntimeLinkedProject[] = [];
+const EMPTY_PROJECT_SUMMARIES: RuntimeProjectSummary[] = [];
+
 export function useLinkedProjects(workspaceId: string | null, enabled: boolean): UseLinkedProjectsResult {
 	const queryFn = useCallback(async () => await fetchLinkedProjects(workspaceId), [workspaceId]);
 	const query = useTrpcQuery<RuntimeLinkedProjectsResponse>({ enabled: enabled && Boolean(workspaceId), queryFn });
@@ -81,8 +90,8 @@ export function useLinkedProjects(workspaceId: string | null, enabled: boolean):
 	);
 
 	return {
-		linkedProjects: query.data?.linkedProjects ?? [],
-		availableProjects: projectsQuery.data ?? [],
+		linkedProjects: query.data?.linkedProjects ?? EMPTY_LINKED_PROJECTS,
+		availableProjects: projectsQuery.data ?? EMPTY_PROJECT_SUMMARIES,
 		handoffSettings: query.data?.handoffSettings ?? null,
 		workspacePath: query.data?.workspacePath ?? null,
 		isLoading: query.isLoading || projectsQuery.isLoading,
