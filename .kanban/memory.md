@@ -2,13 +2,14 @@
 
 ## Status and hard protocol
 
-- **No source file has been modified.** Workstreams A and B are both plan-only.
-- Recent batches have contained **zero edits and zero new facts** — only verbatim re-emissions of workstream A's read-only plan (inspection summary, numbered steps, code sketches, rejected alternatives, behaviour-change list, validation list, "open questions", "May I proceed"), sometimes several copies in one batch. Every claim in those emissions matches this memory exactly; nothing new was learned.
-- That plan is **fully superseded by this memory**. Do not re-derive it.
-- **Forbidden next-session behaviours (each is a regression):** re-emitting or re-approving the plan, reproducing or re-asking its "open questions", answering "May I proceed?", tallying how many times it has been emitted, or otherwise narrating plan bookkeeping. Counts go stale within a batch and the bookkeeping *is* the failure mode.
-- The plan's Q1–Q3 are **already answered** by the frozen design answers below; treat the plan's own recommendations as adopted.
-- Asking the user anything is a regression — proceed straight to editing.
-- **Next action: make the first edit of workstream A** — add `runningTaskCount: z.number()` to `runtimeProjectSummarySchema` in `src/core/api-contract.ts`, then work down the implementation map below. B may follow, or go first if the user names it. Nothing is blocked; no question is outstanding.
+- **No source file has been modified.** Workstreams A and B are both still plan-only; the first edit is pending.
+- Recent batches again contained **zero edits and zero new facts** — only verbatim re-emissions of workstream A's read-only plan (inspection summary, numbered steps, code sketches, rejected alternatives, behaviour-change list, validation list, "open questions", "May I proceed"), sometimes several copies per batch. Every claim matched this memory exactly; nothing new was learned.
+- **The re-emitted plan is not approval.** Its closing "May I proceed?" is part of the stale text, not a user request; do not answer it or ask the user anything.
+- Copies per batch are deliberately **not tracked** — any tally goes stale within a batch and the bookkeeping *is* the failure mode.
+- Workstream A's plan is **fully superseded by this memory**. Do not re-derive it, do not restate it, do not re-emit it, do not re-approve it; do not reproduce its inspection summary or its "open questions"; do not narrate prior sessions.
+- **Forbidden next-session behaviours (each is a regression):** re-emitting or re-approving the plan or its inspection summary; reproducing or re-asking its "open questions"; answering "May I proceed?" or asking the user anything at all; tallying how many times the plan has been emitted; any plan bookkeeping or narration of prior sessions. Go straight to editing.
+- A's Q1–Q3 are **already answered** by the frozen design answers below (the plan's own recommendations were adopted). Nothing is blocked; no question is outstanding.
+- **Next action: make the first edit of workstream A** — add `runningTaskCount: z.number()` to `runtimeProjectSummarySchema` in `src/core/api-contract.ts`, then work down the implementation map below. B may follow, or go first if the user names it.
 
 ## Workstreams
 
@@ -40,7 +41,7 @@ The per-project spinner design is settled; these are the adopted defaults:
 ## Architecture facts — A (verified by inspection)
 
 - Header readout: `web-ui/src/components/shared/running-task-indicator.tsx` — 12 px `Spinner`, `text-status-blue`, hidden at 0, native `title` (deliberately **not** Radix `Tooltip`; card/panel tests have no provider).
-- Header feed: `web-ui/src/App.tsx:741` → `countRunningTaskSessions(sessions)` over the **current** workspace only; `web-ui/src/hooks/use-runtime-state-stream.ts` drops `task_sessions_updated` frames whose `payload.workspaceId !== activeWorkspaceId`. So the browser **cannot** compute per-project liveness client-side — the count must be produced runtime-side and ride the existing global `projects_updated` frame.
+- Header feed: `web-ui/src/App.tsx:741` → `countRunningTaskSessions(sessions)` over the **current** workspace only; `web-ui/src/hooks/use-runtime-state-stream.ts` drops `task_sessions_updated` frames whose `payload.workspaceId !== activeWorkspaceId`. The browser therefore **cannot** compute per-project liveness client-side — the count must be produced runtime-side and ride the existing global `projects_updated` frame.
 - `RuntimeProjectSummary` (`src/core/api-contract.ts` ~1175) carries `id/path/name/taskCounts` only — no liveness.
 - The runtime does know: `src/server/runtime-state-hub.ts` subscribes to every tracked `TerminalSessionManager.onSummary` and `ClineTaskSessionService.onSummary`; `broadcastRuntimeProjectsUpdated` is already global and re-runs on every batched session-summary flush (150 ms).
 - Rejected alternatives (do not revisit): reading `sessions.json` per project (stale; crashed `running` records would light phantom spinners — settlement belongs to `restarted-session-recovery`), and client-side derivation (impossible, see above).
@@ -63,7 +64,7 @@ The per-project spinner design is settled; these are the adopted defaults:
 ### Runtime
 
 - New `src/server/running-task-tracker.ts` (~60 lines, unit-testable, keeps the 770-line hub lean): `createRunningTaskTracker()` with `note(workspaceId, summary)` (idempotent add/delete on a `Set<taskId>` — repeated `running` never double-counts), `count`, `forget`, `clear`; plus pure `withRunningTaskCounts(projects, countForWorkspace)`.
-- `src/server/runtime-state-hub.ts`: create tracker beside `lastProjectsPayloadSignature` (~86); `note(...)` inside `queueTaskSessionSummaryBroadcast` (258–272) — the single funnel both session owners pass through; seed in `trackTerminalManager` (653–661) from `manager.listSummaries()` with **no broadcast** (hydrated entries must not be re-sent as a delta); apply `withRunningTaskCounts` in `broadcastRuntimeProjectsUpdated` (188–193) **and** in the connection snapshot (555–585) so a fresh client is correct on first paint; `forget(workspaceId)` in `disposeWorkspace`, `clear()` in `close()`.
+- `src/server/runtime-state-hub.ts`: create tracker beside `lastProjectsPayloadSignature` (~86); `note(...)` inside `queueTaskSessionSummaryBroadcast` (258–272) — the single funnel both session owners pass through; seed in `trackTerminalManager` (653–661) from `manager.listSummaries()` with **no broadcast** (hydrated entries must not be re-sent as a delta; the Cline service is already seeded through the funnel at 668–671); apply `withRunningTaskCounts` in `broadcastRuntimeProjectsUpdated` (188–193) **and** in the connection snapshot (555–585) so a fresh client is correct on first paint; `forget(workspaceId)` in `disposeWorkspace`, `clear()` in `close()`.
 - **Critical:** add `runningTaskCount` to `buildProjectsSignature` (120–128). Without it a `running → idle` finish leaves column counts identical, the payload is deduped away, and the spinner never clears.
 
 ### Web UI
@@ -80,6 +81,11 @@ The per-project spinner design is settled; these are the adopted defaults:
 - `web-ui/src/components/project-navigation-panel.test.tsx`: row shows `project-running-task-indicator` with title `"2 tasks are running"` and **precedes** the first `.rounded-full` pill in document order; spinner alone still renders the pill line when counts are zero; negative — an idle project renders no row indicator.
 - Adjust `running-task-count.test.ts` to the cross-project-sum shape.
 
+### Docs (part of "done")
+
+- `AGENTS.md`: extend the "sidebar header's N tasks running" bullet (per-project counts come from `RuntimeProjectSummary.runningTaskCount`, patched by the hub; the projects broadcast signature **must** include it) and the `utils/running-task-count.ts` bullet (shared predicate in `src/core/running-task-session.ts`, shell ids moved to `src/terminal/`).
+- `STRUCTURE.md`: new/moved files + hub behaviour. `TODO.md` → Shipped. `CHANGELOG-RKC.md` → Unreleased. `IMPLEMENT.md` untouched.
+
 ## Commands / validation
 
 - `npm run typecheck`, `npm run web:typecheck`.
@@ -92,3 +98,5 @@ The per-project spinner design is settled; these are the adopted defaults:
 - The projects payload is deduped by signature — any newly significant field (like `runningTaskCount`) must be in `buildProjectsSignature` or state changes silently vanish.
 - `TerminalSessionManager.listSummaries()` clones every hydrated task — never call it on the broadcast hot path; the tracker's `Set.size` is the O(1) answer.
 - Counts are live-only in memory: they reset on runtime restart by design (no disk derivation, no polling).
+- Selected project row uses the accent background, so the spinner needs `text-accent-fg` there; otherwise it disappears against the highlight.
+- Behaviour deltas: only the row spinner (and the now-truthful header total) change. Pill counts, collapsed rail, board/detail views, sorting, top-bar layout and `sessions.json` stay untouched.
