@@ -14,15 +14,21 @@ import {
 	saveGlobalMemorySettings,
 	setGlobalShorthand,
 } from "@/runtime/global-memory-query";
-import type {
-	RuntimeGlobalMemoryJobResponse,
-	RuntimeGlobalMemoryResponse,
-	RuntimeGlobalMemorySettings,
-} from "@/runtime/types";
+import type { RuntimeGlobalMemoryResponse, RuntimeGlobalMemorySettings } from "@/runtime/types";
 import { useTrpcQuery } from "@/runtime/use-trpc-query";
-import { describeGlobalMemoryJobSkip } from "@/utils/global-memory-job";
+import { describeMemoryError, type GlobalMemoryJobKind, toastGlobalMemoryJob } from "@/utils/global-memory-job";
 
-export type GlobalMemoryJobKind = "consolidate" | "compact";
+export type { GlobalMemoryJobKind };
+
+/**
+ * What teaching a shorthand produced. A conflict is not a failure: it is the
+ * one outcome the user has to decide on (re-point, or leave the other project
+ * owning it), so it comes back as a value the editor can act on.
+ */
+export type ShorthandTeachOutcome =
+	| { status: "ok" }
+	| { status: "conflict"; previousProject: string }
+	| { status: "error"; message: string };
 
 export interface UseGlobalMemoryResult {
 	memory: RuntimeGlobalMemoryResponse | null;
@@ -40,7 +46,7 @@ export interface UseGlobalMemoryResult {
 	saveSettings: () => Promise<void>;
 	consolidate: () => Promise<void>;
 	compact: () => Promise<void>;
-	teachShorthand: (project: string, shorthand: string, force?: boolean) => Promise<void>;
+	teachShorthand: (project: string, shorthand: string, force?: boolean) => Promise<ShorthandTeachOutcome>;
 	removeShorthand: (shorthand: string) => Promise<void>;
 	distill: (workspaceId: string | null) => Promise<void>;
 	appendProposal: (workspaceId: string | null) => Promise<void>;
@@ -75,7 +81,7 @@ export function useGlobalMemory(enabled: boolean): UseGlobalMemoryResult {
 			try {
 				setData(await action());
 			} catch (saveError) {
-				setError(toMessage(saveError));
+				setError(describeMemoryError(saveError));
 			} finally {
 				setIsSaving(false);
 			}
@@ -109,10 +115,10 @@ export function useGlobalMemory(enabled: boolean): UseGlobalMemoryResult {
 			setError(null);
 			try {
 				const result = kind === "consolidate" ? await consolidateGlobalMemory() : await compactGlobalMemory();
-				notifyJob(kind, result);
+				toastGlobalMemoryJob(kind, result);
 				query.refetch();
 			} catch (jobError) {
-				setError(toMessage(jobError));
+				setError(describeMemoryError(jobError));
 			} finally {
 				setRunningJob(null);
 			}
@@ -123,13 +129,25 @@ export function useGlobalMemory(enabled: boolean): UseGlobalMemoryResult {
 	const consolidate = useCallback(async () => await runJob("consolidate"), [runJob]);
 	const compact = useCallback(async () => await runJob("compact"), [runJob]);
 
+	// The outcome is reported where the action was taken (a toast) and returned to
+	// the editor, because the section footer is far below the Teach button: a
+	// refusal printed there looks exactly like nothing happening.
 	const teachShorthand = useCallback(
-		async (project: string, shorthand: string, force = false) => {
+		async (project: string, shorthand: string, force = false): Promise<ShorthandTeachOutcome> => {
 			setError(null);
 			try {
-				setData(await setGlobalShorthand(project, shorthand, force));
+				const result = await setGlobalShorthand(project, shorthand, force);
+				if (!result.ok) {
+					return { status: "conflict", previousProject: result.conflict.previousProject };
+				}
+				setData(result.memory);
+				const label = result.memory.projects.find((entry) => entry.workspaceId === project)?.name ?? project;
+				showAppToast({ intent: "success", message: `Shorthand ${shorthand} → ${label}.` });
+				return { status: "ok" };
 			} catch (saveError) {
-				setError(toMessage(saveError));
+				const message = describeMemoryError(saveError);
+				showAppToast({ intent: "danger", message });
+				return { status: "error", message };
 			}
 		},
 		[setData],
@@ -140,8 +158,9 @@ export function useGlobalMemory(enabled: boolean): UseGlobalMemoryResult {
 			setError(null);
 			try {
 				setData(await removeGlobalShorthand(shorthand));
+				showAppToast({ intent: "success", message: `Removed the ${shorthand} shorthand.` });
 			} catch (saveError) {
-				setError(toMessage(saveError));
+				showAppToast({ intent: "danger", message: describeMemoryError(saveError) });
 			}
 		},
 		[setData],
@@ -167,7 +186,7 @@ export function useGlobalMemory(enabled: boolean): UseGlobalMemoryResult {
 				});
 			}
 		} catch (distillError) {
-			setError(toMessage(distillError));
+			setError(describeMemoryError(distillError));
 		} finally {
 			setIsDistilling(false);
 		}
@@ -184,7 +203,7 @@ export function useGlobalMemory(enabled: boolean): UseGlobalMemoryResult {
 				setProposal(null);
 				showAppToast({ intent: "success", message: `Rules appended to ${written.path}` });
 			} catch (appendError) {
-				setError(toMessage(appendError));
+				setError(describeMemoryError(appendError));
 			}
 		},
 		[proposal],
@@ -216,31 +235,4 @@ export function useGlobalMemory(enabled: boolean): UseGlobalMemoryResult {
 		clearProposal,
 		refresh,
 	};
-}
-
-/** A pass that did no work is still a success — say why, or the click looks dead. */
-function notifyJob(kind: GlobalMemoryJobKind, result: RuntimeGlobalMemoryJobResponse): void {
-	const noun = kind === "consolidate" ? "consolidation" : "compaction";
-	if (!result.ok) {
-		showAppToast({
-			intent: "danger",
-			message: `Global memory ${noun} failed: ${result.error ?? "unknown error"}`,
-		});
-		return;
-	}
-	if (result.processed === 0) {
-		showAppToast({ intent: "primary", message: describeGlobalMemoryJobSkip(result.skipped) });
-		return;
-	}
-	showAppToast({
-		intent: "success",
-		message:
-			kind === "consolidate"
-				? `Folded ${result.processed} project ${result.processed === 1 ? "memory" : "memories"} into global memory.`
-				: "Global memory compacted.",
-	});
-}
-
-function toMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }

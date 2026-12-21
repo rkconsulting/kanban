@@ -182,6 +182,8 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 			});
 			return await buildGlobalResponse();
 		},
+		// A conflict is a value, not an error: it is the one thing the UI has to act
+		// on (offer the explicit re-point), and a thrown message left it guessing.
 		setGlobalShorthand: async (input: RuntimeGlobalShorthandSaveRequest) => {
 			const overview = await resolveGlobalMemoryInjectionWithOverview({ repoPath: null });
 			const row = resolveProjectReference(input.project, overview.overview.rows);
@@ -195,11 +197,15 @@ export function createMemoryApi(deps: CreateMemoryApiDependencies = {}): Runtime
 				force: input.force === true,
 			});
 			if (result.conflict) {
-				throw new Error(
-					`"${input.shorthand}" already names ${result.previousProject}. Re-point it explicitly if that is intended.`,
-				);
+				return {
+					ok: false as const,
+					conflict: {
+						shorthand: input.shorthand.trim(),
+						previousProject: result.previousProject ?? "another project",
+					},
+				};
 			}
-			return await buildGlobalResponse();
+			return { ok: true as const, memory: await buildGlobalResponse() };
 		},
 		removeGlobalShorthand: async (shorthand: string) => {
 			await removeGlobalShorthand(shorthand);

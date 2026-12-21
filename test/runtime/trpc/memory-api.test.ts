@@ -106,14 +106,27 @@ describe("memoryApi global procedures", () => {
 		expect(response.injectedBytes).toBeGreaterThan(0);
 	});
 
-	it("teaches a shorthand from a project name", async () => {
-		const response = await api().setGlobalShorthand({
+	it("teaches a shorthand from a project reference", async () => {
+		const result = await api().setGlobalShorthand({
 			project: "casabot-manager",
 			shorthand: "CBM",
 		});
 
-		expect(response.projects[0]?.shorthands).toEqual(["CBM"]);
+		expect(result.ok).toBe(true);
+		if (!result.ok) {
+			return;
+		}
+		expect(result.memory.projects[0]?.shorthands).toEqual(["CBM"]);
 		expect(await loadGlobalMemoryContent()).toContain("| CBM | casabot-manager |");
+	});
+
+	// The parser silently drops a row it cannot read, so an unchecked write would
+	// leave a line in the file that the UI never shows: the request must fail.
+	it("refuses a shorthand the parser could never read back", async () => {
+		await expect(api().setGlobalShorthand({ project: "casabot-manager", shorthand: "my proj" })).rejects.toThrow(
+			/cannot be used as a shorthand/u,
+		);
+		expect(await loadGlobalMemoryContent()).not.toContain("my proj");
 	});
 
 	// The error is read by an agent, so it has to say what *is* valid.
@@ -124,8 +137,8 @@ describe("memoryApi global procedures", () => {
 	});
 
 	// Re-pointing `CBM` silently would make the injected block wrong for the
-	// project that used to own it, so it has to be an explicit decision.
-	it("refuses to re-point a shorthand owned by another project unless forced", async () => {
+	// project that used to own it, so it comes back as a decision, not a write.
+	it("returns a conflict instead of re-pointing a shorthand another project owns", async () => {
 		await api().setGlobalShorthand({ project: "casabot-manager", shorthand: "CBM" });
 		const processorPath = join(homeDir.path, "dev", "projects", "casabot-processor");
 		await mkdir(processorPath, { recursive: true });
@@ -134,9 +147,12 @@ describe("memoryApi global procedures", () => {
 			{ workspaceId: "casabot-processor", repoPath: processorPath },
 		]);
 
-		await expect(api().setGlobalShorthand({ project: "casabot-processor", shorthand: "CBM" })).rejects.toThrow(
-			/"CBM" already names casabot-manager/u,
-		);
+		const blocked = await api().setGlobalShorthand({ project: "casabot-processor", shorthand: "CBM" });
+
+		expect(blocked).toEqual({
+			ok: false,
+			conflict: { shorthand: "CBM", previousProject: "casabot-manager" },
+		});
 		expect(await loadGlobalMemoryContent()).toContain("| CBM | casabot-manager |");
 
 		const forced = await api().setGlobalShorthand({
@@ -145,7 +161,13 @@ describe("memoryApi global procedures", () => {
 			force: true,
 		});
 
-		expect(forced.projects.find((project) => project.name === "casabot-processor")?.shorthands).toEqual(["CBM"]);
+		expect(forced.ok).toBe(true);
+		if (!forced.ok) {
+			return;
+		}
+		expect(forced.memory.projects.find((project) => project.name === "casabot-processor")?.shorthands).toEqual([
+			"CBM",
+		]);
 	});
 
 	it("removes a shorthand", async () => {

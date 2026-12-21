@@ -77,6 +77,7 @@ import type {
 	RuntimeGlobalMemorySaveRequest,
 	RuntimeGlobalMemorySettingsSaveRequest,
 	RuntimeGlobalShorthandSaveRequest,
+	RuntimeGlobalShorthandSaveResult,
 	RuntimeHookIngestRequest,
 	RuntimeHookIngestResponse,
 	RuntimeLinkedCheckoutPublishRequest,
@@ -229,6 +230,7 @@ import {
 	runtimeGlobalMemorySettingsSaveRequestSchema,
 	runtimeGlobalShorthandRemoveRequestSchema,
 	runtimeGlobalShorthandSaveRequestSchema,
+	runtimeGlobalShorthandSaveResultSchema,
 	runtimeHandoffTaskStatusRequestSchema,
 	runtimeHandoffTaskStatusResponseSchema,
 	runtimeHandoffWatchRequestSchema,
@@ -603,7 +605,7 @@ export interface RuntimeTrpcContext {
 		saveGlobalMemory: (input: RuntimeGlobalMemorySaveRequest) => Promise<RuntimeGlobalMemoryResponse>;
 		appendGlobalMemory: (text: string) => Promise<RuntimeGlobalMemoryResponse>;
 		saveGlobalMemorySettings: (input: RuntimeGlobalMemorySettingsSaveRequest) => Promise<RuntimeGlobalMemoryResponse>;
-		setGlobalShorthand: (input: RuntimeGlobalShorthandSaveRequest) => Promise<RuntimeGlobalMemoryResponse>;
+		setGlobalShorthand: (input: RuntimeGlobalShorthandSaveRequest) => Promise<RuntimeGlobalShorthandSaveResult>;
 		removeGlobalShorthand: (shorthand: string) => Promise<RuntimeGlobalMemoryResponse>;
 		consolidateGlobalMemory: () => Promise<RuntimeGlobalMemoryJobResponse>;
 		compactGlobalMemory: () => Promise<RuntimeGlobalMemoryJobResponse>;
@@ -1242,7 +1244,7 @@ export const runtimeAppRouter = t.router({
 				}),
 			setShorthand: t.procedure
 				.input(runtimeGlobalShorthandSaveRequestSchema)
-				.output(runtimeGlobalMemoryResponseSchema)
+				.output(runtimeGlobalShorthandSaveResultSchema)
 				.mutation(async ({ ctx, input }) => {
 					return await ctx.memoryApi.setGlobalShorthand(input);
 				}),

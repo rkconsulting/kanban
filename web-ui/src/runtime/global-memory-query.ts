@@ -15,6 +15,7 @@ import type {
 	RuntimeGlobalMemoryJobResponse,
 	RuntimeGlobalMemoryResponse,
 	RuntimeGlobalMemorySettingsSaveRequest,
+	RuntimeGlobalShorthandSaveResult,
 } from "@/runtime/types";
 
 export async function fetchGlobalMemory(): Promise<RuntimeGlobalMemoryResponse> {
@@ -35,7 +36,7 @@ export async function setGlobalShorthand(
 	project: string,
 	shorthand: string,
 	force = false,
-): Promise<RuntimeGlobalMemoryResponse> {
+): Promise<RuntimeGlobalShorthandSaveResult> {
 	return await getRuntimeTrpcClient(null).memory.global.setShorthand.mutate({
 		project,
 		shorthand,

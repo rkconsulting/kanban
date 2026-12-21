@@ -1651,6 +1651,25 @@ Current track: **global memory** — phases 0 and 1 are done; the rest of the pl
   id in the path attributes a session to its card.
 - Migrate `project-memory-section.tsx` to the shared `SettingToggleRow`
 
+## Shipped — teaching a shorthand reports what happened
+
+- [x] `global-memory-shorthand-rules.ts`: the rule has one home (`isValidShorthand`,
+      `SHORTHAND_RULE_TEXT`), shared by the parser, the zod request, the store and the browser
+      (`@runtime-global-memory-shorthand-rules` value alias in tsconfig + vite + vitest)
+- [x] `upsertGlobalShorthand` refuses an unreadable value *before* the locked write — the parser
+      drops such a row, so the old behaviour was a 200 response, an unchanged list and a dead-looking
+      button (covers `kanban memory alias` as well)
+- [x] `memory.global.setShorthand` returns `{ ok, memory } | { ok: false, conflict }` instead of
+      throwing, so the UI can offer the explicit re-point
+- [x] `useGlobalMemory.teachShorthand` toasts success/failure and hands the conflict to
+      `global-memory-shorthand-conflict-dialog.tsx`; the input keeps its text unless the write
+      succeeded
+- [x] Editor selects by `workspaceId`, preselects the current project, shows the rule inline and
+      disables Teach with a reason instead of silently
+- [x] Tests: validator, store rejection (file untouched), API conflict-as-value, editor teach /
+      invalid / keep-on-failure / confirm-and-force, hook outcomes + toasts; each guard
+      mutation-checked
+
 ## Shipped — global memory design decisions worth keeping
 
 - [x] Layer A is derived only (id / folder name / path) — abbreviations are learned from the user,

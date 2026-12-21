@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidShorthand, SHORTHAND_RULE_TEXT } from "../memory/global-memory-shorthand-rules.js";
 import { resolveTaskTitle } from "./task-title.js";
 
 export const runtimeWorkspaceFileStatusSchema = z.enum([
@@ -2825,11 +2826,28 @@ export type RuntimeGlobalMemorySettingsSaveRequest = z.infer<typeof runtimeGloba
 /** Teaches a shorthand; `project` accepts a name, id, path or existing shorthand. */
 export const runtimeGlobalShorthandSaveRequestSchema = z.object({
 	project: z.string().min(1),
-	shorthand: z.string().min(1),
+	shorthand: z
+		.string()
+		.min(1)
+		.refine((value) => isValidShorthand(value), { message: SHORTHAND_RULE_TEXT }),
 	/** Re-point a shorthand that already names another project. */
 	force: z.boolean().optional(),
 });
 export type RuntimeGlobalShorthandSaveRequest = z.infer<typeof runtimeGlobalShorthandSaveRequestSchema>;
+
+/**
+ * Teaching a shorthand either writes it, or names the project that already owns
+ * it. The conflict is a value rather than an error so the settings UI can offer
+ * the explicit re-point instead of matching on a message.
+ */
+export const runtimeGlobalShorthandSaveResultSchema = z.discriminatedUnion("ok", [
+	z.object({ ok: z.literal(true), memory: runtimeGlobalMemoryResponseSchema }),
+	z.object({
+		ok: z.literal(false),
+		conflict: z.object({ shorthand: z.string(), previousProject: z.string() }),
+	}),
+]);
+export type RuntimeGlobalShorthandSaveResult = z.infer<typeof runtimeGlobalShorthandSaveResultSchema>;
 
 export const runtimeGlobalShorthandRemoveRequestSchema = z.object({
 	shorthand: z.string().min(1),

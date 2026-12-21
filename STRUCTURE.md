@@ -718,8 +718,15 @@ Key invariants:
 - The API and the CLI edit **one table row**, never rewrite the file: `global-memory-shorthands.ts`
   is a pure markdown transform, and the store runs it as a locked read-modify-write.
 - A shorthand that already names a *different* project is a **conflict**, not an update. Re-pointing
-  `CBM` silently would make the block wrong for the project that used to own it, so both surfaces
-  refuse unless `force` / `--force` is passed explicitly.
+  `CBM` silently would make the block wrong for the project that used to own it, so nothing applies
+  it: `setShorthand` returns `{ ok: false, conflict: { shorthand, previousProject } }` and the
+  settings UI asks before re-sending with `force` (`--force` on the CLI).
+- **The rule is enforced on the way in as well.** `global-memory-shorthand-rules.ts` owns
+  `isValidShorthand` (1–16 characters, letters/digits/dot/dash/underscore, starting with a letter or
+  digit) and `SHORTHAND_RULE_TEXT`. `parseShorthandTable` skips rows it cannot read, so a writer that
+  accepted one would leave a row in the file that every surface ignores — a 200 response and a list
+  that never changes. The zod request, `upsertGlobalShorthand` and the editor all use that one module
+  (the browser imports it through the `@runtime-global-memory-shorthand-rules` value alias).
 - `memory.global.*` are plain `t.procedure`s like the memory prompts: machine-wide state has no
   workspace to scope it to. The response carries `injectedBytes` (the rendered block size), because
   that is the number that answers "how much of my context is this costing".
@@ -776,8 +783,10 @@ Key invariants:
    -> archive housekeeping, only when archive-policy.json is enabled
 
 Settings -> Memory
-   GlobalMemorySection    content, toggles, budget + rendered-size readout, shorthands,
+   GlobalMemorySection    content, toggles, budget + rendered-size readout,
                           consolidate/compact, distill proposal -> append
+     GlobalMemoryShorthandEditor           teach/remove a row, inline rule hint, preselected project
+     GlobalMemoryShorthandConflictDialog   confirms a re-point before sending force
    ArchiveSection         stats, policy, preview -> apply for prune and compact
    MemoryPromptsSection   five prompts: project + global creation/compaction, archive digest
 ```

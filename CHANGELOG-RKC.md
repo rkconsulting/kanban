@@ -5,6 +5,22 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ## Unreleased
 
+### Fixed
+
+- **Teaching a project shorthand from Settings → Memory can no longer look like a dead button.**
+  The parser skips a row it cannot read, but nothing validated on the way in, so an unreadable value
+  was written to `global-memory.md`, the API answered 200 with an unchanged project list, and no
+  error appeared anywhere. `global-memory-shorthand-rules.ts` is now the one home for the rule, used
+  by the zod request, `upsertGlobalShorthand` (so `kanban memory alias` is covered too) and the
+  editor's disabled state plus inline hint.
+- The teach/remove outcome is reported where the click happened: `useGlobalMemory` toasts success and
+  failure instead of parking the message in the section footer below the textarea, the typed value
+  survives a failed write, and the project dropdown submits `workspaceId` (two checkouts can share a
+  folder name).
+- A shorthand that already names another project comes back as
+  `{ ok: false, conflict: { shorthand, previousProject } }` and opens a confirmation dialog, which is
+  the only way to reach `force` from the UI. Nothing is re-pointed silently.
+
 ### Added
 
 - **Every project row says when it is working.** Project rows in the sidebar now carry the same

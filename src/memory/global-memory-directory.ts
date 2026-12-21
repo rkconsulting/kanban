@@ -6,6 +6,7 @@
 // derived from a folder name, so shorthands are curated in `global-memory.md`
 // and validated against the index here, on every read.
 import { getWorkspaceFolderLabelForWorktreePath } from "../workspace/task-worktree-path";
+import { isValidShorthand } from "./global-memory-shorthand-rules";
 import { byteLength, shortenHomePath } from "./memory-text";
 
 export interface GlobalProjectRow {
@@ -37,15 +38,8 @@ export interface BuildProjectRowsInput {
 /** The heading whose table is parsed and never rendered verbatim. */
 export const SHORTHANDS_HEADING = "## Project shorthands";
 
-const MAX_SHORTHAND_LENGTH = 16;
-const SHORTHAND_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
-
 function normalizePath(path: string): string {
 	return path.replaceAll("\\", "/").replace(/\/+$/u, "");
-}
-
-function isShorthandToken(value: string): boolean {
-	return value.length > 0 && value.length <= MAX_SHORTHAND_LENGTH && SHORTHAND_PATTERN.test(value);
 }
 
 function splitTableRow(line: string): string[] {
@@ -86,7 +80,7 @@ export function parseShorthandTable(markdown: string): ParsedShorthand[] {
 		if (short.toLowerCase() === "short" || /^:?-{2,}:?$/u.test(short)) {
 			continue;
 		}
-		if (!isShorthandToken(short) || !project) {
+		if (!isValidShorthand(short) || !project) {
 			continue;
 		}
 		shorthands.push({ short, project });

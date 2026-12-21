@@ -12,6 +12,7 @@ import {
 	normalizeGlobalMemoryOverrides,
 	resolveGlobalMemorySettings,
 } from "./global-memory-settings";
+import { isValidShorthand, SHORTHAND_RULE_TEXT } from "./global-memory-shorthand-rules";
 import { removeShorthandFromMarkdown, upsertShorthandInMarkdown } from "./global-memory-shorthands";
 
 export interface GlobalMemorySize {
@@ -82,24 +83,31 @@ export interface ShorthandUpsertResult {
  * conflict, not an update: silently re-pointing `CBM` would make the injected
  * block wrong for whichever project used to own it, so the caller has to say so
  * explicitly (the CLI's `--force`).
+ *
+ * The value is validated here, before the write, because the parser drops a row
+ * it cannot read: an unchecked write succeeds and leaves a line in the file that
+ * nothing ever shows. That is indistinguishable from a dead button, so the
+ * writer refuses instead.
  */
 export async function upsertGlobalShorthand(input: {
 	short: string;
 	project: string;
 	force?: boolean;
 }): Promise<ShorthandUpsertResult> {
+	const short = input.short.trim();
+	if (!isValidShorthand(short)) {
+		throw new Error(`"${short}" cannot be used as a shorthand. ${SHORTHAND_RULE_TEXT}`);
+	}
 	let previousProject: string | null = null;
 	let blocked = false;
 	await mutateGlobalMemoryContent((current) => {
-		const existing = parseShorthandTable(current).find(
-			(row) => row.short.toLowerCase() === input.short.trim().toLowerCase(),
-		);
+		const existing = parseShorthandTable(current).find((row) => row.short.toLowerCase() === short.toLowerCase());
 		if (existing && !input.force && existing.project.trim().toLowerCase() !== input.project.trim().toLowerCase()) {
 			previousProject = existing.project;
 			blocked = true;
 			return current;
 		}
-		return upsertShorthandInMarkdown(current, input);
+		return upsertShorthandInMarkdown(current, { short, project: input.project });
 	});
 	return { conflict: blocked, previousProject };
 }

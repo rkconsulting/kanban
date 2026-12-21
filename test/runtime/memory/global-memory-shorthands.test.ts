@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseShorthandTable } from "../../../src/memory/global-memory-directory";
+import { isValidShorthand } from "../../../src/memory/global-memory-shorthand-rules";
 import { removeShorthandFromMarkdown, upsertShorthandInMarkdown } from "../../../src/memory/global-memory-shorthands";
 
 const MEMORY = [
@@ -82,5 +83,21 @@ describe("shorthand table edits", () => {
 	it("returns the file unchanged when there is nothing to remove", () => {
 		expect(removeShorthandFromMarkdown(MEMORY, "NOPE")).toBe(MEMORY);
 		expect(removeShorthandFromMarkdown("# Global Memory\n", "NOPE")).toBe("# Global Memory\n");
+	});
+});
+
+// The parser drops a row it cannot read, so this rule is enforced on the way in
+// as well — otherwise a write "succeeds" and nothing ever appears.
+describe("shorthand validation", () => {
+	it("accepts one token an agent can recognise in a sentence", () => {
+		for (const valid of ["CBM", "cbm-2", "A.b_c-d", "x", "A".repeat(16)]) {
+			expect(isValidShorthand(valid)).toBe(true);
+		}
+	});
+
+	it("rejects values the table could never read back", () => {
+		for (const invalid of ["", " ", "my proj", "A".repeat(17), "_x", "-x", "CBM/x", "CBM:x"]) {
+			expect(isValidShorthand(invalid)).toBe(false);
+		}
 	});
 });

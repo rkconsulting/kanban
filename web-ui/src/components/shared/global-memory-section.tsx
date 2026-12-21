@@ -85,6 +85,7 @@ export function GlobalMemorySection({
 
 			<GlobalMemoryShorthandEditor
 				projects={memory.memory?.projects ?? []}
+				currentWorkspaceId={workspaceId}
 				disabled={disabled}
 				onTeach={memory.teachShorthand}
 				onRemove={memory.removeShorthand}

@@ -1,8 +1,13 @@
 // User-facing wording for the global memory job outcomes.
 //
 // A pass that did no work has to say why: "Consolidate now" that silently does
-// nothing is indistinguishable from a dead button.
+// nothing is indistinguishable from a dead button. The same rule covers the
+// shorthand editor, whose failures used to be printed in the section footer —
+// far below the button that was clicked.
+import { showAppToast } from "@/components/app-toaster";
 import type { RuntimeGlobalMemoryJobResponse } from "@/runtime/types";
+
+export type GlobalMemoryJobKind = "consolidate" | "compact";
 
 export function describeGlobalMemoryJobSkip(skipped: RuntimeGlobalMemoryJobResponse["skipped"] | undefined): string {
 	switch (skipped) {
@@ -33,3 +38,30 @@ export const GLOBAL_MEMORY_JOB_LABELS = {
 	consolidate: { idle: "Consolidate now", running: "Consolidating…" },
 	compact: { idle: "Compact now", running: "Compacting…" },
 } as const;
+
+/** A failed pass and a pass that did nothing are both reported, never swallowed. */
+export function toastGlobalMemoryJob(kind: GlobalMemoryJobKind, result: RuntimeGlobalMemoryJobResponse): void {
+	const noun = kind === "consolidate" ? "consolidation" : "compaction";
+	if (!result.ok) {
+		showAppToast({
+			intent: "danger",
+			message: `Global memory ${noun} failed: ${result.error ?? "unknown error"}`,
+		});
+		return;
+	}
+	if (result.processed === 0) {
+		showAppToast({ intent: "primary", message: describeGlobalMemoryJobSkip(result.skipped) });
+		return;
+	}
+	showAppToast({
+		intent: "success",
+		message:
+			kind === "consolidate"
+				? `Folded ${result.processed} project ${result.processed === 1 ? "memory" : "memories"} into global memory.`
+				: "Global memory compacted.",
+	});
+}
+
+export function describeMemoryError(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}

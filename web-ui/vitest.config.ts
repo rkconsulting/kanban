@@ -17,6 +17,7 @@ export default defineConfig({
 			"@runtime-cline-slash-commands": resolve(__dirname, "../src/cline-sdk/cline-slash-commands.ts"),
 
 			"@runtime-cline-tool-call-display": resolve(__dirname, "../src/cline-sdk/cline-tool-call-display.ts"),
+			"@runtime-global-memory-shorthand-rules": resolve(__dirname, "../src/memory/global-memory-shorthand-rules.ts"),
 			"@runtime-home-agent-session": resolve(__dirname, "../src/core/home-agent-session.ts"),
 			"@runtime-plan-mode-prompt": resolve(__dirname, "../src/prompts/plan-mode-prompt.ts"),
 			"@runtime-shell-session-task-id": resolve(__dirname, "../src/terminal/shell-session-task-id.ts"),
