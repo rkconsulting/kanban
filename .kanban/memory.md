@@ -3,8 +3,8 @@
 ## Status and hard protocol
 
 - **No source file has been modified.** Workstreams A and B are both plan-only.
-- Recent batches have contained **zero edits and zero new facts** — only verbatim re-emissions of workstream A's read-only plan (inspection summary, numbered steps, code sketches, rejected alternatives, behaviour-change list, validation list, "open questions", "May I proceed"), sometimes several copies in one batch.
-- That plan is **fully superseded by this memory**. Nothing in it is worth re-deriving; the reference details below are the durable part.
+- Recent batches have contained **zero edits and zero new facts** — only verbatim re-emissions of workstream A's read-only plan (inspection summary, numbered steps, code sketches, rejected alternatives, behaviour-change list, validation list, "open questions", "May I proceed"), sometimes several copies in one batch. Every claim in those emissions matches this memory exactly; nothing new was learned.
+- That plan is **fully superseded by this memory**. Do not re-derive it.
 - **Forbidden next-session behaviours (each is a regression):** re-emitting or re-approving the plan, reproducing or re-asking its "open questions", answering "May I proceed?", tallying how many times it has been emitted, or otherwise narrating plan bookkeeping. Counts go stale within a batch and the bookkeeping *is* the failure mode.
 - The plan's Q1–Q3 are **already answered** by the frozen design answers below; treat the plan's own recommendations as adopted.
 - Asking the user anything is a regression — proceed straight to editing.
