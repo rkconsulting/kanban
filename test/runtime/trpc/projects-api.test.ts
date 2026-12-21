@@ -62,6 +62,7 @@ function createDefaultDeps(serverCwd: string): CreateProjectsApiDependencies {
 			path: "/test",
 			name: "test",
 			taskCounts: { backlog: 0, in_progress: 0, review: 0, trash: 0 },
+			runningTaskCount: 0,
 		})),
 		broadcastRuntimeProjectsUpdated: vi.fn(),
 		getTerminalManagerForWorkspace: vi.fn(() => null),

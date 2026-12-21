@@ -1,6 +1,6 @@
+import { getDetailTerminalTaskId } from "@runtime-shell-session-task-id";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
-
 import { showAppToast } from "@/components/app-toaster";
 import {
 	addTaskDependency,
@@ -10,7 +10,6 @@ import {
 	trashTaskAndGetReadyLinkedTaskIds,
 } from "@/state/board-state";
 import { trackTaskDependencyCreated, trackTasksAutoStartedFromDependency } from "@/telemetry/events";
-import { getDetailTerminalTaskId } from "@/terminal/shell-session-task-id";
 import type { BoardCard, BoardColumnId, BoardData } from "@/types";
 import { getNextDetailTaskIdAfterTrashMove } from "@/utils/detail-view-task-order";
 

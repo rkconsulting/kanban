@@ -20,6 +20,7 @@
       "@runtime-home-agent-session": ["../src/core/home-agent-session.ts"],
       "@runtime-plan-mode-prompt": ["../src/prompts/plan-mode-prompt.ts"],
       "@runtime-trpc": ["../src/trpc/app-router.ts"],
+      "@runtime-shell-session-task-id": ["../src/terminal/shell-session-task-id.ts"],
       "@runtime-shortcuts": ["../src/config/shortcut-utils.ts"],
       "@runtime-task-id": ["../src/core/task-id.ts"],
       "@runtime-task-status-marker": ["../src/auto-continue/task-status-marker.ts"],

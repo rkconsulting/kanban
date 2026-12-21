@@ -191,6 +191,10 @@ function toProjectSummary(project: {
 		path: project.repoPath,
 		name,
 		taskCounts: project.taskCounts,
+		// Filled in from live session summaries by the runtime-state hub, which is the only
+		// component that sees every tracked workspace. A project summary built from disk (here,
+		// and the `projects.add` response) can only say "nothing known to be running".
+		runningTaskCount: 0,
 	};
 }
 

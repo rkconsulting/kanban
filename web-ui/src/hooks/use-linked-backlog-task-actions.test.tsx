@@ -1,9 +1,8 @@
+import { getDetailTerminalTaskId } from "@runtime-shell-session-task-id";
 import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { useLinkedBacklogTaskActions } from "@/hooks/use-linked-backlog-task-actions";
-import { getDetailTerminalTaskId } from "@/terminal/shell-session-task-id";
 import type { BoardCard, BoardData, BoardDependency } from "@/types";
 
 const trackTaskDependencyCreatedMock = vi.hoisted(() => vi.fn());

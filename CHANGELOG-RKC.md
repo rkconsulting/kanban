@@ -7,6 +7,14 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **Every project row says when it is working.** Project rows in the sidebar now carry the same
+  spinner as the header, on the count-pill line immediately left of the `IP` pill, so a task running
+  in another project is visible without switching to it. The count is produced by the runtime
+  (`src/server/running-task-tracker.ts`) from live session summaries and rides the global
+  `projects_updated` frame as `RuntimeProjectSummary.runningTaskCount`; the header's total is now the
+  sum across projects rather than the selected board's. The "which session counts" rule moved into
+  `src/core/running-task-session.ts` and is shared with the web UI, and the shell-session task ids
+  moved to `src/terminal/shell-session-task-id.ts` (imported as `@runtime-shell-session-task-id`).
 - **A handoff is a tool, a link and a live tracker.** `task_handoff` (native Cline sessions) files
   the follow-up through the same guards as `kanban task handoff`, links it back, and returns one
   link per task for the transcript widget. The widget lists the project, the title and both links

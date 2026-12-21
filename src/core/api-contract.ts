@@ -1177,6 +1177,13 @@ export const runtimeProjectSummarySchema = z.object({
 	path: z.string(),
 	name: z.string(),
 	taskCounts: runtimeProjectTaskCountsSchema,
+	/**
+	 * Live agent turns in flight for this project. Patched in memory by the runtime-state hub
+	 * from live session summaries (`running-task-tracker.ts`) — a summary built from disk only
+	 * ever carries the `0` placeholder. Drives the sidebar's per-project spinner and the header
+	 * total, so it is deliberately not a board-column count.
+	 */
+	runningTaskCount: z.number(),
 });
 export type RuntimeProjectSummary = z.infer<typeof runtimeProjectSummarySchema>;
 

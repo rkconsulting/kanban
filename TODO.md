@@ -1,5 +1,36 @@
 # TODO
 
+## Shipped — per-project "agent working" spinners in the project sidebar
+
+The header's running-task readout showed only the selected workspace (the runtime stream is
+workspace-scoped), so a task running in another project was invisible until you switched to it. The
+runtime now computes a per-project count and the sidebar renders the same spinner on each project's
+count-pill line, immediately left of the `IP` pill (spinner only; the pills carry the counts), and the
+header total is the sum across projects.
+
+- [x] `src/server/running-task-tracker.ts` — `Set<taskId>` of running tasks per workspace, fed from
+      the hub's single summary funnel and seeded from each tracked manager, plus
+      `buildProjectActivitySignature` (the dedupe key **must** include the running count) and
+      `withRunningTaskCounts` (stamps the payload, does not mutate the input).
+- [x] `src/core/running-task-session.ts` — one shared predicate for "a task turn is in flight"
+      (`running` only; never the home agent chat or a shell terminal).
+- [x] `src/terminal/shell-session-task-id.ts` — the synthetic shell task ids moved out of the web UI so
+      the runtime can apply the same exclusion; web-ui reads them via `@runtime-shell-session-task-id`.
+- [x] `src/core/api-contract.ts` — `RuntimeProjectSummary.runningTaskCount` (live value, patched by the
+      hub; `0` on a disk-derived summary).
+- [x] `src/server/runtime-state-hub.ts` — tracker wired into `queueTaskSessionSummaryBroadcast`,
+      `trackTerminalManager` (seed), both projects send paths (broadcast + first snapshot), and
+      `disposeWorkspace` / `close`.
+- [x] `web-ui/src/components/project-navigation-panel.tsx` — spinner inserted immediately before the
+      `IP` pill; `ProjectCountPill` extracted so the split does not duplicate the pill markup.
+- [x] `web-ui/src/components/shared/running-task-indicator.tsx` — `compact` layout (spinner only),
+      `onAccent` tone for the selected row, and a `testId` so the row copy is distinguishable.
+- [x] `web-ui/src/utils/running-task-count.ts` — `countRunningTasksAcrossProjects`; `App` totals across
+      every project (a stale runtime's missing field reads as 0, not `NaN`).
+- [x] Tests: the predicate's negatives, the tracker (per project, idempotent, settles, synthetic ids,
+      forget/clear), the signature (running-count-only change), and the panel row (position next to
+      `IP`, spinner-only, count line without pills, absent when idle). Mutation-checked.
+
 ## Shipped — task handoffs: the tool, the auto-start policy, the link and the widget
 
 A handoff used to be a shell command whose JSON the agent had to re-type, and the follow-up sat in

@@ -1,5 +1,5 @@
+import { getDetailTerminalTaskId, HOME_TERMINAL_TASK_ID } from "@runtime-shell-session-task-id";
 import { useCallback, useEffect, useRef, useState } from "react";
-
 import { notifyError } from "@/components/app-toaster";
 import {
 	clampAtLeast,
@@ -9,7 +9,6 @@ import {
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import type { RuntimeGitRepositoryInfo, RuntimeTaskSessionSummary } from "@/runtime/types";
 import { LocalStorageKey, removeLocalStorageItem } from "@/storage/local-storage-store";
-import { getDetailTerminalTaskId, HOME_TERMINAL_TASK_ID } from "@/terminal/shell-session-task-id";
 import { getTerminalGeometry, prepareWaitForTerminalGeometry } from "@/terminal/terminal-geometry-registry";
 import type { SendTerminalInputOptions } from "@/terminal/terminal-input";
 import type { BoardCard, CardSelection } from "@/types";

@@ -37,6 +37,7 @@ const PROJECTS: RuntimeProjectSummary[] = [
 			review: 0,
 			trash: 0,
 		},
+		runningTaskCount: 0,
 	},
 ];
 
@@ -51,6 +52,7 @@ function makeProject(id: string, name: string, path: string): RuntimeProjectSumm
 			review: 0,
 			trash: 0,
 		},
+		runningTaskCount: 0,
 	};
 }
 
@@ -260,6 +262,59 @@ describe("ProjectNavigationPanel width persistence", () => {
 		// No header in the rail, so the readout moves to its foot and stacks vertically.
 		expect(aside.querySelector('[data-testid="running-task-indicator"]')?.textContent).toBe("3");
 		expect(aside.textContent).not.toContain("Cline");
+	});
+
+	it("shows a running spinner immediately left of the In Progress count on the project row", () => {
+		renderPanel({
+			projects: [
+				{
+					...makeProject("project-1", "Kanban", "/tmp/kanban"),
+					taskCounts: { backlog: 2, in_progress: 3, review: 1, trash: 5 },
+					runningTaskCount: 2,
+				},
+			],
+		});
+
+		const row = container.querySelector('[role="button"][tabindex="0"]');
+		const indicator = row?.querySelector('[data-testid="project-running-task-indicator"]');
+		expect(indicator).not.toBeNull();
+		expect(indicator?.getAttribute("title")).toBe("2 tasks are running");
+		// The spinner does not repeat the count: the column pills already carry theirs.
+		expect(indicator?.textContent).toBe("");
+		// It is the project row's readout, not the header's.
+		expect(container.querySelector('[data-testid="running-task-indicator"]')).toBeNull();
+
+		const inProgressPill = Array.from(row?.querySelectorAll(".rounded-full") ?? []).find((pill) =>
+			pill.textContent?.startsWith("IP"),
+		);
+		expect(inProgressPill).toBeTruthy();
+		expect(indicator?.nextElementSibling).toBe(inProgressPill);
+		expect(indicator?.previousElementSibling?.textContent?.startsWith("B")).toBe(true);
+	});
+
+	it("renders the count line for a running project that has no column badges yet", () => {
+		renderPanel({
+			projects: [{ ...makeProject("project-1", "Kanban", "/tmp/kanban"), runningTaskCount: 1 }],
+		});
+
+		const row = container.querySelector('[role="button"][tabindex="0"]');
+		expect(row?.querySelector('[data-testid="project-running-task-indicator"]')).not.toBeNull();
+		expect(row?.querySelectorAll(".rounded-full")).toHaveLength(0);
+	});
+
+	it("renders no project spinner for a project with no turn in flight", () => {
+		renderPanel({
+			projects: [
+				{
+					...makeProject("project-1", "Kanban", "/tmp/kanban"),
+					taskCounts: { backlog: 1, in_progress: 0, review: 0, trash: 0 },
+					runningTaskCount: 0,
+				},
+			],
+		});
+
+		const row = container.querySelector('[role="button"][tabindex="0"]');
+		expect(row?.querySelector('[data-testid="project-running-task-indicator"]')).toBeNull();
 	});
 
 	it("dismisses the beta notice and persists the dismissal", () => {

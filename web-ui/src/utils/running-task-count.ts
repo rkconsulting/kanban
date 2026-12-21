@@ -1,29 +1,20 @@
-// How many board tasks currently have an agent turn in flight.
+// The header readout's number.
 //
-// This answers the one question a badge should: "is anything still working, or is it my turn?".
-// It counts session summaries in `running`, not cards sitting in In Progress — a native Cline
-// card stays `in_progress` while its agent waits in review, which is exactly the state the user
-// is *not* waiting on.
-//
-// Synthetic sessions share the same summary map and must be excluded: the sidebar's home agent
-// chat (`__home_agent__:<workspace>:<agent>`) is not a card, and a shell terminal
-// (`__home_terminal__`, `__detail_terminal__:<taskId>`) reports `running` for as long as the
-// process lives, so counting it would leave the badge lit forever after one terminal was opened.
-import { isHomeAgentSessionId } from "@runtime-home-agent-session";
+// It is the app-wide total, not the selected board's: an agent working in another project is
+// still work happening while the user looks at this one, and the per-project spinner in the
+// sidebar would otherwise contradict the header ("0 tasks running" next to a spinning project).
+// Each project's count is produced by the runtime from live session summaries
+// (`isRunningTaskSession`), so nothing here re-derives it from the current workspace's sessions.
+import type { RuntimeProjectSummary } from "@/runtime/types";
 
-import type { RuntimeTaskSessionSummary } from "@/runtime/types";
-import { isShellSessionTaskId } from "@/terminal/shell-session-task-id";
-
-export function countRunningTaskSessions(sessions: Record<string, RuntimeTaskSessionSummary>): number {
-	let runningTaskCount = 0;
-	for (const [taskId, summary] of Object.entries(sessions)) {
-		if (summary.state !== "running") {
-			continue;
-		}
-		if (isHomeAgentSessionId(taskId) || isShellSessionTaskId(taskId)) {
-			continue;
-		}
-		runningTaskCount += 1;
+/**
+ * `?? 0` covers a web-only rebuild talking to a runtime that predates the field; without it the
+ * total would read `NaN` in the header.
+ */
+export function countRunningTasksAcrossProjects(projects: RuntimeProjectSummary[]): number {
+	let total = 0;
+	for (const project of projects) {
+		total += project.runningTaskCount ?? 0;
 	}
-	return runningTaskCount;
+	return total;
 }

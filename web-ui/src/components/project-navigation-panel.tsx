@@ -657,6 +657,13 @@ function ProjectRow({
 			count: project.taskCounts.trash,
 		},
 	].filter((item) => item.count > 0);
+	const runningTaskCount = project.runningTaskCount ?? 0;
+	// The spinner belongs beside the In Progress pill it corresponds to, not at the row's edge,
+	// so split the badges there. A project with no In Progress pill gets it at the start.
+	const inProgressBadgeIndex = taskCountBadges.findIndex((badge) => badge.id === "in_progress");
+	const pillInsertionIndex = inProgressBadgeIndex >= 0 ? inProgressBadgeIndex : 0;
+	const leadingTaskCountBadges = taskCountBadges.slice(0, pillInsertionIndex);
+	const trailingTaskCountBadges = taskCountBadges.slice(pillInsertionIndex);
 
 	return (
 		<div
@@ -694,21 +701,20 @@ function ProjectRow({
 				>
 					{displayPath}
 				</div>
-				{taskCountBadges.length > 0 ? (
-					<div className="flex gap-1 mt-1">
-						{taskCountBadges.map((badge) => (
-							<span
-								key={badge.id}
-								className={cn(
-									"inline-flex items-center gap-1 rounded-full text-[10px] px-1.5 py-px font-medium",
-									isCurrent ? "bg-accent-fg/20 text-accent-fg" : badge.toneClassName,
-								)}
-								title={badge.title}
-							>
-								<span>{badge.shortLabel}</span>
-								<span style={{ opacity: 0.4 }}>|</span>
-								<span>{badge.count}</span>
-							</span>
+				{taskCountBadges.length > 0 || runningTaskCount > 0 ? (
+					<div className="flex items-center gap-1 mt-1">
+						{leadingTaskCountBadges.map((badge) => (
+							<ProjectCountPill key={badge.id} badge={badge} isCurrent={isCurrent} />
+						))}
+						{/* A live turn sits next to the In Progress count it belongs to, not at the row's edge. */}
+						<RunningTaskIndicator
+							count={runningTaskCount}
+							layout="compact"
+							tone={isCurrent ? "onAccent" : "default"}
+							testId="project-running-task-indicator"
+						/>
+						{trailingTaskCountBadges.map((badge) => (
+							<ProjectCountPill key={badge.id} badge={badge} isCurrent={isCurrent} />
 						))}
 					</div>
 				) : null}
@@ -751,5 +757,22 @@ function ProjectRow({
 				</DropdownMenu.Root>
 			</div>
 		</div>
+	);
+}
+
+/** One column count chip on the project row's count line (`B|5`, `IP|2`, …). */
+function ProjectCountPill({ badge, isCurrent }: { badge: TaskCountBadge; isCurrent: boolean }): React.ReactElement {
+	return (
+		<span
+			className={cn(
+				"inline-flex items-center gap-1 rounded-full text-[10px] px-1.5 py-px font-medium",
+				isCurrent ? "bg-accent-fg/20 text-accent-fg" : badge.toneClassName,
+			)}
+			title={badge.title}
+		>
+			<span>{badge.shortLabel}</span>
+			<span style={{ opacity: 0.4 }}>|</span>
+			<span>{badge.count}</span>
+		</span>
 	);
 }

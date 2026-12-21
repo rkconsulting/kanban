@@ -25,10 +25,10 @@ kanban/
 | --- | --- |
 | `cli.ts`, `index.ts` | CLI entry, startup/shutdown, runtime wiring |
 | `commands/` | CLI subcommands: `task` (+ `handoff`), `project create`, `workspace checkouts`, `memory`, `hooks`, and the shared `command-output` / `content-input` plumbing |
-| `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget |
-| `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, assets |
+| `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget, the shared "a task session is running" rule (`running-task-session.ts`) |
+| `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, live per-project running counts (`running-task-tracker.ts`), assets |
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`, `time-tracking-api`) |
-| `terminal/` | PTY sessions, terminal state mirror, websocket bridge, restart settlement of session summaries |
+| `terminal/` | PTY sessions, terminal state mirror, websocket bridge, restart settlement of session summaries, the shell-session task ids (`shell-session-task-id.ts`) |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, project-creation guards + the new-projects location, runtime config, persisted state, prompts |
@@ -1172,31 +1172,47 @@ Key invariants:
   (`~/dev/<repo>` next to `~/dev/projects/*`) sorts to the top and the list reads as unsorted. The
   path breaks a name collision so the order stays deterministic.
 
-The sidebar header (the Cline-logo row) carries one app-wide readout, right-aligned:
-`components/shared/running-task-indicator.tsx` renders a spinner plus the number of tasks with an
-agent turn in flight.
+The sidebar header (the Cline-logo row) carries one app-wide readout, right-aligned, and every
+project row carries the same spinner on its count-pill line:
+`components/shared/running-task-indicator.tsx` renders the spinner and, where there is room, the
+number of tasks with an agent turn in flight.
 
 ```text
-App                       runningTaskCount = countRunningTaskSessions(sessions)   (useMemo)
+runtime: running-task-tracker   Set<taskId> per workspace, fed by every session summary
+   -> projects_updated          RuntimeProjectSummary.runningTaskCount   (global frame)
+App                             runningTaskCount = countRunningTasksAcrossProjects(projects)
 ProjectNavigationPanel
-   header row            RunningTaskIndicator count={…}          (right of "Cline v… RKC")
-   collapsed rail        RunningTaskIndicator count={…} layout="stacked"  (foot of the rail)
-RunningTaskIndicator      0 -> renders nothing; role="status" + native title (no TooltipProvider)
+   header row                   RunningTaskIndicator count={…}             (right of "Cline v… RKC")
+   collapsed rail               RunningTaskIndicator count={…} layout="stacked"  (foot of the rail)
+   project row                  RunningTaskIndicator count={…} layout="compact"  (left of the IP pill)
+RunningTaskIndicator            0 -> renders nothing; role="status" + native title (no TooltipProvider)
 ```
 
 Key invariants:
 
-- The count comes from **session state**, not from the columns: `utils/running-task-count.ts` counts
-  summaries whose `state` is `running` (`awaiting_review` is the state the user is waiting on, and a
-  native Cline card stays `in_progress` while its agent rests in review).
-- It must skip the synthetic task ids that share the same summary map: the home agent chat
-  (`__home_agent__:<workspace>:<agent>`, `isHomeAgentSessionId`) is not a card, and the shell
-  terminals (`__home_terminal__`, `__detail_terminal__:<taskId>` — `terminal/shell-session-task-id.ts`,
-  `isShellSessionTaskId`) report `running` for their whole life, so counting one would leave the
-  readout lit forever after a terminal was opened.
-- Zero renders nothing, which is the point: the chrome disappears the moment every task is waiting
-  for the user. One `runningTaskCount` is computed in `App` and handed to both surfaces, so the
-  header and the rail cannot disagree.
+- The number is produced **runtime-side**. The web UI only streams the selected workspace's session
+  summaries, so a project row cannot count its own turns; `RuntimeProjectSummary.runningTaskCount` is
+  stamped onto the global `projects_updated` payload by `src/server/running-task-tracker.ts`. The
+  tracker holds a `Set` of running task ids per workspace: `note` is called from the hub's single
+  `queueTaskSessionSummaryBroadcast` funnel (both session owners) and seeded once from each tracked
+  manager's `listSummaries()`, so it stays O(running tasks) — never O(cards), which is why the
+  broadcast path does not walk a board.
+- The frame's dedupe signature (`buildProjectActivitySignature`) **includes** `runningTaskCount`: a
+  turn ending (`running -> idle`) leaves every column count untouched, so without it the hub would
+  drop the frame and the spinner would stay lit.
+- "Which session counts" is one predicate, `isRunningTaskSession` in
+  `src/core/running-task-session.ts`: `state === "running"` only — `awaiting_review` is the state the
+  user is waiting on, and a native Cline card stays `in_progress` while its agent rests in review —
+  and never the synthetic ids that share the same summary map: the home agent chat
+  (`__home_agent__:<workspace>:<agent>`, `isHomeAgentSessionId`) and the shell terminals
+  (`__home_terminal__`, `__detail_terminal__:<taskId>` — `src/terminal/shell-session-task-id.ts`,
+  `isShellSessionTaskId`, read by the web-ui through `@runtime-shell-session-task-id`), which report
+  `running` for their whole life.
+- The header total is the **sum across projects** (`countRunningTasksAcrossProjects`), not the selected
+  board's: a project worked in the background must not read as "0 tasks running". Zero renders
+  nothing, and one derived value is handed to both the header and the rail so they cannot disagree.
+- The row spinner is spinner-only and sits immediately left of the `IP` count it corresponds to (not
+  at the row's edge); on the selected row, whose background is the accent, it turns `accent-fg`.
 
 ### Session usage readout
 

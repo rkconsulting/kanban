@@ -11,7 +11,13 @@ const useLinkedProjectsMock = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-linked-projects", () => ({ useLinkedProjects: useLinkedProjectsMock }));
 
 function project(id: string, name: string): RuntimeProjectSummary {
-	return { id, name, path: `/projects/${name}`, taskCounts: { backlog: 0, in_progress: 0, review: 0, trash: 0 } };
+	return {
+		id,
+		name,
+		path: `/projects/${name}`,
+		taskCounts: { backlog: 0, in_progress: 0, review: 0, trash: 0 },
+		runningTaskCount: 0,
+	};
 }
 
 function link(projectId: string, label: string, missing = false): RuntimeLinkedProject {

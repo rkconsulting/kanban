@@ -83,7 +83,7 @@ import {
 } from "@/stores/workspace-metadata-store";
 import { useTerminalThemeColors } from "@/terminal/theme-colors";
 import type { BoardData } from "@/types";
-import { countRunningTaskSessions } from "@/utils/running-task-count";
+import { countRunningTasksAcrossProjects } from "@/utils/running-task-count";
 
 export default function App(): ReactElement {
 	const terminalThemeColors = useTerminalThemeColors();
@@ -736,9 +736,11 @@ export default function App(): ReactElement {
 		});
 	}, [runtimeProjectConfig, shouldUseNavigationPath]);
 
-	// Shown in the sidebar header: how many tasks have an agent turn in flight right now. Derived
-	// from the session summaries (not the columns) so a card waiting in Review is not counted.
-	const runningTaskCount = useMemo(() => countRunningTaskSessions(sessions), [sessions]);
+	// Shown in the sidebar header: how many tasks have an agent turn in flight right now, across
+	// every registered project. The runtime computes each project's count from live sessions (not
+	// the columns), so a card waiting in Review is never counted and a project worked in the
+	// background keeps the header honest while the user looks at another one.
+	const runningTaskCount = useMemo(() => countRunningTasksAcrossProjects(projects), [projects]);
 
 	const activeWorkspacePath = selectedCard
 		? (getTaskWorkspaceInfo(selectedCard.card.id, selectedCard.card.baseRef)?.path ??

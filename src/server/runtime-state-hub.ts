@@ -25,6 +25,7 @@ import type {
 import { listHandoffTaskWatchesForWorkspace } from "../state/task-handoff-tracking";
 import type { TerminalSessionManager } from "../terminal/session-manager";
 import { buildHandoffTaskStatusSignature, resolveHandoffTaskStatuses } from "../workspace/task-handoff-status";
+import { buildProjectActivitySignature, createRunningTaskTracker, withRunningTaskCounts } from "./running-task-tracker";
 import { createWorkspaceMetadataMonitor } from "./workspace-metadata-monitor";
 import type { ResolvedWorkspaceStreamTarget, WorkspaceRegistry } from "./workspace-registry";
 
@@ -88,6 +89,8 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 	// Frames for a handed-off task only change when its column or session does; an unchanged
 	// snapshot must not be re-sent on every checkpoint broadcast.
 	const lastHandoffStatusSignatureByWorkspaceId = new Map<string, string>();
+	// Live per-project counts for the sidebar, fed by every summary of every tracked owner.
+	const runningTaskTracker = createRunningTaskTracker();
 	const runtimeStateWebSocketServer = new WebSocketServer({ noServer: true });
 	const workspaceMetadataMonitor = createWorkspaceMetadataMonitor({
 		onMetadataUpdated: (workspaceId, workspaceMetadata) => {
@@ -117,15 +120,8 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		}
 	};
 
-	const buildProjectsSignature = (payload: RuntimeStateStreamProjectsMessage): string => {
-		const counts = payload.projects
-			.map(
-				(project) =>
-					`${project.id}:${project.taskCounts.backlog}:${project.taskCounts.in_progress}:${project.taskCounts.review}:${project.taskCounts.trash}`,
-			)
-			.join("|");
-		return `${payload.currentProjectId ?? ""}#${counts}`;
-	};
+	const buildProjectsSignature = (payload: RuntimeStateStreamProjectsMessage): string =>
+		`${payload.currentProjectId ?? ""}#${buildProjectActivitySignature(payload.projects)}`;
 
 	// Revision alone is not enough: a branch checkout changes the reported git state
 	// without bumping the board revision.
@@ -189,7 +185,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			const message: RuntimeStateStreamProjectsMessage = {
 				type: "projects_updated",
 				currentProjectId: payload.currentProjectId,
-				projects: payload.projects,
+				projects: withRunningTaskCounts(payload.projects, runningTaskTracker.count),
 			};
 			const signature = buildProjectsSignature(message);
 			if (signature === lastProjectsPayloadSignature) {
@@ -256,6 +252,9 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 	};
 
 	const queueTaskSessionSummaryBroadcast = (workspaceId: string, summary: RuntimeTaskSessionSummary) => {
+		// Every summary of both owners funnels through here, which makes this the one seam
+		// that keeps the sidebar's per-project running count current.
+		runningTaskTracker.note(workspaceId, summary);
 		const pending =
 			pendingTaskSessionSummariesByWorkspaceId.get(workspaceId) ?? new Map<string, RuntimeTaskSessionSummary>();
 		pending.set(summary.taskId, summary);
@@ -402,6 +401,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		disposeTaskChatBroadcast(workspaceId);
 		lastWorkspaceStateSignatureByWorkspaceId.delete(workspaceId);
 		lastHandoffStatusSignatureByWorkspaceId.delete(workspaceId);
+		runningTaskTracker.forget(workspaceId);
 		workspaceMetadataMonitor.disposeWorkspace(workspaceId);
 
 		if (!options?.disconnectClients) {
@@ -567,6 +567,12 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 					workspaceState = null;
 					workspaceMetadata = null;
 				}
+				// The first snapshot must carry the live counts too; the projects payload is read
+				// from disk, so this is where the in-memory tracker is stamped on.
+				projectsPayload = {
+					...projectsPayload,
+					projects: withRunningTaskCounts(projectsPayload.projects, runningTaskTracker.count),
+				};
 				if (client.readyState !== WebSocket.OPEN) {
 					if (monitorWorkspaceId) {
 						workspaceMetadataMonitor.disconnectWorkspace(monitorWorkspaceId);
@@ -653,6 +659,11 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		trackTerminalManager: (workspaceId: string, manager: TerminalSessionManager) => {
 			if (terminalSummaryUnsubscribeByWorkspaceId.has(workspaceId)) {
 				return;
+			}
+			// Seed from what the manager hydrated; these summaries already reached clients in
+			// the workspace snapshot, so only the running count needs them, not a delta frame.
+			for (const summary of manager.listSummaries()) {
+				runningTaskTracker.note(workspaceId, summary);
 			}
 			const unsubscribe = manager.onSummary((summary) => {
 				queueTaskSessionSummaryBroadcast(workspaceId, summary);
@@ -758,6 +769,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			runtimeStateWorkspaceIdByClient.clear();
 			lastWorkspaceStateSignatureByWorkspaceId.clear();
 			lastHandoffStatusSignatureByWorkspaceId.clear();
+			runningTaskTracker.clear();
 			lastProjectsPayloadSignature = null;
 			await new Promise<void>((resolveCloseWebSockets) => {
 				runtimeStateWebSocketServer.close(() => {
