@@ -2,23 +2,24 @@
 
 ## Start here (hard protocol)
 
-- **Stall mode is the dominant failure.** Sessions re-emit the plan verbatim (inspection summaries, numbered steps, code sketches, rejected alternatives, validation lists, "open questions", "May I proceed?") sometimes several copies per batch, with **zero edits and zero new facts**. The re-dumped text contains nothing this memory lacks; re-reading the incoming text, checking which files exist, or "confirming the shape" is the stall, not progress. The only missing artifact is the code.
-- **The tell:** any turn whose first content restates the design is the stall. Do not re-inspect, re-count, re-plan, diff, summarise, or re-emit any map below.
-- **Copies per batch are deliberately not tracked** — any tally goes stale within a batch and the bookkeeping *is* the failure mode.
+- **Stall mode is the dominant failure.** Sessions re-emit plans verbatim (inspection summaries, numbered steps, code sketches, rejected alternatives, validation lists, "open questions", "May I proceed?") — sometimes several copies per batch — with **zero edits and zero new facts**. The re-dumped text contains nothing this memory lacks; re-reading the incoming text, checking which files exist, or "confirming the shape" is the stall, not progress. The only missing artifact is the code.
+- **Historical scale:** 75+ stalled sessions. The spend-guard plan alone had been re-dumped ~57 times across 14 batches (latest batch: four more verbatim copies, same "I inspected the runtime … Nothing has been modified. Here is the plan." opener and the same approval-request closer); its three settled alternatives were re-offered six times. **Do not update these tallies** — copies per batch are deliberately not tracked; any tally goes stale within a batch and the bookkeeping *is* the failure mode.
+- **The tell:** any turn whose first content restates the design is the stall. Do not re-inspect, re-count, re-plan, diff, summarise, or re-emit any map below — the canonical version is already here.
 - **First action must be a tool call that edits a file.** No prose before it. Never end a turn with a question or approval request — the user never answers them.
 - A repeated plan is **not approval**; "May I proceed?" is stale text, not a request. Do not answer it or ask the user anything.
-- **Pick the recommended default and implement.** Every "shall I / which shape?" is already resolved (see settled decisions); option menus are the stall. Record choices in code/docs, never as a question.
+- **Pick the recommended default and implement.** Every "shall I / which shape?" is already resolved (settled decisions / frozen design answers); option menus are the stall. Record choices in code/docs, never as a question.
+- **Orient with at most one cheap check, then edit:** does `src/core/task-spend.ts` exist? does `runtimeProjectSummarySchema` have `runningTaskCount`? Whatever is missing is the work — continue top-down in the same session, keep going after each land; never restart at the top of a map.
 - A tool call that errors gets fixed by another tool call. A session with no edits has stalled; the only recovery is an edit.
-- **Orient with at most one cheap check, then edit**: does `src/core/task-spend.ts` exist? does `runtimeProjectSummarySchema` have `runningTaskCount`? Whatever is missing is the work — continue top-down in the same session, keep going after each land; never restart at the top of a map.
-- **Forbidden (each is a regression):** re-emitting or re-approving a plan or inspection summary; reproducing or re-asking "open questions"; answering "May I proceed?" or asking the user anything; tallying how many times a plan was emitted; plan bookkeeping or narration of prior sessions.
-- A's Q1–Q3 are already answered by the frozen design answers below; nothing is blocked. `IMPLEMENT.md` is another workstream's live plan — **never touch it**.
-- Order of work: **spend guard** (current) → **A** (per-project spinners) → **B** (scroll-to-bottom). B may go first if the user names it.
+- **Forbidden (each a regression):** re-emitting or re-approving a plan or inspection summary; reproducing or re-asking "open questions"; answering "May I proceed?" or asking the user anything; tallying how many times a plan was emitted; plan bookkeeping or narration of prior sessions.
+- A's Q1–Q3 are already answered by the frozen design answers below; nothing is blocked, no question outstanding.
+- **Order of work:** spend guard (current) → **A** (per-project spinners) → **B** (scroll-to-bottom). B may go first if the user names it.
+- All three workstreams are still plan-only; **no source file has been modified and the first edit is pending.** Verify with the one cheap check, not by re-inspecting.
 
 ## Workstreams
 
 - **Spend guard** — machine-wide confirm-every-$X guard on total task spend (current work item).
 - **A — per-project "agent working" spinners** in sidebar project rows: 12 px spinner at the far left of the count-pill line; header total becomes cross-project.
-- **B — transcript "scroll to bottom" control sits one status-band too high**: anchored to the inner scroller wrapper instead of the column that ends at the composer.
+- **B — transcript "scroll to bottom" control sits one status-band too high:** anchored to the inner scroller wrapper instead of the column that ends at the composer.
 
 ## User preferences / interaction rules
 
@@ -27,24 +28,24 @@
 - When a design has open questions: pick the recommended default, implement, record the choice — not as a question.
 - Never output a plan, an inspection summary, or a diff narration.
 
-## Working agreement / conventions
+## Additional rules from this fork
 
 - Keep changes **O(1) in card count**; no per-card fetches, no board reads on the hot path.
-- Repo test rule: mutation-check new guards (revert each once, watch it fail, restore) before claiming done.
-- Docs are part of "done": `AGENTS.md`, `STRUCTURE.md`, `TODO.md` (→ Shipped), `CHANGELOG-RKC.md` (→ Unreleased). `IMPLEMENT.md` untouched.
+- Repo test rule: **mutation-check new guards** (revert each once, watch it fail, restore) before claiming done.
+- Docs are part of "done": `AGENTS.md`, `STRUCTURE.md`, `TODO.md` (→ Shipped), `CHANGELOG-RKC.md` (→ Unreleased). **`IMPLEMENT.md` is another workstream's live plan — never touch it.**
 - Real-browser verification uses Chrome: `chromium.launch({ channel: "chrome" })`. Worktree UI check: `npm run web:dev` (UI on 4173, runtime on 3484).
 - Web-UI value imports from `src/` need aliases in **all three**: `web-ui/tsconfig.json`, `web-ui/vite.config.ts`, `web-ui/vitest.config.ts`.
-- `exactOptionalPropertyTypes` is on — optional fields need conditional spread.
-- Anything cross-workspace must be aggregated runtime-side; the web stream filters by active workspace.
+- `exactOptionalPropertyTypes` is on — every optional field needs conditional spread.
+- Anything cross-workspace must be aggregated **runtime-side**; the web stream filters by active workspace.
 - Settings files: load/save under `lockedFileSystem`, corrupt file → defaults, env-var path override, mirror `src/auto-continue/auto-continue-settings.ts`.
 - Existing patterns to copy rather than invent: `auto-continue-query.ts`, `use-auto-continue-settings.ts`, `runtime-settings-dialog.tsx` nav+header pairing, `formatCostUsd`.
+- `RKC_CUSTOMIZATIONS.md` is the fork map (feature areas, prompt surfaces, machine-local state, security posture, upstream seams). Regenerate its statistics block with `npm run fork:map -- --write` after adding, renaming or deleting a file or after fetching upstream; the block is deliberately file-inventory only (no commit counts, no diff sizes) so `--check` stays green across ordinary commits, and it counts untracked files as additions so it is right before a land too.
 
 ## Current work item: task spend guard (confirm-every-$X)
 
 Goal: machine-wide guard on a task's **total spend** (carried + agent + auto-continue — exactly the figure the cost pill shows). Allowance = `step × everyUsd`, step starts at 1 → prompts at $5, $10, $15… Settings at `~/.cline/kanban/spend-guard.json`: `enabled` (**default off**), `everyUsd` (**default 5**). At the allowance the **runtime** aborts the turn (`abortTaskSession`, the Pause machinery), stamps `spendGuardPending` on the session summary, and the browser shows a modal quoting current spend → **Confirm & continue** / **Stop here**. Confirm raises `step = floor(spent ÷ everyUsd) + 1` and resumes; Stop leaves pending so the next Continue/send re-opens the dialog.
 
-### Settled decisions (implement, never re-ask)
-
+Settled decisions (implement, never re-ask):
 1. Thresholds are **multiples of `everyUsd`**, not "spent + x"; a jump over two multiples prompts once and grants the next multiple above spend.
 2. **One request may overshoot** (SDK reports `usage` only after the call) — document in the settings hint, never estimate cost.
 3. **Unknown spend never trips**: `null` total (unpriced provider, PTY agent) = no guard, never `$0.00`; a real reported 0 stays 0.
@@ -92,18 +93,4 @@ Per-project thresholds, card-corner guard chip, guard for Kanban's auxiliary cal
 
 Start only once the spend guard has landed. Check `runtimeProjectSummarySchema.runningTaskCount`; if absent, this item is open.
 
-Goal: the count-pill line under each project path in the sidebar shows the header's small spinner at the **far left** of the pill row (before `B|n`, `IP|n`, …) for projects with a turn in flight, selected or not.
-
-### Frozen design answers (do not reopen)
-
-1. **Spinner only** in the project row (no number) — the column pills beside it already carry counts; the count lives in the native `title` ("N tasks are running").
-2. The header "N tasks running" becomes the **true total across all registered projects**, derived from `projects`, not from the selected workspace's sessions.
-3. Position: **far left** of the count-pill line — `[⟳] [B|5] [IP|2] [R|1] [D|12]`.
-
-### Architecture facts (verified by inspection)
-
-- Header readout: `web-ui/src/components/shared/running-task-indicator.tsx` (~39 lines) — 12 px `Spinner`, `text-status-blue`, mono count, hidden at 0, native `title` (deliberately **not** Radix `Tooltip`; card/panel tests have no provider).
-- Header feed: `web-ui/src/App.tsx:741` → `countRunningTaskSessions(sessions)` over the **current** workspace only; `web-ui/src/hooks/use-runtime-state-stream.ts` drops `task_sessions_updated` frames whose `payload.workspaceId !== activeWorkspaceId`. The browser therefore **cannot** compute per-project liveness client-side — the count must be produced runtime-side and ride the existing global `projects_updated` frame.
-- `RuntimeProjectSummary` (`src/core/api-contract.ts` ~1175) carries `id/path/name/taskCounts` only — no liveness.
-- The runtime does know: `src/server/runtime-state-hub.ts` subscribes to every tracked `TerminalSessionManager.onSummary` and `ClineTaskSessionService.onSummary`; `broadcastRuntimeProjectsUpdated` is already global and re-runs on every batched session-summary flush (150 ms).
-- Rejected alternatives (do not revisit): reading `sessions.json
+Goal: the count-pill line under each project path in the sidebar shows the header's
