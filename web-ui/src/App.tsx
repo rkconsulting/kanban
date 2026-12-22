@@ -23,6 +23,7 @@ import { StartupOnboardingDialog } from "@/components/startup-onboarding-dialog"
 import { TaskCreateDialog } from "@/components/task-create-dialog";
 import { TaskInlineCreateCard } from "@/components/task-inline-create-card";
 import { TopBar } from "@/components/top-bar";
+import { TurnGuardDialog } from "@/components/turn-guard-dialog";
 import { Button } from "@/components/ui/button";
 import {
 	AlertDialog,
@@ -52,6 +53,7 @@ import { useGitActions } from "@/hooks/use-git-actions";
 import { useHomeSidebarAgentPanel } from "@/hooks/use-home-sidebar-agent-panel";
 import { useKanbanAccessGate } from "@/hooks/use-kanban-access-gate";
 import { useOpenWorkspace } from "@/hooks/use-open-workspace";
+import { usePendingGuard } from "@/hooks/use-pending-guard";
 import { parseRemovedProjectPathFromStreamError, useProjectNavigation } from "@/hooks/use-project-navigation";
 import { useProjectUiState } from "@/hooks/use-project-ui-state";
 import { useReviewReadyNotifications } from "@/hooks/use-review-ready-notifications";
@@ -209,6 +211,14 @@ export default function App(): ReactElement {
 	} = useTerminalConnectionReady();
 	const readyForReviewNotificationsEnabled = runtimeProjectConfig?.readyForReviewNotificationsEnabled ?? true;
 	const { settings: autoContinueSettings } = useAutoContinueSettings(currentProjectId);
+	// The turn guard's question is answered from anywhere in the app: a stopped turn is a stopped
+	// turn whether the user is looking at the card, the board or another panel.
+	const pendingGuard = usePendingGuard({ workspaceId: currentProjectId, sessions });
+	const pendingGuardTaskId = pendingGuard.pending?.taskId ?? null;
+	const pendingGuardTaskTitle = useMemo(
+		() => (pendingGuardTaskId ? (findCardSelection(board, pendingGuardTaskId)?.card.title ?? null) : null),
+		[board, pendingGuardTaskId],
+	);
 	const evaluateAutoContinue = useCallback(
 		async (request: Parameters<typeof requestAutoContinueDecision>[1]) => {
 			const response = await requestAutoContinueDecision(currentProjectId, request);
@@ -1323,6 +1333,15 @@ export default function App(): ReactElement {
 					taskCount={trashTaskCount}
 					onCancel={() => setIsClearTrashDialogOpen(false)}
 					onConfirm={handleConfirmClearTrash}
+				/>
+				<TurnGuardDialog
+					pending={pendingGuard.pending?.guard ?? null}
+					taskTitle={pendingGuardTaskTitle}
+					isConfirming={pendingGuard.isConfirming}
+					onConfirm={() => {
+						void pendingGuard.confirm();
+					}}
+					onDismiss={pendingGuard.dismiss}
 				/>
 				<StartupOnboardingDialog
 					open={isStartupOnboardingDialogOpen}

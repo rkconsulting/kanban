@@ -5,6 +5,23 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ## Unreleased
 
+### Added
+
+- **Turn guard: a stop-and-ask before an agent spends past its allowance, or keeps circling.** Two
+  triggers share one confirmation dialog. *Spend* stops the turn when the task's total spend (the
+  same figure the cost pill shows) reaches the next multiple of a configurable step — default on, $4
+  a step, so it asks at $4, $8, $12 — and *repeat* stops it when the agent issues the same tool call
+  with the same input five times inside a short window, which is what a stuck model does (a
+  screenshot of one burning $11 on `editor README.md` / `run_commands` over and over is why it
+  exists). The runtime stops the turn itself (the Pause machinery, so the card keeps its column and
+  the work is intact), records the question on the session summary, and the browser shows a modal
+  quoting the task's spend — or the call that repeated — with *Stop here* / *Confirm & continue*.
+  Confirming raises the allowance to the next step above the spend (or resets the repeat window) and
+  resumes with the ordinary Continue prompt; `Stop here` leaves the task idle and the same question
+  comes back on the next send, so dismissing is never a silent "yes". Auto-continue skips a guarded
+  task without reporting an error, because a nudge would spend past an unanswered question.
+  Settings → Turn guard edits the step size and the repeat threshold.
+
 ### Fixed
 
 - **The board can no longer sit on its loading spinner forever.** The sidebar's Linked projects dialog

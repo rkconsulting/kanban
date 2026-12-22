@@ -1947,3 +1947,26 @@ npm run web:typecheck   # web UI typecheck
 
 Runtime tests: `test/runtime/` (unit), `test/integration/` (flows).
 Web tests live next to source as `*.test.ts(x)`.
+
+## Turn guard (spend steps + repeated tool calls)
+
+- `src/turn-guard/turn-guard-settings.ts` — machine-wide `~/.cline/kanban/turn-guard.json`
+  (`spendGuardEnabled`, `spendEveryUsd`, `repeatGuardEnabled`, `repeatThreshold`; defaults on, $4, 5),
+  locked atomic read/write, corrupt file falls back to the defaults.
+- `src/turn-guard/turn-guard-spend.ts` — pure: `resolveSpendGuardCheck` (blocked when the task total
+  reaches `step × everyUsd`), `nextSpendGuardStep`, `resolveSpendGuardStep`.
+- `src/turn-guard/turn-guard-repeat.ts` — pure: tool-call signatures (window of 12), the repeat
+  detector (per-turn history lives on `ClineTaskSessionEntry.recentToolSignatures`).
+- `src/turn-guard/turn-guard-message.ts` — the one wording for the activity line, the modal body and
+  the refused-send error.
+- `src/core/task-spend.ts` — the one task total (carried + `usage` + auto-continue), shared with the
+  web-ui through `@runtime-task-spend`.
+- Runtime: `cline-task-session-service` evaluates the spend trigger after a usage patch and the
+  repeat trigger from the adapter callback, stamps `pendingGuard` on the summary and aborts the turn;
+  `sendTaskSessionInput` refuses a new turn while the question is open; `confirmTaskGuard` raises
+  `spendGuardStep` (next multiple above the spent total) or resets the repeat window. `sessions.json`
+  carries `spendGuardStep` / `pendingGuard` and `session-summary-carry.ts` keeps both across a rebuild.
+- tRPC: `runtime.getTurnGuardSettings`, `runtime.saveTurnGuardSettings`, `runtime.confirmTaskGuard`.
+- Web UI: `components/shared/turn-guard-section.tsx` (Settings → Turn guard),
+  `hooks/use-pending-guard.ts` + `components/turn-guard-dialog.tsx` (mounted once in `App`, confirms
+  then sends the ordinary Continue prompt), `runtime/turn-guard-query.ts`.

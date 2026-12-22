@@ -7,6 +7,8 @@ import type {
 	RuntimeClineReasoningEffort,
 	RuntimeTaskCompactionStats,
 	RuntimeTaskContextCompactResponse,
+	RuntimeTaskGuardConfirmResponse,
+	RuntimeTaskGuardPending,
 	RuntimeTaskImage,
 	RuntimeTaskLandResponse,
 	RuntimeTaskLastLand,
@@ -17,6 +19,7 @@ import type {
 	RuntimeTaskTurnCheckpoint,
 } from "../core/api-contract";
 import { isHomeAgentSessionId } from "../core/home-agent-session";
+import { resolveTaskSpendUsd } from "../core/task-spend";
 import { resolveSessionMemoryInjection } from "../memory/session-memory-injection";
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
@@ -24,6 +27,9 @@ import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
 import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
 import { readTaskTimeRecord, saveTaskTimeReport } from "../time-tracking/time-tracking-store";
 import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
+import { describeGuardBlocked, describeGuardGranted, describeGuardPending } from "../turn-guard/turn-guard-message";
+import { loadTurnGuardSettings, type TurnGuardSettings } from "../turn-guard/turn-guard-settings";
+import { nextSpendGuardStep, resolveSpendGuardCheck, resolveSpendGuardStep } from "../turn-guard/turn-guard-spend";
 import type { UsageSample } from "../usage/usage-buckets";
 import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { loadLinkedProjectHandoffSettingsForRepo, loadLinkedProjectLinks } from "../workspace/linked-project-links";
@@ -112,6 +118,28 @@ export type { ClineTaskMessage } from "./cline-session-state";
 const AUTO_CONTINUE_NOTE =
 	"Auto-continue: the agent stopped mid-task, so Kanban nudged it to keep going. Reply to take back control.";
 
+/** How long `turn-guard.json` is trusted before the next read. A settings change is not urgent. */
+const TURN_GUARD_SETTINGS_TTL_MS = 5_000;
+
+/** The activity line a guard writes, in one shape so every guard event looks the same. */
+function guardActivityPatch(
+	activityText: string,
+	toolName: string | null,
+	toolInputSummary: string | null,
+): Pick<RuntimeTaskSessionSummary, "latestHookActivity"> {
+	return {
+		latestHookActivity: {
+			activityText,
+			toolName,
+			toolInputSummary,
+			finalMessage: activityText,
+			hookEventName: "turn_guard",
+			notificationType: null,
+			source: "kanban",
+		},
+	};
+}
+
 export interface StartClineTaskSessionRequest {
 	taskId: string;
 	cwd: string;
@@ -178,6 +206,16 @@ export interface ClineTaskSessionService {
 	 * nothing happened when it did nothing.
 	 */
 	compactTaskSession(taskId: string): Promise<RuntimeTaskContextCompactResponse>;
+	/**
+	 * The user's answer to a pending turn guard: grant the next spend step (or reset the repeat
+	 * history) and clear the question.
+	 *
+	 * It deliberately does not dispatch a turn. Confirming and resuming are two steps of one click in
+	 * the UI, but keeping the runtime's confirmation to "raise the allowance" is what stops a
+	 * confirmation from racing a send into one session — and it leaves a stopped card resumable with
+	 * the ordinary Continue even if the browser goes away mid-dialog.
+	 */
+	confirmTaskGuard(taskId: string): RuntimeTaskGuardConfirmResponse;
 	/**
 	 * Is this task's SDK session still bound to a live agent runtime?
 	 *
@@ -346,6 +384,19 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private readonly interruptedToolCallRecoveredTaskIds = new Set<string>();
 	/** A retirement is in flight, so a send that lands mid-repair waits it out instead of reusing it. */
 	private readonly interruptedToolCallRetirementByTaskId = new Map<string, Promise<void>>();
+	/**
+	 * Machine-wide turn-guard settings, re-read at most every few seconds.
+	 *
+	 * A file read per event would put a `stat` on the token path; the TTL is what lets a Settings
+	 * change reach the next tool call (and the next spend check) without a restart.
+	 */
+	private turnGuardSettingsCache: { loadedAt: number; settings: TurnGuardSettings } | null = null;
+	/**
+	 * Tasks whose turn the guard is currently stopping. The turn keeps emitting for a moment after
+	 * the abort (a usage event, a straggling tool call), and a second trigger must not fire a second
+	 * abort on a turn that is already unwinding.
+	 */
+	private readonly guardStopTaskIds = new Set<string>();
 
 	constructor(options: CreateInMemoryClineTaskSessionServiceOptions = {}) {
 		const createSessionRuntime = options.createSessionRuntime ?? createInMemoryClineSessionRuntime;
@@ -865,11 +916,16 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * decides whether the turn keeps streaming (a steer) or begins fresh.
 	 */
 	private markTaskSessionRunning(entry: ClineTaskSessionEntry, mode: RuntimeTaskSessionMode): void {
+		// A turn that is starting has answered the last question (a send is only accepted once its
+		// allowance exists), and it starts with a fresh repeat window.
+		entry.recentToolSignatures = undefined;
+		this.guardStopTaskIds.delete(entry.summary.taskId);
 		const summary = updateSummary(entry, {
 			state: "running",
 			mode,
 			reviewReason: null,
 			warningMessage: null,
+			pendingGuard: null,
 			// Arms the agent-time clock. A steer onto a live turn settles the segment so far and
 			// re-arms, so no minute of a running turn is lost or counted twice.
 			...beginTurnTimingPatch(entry.summary),
@@ -1282,6 +1338,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.messageRepository.setTaskEntry(request.taskId, entry);
 		this.clearPendingTurnCancel(request.taskId);
 		this.clearSteerReceipts(request.taskId);
+		this.guardStopTaskIds.delete(request.taskId);
 		// A fresh session starts with a clean slate for the tool-call repair bookkeeping.
 		this.clearInterruptedToolCallState(request.taskId);
 		// The launch turn is plan-only when the card asks for a plan first: it is told not to modify
@@ -1484,6 +1541,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// A stopped session is a deliberate end: nothing may be re-sent onto it.
 		this.clearSteerReceipts(taskId);
 		this.clearInterruptedToolCallState(taskId);
+		// The question the guard asked outlives the session (it is on the summary), but a fresh
+		// evaluation must be allowed to happen if the card is reopened.
+		this.guardStopTaskIds.delete(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		await this.sessionRuntime.stopTaskSession(taskId).catch(() => null);
 		if (entry.summary.state === "idle") {
@@ -1508,6 +1568,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// An abort reports the session as gone, so there is nothing to deliver a dropped steer onto.
 		this.clearSteerReceipts(taskId);
 		this.clearInterruptedToolCallState(taskId);
+		this.guardStopTaskIds.delete(taskId);
 		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
 		const summary = updateSummary(entry, {
 			state: "interrupted",
@@ -1553,6 +1614,157 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		return summary;
 	}
 
+	/** Current guard settings, cached for a few seconds so the token path stays a memory read. */
+	private readTurnGuardSettings(): TurnGuardSettings {
+		const cached = this.turnGuardSettingsCache;
+		if (cached && now() - cached.loadedAt < TURN_GUARD_SETTINGS_TTL_MS) {
+			return cached.settings;
+		}
+		const settings = loadTurnGuardSettings();
+		this.turnGuardSettingsCache = { loadedAt: now(), settings };
+		return settings;
+	}
+
+	/**
+	 * The stop itself, shared by both triggers.
+	 *
+	 * The pending state is written **before** the abort: the terminal events that follow settle the
+	 * turn, and a summary that settled without the question would leave a stopped card with nothing
+	 * to click. The abort is the same machinery a Pause uses (`markTurnCancelPending` +
+	 * `abortTaskSession`), so the SDK's own "aborted" reports are read as a cancel and the card stays
+	 * in its column — `interrupted` is reserved for a deliberate stop.
+	 */
+	private stopTurnForGuard(taskId: string, entry: ClineTaskSessionEntry, pending: RuntimeTaskGuardPending): void {
+		if (this.guardStopTaskIds.has(taskId) || entry.summary.pendingGuard) {
+			return;
+		}
+		this.guardStopTaskIds.add(taskId);
+		this.markTurnCancelPending(taskId, this.turnSettleTracker.turnEndCount(taskId));
+		const activityText = describeGuardPending(pending);
+		this.emitSummary(
+			updateSummary(entry, {
+				state: "idle",
+				reviewReason: null,
+				pendingGuard: pending,
+				lastOutputAt: now(),
+				lastHookAt: now(),
+				latestHookActivity: {
+					activityText,
+					toolName: pending.kind === "repeat" ? pending.toolName : null,
+					toolInputSummary: pending.kind === "repeat" ? pending.detail : null,
+					finalMessage: activityText,
+					hookEventName: "turn_guard",
+					notificationType: null,
+					source: "kanban",
+				},
+			}),
+		);
+		void this.sessionRuntime.abortTaskSession(taskId).catch(() => undefined);
+	}
+
+	/**
+	 * The spend trigger, evaluated where the measured total moves.
+	 *
+	 * Two number compares per event: a turn that has not just spent more cannot have crossed a step,
+	 * so nothing else runs on the token path.
+	 */
+	private maybeStopTurnForSpendGuard(
+		taskId: string,
+		entry: ClineTaskSessionEntry,
+		previousSummary: RuntimeTaskSessionSummary,
+	): void {
+		if (entry.summary.state !== "running" || entry.summary.pendingGuard) {
+			return;
+		}
+		const currentSpendUsd = resolveTaskSpendUsd(entry.summary);
+		if (currentSpendUsd === null) {
+			return;
+		}
+		const previousSpendUsd = resolveTaskSpendUsd(previousSummary);
+		if (previousSpendUsd !== null && currentSpendUsd <= previousSpendUsd) {
+			return;
+		}
+		const check = resolveSpendGuardCheck({ summary: entry.summary, settings: this.readTurnGuardSettings() });
+		if (!check?.blocked) {
+			return;
+		}
+		this.stopTurnForGuard(taskId, entry, {
+			kind: "spend",
+			limitUsd: check.limitUsd,
+			spentUsd: check.spentUsd,
+			at: now(),
+		});
+	}
+
+	/**
+	 * What a *new* turn would have to answer before it may spend one more request. An unresolved
+	 * question wins over a fresh calculation: the user has already been asked, and re-deriving a
+	 * slightly different limit would only make the dialog move under them.
+	 */
+	private resolveBlockedGuard(summary: RuntimeTaskSessionSummary): RuntimeTaskGuardPending | null {
+		const existing = summary.pendingGuard ?? null;
+		if (existing) {
+			return existing;
+		}
+		const check = resolveSpendGuardCheck({ summary, settings: this.readTurnGuardSettings() });
+		if (!check?.blocked) {
+			return null;
+		}
+		return { kind: "spend", limitUsd: check.limitUsd, spentUsd: check.spentUsd, at: now() };
+	}
+
+	confirmTaskGuard(taskId: string): RuntimeTaskGuardConfirmResponse {
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		if (!entry) {
+			return { ok: false, summary: null, grantedLimitUsd: null, error: "This task has no session." };
+		}
+		const pending = entry.summary.pendingGuard ?? null;
+		if (!pending) {
+			return {
+				ok: false,
+				summary: cloneSummary(entry.summary),
+				grantedLimitUsd: null,
+				error: "Nothing is waiting for confirmation.",
+			};
+		}
+		this.guardStopTaskIds.delete(taskId);
+		const settings = this.readTurnGuardSettings();
+		let grantedLimitUsd: number | null = null;
+		if (pending.kind === "spend") {
+			// Never lower the step: a smaller `spendEveryUsd` since the question was asked must not
+			// leave the task blocked again on the very spend that was just approved.
+			const step = Math.max(
+				resolveSpendGuardStep(entry.summary),
+				nextSpendGuardStep(pending.spentUsd, settings.spendEveryUsd),
+			);
+			grantedLimitUsd = step * settings.spendEveryUsd;
+			this.emitSummary(
+				updateSummary(entry, {
+					spendGuardStep: step,
+					pendingGuard: null,
+					lastHookAt: now(),
+					...guardActivityPatch(describeGuardGranted(pending, grantedLimitUsd), null, null),
+				}),
+			);
+		} else {
+			// The history is what re-arms the repeat trigger: a fresh window means another
+			// `repeatThreshold` identical calls before the guard asks again.
+			entry.recentToolSignatures = undefined;
+			this.emitSummary(
+				updateSummary(entry, {
+					pendingGuard: null,
+					lastHookAt: now(),
+					...guardActivityPatch(describeGuardGranted(pending, null), null, null),
+				}),
+			);
+		}
+		return {
+			ok: true,
+			summary: cloneSummary(entry.summary),
+			grantedLimitUsd,
+		};
+	}
+
 	async sendTaskSessionInput(
 		taskId: string,
 		text: string,
@@ -1577,6 +1789,23 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const effectiveMode: RuntimeTaskSessionMode = mode ?? entry.summary.mode ?? "act";
 		if (normalized.length === 0 && !hasImages) {
 			return null;
+		}
+		// Checked before the transcript is touched and before a cold start can reopen a session: a
+		// card whose allowance is spent must not spend one more request while the user has not
+		// answered. Only a turn that is not already running is gated — a steered reply joins a turn
+		// whose spend the in-flight check is already watching.
+		if (entry.summary.state !== "running") {
+			const blocked = this.resolveBlockedGuard(entry.summary);
+			if (blocked) {
+				this.emitSummary(
+					updateSummary(entry, {
+						pendingGuard: blocked,
+						lastHookAt: now(),
+						...guardActivityPatch(describeGuardBlocked(blocked), null, null),
+					}),
+				);
+				throw new Error(describeGuardBlocked(blocked));
+			}
 		}
 		if (!this.sessionRuntime.getTaskSessionId(taskId)) {
 			// A start scheduled moments ago (a card just restored from Done, a fresh kickoff) may
@@ -1825,6 +2054,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.providerErrorDetailByTaskId.delete(taskId);
 		this.compactionByTaskId.delete(taskId);
 		this.overflowRecoveredTaskIds.delete(taskId);
+		this.guardStopTaskIds.delete(taskId);
 		await this.sessionRuntime.clearTaskSessions(taskId).catch(() => undefined);
 		this.messageRepository.clearHydratedTaskMessages(taskId);
 		if (!existingEntry) {
@@ -1840,6 +2070,11 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				// fast this task has been generating — the average is a task statistic, like the spend.
 				...resolveCarriedSpendPatch(existingEntry.summary),
 				outputRateAverage: existingEntry.summary.outputRateAverage ?? null,
+				// The approved spend step describes the task, not the conversation, so a cleared task
+				// keeps its allowance; the pending question belonged to the turn that was stopped.
+				...(typeof existingEntry.summary.spendGuardStep === "number"
+					? { spendGuardStep: existingEntry.summary.spendGuardStep }
+					: {}),
 			},
 			messages: [],
 			activeAssistantMessageId: null,
@@ -2087,6 +2322,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.compactionByTaskId.clear();
 		this.overflowRecoveredTaskIds.clear();
 		this.taskStartInFlight.clear();
+		this.guardStopTaskIds.clear();
+		this.turnGuardSettingsCache = null;
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
 			try {
 				const lease = await leasePromise;
@@ -2192,6 +2429,27 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				// say whether the reply survived.
 				void this.recoverDroppedSteerInputs(taskId);
 			},
+			// Read per tool call, not per chunk: the adapter asks once when a call starts, so a
+			// Settings change reaches the next call without paying for a file read on the token path.
+			repeatGuard: () => {
+				const settings = this.readTurnGuardSettings();
+				return { enabled: settings.repeatGuardEnabled, threshold: settings.repeatThreshold };
+			},
+			onRepeatDetected: (repeat) => {
+				// A turn that is parked on a question for the user is not looping; only a live turn
+				// can be stopped, and only once (the guard stop is latched).
+				if (entry.summary.state !== "running") {
+					return;
+				}
+				this.stopTurnForGuard(taskId, entry, {
+					kind: "repeat",
+					toolName: repeat.toolName,
+					detail: repeat.detail,
+					repeats: repeat.repeats,
+					threshold: this.readTurnGuardSettings().repeatThreshold,
+					at: now(),
+				});
+			},
 			emitSummary: (summary: RuntimeTaskSessionSummary) => {
 				latestSummary = summary;
 				this.emitSummary(summary);
@@ -2205,6 +2463,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (entry.summary.state === "running") {
 			this.clearPendingTurnCancel(taskId);
 		}
+		// The spend trigger: a `usage` event is the only place the measured total moves, so this is
+		// where a step can be crossed. Two number compares when nothing changed.
+		this.maybeStopTurnForSpendGuard(taskId, entry, previousSummary);
 		// The AI SDK reports the refusal both as an agent `error` and as `run-failed`. One notice,
 		// one repair, regardless of how many reports arrive.
 		const failedActivity = entry.summary.latestHookActivity;

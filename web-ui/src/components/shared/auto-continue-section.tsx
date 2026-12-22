@@ -4,13 +4,13 @@
 // with an API key, and that key never leaves the runtime — this panel can only tell you whether one
 // is already configured, never read it back.
 
-import * as RadixSwitch from "@radix-ui/react-switch";
 import type { RuntimeAutoContinueDecisionsProvider } from "@runtime-contract";
 import { useEffect, useState } from "react";
 
 import { AutoContinueHealth } from "@/components/shared/auto-continue-health";
 import { AutoContinueProviderFields, defaultModelForProvider } from "@/components/shared/auto-continue-provider-fields";
 import { Button } from "@/components/ui/button";
+import { ToggleRow } from "@/components/ui/toggle-row";
 import { useAutoContinueSettings } from "@/hooks/use-auto-continue-settings";
 
 export interface AutoContinueSectionProps {
@@ -225,32 +225,6 @@ export function AutoContinueSection({ workspaceId }: AutoContinueSectionProps): 
 			</div>
 
 			<AutoContinueHealth workspaceId={workspaceId} refreshKey={healthRefreshKey} />
-		</div>
-	);
-}
-
-function ToggleRow({
-	label,
-	checked,
-	disabled,
-	onChange,
-}: {
-	label: string;
-	checked: boolean;
-	disabled: boolean;
-	onChange: (checked: boolean) => void;
-}): React.ReactElement {
-	return (
-		<div className="flex items-center gap-2">
-			<RadixSwitch.Root
-				checked={checked}
-				disabled={disabled}
-				onCheckedChange={onChange}
-				className="relative h-5 w-9 rounded-full bg-surface-4 data-[state=checked]:bg-accent cursor-pointer disabled:opacity-40"
-			>
-				<RadixSwitch.Thumb className="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform translate-x-0.5 data-[state=checked]:translate-x-[18px]" />
-			</RadixSwitch.Root>
-			<span className="text-[13px] text-text-primary">{label}</span>
 		</div>
 	);
 }

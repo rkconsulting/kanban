@@ -6,8 +6,10 @@
 // git badge, its activity line and its warning until the agent happened to run again.
 //
 // The fields below are statements about the *task*, not about the run that just ended, so they
-// survive the rebuild. Spend is not among them: it is carried separately as `carriedCostUsd` by
-// `task-spend-carry.ts`, so that nothing is ever counted twice.
+// survive the rebuild. Money is not among them: it is carried separately as `carriedCostUsd` by
+// `task-spend-carry.ts`, so that nothing is ever counted twice. What *is* here is the guard's view
+// of that money — how many spend steps were approved, and a question the user has not answered —
+// because refusing to carry it would silently hand the task another step.
 import type { RuntimeTaskSessionSummary } from "../core/api-contract";
 
 /**
@@ -54,5 +56,10 @@ export function resolveCarriedSummaryPatch(
 		// worked. `turnStartedAt` is deliberately NOT carried — a replaced session has no turn.
 		agentTimeMs: previousSummary.agentTimeMs ?? 0,
 		timeReportFinalizedAt: previousSummary.timeReportFinalizedAt ?? null,
+		// The approved spend step belongs to the task's spend, so it travels with it. An unanswered
+		// guard question travels too: the turn is already stopped, and a rebuild must not look like
+		// the user said yes.
+		...(typeof previousSummary.spendGuardStep === "number" ? { spendGuardStep: previousSummary.spendGuardStep } : {}),
+		pendingGuard: previousSummary.pendingGuard ?? null,
 	};
 }

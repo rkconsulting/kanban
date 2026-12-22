@@ -12,6 +12,8 @@
 // detail sidebar and the chat composer — reads the same summary through `resolveTaskCostDisplay`.
 // That is what keeps the composer and the card from quoting different numbers for one task.
 
+import { resolveTaskSpendTotalUsd } from "@runtime-task-spend";
+
 import type { RuntimeTaskSessionSummary, RuntimeTaskSessionUsage } from "@/runtime/types";
 import { formatCostUsd, formatCostUsdDetailed } from "@/utils/format-usage";
 
@@ -41,7 +43,11 @@ export function resolveTaskCost(input: {
 	const carriedCostUsd = toKnownCost(input.carriedCostUsd);
 	const agentCostUsd = toKnownCost(input.agentCostUsd);
 	const auxiliaryCostUsd = toKnownCost(input.auxiliaryCostUsd);
-	if (carriedCostUsd === null && agentCostUsd === null && auxiliaryCostUsd === null) {
+	// The sum comes from the runtime's own module (`@runtime-task-spend`), because the turn guard
+	// makes the same decision on the same number: two formulas is how a card and the guard would end
+	// up disagreeing about whether a task has spent $4.
+	const totalCostUsd = resolveTaskSpendTotalUsd({ carriedCostUsd, agentCostUsd, auxiliaryCostUsd });
+	if (totalCostUsd === null) {
 		return {
 			carriedCostUsd: null,
 			agentCostUsd: null,
@@ -53,7 +59,7 @@ export function resolveTaskCost(input: {
 		carriedCostUsd,
 		agentCostUsd,
 		auxiliaryCostUsd,
-		totalCostUsd: (carriedCostUsd ?? 0) + (agentCostUsd ?? 0) + (auxiliaryCostUsd ?? 0),
+		totalCostUsd,
 	};
 }
 

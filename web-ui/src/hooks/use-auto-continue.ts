@@ -39,6 +39,11 @@ export interface AutoContinueSessionLike {
 	autoContinueDisabled?: boolean | null;
 	/** Last decision the runtime recorded, so a non-nudge can say why. */
 	lastAutoContinueDecision?: { action: string; reason: string } | null;
+	/**
+	 * A turn guard is waiting for the user. A nudge spends money nobody approved, so the loop skips
+	 * such a task entirely — and silently: this is a clean stop, not a failed nudge, so no badge.
+	 */
+	pendingGuard?: unknown | null;
 }
 
 export interface AutoContinueDecision {
@@ -142,6 +147,11 @@ export function useAutoContinue({
 			// decision call — and a judge call — from happening at all.
 			return;
 		}
+		if (session.pendingGuard) {
+			// The guard stopped this turn and is waiting for an answer. `usePendingGuard` owns that
+			// conversation; nudging would spend past a question the user has not answered yet.
+			return;
+		}
 		// Auto-continue only applies where the board still considers the task live.
 		const selection = findCardSelection(boardRef.current, taskId);
 		if (!selection || !AUTO_CONTINUE_COLUMNS.includes(selection.column.id)) {
@@ -208,6 +218,12 @@ export function useAutoContinue({
 			if (session.autoContinueDisabled === true) {
 				// Record this turn as handled rather than skipping it outright: re-enabling the switch
 				// should apply from the next turn, not nudge the turn the user just vetoed.
+				lastTurnKeyByTaskIdRef.current[taskId] = turnKey(session);
+				continue;
+			}
+			if (session.pendingGuard) {
+				// Same rule as the guard above, recorded as handled so answering the question starts
+				// from the next turn instead of immediately nudging the one that was just stopped.
 				lastTurnKeyByTaskIdRef.current[taskId] = turnKey(session);
 				continue;
 			}

@@ -239,6 +239,7 @@ const SETTINGS_SECTION_ORDER: ReadonlyArray<{ label: string; id: string }> = [
 	{ label: "Context", id: "context" },
 	{ label: "Action Prompts", id: "action-prompts" },
 	{ label: "Auto-continue", id: "auto-continue" },
+	{ label: "Turn guard", id: "turn-guard" },
 	{ label: "Time tracking", id: "time-tracking" },
 	{ label: "Notifications", id: "notifications" },
 	{ label: "Appearance", id: "appearance" },

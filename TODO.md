@@ -2556,3 +2556,26 @@ transcript content".
       valid call and a non-Kanban tool failure as negative cases), the noise predicate, and the three
       hydration cases. Mutation-checked: tolerance 1.0, the `content_start` guard, the notice guard
       and the assistant-text guard each fail their own test when reverted.
+
+## Shipped: turn guard (spend steps + repeated tool calls)
+
+- [x] `src/turn-guard/` — settings (`turn-guard.json`, default on: $4 per step, 5 repeats), pure
+      spend rules (next-step confirmation, never `spent + x`), pure repeat detector (window of 12
+      tool calls, per-turn history on the entry) and one wording module for the activity line, the
+      dialog and the refused-send error.
+- [x] `src/core/task-spend.ts` — the one task total, shared with the cost pill through
+      `@runtime-task-spend`.
+- [x] Runtime — the spend trigger fires where the measured total moves (`handleTaskEvent` after a
+      usage patch), the repeat trigger from the adapter's `content_start` callback; one
+      `stopTurnForGuard` writes `pendingGuard` before the Pause-style abort and is latched so a turn
+      cannot be aborted twice; `sendTaskSessionInput` refuses a new turn while the question is open;
+      `confirmTaskGuard` raises the step (or resets the repeat window). `spendGuardStep` /
+      `pendingGuard` ride the summary and are carried across a rebuild.
+- [x] tRPC + Settings → Turn guard; the modal is mounted once in `App` and resumes with the ordinary
+      Continue prompt after confirming; auto-continue skips a guarded task silently.
+- [x] Tests: task-spend total, settings (incl. corrupt file), spend rules, repeat detector, and four
+      service cases (stop on spend, confirm raises the step, refused send leaves the transcript,
+      stop on a repeated call). Web: the dialog's two bodies, its actions and its busy state.
+- [ ] Follow-ups: per-project thresholds; a spend-guard chip in the card corner (would extend
+      `cornerReserveClass`); guard Kanban's own auxiliary calls (memory/auto-review); a per-task
+      "raise limit" control in the composer.

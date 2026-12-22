@@ -9,6 +9,12 @@ import type {
 } from "../core/api-contract";
 import type { UsageSample } from "../usage/usage-buckets";
 import {
+	createToolCallSignature,
+	detectRepeatedToolCall,
+	pushToolCallSignature,
+	type RepeatedToolCall,
+} from "../turn-guard/turn-guard-repeat";
+import {
 	type ContextOverflowMessageVariant,
 	extractContextLimitTokens,
 	formatContextOverflowMessageWithDetail,
@@ -165,6 +171,13 @@ export interface ApplyClineSessionEventInput {
 	 * send race into a session that is still aborting — where the SDK silently drops it.
 	 */
 	onTurnSettled?: () => void;
+	/**
+	 * The repeat trigger's current settings. Read once per tool call (never per streamed chunk), so a
+	 * change in Settings reaches the next call without restarting the session.
+	 */
+	repeatGuard?: () => { enabled: boolean; threshold: number };
+	/** A tool call repeated often enough to look like the agent is going in circles. */
+	onRepeatDetected?: (repeat: RepeatedToolCall) => void;
 	emitSummary: (summary: RuntimeTaskSessionSummary) => void;
 	emitMessage: (taskId: string, message: ClineTaskMessage) => void;
 }
@@ -603,6 +616,35 @@ export function extractClineSessionId(event: unknown): string | null {
 	}
 	const payload = asRecord(record.payload);
 	return payload && typeof payload.sessionId === "string" ? payload.sessionId : null;
+}
+
+/**
+ * Feeds one started tool call to the repeat trigger of the turn guard.
+ *
+ * The signal is the call, not the prose: a stuck model re-issues the same tool with the same input
+ * (or alternates between two of them), while a healthy long task keeps changing what it calls. The
+ * window is cleared once it fires, so a stop that is already under way cannot report the same loop
+ * again on the next call.
+ */
+function trackToolCallForRepeatGuard(
+	input: ApplyClineSessionEventInput,
+	display: { toolName: string | null; inputSummary: string | null },
+): void {
+	const settings = input.repeatGuard?.();
+	if (!settings?.enabled) {
+		return;
+	}
+	const signature = createToolCallSignature(display.toolName, display.inputSummary);
+	if (!signature) {
+		return;
+	}
+	input.entry.recentToolSignatures = pushToolCallSignature(input.entry.recentToolSignatures ?? [], signature);
+	const repeated = detectRepeatedToolCall(input.entry.recentToolSignatures, settings.threshold);
+	if (!repeated) {
+		return;
+	}
+	input.entry.recentToolSignatures = [];
+	input.onRepeatDetected?.(repeated);
 }
 
 // Translate raw SDK events into Kanban summary and chat mutations so the session service can stay focused on host ownership.
@@ -1077,6 +1119,9 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			Object.assign(summaryPatch, beginTurnTimingPatch(entry.summary));
 		}
 		emitSummary(input, summaryPatch);
+		// After the activity line, so a guard stop this call triggers is the line the card ends up
+		// showing ("the agent repeated …") instead of being overwritten by "Using …".
+		trackToolCallForRepeatGuard(input, toolDisplay);
 		return;
 	}
 

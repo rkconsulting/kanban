@@ -62,6 +62,7 @@ import { openInBrowser } from "../server/browser";
 import { loadWorkspaceState } from "../state/workspace-state";
 import { buildRuntimeConfigResponse, resolveAgentCommand } from "../terminal/agent-registry";
 import type { TerminalSessionManager } from "../terminal/session-manager";
+import { loadTurnGuardSettings, saveTurnGuardSettings } from "../turn-guard/turn-guard-settings";
 import type { UsageSample } from "../usage/usage-buckets";
 import { resolveTaskCwd, resolveTaskSessionWorktree } from "../workspace/task-worktree";
 import { captureTaskTurnCheckpoint } from "../workspace/turn-checkpoints";
@@ -224,6 +225,16 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 		saveAutoContinueSettings: async (_workspaceScope, input) => {
 			const saved = await saveAutoContinueSettings(input);
 			return toAutoContinueSettingsResponse(saved, clineProviderService.getSharedOpenRouterApiKey() !== null);
+		},
+		// Machine-wide, like the auto-continue settings: the guard is how this install treats a
+		// running agent, not a property of one project.
+		getTurnGuardSettings: async () => loadTurnGuardSettings(),
+		saveTurnGuardSettings: async (_workspaceScope, input) => saveTurnGuardSettings(input),
+		// A confirmation is the runtime's decision to allow the next step; it never dispatches a turn
+		// itself, so the UI's follow-up Continue is what actually resumes the agent.
+		confirmTaskGuard: async (workspaceScope, input) => {
+			const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
+			return clineTaskSessionService.confirmTaskGuard(input.taskId);
 		},
 		getAutoContinueDiagnostics: async (workspaceScope) => {
 			if (!workspaceScope) {

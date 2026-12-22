@@ -58,6 +58,12 @@ export interface ClineTaskSessionEntry {
 	 * request resets it, so a stale bracket cannot inflate the next reading.
 	 */
 	generationWindow?: GenerationWindow;
+	/**
+	 * The signature of each recent tool call of the current turn (`toolName::inputSummary`), for the
+	 * repeat trigger of the turn guard. Adapter-owned and turn-scoped: a loop only ever exists inside
+	 * one turn, and a turn that restarts must not inherit the previous turn's calls.
+	 */
+	recentToolSignatures?: string[];
 }
 
 export interface ClineTaskMessage {
@@ -236,6 +242,7 @@ export function clearActiveTurnState(entry: ClineTaskSessionEntry): void {
 	entry.toolInputByToolCallId.clear();
 	entry.suppressedToolCallIds.clear();
 	entry.generationWindow = undefined;
+	entry.recentToolSignatures = undefined;
 }
 
 /**

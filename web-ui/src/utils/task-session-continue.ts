@@ -12,12 +12,21 @@ type ContinuableSessionState = "idle" | "failed" | "interrupted";
 
 const CONTINUE_SESSION_STATES: readonly ContinuableSessionState[] = ["idle", "failed", "interrupted"];
 
+/**
+ * The prompt for a turn that stopped without finishing. Exported because a turn guard's
+ * confirmation resumes with the same message: one wording for "carry on where you stopped", whether
+ * the user pressed Continue or answered the guard's dialog.
+ */
+export const INTERRUPTED_TURN_CONTINUE_PROMPT = "Continue pls, your last turn was interrupted";
+
+/** A failed turn stopped on an error rather than on a Pause. */
+export const FAILED_TURN_CONTINUE_PROMPT = "Continue pls, your last turn failed — pick up where you stopped.";
+
 const CONTINUE_TURN_PROMPTS: Record<ContinuableSessionState, string> = {
 	// A Pause and a runtime restart both settle the summary to `idle`, so they share the wording.
-	idle: "Continue pls, your last turn was interrupted",
-	interrupted: "Continue pls, your last turn was interrupted",
-	// A failed turn stopped on an error rather than on a Pause. Say so, then ask for the same thing.
-	failed: "Continue pls, your last turn failed — pick up where you stopped.",
+	idle: INTERRUPTED_TURN_CONTINUE_PROMPT,
+	interrupted: INTERRUPTED_TURN_CONTINUE_PROMPT,
+	failed: FAILED_TURN_CONTINUE_PROMPT,
 };
 
 function isContinuableSessionState(state: RuntimeTaskSessionSummary["state"]): state is ContinuableSessionState {

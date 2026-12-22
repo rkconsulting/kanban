@@ -90,6 +90,7 @@ export default defineConfig({
 			"@runtime-shell-session-task-id": resolve(__dirname, "../src/terminal/shell-session-task-id.ts"),
 			"@runtime-shortcuts": resolve(__dirname, "../src/config/shortcut-utils.ts"),
 			"@runtime-task-id": resolve(__dirname, "../src/core/task-id.ts"),
+			"@runtime-task-spend": resolve(__dirname, "../src/core/task-spend.ts"),
 			"@runtime-task-status-marker": resolve(__dirname, "../src/auto-continue/task-status-marker.ts"),
 			"@runtime-task-title": resolve(__dirname, "../src/core/task-title.ts"),
 			"@runtime-task-worktree-path": resolve(__dirname, "../src/workspace/task-worktree-path.ts"),

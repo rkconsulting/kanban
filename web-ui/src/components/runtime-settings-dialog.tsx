@@ -22,6 +22,7 @@ import {
 	Plus,
 	RefreshCw,
 	Settings,
+	ShieldAlert,
 	SlidersHorizontal,
 	Timer,
 	Wand2,
@@ -55,6 +56,7 @@ import {
 	type RuntimeShortcutPickerIconId,
 } from "@/components/shared/runtime-shortcut-icons";
 import { TimeTrackingSection } from "@/components/shared/time-tracking-section";
+import { TurnGuardSection } from "@/components/shared/turn-guard-section";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
@@ -170,6 +172,7 @@ type SettingsNavId =
 	| "context"
 	| "action-prompts"
 	| "auto-continue"
+	| "turn-guard"
 	| "time-tracking"
 	| "notifications"
 	| "appearance"
@@ -187,6 +190,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	{ id: "context", label: "Context", icon: <Gauge size={16} />, clineOnly: true },
 	{ id: "action-prompts", label: "Action Prompts", icon: <Wand2 size={16} /> },
 	{ id: "auto-continue", label: "Auto-continue", icon: <RefreshCw size={16} /> },
+	{ id: "turn-guard", label: "Turn guard", icon: <ShieldAlert size={16} /> },
 	{ id: "time-tracking", label: "Time tracking", icon: <Timer size={16} /> },
 	{ id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
 	{ id: "appearance", label: "Appearance", icon: <Palette size={16} /> },
@@ -1174,6 +1178,12 @@ export function RuntimeSettingsDialog({
 					<SettingsSectionHeader id="auto-continue" title="Auto-continue" icon={<RefreshCw size={16} />} />
 					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
 						<AutoContinueSection workspaceId={workspaceId} />
+					</div>
+
+					{/* ---- Turn guard ---- */}
+					<SettingsSectionHeader id="turn-guard" title="Turn guard" icon={<ShieldAlert size={16} />} />
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<TurnGuardSection />
 					</div>
 
 					{/* ---- Time tracking ---- */}

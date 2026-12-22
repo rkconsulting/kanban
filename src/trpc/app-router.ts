@@ -120,6 +120,8 @@ import type {
 	RuntimeTaskChatSendResponse,
 	RuntimeTaskContextCompactRequest,
 	RuntimeTaskContextCompactResponse,
+	RuntimeTaskGuardConfirmRequest,
+	RuntimeTaskGuardConfirmResponse,
 	RuntimeTaskLandRequest,
 	RuntimeTaskLandResponse,
 	RuntimeTaskLandStatusRequest,
@@ -141,6 +143,8 @@ import type {
 	RuntimeTaskWorkspaceInfoResponse,
 	RuntimeTimeTrackingSettings,
 	RuntimeTimeTrackingSettingsSaveRequest,
+	RuntimeTurnGuardSettings,
+	RuntimeTurnGuardSettingsSaveRequest,
 	RuntimeUpdateStatusResponse,
 	RuntimeUsageOverviewRequest,
 	RuntimeUsageOverviewResponse,
@@ -279,6 +283,8 @@ import {
 	runtimeTaskChatSendResponseSchema,
 	runtimeTaskContextCompactRequestSchema,
 	runtimeTaskContextCompactResponseSchema,
+	runtimeTaskGuardConfirmRequestSchema,
+	runtimeTaskGuardConfirmResponseSchema,
 	runtimeTaskLandRequestSchema,
 	runtimeTaskLandResponseSchema,
 	runtimeTaskLandStatusRequestSchema,
@@ -302,6 +308,8 @@ import {
 	runtimeTaskWorkspaceInfoResponseSchema,
 	runtimeTimeTrackingSettingsSaveRequestSchema,
 	runtimeTimeTrackingSettingsSchema,
+	runtimeTurnGuardSettingsSaveRequestSchema,
+	runtimeTurnGuardSettingsSchema,
 	runtimeUpdateStatusResponseSchema,
 	runtimeUsageOverviewRequestSchema,
 	runtimeUsageOverviewResponseSchema,
@@ -338,6 +346,16 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeAutoContinueSettingsSaveRequest,
 		) => Promise<RuntimeAutoContinueSettings>;
+		getTurnGuardSettings: () => Promise<RuntimeTurnGuardSettings>;
+		saveTurnGuardSettings: (
+			scope: RuntimeTrpcWorkspaceScope | null,
+			input: RuntimeTurnGuardSettingsSaveRequest,
+		) => Promise<RuntimeTurnGuardSettings>;
+		/** The user's answer to a pending turn guard; grants the allowance and clears the question. */
+		confirmTaskGuard: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskGuardConfirmRequest,
+		) => Promise<RuntimeTaskGuardConfirmResponse>;
 		evaluateAutoContinue: (
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeAutoContinueEvaluateRequest,
@@ -712,6 +730,25 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeAutoContinueSettingsSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.saveAutoContinueSettings(ctx.workspaceScope, input);
+			}),
+		// Machine-wide guard settings, like the auto-continue ones: they describe how this install
+		// treats a running agent, not a property of one project.
+		getTurnGuardSettings: t.procedure.output(runtimeTurnGuardSettingsSchema).query(async ({ ctx }) => {
+			return await ctx.runtimeApi.getTurnGuardSettings();
+		}),
+		saveTurnGuardSettings: t.procedure
+			.input(runtimeTurnGuardSettingsSaveRequestSchema)
+			.output(runtimeTurnGuardSettingsSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.saveTurnGuardSettings(ctx.workspaceScope, input);
+			}),
+		// A confirmation raises the allowance; resuming is the ordinary Continue, so one click in the
+		// UI is two calls that cannot race into the same session.
+		confirmTaskGuard: workspaceProcedure
+			.input(runtimeTaskGuardConfirmRequestSchema)
+			.output(runtimeTaskGuardConfirmResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.confirmTaskGuard(ctx.workspaceScope, input);
 			}),
 		evaluateAutoContinue: t.procedure
 			.input(runtimeAutoContinueEvaluateRequestSchema)

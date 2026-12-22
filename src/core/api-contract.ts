@@ -701,6 +701,37 @@ export const runtimeTaskLastLandSchema = z.object({
 });
 export type RuntimeTaskLastLand = z.infer<typeof runtimeTaskLastLandSchema>;
 
+/**
+ * Why a turn guard stopped a turn.
+ *
+ * `spend` is the money trigger (the task reached the next multiple of the configured step) and
+ * `repeat` is the "going in circles" trigger (the agent re-issued the same tool call with the same
+ * input). Both are answered through the same confirmation, so the UI has one dialog and the runtime
+ * has one pending state — the user does not need two different habits for two flavours of "should
+ * this keep running?".
+ */
+export const runtimeTaskGuardPendingSchema = z.discriminatedUnion("kind", [
+	z.object({
+		kind: z.literal("spend"),
+		/** The allowance the task reached; a confirmation grants the next multiple. */
+		limitUsd: z.number(),
+		/** Measured task spend when the guard stopped the turn. */
+		spentUsd: z.number(),
+		at: z.number(),
+	}),
+	z.object({
+		kind: z.literal("repeat"),
+		/** The tool whose call kept repeating, and the input summary the card shows for it. */
+		toolName: z.string().nullable(),
+		detail: z.string(),
+		/** How often it occurred in the window, and the limit that was configured. */
+		repeats: z.number().int().nonnegative(),
+		threshold: z.number().int().positive(),
+		at: z.number(),
+	}),
+]);
+export type RuntimeTaskGuardPending = z.infer<typeof runtimeTaskGuardPendingSchema>;
+
 export const runtimeTaskSessionSummarySchema = z.object({
 	taskId: z.string(),
 	state: runtimeTaskSessionStateSchema,
@@ -793,6 +824,19 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	 * user stopped. Optional so previously persisted summaries stay valid.
 	 */
 	autoContinueDisabled: z.boolean().nullable().optional(),
+	/**
+	 * How many `spendEveryUsd` steps this task may spend before the next guard confirmation
+	 * (1 = the first step). Raised by confirming, never lowered, and carried across a summary
+	 * rebuild next to the spend it describes. Absent means the first step.
+	 */
+	spendGuardStep: z.number().int().positive().optional(),
+	/**
+	 * A turn guard stopped the turn and is waiting for the user. Lives on the summary (and so in
+	 * `sessions.json`) because the turn is stopped *by the runtime*: closing the browser, reloading
+	 * or opening the card in a second window must find the same question, and a confirmation is a
+	 * runtime mutation rather than a browser-local "I already said yes".
+	 */
+	pendingGuard: runtimeTaskGuardPendingSchema.nullable().optional(),
 	/**
 	 * The agent's last `GIT_STATUS:` report: is this task's work committed / pushed? Recorded
 	 * runtime-side at turn end from the final message so every surface reads one field instead of
@@ -2213,6 +2257,48 @@ export const runtimeTaskAutoContinueSuppressionRequestSchema = z.object({
 	disabled: z.boolean(),
 });
 export type RuntimeTaskAutoContinueSuppressionRequest = z.infer<typeof runtimeTaskAutoContinueSuppressionRequestSchema>;
+
+/**
+ * Turn guard settings. Machine-wide (`~/.cline/kanban/turn-guard.json`), like the auto-continue
+ * settings: it is how *this install* treats a running agent, not a property of one project.
+ *
+ * `spendEveryUsd` is the step size the guard asks at ($x, $2x, $3x …) and `repeatThreshold` is how
+ * many identical tool calls inside a short window count as "going in circles".
+ */
+export const runtimeTurnGuardSettingsSchema = z.object({
+	spendGuardEnabled: z.boolean(),
+	spendEveryUsd: z.number(),
+	repeatGuardEnabled: z.boolean(),
+	repeatThreshold: z.number().int(),
+});
+export type RuntimeTurnGuardSettings = z.infer<typeof runtimeTurnGuardSettingsSchema>;
+
+export const runtimeTurnGuardSettingsSaveRequestSchema = z.object({
+	spendGuardEnabled: z.boolean().optional(),
+	spendEveryUsd: z.number().optional(),
+	repeatGuardEnabled: z.boolean().optional(),
+	repeatThreshold: z.number().int().optional(),
+});
+export type RuntimeTurnGuardSettingsSaveRequest = z.infer<typeof runtimeTurnGuardSettingsSaveRequestSchema>;
+
+/**
+ * The user's answer to a pending guard. It grants the next allowance (or resets the repeat history)
+ * and clears the pending state; it never itself dispatches a turn — the caller resumes with the
+ * ordinary Continue, so a confirmation and a send can never race into one session.
+ */
+export const runtimeTaskGuardConfirmRequestSchema = z.object({
+	taskId: z.string().min(1),
+});
+export type RuntimeTaskGuardConfirmRequest = z.infer<typeof runtimeTaskGuardConfirmRequestSchema>;
+
+export const runtimeTaskGuardConfirmResponseSchema = z.object({
+	ok: z.boolean(),
+	summary: runtimeTaskSessionSummarySchema.nullable(),
+	/** The allowance granted by this confirmation, when the trigger was `spend`. */
+	grantedLimitUsd: z.number().nullable(),
+	error: z.string().optional(),
+});
+export type RuntimeTaskGuardConfirmResponse = z.infer<typeof runtimeTaskGuardConfirmResponseSchema>;
 
 export const runtimeTaskSessionStartRequestSchema = z.object({
 	taskId: z.string(),

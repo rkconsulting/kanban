@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ToolApprovalRequest, ToolApprovalResult } from "@clinebot/core";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { AutoContinueRecord } from "../../../src/auto-continue/auto-continue-record";
@@ -514,6 +517,103 @@ describe("InMemoryClineTaskSessionService", () => {
 		expect(summary.state).toBe("running");
 		expect(summary.workspacePath).toBe("/tmp/worktree");
 		expect(service.listMessages("task-1").map((message) => message.content)).toEqual(["Investigate startup"]);
+	});
+
+	/**
+	 * Runs one test against an isolated `turn-guard.json`.
+	 *
+	 * The guard reads the machine-wide file (default on, $4), so a test must never inherit whatever
+	 * the developer's own install has configured — and must not write to it either.
+	 */
+	async function withGuardSettings<T>(settings: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
+		const directory = await mkdtemp(join(tmpdir(), "kanban-turn-guard-service-"));
+		const path = join(directory, "turn-guard.json");
+		await writeFile(path, JSON.stringify(settings), "utf8");
+		const previous = process.env.KANBAN_TURN_GUARD_SETTINGS_PATH;
+		process.env.KANBAN_TURN_GUARD_SETTINGS_PATH = path;
+		try {
+			return await run();
+		} finally {
+			if (previous === undefined) {
+				delete process.env.KANBAN_TURN_GUARD_SETTINGS_PATH;
+			} else {
+				process.env.KANBAN_TURN_GUARD_SETTINGS_PATH = previous;
+			}
+			await rm(directory, { recursive: true, force: true });
+		}
+	}
+
+	it("stops a turn when the task reaches its spend step", async () => {
+		await withGuardSettings({ spendEveryUsd: 4 }, async () => {
+			const { service, runtime } = createTrackedService();
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+			runtime.emitAgentEvent(sessionId as string, { type: "usage", inputTokens: 100, outputTokens: 10, cost: 4.25 });
+
+			const summary = service.getSummary("task-1");
+			expect(summary?.pendingGuard).toMatchObject({ kind: "spend", limitUsd: 4, spentUsd: 4.25 });
+			expect(summary?.state).toBe("idle");
+			expect(runtime.abortTaskSessionMock).toHaveBeenCalledWith("task-1");
+		});
+	});
+
+	it("grants the next spend step on confirmation and clears the question", async () => {
+		await withGuardSettings({ spendEveryUsd: 4 }, async () => {
+			const { service, runtime } = createTrackedService();
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			runtime.emitAgentEvent(sessionId, { type: "usage", cost: 4.25 });
+
+			const confirmed = service.confirmTaskGuard("task-1");
+
+			expect(confirmed.ok).toBe(true);
+			expect(confirmed.grantedLimitUsd).toBe(8);
+			expect(service.getSummary("task-1")?.pendingGuard).toBeNull();
+			expect(service.getSummary("task-1")?.spendGuardStep).toBe(2);
+			// Nothing is waiting any more, so a second confirmation is a no-op rather than a raise.
+			expect(service.confirmTaskGuard("task-1").ok).toBe(false);
+		});
+	});
+
+	it("refuses a new turn while the guard question is unanswered", async () => {
+		await withGuardSettings({ spendEveryUsd: 4 }, async () => {
+			const { service, runtime } = createTrackedService();
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			runtime.emitAgentEvent(sessionId, { type: "usage", cost: 4.25 });
+
+			await expect(service.sendTaskSessionInput("task-1", "keep going")).rejects.toThrow(/allowance/);
+
+			// The refused turn never reached the transcript: the user's next message is still the first.
+			expect(service.listMessages("task-1").filter((message) => message.role === "user")).toHaveLength(1);
+		});
+	});
+
+	it("stops a turn that repeats the same tool call", async () => {
+		await withGuardSettings({ repeatThreshold: 3 }, async () => {
+			const { service, runtime } = createTrackedService();
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+
+			for (let index = 0; index < 3; index += 1) {
+				runtime.emitAgentEvent(sessionId, {
+					type: "content_start",
+					contentType: "tool",
+					toolName: "editor",
+					toolCallId: `call-${index}`,
+					input: "README.md",
+				});
+			}
+
+			expect(service.getSummary("task-1")?.pendingGuard).toMatchObject({
+				kind: "repeat",
+				toolName: "editor",
+				detail: "README.md",
+				repeats: 3,
+			});
+			expect(runtime.abortTaskSessionMock).toHaveBeenCalledWith("task-1");
+		});
 	});
 
 	it("settles the turn a successful land ends, from the tool's own result", async () => {
