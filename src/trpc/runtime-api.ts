@@ -62,6 +62,7 @@ import { openInBrowser } from "../server/browser";
 import { loadWorkspaceState } from "../state/workspace-state";
 import { buildRuntimeConfigResponse, resolveAgentCommand } from "../terminal/agent-registry";
 import type { TerminalSessionManager } from "../terminal/session-manager";
+import type { UsageSample } from "../usage/usage-buckets";
 import { resolveTaskCwd, resolveTaskSessionWorktree } from "../workspace/task-worktree";
 import { captureTaskTurnCheckpoint } from "../workspace/turn-checkpoints";
 import type { RuntimeTrpcContext, RuntimeTrpcWorkspaceScope } from "./app-router";
@@ -83,6 +84,11 @@ export interface CreateRuntimeApiDependencies {
 	prepareForStateReset?: () => Promise<void>;
 	getUpdateStatus: () => RuntimeUpdateStatusResponse;
 	runUpdateNow: () => Promise<RuntimeRunUpdateResponse>;
+	/**
+	 * Records Kanban's own paid calls (today the auto-continue judge) in the usage ledger. Optional
+	 * so a test can construct the api without a ledger.
+	 */
+	recordUsage?: (sample: UsageSample) => void;
 }
 
 function toAutoContinueSettingsResponse(
@@ -121,6 +127,36 @@ async function resolveTaskBaseRef(workspacePath: string, taskId: string): Promis
 		}
 	}
 	throw new Error(`Task "${taskId}" is not on this board, so its base branch could not be resolved.`);
+}
+
+/**
+ * Books Kanban's own paid call — today the auto-continue judge — in the usage ledger.
+ *
+ * It is recorded as `kind: "auxiliary"` so the dialog can tell Kanban's spending apart from the
+ * agent's, while "spend today" still includes it. A call the provider did not price still counts as a
+ * request (and an `unpricedRequests` entry), so a free-looking total is never claimed.
+ */
+function recordAuxiliaryUsage(
+	deps: CreateRuntimeApiDependencies,
+	scope: RuntimeTrpcWorkspaceScope,
+	costUsd: number | null,
+): void {
+	if (!deps.recordUsage) {
+		return;
+	}
+	const settings = loadAutoContinueSettings();
+	deps.recordUsage({
+		at: Date.now(),
+		kind: "auxiliary",
+		providerId: settings.provider,
+		modelId: settings.model,
+		workspacePath: scope.workspacePath,
+		inputTokens: 0,
+		outputTokens: 0,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+		costDeltaUsd: typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : null,
+	});
 }
 
 export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrpcContext["runtimeApi"] {
@@ -264,7 +300,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 			}
 			// Reuse the main provider's key when it is OpenRouter, so a single connection can power
 			// both the agent and the auto-continue judge. The key never leaves the runtime.
-			return await handleEvaluateAutoContinue({
+			const response = await handleEvaluateAutoContinue({
 				request: input,
 				owners: [
 					await deps.getScopedClineTaskSessionService(workspaceScope),
@@ -272,6 +308,12 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				],
 				sharedOpenRouterApiKey: clineProviderService.getSharedOpenRouterApiKey(),
 			});
+			// The judge is a paid call of Kanban's own, so "what did I spend today" has to include it.
+			// Only a judge decision made a call; a tier-0 heuristic decision is free.
+			if (response.source === "judge") {
+				recordAuxiliaryUsage(deps, workspaceScope, response.costUsd);
+			}
+			return response;
 		},
 		saveClineProviderSettings: async (_workspaceScope, input) => {
 			const body = parseClineProviderSettingsSaveRequest(input);

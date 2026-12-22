@@ -31,6 +31,42 @@ header total is the sum across projects.
       forget/clear), the signature (running-count-only change), and the panel row (position next to
       `IP`, spinner-only, count line without pills, absent when idle). Mutation-checked.
 
+
+## Shipped — usage accounting: what the models cost, and how fast they are
+
+Spend could not be answered at all: `sessions.json` keeps one total per task with no timestamps, so
+"today" and "this week" were unanswerable, and the only rate figure was a per-task average. There is
+now a machine-wide ledger fed by the one event that describes a single request completely.
+
+- [x] `src/usage/` — `usage-paths` (monthly files, day/hour keys, project key), `usage-buckets`
+      (the bucket and the group-by maths, cost rounding, `unpricedRequests`), `usage-trends` (local
+      day/week windows, same-elapsed-span comparisons, DST-safe day stepping), `usage-store`
+      (locked monthly files, tolerant of a missing/corrupt one), `usage-recorder` (O(1) `record`
+      into a pending overlay, 30 s debounced flush, shutdown flush, cost recovery from the run
+      total) and `usage-overview` (the response builder: today/week + predecessors, series, groups).
+- [x] `api-contract.ts` — usage totals/period/day/group/project/range/overview schemas (one shape for
+      the pill and the dialog). No existing schema changed.
+- [x] The recording seam is the adapter's `usage` branch: `onRequestUsage` carries that request's own
+      deltas, `ClineTaskSessionService` adds task/workspace/provider/model, and
+      `auto-continue`'s judge cost is recorded as `auxiliary` from `runtime-api`.
+- [x] `usage.getOverview` (plain procedure, machine-wide) + `createUsageApi`, `runtime-server`
+      wiring (recorder created before the session services, flushed in `close`) and one drain on
+      shutdown.
+- [x] Web: `use-usage-overview` (one query, 60 s refresh, keeps the last figures on error),
+      `usage-display` (spend/trend/rate wording, `—` for unpriced), `UsageSpendPill` in the top bar
+      (today · week · neutral arrows, wallet icon as the way back when switched off),
+      `UsageDialog` (period cards, daily bars, provider×model table with speed deltas, per-project
+      list, store/history footnote, pill switch) and `usage-pill-store` (browser-local).
+- [x] Tests: bucket maths, window/comparison maths (incl. DST), recorder end-to-end (hour windowing,
+      run-total cost recovery incl. a restarted run, unpriced counts, grouping, flush + reload,
+      history start), the adapter's one-sample-per-request contract, `createUsageApi`, and the web
+      display/pill/dialog suites. Four guards mutation-checked (the adapter callback, the cost
+      fallback, the unpriced counter, the rate-trend sample gate).
+- [x] Docs: `AGENTS.md` (the ledger section), `STRUCTURE.md` (module + "Usage accounting" +
+      persistence), `CHANGELOG-RKC.md`.
+
+Future: monthly export, an optional raw request log for p95 latency, and a per-project budget warning.
+
 ## Shipped — task handoffs: the tool, the auto-start policy, the link and the widget
 
 A handoff used to be a shell command whose JSON the agent had to re-type, and the follow-up sat in

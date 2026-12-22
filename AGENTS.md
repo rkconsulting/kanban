@@ -445,6 +445,41 @@ Misc. tribal knowledge
   just echo the live number.
 - A provider counts the prompt **plus** the reserved output against the model's window, so a prompt-only compaction threshold leaves exactly the gap that produced `context_length_exceeded` at 87 % of a 1 M window. `resolveSdkModelLimits` reads both `contextWindow` and `maxTokens` from the catalog and `resolveEffectiveContextWindowTokens` subtracts the output cap for the SDK's compaction budget; the summary's `contextWindowTokens` keeps the *real* window (that is what the meter shows). The terminal overflow line keeps the provider's own wording (it names the limit) and appends the actionable sentence; the recoverable variant stays generic, because a retrying compaction has no use for the raw numbers.
 
+## Usage accounting (the spend ledger)
+
+- **Spend and speed are recorded once per completed model request, at the one seam that has all of
+  it.** `cline-event-adapter.ts` calls `onRequestUsage` from its `usage` branch with that request's
+  own token/cost deltas, and `cline-task-session-service` adds the attribution it holds (task,
+  workspace, resolved provider/model) before handing the sample to `src/usage/usage-recorder.ts`.
+  Never derive the ledger by diffing session summaries: a summary is rebuilt (restore from Done,
+  restart rebind, `/clear`) and `carriedCostUsd` moves the total around, so a diff is neither
+  monotonic nor attributable to a provider.
+- **The ledger is machine-local and hourly.** `~/.cline/kanban/usage/<YYYY-MM>.json`
+  (`KANBAN_USAGE_STORE_DIR` overrides), one file per calendar month, buckets keyed by
+  day × hour × kind × provider × model × project. Hours are load-bearing: "today so far" can only
+  be compared with "yesterday up to the same clock time" if the store knows the hour, and a
+  day-granular store would render "down 80 %" every morning. `record` is synchronous and O(1) —
+  it stays in a pending overlay and a debounced flush (30 s, plus shutdown) merges it under the
+  file lock, so the SDK event path never does I/O.
+- **A price is never invented, and never silently zero.** The SDK's `cost` is optional, so the
+  recorder falls back to the growth of the run's `totalCost` (and resets its baseline when that
+  total goes backwards, i.e. a new agent run). When neither is reported the request still counts,
+  and `unpricedRequests` makes the gap visible instead of a confident `$0.00` — the same rule as
+  the task cost pill. Kanban's own paid calls (the auto-continue judge) are recorded as
+  `kind: "auxiliary"` from `runtime-api`, so "spend today" is honest about them.
+- **Comparisons are same-elapsed-span, and the boundary hour counts on both sides.** Today is
+  compared with yesterday up to the same clock time, this week (Monday 00:00 → now) with the same
+  span last week. The hour containing the boundary is included, which is what keeps the in-progress
+  hour visible; the asymmetry is at most 59 minutes and is finer than a trend arrow needs.
+- **No backfill, deliberately.** `sessions.json` holds one total per task with no per-request
+  timestamps, so seeding history from it would double-count as soon as recording starts. The dialog
+  says "history begins <date>" and the ledger simply starts with the next request.
+- **One query feeds both surfaces.** `usage.getOverview` is machine-wide (not workspace-scoped, like
+  the time-tracking settings) and `App` fetches it once for the top-bar pill and the dialog, so they
+  cannot quote different numbers for "today". The pill is browser-local to switch off
+  (`stores/usage-pill-store.ts`) and the wallet icon remains the way back — a hidden readout with no
+  affordance is the failure mode this repo keeps paying for.
+
 ## Time tracking
 
 - **Agent time is settled at turn boundaries only, and `clearActiveTurnState` is not one of them.** `src/cline-sdk/cline-turn-timing.ts` owns the maths; the adapter calls it from `run-finished`, `done`, `settleTaskLandCompletion`, the terminal `error` branch, the session `ended` branch and `emitTurnCanceled`, and *parks* it (settle + re-arm) when a turn stops on a user-attention tool. The session-status branch also calls `clearActiveTurnState` (the SDK announces every session as `status: "running"`), so timing settled from that helper would book minutes for a session that never ran a turn — the negative case is pinned in `cline-event-adapter.test.ts`. Contributions are clamped (`MAX_TURN_CONTRIBUTION_MS`) so a suspended laptop cannot book a day, a summary rebuild carries `agentTimeMs` (`session-summary-carry.ts`), and a shutdown/restart settles a stale `turnStartedAt` at `updatedAt`, never at "now".

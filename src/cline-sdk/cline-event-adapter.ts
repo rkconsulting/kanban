@@ -7,6 +7,7 @@ import type {
 	RuntimeTaskSessionSummary,
 	RuntimeTaskSessionUsage,
 } from "../core/api-contract";
+import type { UsageSample } from "../usage/usage-buckets";
 import {
 	type ContextOverflowMessageVariant,
 	extractContextLimitTokens,
@@ -151,6 +152,12 @@ export interface ApplyClineSessionEventInput {
 	providerId?: string | null;
 	modelId?: string | null;
 	/**
+	 * Called once per completed model request with that request's own token/cost deltas and its
+	 * measured generation window — the only point where provider, model and a single request's
+	 * numbers describe the same thing. Feeds the machine-wide usage ledger; it does no I/O here.
+	 */
+	onRequestUsage?: (sample: ClineRequestUsageSample) => void;
+	/**
 	 * Invoked once the SDK has finished the turn and cleared its own `aborting` flag, which
 	 * only the session-level `ended` event reports. The agent `done` / `run-finished` /
 	 * `run-failed` / terminal `error` events all arrive *before* that (they come from the run
@@ -161,6 +168,14 @@ export interface ApplyClineSessionEventInput {
 	emitSummary: (summary: RuntimeTaskSessionSummary) => void;
 	emitMessage: (taskId: string, message: ClineTaskMessage) => void;
 }
+
+/**
+ * One completed request's own numbers, before the session service attributes it to a project.
+ *
+ * Provider/model and workspace/task are filled in by the service (it holds the resolved values), so
+ * the adapter can never mislabel a request it only saw an event for.
+ */
+export type ClineRequestUsageSample = Omit<UsageSample, "kind" | "workspacePath" | "taskId" | "providerId" | "modelId">;
 
 type ClineSdkChunkEvent = Extract<ClineSdkSessionEvent, { type: "chunk" }>;
 type ClineSdkHookEvent = Extract<ClineSdkSessionEvent, { type: "hook" }>;
@@ -355,7 +370,7 @@ function buildUsageSummaryPatch(
 	previousAverage: RuntimeTaskSessionSummary["outputRateAverage"],
 	previousLastCompaction: RuntimeTaskSessionSummary["lastCompaction"],
 	generationWindow: GenerationWindow | undefined,
-): Partial<RuntimeTaskSessionSummary> {
+): { patch: Partial<RuntimeTaskSessionSummary>; request: ClineRequestUsageSample | null } {
 	const record = asRecord(agentEvent);
 	const at = now();
 	const contextTokens = readNonNegativeNumber(record, "inputTokens");
@@ -372,10 +387,28 @@ function buildUsageSummaryPatch(
 		: {};
 	const compactionPatch = resolvePostCompactionMeasurement(previousLastCompaction, contextTokens, at);
 	return {
-		...patch,
-		...compactionPatch,
-		...(!usage ? {} : { usage }),
-		...measurementPatch,
+		patch: {
+			...patch,
+			...compactionPatch,
+			...(!usage ? {} : { usage }),
+			...measurementPatch,
+		},
+		// A usage event with no number at all describes nothing; the ledger must not book a request
+		// it cannot measure. The per-request deltas (not the run totals) are what it records.
+		request:
+			contextTokens === null && usage === null
+				? null
+				: {
+						at,
+						inputTokens: contextTokens ?? 0,
+						outputTokens: readNonNegativeNumber(record, "outputTokens") ?? 0,
+						cacheReadTokens: readNonNegativeNumber(record, "cacheReadTokens") ?? 0,
+						cacheWriteTokens: readNonNegativeNumber(record, "cacheWriteTokens") ?? 0,
+						costDeltaUsd: readNonNegativeNumber(record, "cost"),
+						runCostTotalUsd: readNonNegativeNumber(record, "totalCost"),
+						rateWindowMs: outputRate?.windowMs ?? null,
+						rateOutputTokens: outputRate?.outputTokens ?? null,
+					},
 	};
 }
 
@@ -599,8 +632,11 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		// This request is finished, so its stream span is spent. The next one opens its own bracket
 		// on `iteration_start` or on its first chunk, whichever arrives.
 		entry.generationWindow = undefined;
-		if (Object.keys(usagePatch).length > 0) {
-			emitSummary(input, usagePatch);
+		if (usagePatch.request) {
+			input.onRequestUsage?.(usagePatch.request);
+		}
+		if (Object.keys(usagePatch.patch).length > 0) {
+			emitSummary(input, usagePatch.patch);
 		}
 		return;
 	}

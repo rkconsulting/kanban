@@ -48,7 +48,9 @@ import { createMemoryApi } from "../trpc/memory-api";
 import { createProjectsApi } from "../trpc/projects-api";
 import { createRuntimeApi } from "../trpc/runtime-api";
 import { createTimeTrackingApi } from "../trpc/time-tracking-api";
+import { createUsageApi } from "../trpc/usage-api";
 import { createWorkspaceApi } from "../trpc/workspace-api";
+import { createUsageRecorder } from "../usage/usage-recorder";
 import { getWebUiDir, normalizeRequestPath, readAsset } from "./assets";
 import { handleHttpRequest, handleSocketUpgrade } from "./middleware";
 import type { RuntimeStateHub } from "./runtime-state-hub";
@@ -147,6 +149,12 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 	const getScopedTerminalManager = async (scope: RuntimeTrpcWorkspaceScope): Promise<TerminalSessionManager> =>
 		await deps.ensureTerminalManagerForWorkspace(scope.workspaceId, scope.workspacePath);
 	const clineTaskSessionServiceByWorkspaceId = new Map<string, ClineTaskSessionService>();
+	/**
+	 * Machine-wide spend/throughput ledger. Created before the session services because each of them
+	 * feeds it one sample per completed model request; the web UI reads it back through
+	 * `usage.getOverview`.
+	 */
+	const usageRecorder = createUsageRecorder();
 	const clineWatcherRegistry = createClineWatcherRegistry();
 	const memoryConsolidationScheduler = startMemoryConsolidationScheduler({
 		listWorkspaces: () => deps.workspaceRegistry.listManagedWorkspaces(),
@@ -158,6 +166,9 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 		if (!service) {
 			service = createInMemoryClineTaskSessionService({
 				watcherRegistry: clineWatcherRegistry,
+				// One sample per completed model request: the only place provider, model, token deltas,
+				// price and the measured window all describe the same request.
+				recordUsage: (sample) => usageRecorder.record(sample),
 				createMessageRepository: () =>
 					createInMemoryClineMessageRepository({
 						onDiscard: (taskId, messages) => {
@@ -231,6 +242,7 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 				prepareForStateReset,
 				getUpdateStatus: deps.getUpdateStatus,
 				runUpdateNow: deps.runUpdateNow,
+				recordUsage: (sample) => usageRecorder.record(sample),
 			}),
 			workspaceApi: createWorkspaceApi({
 				ensureTerminalManagerForWorkspace: deps.ensureTerminalManagerForWorkspace,
@@ -270,6 +282,7 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			}),
 			memoryApi: createMemoryApi(),
 			timeTrackingApi: createTimeTrackingApi({ getScopedClineTaskSessionService }),
+			usageApi: createUsageApi({ recorder: usageRecorder }),
 		};
 	};
 
@@ -520,6 +533,10 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 	return {
 		url,
 		close: async () => {
+			// Flush the ledger before anything else goes away: a restart must not lose the last
+			// minute of spend, and a pending sample is only ever in memory until this write.
+			await usageRecorder.flush();
+			usageRecorder.dispose();
 			await Promise.all(
 				Array.from(clineTaskSessionServiceByWorkspaceId.values()).map(async (service) => {
 					await service.dispose();

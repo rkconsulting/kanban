@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { UpdateNotificationController } from "@/components/update-notification-controller";
+import { UsageDialog } from "@/components/usage-dialog";
 import { createInitialBoardData } from "@/data/board-data";
 import { createIdleTaskSession } from "@/hooks/app-utils";
 import { KanbanAccessBlockedFallback } from "@/hooks/kanban-access-blocked-fallback";
@@ -62,6 +63,7 @@ import { useTaskSessions } from "@/hooks/use-task-sessions";
 import { useTaskStartActions } from "@/hooks/use-task-start-actions";
 import { useTaskViewTracking } from "@/hooks/use-task-view-tracking";
 import { useTerminalPanels } from "@/hooks/use-terminal-panels";
+import { useUsageOverview } from "@/hooks/use-usage-overview";
 import { useWorkspaceSync } from "@/hooks/use-workspace-sync";
 import { LayoutCustomizationsProvider } from "@/resize/layout-customizations";
 import { ResizableBottomPane } from "@/resize/resizable-bottom-pane";
@@ -94,6 +96,10 @@ export default function App(): ReactElement {
 	const [settingsInitialSection, setSettingsInitialSection] = useState<RuntimeSettingsSection | null>(null);
 	const [isProjectMemoryOpen, setIsProjectMemoryOpen] = useState(false);
 	const [isProjectLinksOpen, setIsProjectLinksOpen] = useState(false);
+	const [isUsageOpen, setIsUsageOpen] = useState(false);
+	// Machine-wide spend and throughput: one query feeds both the top-bar pill and the dialog,
+	// so the two surfaces cannot quote different numbers for "today".
+	const usage = useUsageOverview(true);
 	const [homeSidebarSection, setHomeSidebarSection] = useState<"projects" | "agent">("projects");
 	const [isClearTrashDialogOpen, setIsClearTrashDialogOpen] = useState(false);
 	const [isGitHistoryOpen, setIsGitHistoryOpen] = useState(false);
@@ -615,6 +621,9 @@ export default function App(): ReactElement {
 	const handleOpenProjectLinks = useCallback(() => {
 		setIsProjectLinksOpen(true);
 	}, []);
+	const handleOpenUsage = useCallback(() => {
+		setIsUsageOpen(true);
+	}, []);
 	const handleToggleGitHistory = useCallback(() => {
 		if (hasNoProjects) {
 			return;
@@ -968,6 +977,8 @@ export default function App(): ReactElement {
 						onOpenSettings={handleOpenSettings}
 						onOpenProjectMemory={hasNoProjects ? undefined : handleOpenProjectMemory}
 						onOpenProjectLinks={hasNoProjects ? undefined : handleOpenProjectLinks}
+						usageOverview={usage.overview}
+						onOpenUsage={handleOpenUsage}
 						showDebugButton={debugModeEnabled}
 						onOpenDebugDialog={debugModeEnabled ? handleOpenDebugDialog : undefined}
 						shortcuts={shortcuts}
@@ -1204,6 +1215,15 @@ export default function App(): ReactElement {
 					open={isProjectLinksOpen}
 					workspaceId={currentProjectId}
 					onOpenChange={setIsProjectLinksOpen}
+				/>
+				<UsageDialog
+					open={isUsageOpen}
+					onOpenChange={setIsUsageOpen}
+					overview={usage.overview}
+					isLoading={usage.isLoading}
+					isError={usage.isError}
+					range={usage.range}
+					onRangeChange={usage.setRange}
 				/>
 				<RuntimeSettingsDialog
 					open={isSettingsOpen}

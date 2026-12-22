@@ -25,6 +25,7 @@ export enum LocalStorageKey {
 	Theme = "kanban.theme",
 	ComposerDrafts = "kanban.composer-drafts.v1",
 	OutputRateMeterEnabled = "kanban.output-rate-meter-enabled",
+	UsageSpendPillEnabled = "kanban.usage-spend-pill-enabled",
 }
 
 export const LAYOUT_CUSTOMIZATION_LOCAL_STORAGE_KEYS = [

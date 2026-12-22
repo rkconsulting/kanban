@@ -1017,6 +1017,117 @@ export const runtimeTimeTrackingSettingsSaveRequestSchema = z.object({
 });
 export type RuntimeTimeTrackingSettingsSaveRequest = z.infer<typeof runtimeTimeTrackingSettingsSaveRequestSchema>;
 
+/**
+ * How fast one scope generated output, aggregated over every measured request in it.
+ *
+ * `value` is `Σ outputTokens / Σ windowMs`, i.e. weighted by generation time, exactly like the
+ * per-task average — a mean of per-request rates would let a 4-token request count as much as a
+ * 4,000-token one. `samples` is how many requests carried a measurable window, so a reader can tell
+ * a real regression from two noisy samples.
+ */
+export const runtimeUsageRateSchema = z.object({
+	value: z.number().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+	windowMs: z.number().int().nonnegative(),
+	samples: z.number().int().nonnegative(),
+});
+export type RuntimeUsageRate = z.infer<typeof runtimeUsageRateSchema>;
+
+/**
+ * Tokens and money for one scope (a day, a provider, a model, a project, a period).
+ *
+ * `costUsd` is null when nothing in the scope was priced — the same rule as the task cost pill: a
+ * confident `$0.00` for requests the provider never priced would be a lie. `unpricedRequests` is
+ * what keeps that visible instead of silent.
+ */
+export const runtimeUsageTotalsSchema = z.object({
+	requests: z.number().int().nonnegative(),
+	unpricedRequests: z.number().int().nonnegative(),
+	inputTokens: z.number().int().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+	cacheReadTokens: z.number().int().nonnegative(),
+	cacheWriteTokens: z.number().int().nonnegative(),
+	costUsd: z.number().nonnegative().nullable(),
+	rate: runtimeUsageRateSchema.nullable(),
+});
+export type RuntimeUsageTotals = z.infer<typeof runtimeUsageTotalsSchema>;
+
+/** A period's totals plus the equally long window immediately before it, for the trend arrow. */
+export const runtimeUsagePeriodSchema = z.object({
+	totals: runtimeUsageTotalsSchema,
+	previous: runtimeUsageTotalsSchema.nullable(),
+});
+export type RuntimeUsagePeriod = z.infer<typeof runtimeUsagePeriodSchema>;
+
+/** One day of the series the dialog charts. */
+export const runtimeUsageDaySchema = z.object({
+	/** Local calendar day, `YYYY-MM-DD`. */
+	date: z.string(),
+	requests: z.number().int().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+	costUsd: z.number().nonnegative().nullable(),
+	unpricedRequests: z.number().int().nonnegative(),
+	rateValue: z.number().nonnegative().nullable(),
+});
+export type RuntimeUsageDay = z.infer<typeof runtimeUsageDaySchema>;
+
+/**
+ * One row of the breakdown: a provider, a model, or a provider+model pair.
+ *
+ * `kind` separates the agent's own inference from Kanban's auxiliary calls (today the auto-continue
+ * judge), because both spend real money but only one of them is the agent working.
+ */
+export const runtimeUsageGroupSchema = z.object({
+	kind: z.enum(["agent", "auxiliary"]),
+	providerId: z.string(),
+	modelId: z.string(),
+	totals: runtimeUsageTotalsSchema,
+	/** The same-length window immediately before, so a row can say "slower than last week". */
+	previous: runtimeUsageTotalsSchema.nullable(),
+});
+export type RuntimeUsageGroup = z.infer<typeof runtimeUsageGroupSchema>;
+
+/** Per-project spend, so the machine-wide headline can still be narrowed down. */
+export const runtimeUsageProjectSchema = z.object({
+	/** Repository path; the UI shortens it for display. */
+	projectPath: z.string(),
+	totals: runtimeUsageTotalsSchema,
+});
+export type RuntimeUsageProject = z.infer<typeof runtimeUsageProjectSchema>;
+
+/** Series/breakdown window. The headline periods (today, this week) are always included. */
+export const runtimeUsageRangeSchema = z.enum(["week", "month", "quarter"]);
+export type RuntimeUsageRange = z.infer<typeof runtimeUsageRangeSchema>;
+
+export const runtimeUsageOverviewRequestSchema = z.object({
+	range: runtimeUsageRangeSchema.optional(),
+});
+export type RuntimeUsageOverviewRequest = z.infer<typeof runtimeUsageOverviewRequestSchema>;
+
+/**
+ * What Kanban has spent, and how fast it was generated, for this machine.
+ *
+ * Machine-wide on purpose (`~/.cline/kanban/usage/`): "what did I spend today" is a question about
+ * this install, not about the project that happens to be open. The per-project rows exist so the
+ * dialog can narrow it down without a second query.
+ */
+export const runtimeUsageOverviewResponseSchema = z.object({
+	generatedAt: z.number(),
+	range: runtimeUsageRangeSchema,
+	/** Start of the oldest day the ledger holds, or null when it holds nothing yet. */
+	historyStart: z.number().nullable(),
+	/** Where the ledger lives, so the dialog can point at the file. */
+	storePath: z.string(),
+	today: runtimeUsagePeriodSchema,
+	/** Monday 00:00 → now, compared with the same elapsed span last week. */
+	week: runtimeUsagePeriodSchema,
+	series: z.array(runtimeUsageDaySchema),
+	byProvider: z.array(runtimeUsageGroupSchema),
+	byModel: z.array(runtimeUsageGroupSchema),
+	byProject: z.array(runtimeUsageProjectSchema),
+});
+export type RuntimeUsageOverviewResponse = z.infer<typeof runtimeUsageOverviewResponseSchema>;
+
 export const runtimeWorkspaceStateResponseSchema = z.object({
 	repoPath: z.string(),
 	statePath: z.string(),

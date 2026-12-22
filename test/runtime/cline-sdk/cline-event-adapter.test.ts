@@ -29,11 +29,13 @@ function applyEvent(input: {
 	providerErrorDetail?: string | null;
 	providerId?: string | null;
 	modelId?: string | null;
+	onRequestUsage?: (sample: unknown) => void;
 }) {
 	const taskId = input.taskId ?? "task-1";
 	const entry = input.entry ?? createEntry(taskId);
 	const summaries: RuntimeTaskSessionSummary[] = [];
 	const messages: ClineTaskMessage[] = [];
+	const usageSamples: unknown[] = [];
 	const pendingTurnCancelTaskIds = input.pendingTurnCancelTaskIds ?? new Set<string>();
 	const planOnlyTurnTaskIds = input.planOnlyTurnTaskIds ?? new Set<string>();
 	let turnSettledCount = 0;
@@ -48,6 +50,10 @@ function applyEvent(input: {
 		providerErrorDetail: input.providerErrorDetail ?? null,
 		providerId: input.providerId ?? null,
 		modelId: input.modelId ?? null,
+		onRequestUsage: (sample) => {
+			usageSamples.push(sample);
+			input.onRequestUsage?.(sample);
+		},
 		onTurnSettled: () => {
 			turnSettledCount += 1;
 		},
@@ -63,6 +69,7 @@ function applyEvent(input: {
 		entry,
 		summaries,
 		messages,
+		usageSamples,
 		pendingTurnCancelTaskIds,
 		turnSettledCount,
 	};
@@ -1205,6 +1212,61 @@ describe("applyClineSessionEvent", () => {
 			cacheWriteTokens: 0,
 			totalCostUsd: null,
 		});
+	});
+
+	it("reports one usage sample per completed request, with that request's own deltas", () => {
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+
+		const first = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "usage",
+						inputTokens: 1000,
+						outputTokens: 100,
+						cacheReadTokens: 900,
+						cost: 0.02,
+						totalInputTokens: 1000,
+						totalOutputTokens: 100,
+						totalCost: 0.02,
+					},
+				},
+			},
+		});
+		// The ledger records the request's own numbers, never the run totals it also carries.
+		expect(first.usageSamples).toHaveLength(1);
+		expect(first.usageSamples[0]).toMatchObject({
+			inputTokens: 1000,
+			outputTokens: 100,
+			cacheReadTokens: 900,
+			costDeltaUsd: 0.02,
+			runCostTotalUsd: 0.02,
+		});
+
+		const second = applyEvent({
+			entry,
+			event: {
+				type: "agent_event",
+				payload: {
+					sessionId: "session-1",
+					event: {
+						type: "usage",
+						inputTokens: 1200,
+						outputTokens: 40,
+						cost: 0.01,
+						totalInputTokens: 2200,
+						totalOutputTokens: 140,
+						totalCost: 0.03,
+					},
+				},
+			},
+		});
+		expect(second.usageSamples).toHaveLength(1);
+		expect(second.usageSamples[0]).toMatchObject({ outputTokens: 40, costDeltaUsd: 0.01 });
 	});
 
 	it("accumulates the per-call deltas and keeps the per-call context size", () => {

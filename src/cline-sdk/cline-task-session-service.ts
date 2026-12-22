@@ -24,6 +24,7 @@ import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
 import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
 import { readTaskTimeRecord, saveTaskTimeReport } from "../time-tracking/time-tracking-store";
 import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
+import type { UsageSample } from "../usage/usage-buckets";
 import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { loadLinkedProjectHandoffSettingsForRepo, loadLinkedProjectLinks } from "../workspace/linked-project-links";
 import { readTaskLandResult } from "../workspace/task-land-result-store";
@@ -223,6 +224,12 @@ export interface CreateInMemoryClineTaskSessionServiceOptions {
 	watcherRegistry?: ClineWatcherRegistry;
 	/** How long a reply that needs its own turn waits for an interrupted turn to settle. */
 	turnInterruptSettleTimeoutMs?: number;
+	/**
+	 * One call per completed model request, carrying that request's token/cost deltas and measured
+	 * window. The machine-wide usage ledger is the consumer; the service adds the attribution
+	 * (project, task, resolved provider/model) the adapter cannot know.
+	 */
+	recordUsage?: (sample: UsageSample) => void;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -308,6 +315,11 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private readonly turnSettleTracker: ClineTurnSettleTracker = createClineTurnSettleTracker();
 	private readonly turnInterruptSettleTimeoutMs: number;
 	/**
+	 * Sink for one sample per completed model request (the machine-wide usage ledger). The adapter
+	 * reports the request's own numbers; this service adds the attribution it already holds.
+	 */
+	private readonly recordUsage: ((sample: UsageSample) => void) | null;
+	/**
 	 * Per-task promise for a session start that has been scheduled but has not yet bound a live
 	 * session. A reply typed in that window (a card just restored from Done) waits for it instead
 	 * of starting a second session for the same task.
@@ -340,6 +352,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const createMessageRepository = options.createMessageRepository ?? createInMemoryClineMessageRepository;
 		this.turnInterruptSettleTimeoutMs =
 			options.turnInterruptSettleTimeoutMs ?? CLINE_TURN_INTERRUPT_SETTLE_TIMEOUT_MS;
+		this.recordUsage = options.recordUsage ?? null;
 		this.watcherRegistry =
 			options.watcherRegistry ??
 			createClineWatcherRegistry({
@@ -2160,6 +2173,18 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			providerErrorDetail: this.providerErrorDetailByTaskId.get(taskId) ?? null,
 			providerId: this.resolveProviderIdForTask(taskId),
 			modelId: this.modelIdByTaskId.get(taskId) ?? null,
+			// The ledger's attribution: the adapter saw the request's numbers, this service knows
+			// which project, task, provider and model they belong to.
+			onRequestUsage: (sample) => {
+				this.recordUsage?.({
+					...sample,
+					kind: "agent",
+					workspacePath: entry.summary.workspacePath ?? null,
+					taskId,
+					providerId: this.resolveProviderIdForTask(taskId),
+					modelId: this.modelIdByTaskId.get(taskId) ?? SDK_DEFAULT_MODEL_ID,
+				});
+			},
 			onTurnSettled: () => {
 				this.turnSettleTracker.settle(taskId);
 				// The SDK has stopped aborting, so this is the first moment a dropped steer can be

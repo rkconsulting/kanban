@@ -31,6 +31,24 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
   sum across projects rather than the selected board's. The "which session counts" rule moved into
   `src/core/running-task-session.ts` and is shared with the web UI, and the shell-session task ids
   moved to `src/terminal/shell-session-task-id.ts` (imported as `@runtime-shell-session-task-id`).
+- **Spend and model speed, recorded per request.** A new machine-wide ledger
+  (`~/.cline/kanban/usage/<YYYY-MM>.json`, hourly buckets per provider/model/project) is fed by the
+  one event that describes a single model request completely: the SDK's `usage` event. It answers
+  what the old per-task totals could not — spend **today**, spend **this week**, and whether a
+  provider/model pair is getting slower — and it keeps going when a task's session is rebuilt
+  (`/clear`, restore from Done, a runtime restart), because it never diffs a summary.
+- **The top bar shows today's and this week's spend**, with a neutral trend arrow comparing the same
+  elapsed span (today vs yesterday at this time, this week vs the same span last week). Clicking it
+  opens a **Usage** dialog: today/week cards, a daily bar series (7/30/90 days), a provider × model
+  table with cost, tokens, weighted tok/s and its own speed delta, a per-project list, and the day
+  the ledger begins. Generation speed lives here rather than on the board, because the honest use
+  for it is "something feels slower, let me look".
+- A request the provider never priced is counted and marked, never shown as a free `$0.00`; Kanban's
+  own paid calls (the auto-continue judge) are recorded as *auxiliary* so the day's total is honest
+  about them. Nothing is backfilled from `sessions.json` — it has no per-request timestamps.
+- The pill can be switched off in the dialog (browser-local); the wallet icon in the top bar stays as
+  the way back.
+
 - **A handoff is a tool, a link and a live tracker.** `task_handoff` (native Cline sessions) files
   the follow-up through the same guards as `kanban task handoff`, links it back, and returns one
   link per task for the transcript widget. The widget lists the project, the title and both links

@@ -27,13 +27,14 @@ kanban/
 | `commands/` | CLI subcommands: `task` (+ `handoff`), `project create`, `workspace checkouts`, `memory`, `hooks`, and the shared `command-output` / `content-input` plumbing |
 | `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget, the shared "a task session is running" rule (`running-task-session.ts`) |
 | `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, live per-project running counts (`running-task-tracker.ts`), assets |
-| `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`, `time-tracking-api`) |
+| `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`, `time-tracking-api`, `usage-api`) |
 | `terminal/` | PTY sessions, terminal state mirror, websocket bridge, restart settlement of session summaries, the shell-session task ids (`shell-session-task-id.ts`) |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
 | `workspace/` | worktrees (task + reconcile scratch, and their ownership guard), dependency provisioning (ignored-path mirroring, materializer, setup command), granted linked checkouts, git operations, diffs, checkpoints, file search |
 | `projects/`, `config/`, `state/`, `prompts/` | project paths, project-creation guards + the new-projects location, runtime config, persisted state, prompts |
 | `memory/` | repo-local `.kanban/` memories, machine-wide global memory, the local raw-history archive (append-only, watermarked), consolidation/compaction, automatic memory commits |
 | `time-tracking/` | per-task time records (focused user time, before-task time, manual positions, generated reports), the machine-wide settings/prompt defaults (en/de), the pure totals + between-turn-reading maths, and the invoice-format report renderer |
+| `usage/` | the machine-wide spend ledger: hourly buckets per provider/model/project (`~/.cline/kanban/usage/<YYYY-MM>.json`), the recorder that turns one completed request into a bucket and flushes it under a lock, the pure bucket/trend maths and the overview builder behind `usage.getOverview` |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
 ### Native Cline boundary (`src/cline-sdk/`)
@@ -1796,6 +1797,37 @@ Key invariants:
   `enabled`, `trackUserTime`, `measureBeforeTaskTime`, `language` (default `en`), style, number
   format and the two report prompt templates; edited in Settings → Time tracking.
 
+### Usage accounting (spend and generation speed)
+
+- **One sample per completed model request, recorded at the event seam.** The adapter's `usage`
+  branch reports that request's own token/cost deltas and measured window through
+  `onRequestUsage`; `ClineTaskSessionService` adds task, workspace and the resolved provider/model,
+  and `src/usage/usage-recorder.ts` folds it into a bucket. Session summaries are never diffed: a
+  rebuild (restore from Done, restart rebind, `/clear`) moves `carriedCostUsd`, so a diff would be
+  neither monotonic nor attributable.
+- **`~/.cline/kanban/usage/<YYYY-MM>.json`** (`KANBAN_USAGE_STORE_DIR` overrides) holds one file per
+  month, bucketed by day × hour × kind (`agent` / `auxiliary`) × provider × model × project.
+  `record` is synchronous and O(1) into a pending overlay; a debounced flush (30 s, and on shutdown
+  from the server's `close`) merges it under the file lock, so the SDK event path never does I/O and
+  the board rebuild path is untouched.
+- **A price is only ever the provider's.** Per-request `cost` when reported, else the growth of the
+  run's `totalCost` (baseline reset when it goes backwards = a new agent run). Neither → the request
+  counts and `unpricedRequests` says so, so a scope with no price renders `—`, never `$0.00`.
+  Kanban's own paid call (the auto-continue judge) is recorded as `auxiliary` from `runtime-api`.
+- **Comparisons use the same elapsed span**: today vs yesterday up to the same clock time, this week
+  (Monday 00:00 → now) vs the same span last week. The boundary hour is included on both sides, so
+  the in-progress hour is visible; the asymmetry is bounded by one hour.
+- **`usage.getOverview` is machine-wide** (a plain procedure, like the time-tracking settings) and
+  returns today/week with their predecessors, a daily series for the chosen range, and
+  provider/model/project breakdowns whose weighted `Σ outputTokens / Σ windowMs` rate supports
+  "is this model slowing down?". Generation speed is only *shown* in the dialog; cost is the readout
+  that stays on screen.
+- **The top bar carries the always-on spend pill** (`UsageSpendPill`: today, this week, neutral trend
+  arrows) and App fetches the overview once for both it and `UsageDialog`, so the two cannot
+  disagree. Switching the pill off is browser-local (`stores/usage-pill-store.ts`) and leaves the
+  wallet icon as the way back. No history is backfilled from `sessions.json` (it has no per-request
+  timestamps); the dialog names the day the ledger begins.
+
 ## Configuration & persistence
 
 - Kanban runtime config: selected agent, shortcuts, action prompt templates (commit, PR,
@@ -1809,6 +1841,8 @@ Key invariants:
   Both features share that one file through `config/project-config.ts`, which merges a writer's
   own keys instead of replacing the document.
 - Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
+- Usage ledger: `~/.cline/kanban/usage/<YYYY-MM>.json` (local, never git), one file per month,
+  hourly buckets per kind/provider/model/project.
 - `task_land` (`src/cline-sdk/task-land-tool.ts`) is the Cline-session path to a landing: the
   runtime executes an `extraTools` handler with **no timeout**, so a land can run the repository's
   pre-commit checks for minutes. The tool takes the human-facing sections as separate arguments

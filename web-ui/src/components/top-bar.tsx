@@ -16,6 +16,7 @@ import {
 	Plus,
 	Settings,
 	Terminal,
+	Wallet,
 } from "lucide-react";
 import { useState } from "react";
 import { OpenWorkspaceButton } from "@/components/open-workspace-button";
@@ -27,13 +28,15 @@ import {
 	RUNTIME_SHORTCUT_ICON_OPTIONS,
 	type RuntimeShortcutPickerIconId,
 } from "@/components/shared/runtime-shortcut-icons";
+import { UsageSpendPill } from "@/components/shared/usage-spend-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-is-mobile";
-import type { RuntimeGitSyncAction, RuntimeProjectShortcut } from "@/runtime/types";
+import type { RuntimeGitSyncAction, RuntimeProjectShortcut, RuntimeUsageOverviewResponse } from "@/runtime/types";
+import { useUsageSpendPillEnabled } from "@/stores/usage-pill-store";
 import {
 	useHomeGitSummaryValue,
 	useTaskWorkspaceInfoValue,
@@ -341,6 +344,8 @@ export function TopBar({
 	onOpenSettings,
 	onOpenProjectMemory,
 	onOpenProjectLinks,
+	usageOverview,
+	onOpenUsage,
 	showDebugButton,
 	onOpenDebugDialog,
 	shortcuts,
@@ -382,6 +387,9 @@ export function TopBar({
 	onOpenSettings?: (section?: SettingsSection) => void;
 	onOpenProjectMemory?: () => void;
 	onOpenProjectLinks?: () => void;
+	/** Machine-wide spend/throughput; shown as the always-on pill beside the chrome controls. */
+	usageOverview?: RuntimeUsageOverviewResponse | null;
+	onOpenUsage?: () => void;
 	showDebugButton?: boolean;
 	onOpenDebugDialog?: () => void;
 	shortcuts?: RuntimeProjectShortcut[];
@@ -399,6 +407,7 @@ export function TopBar({
 	hideProjectDependentActions?: boolean;
 }): React.ReactElement {
 	const isMobile = useIsMobile();
+	const spendPillEnabled = useUsageSpendPillEnabled();
 	const displayWorkspacePath = workspacePath ? formatPathForDisplay(workspacePath) : null;
 	const workspaceSegments = displayWorkspacePath ? getWorkspacePathSegments(displayWorkspacePath) : [];
 	const hasAbsoluteLeadingSlash = Boolean(displayWorkspacePath?.startsWith("/"));
@@ -753,6 +762,26 @@ export function TopBar({
 								className={cn("ml-0.5", isMobile && MOBILE_TOUCH_TARGET)}
 							/>
 						</Tooltip>
+					) : null}
+
+					{/* Spend: machine-wide, so it stays visible whatever project is open. When the pill is
+					    switched off the icon is the way back to the dialog. */}
+					{onOpenUsage ? (
+						isMobile || !spendPillEnabled ? (
+							<Button
+								variant="ghost"
+								size="sm"
+								icon={<Wallet size={16} />}
+								onClick={onOpenUsage}
+								aria-label="Usage and spend"
+								data-testid="open-usage-button"
+								className={cn("ml-0.5", isMobile && MOBILE_TOUCH_TARGET)}
+							/>
+						) : (
+							<div className="ml-1 shrink-0">
+								<UsageSpendPill overview={usageOverview ?? null} onOpen={onOpenUsage} />
+							</div>
+						)
 					) : null}
 
 					{/* Settings: always visible */}

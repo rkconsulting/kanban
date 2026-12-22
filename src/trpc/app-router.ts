@@ -142,6 +142,8 @@ import type {
 	RuntimeTimeTrackingSettings,
 	RuntimeTimeTrackingSettingsSaveRequest,
 	RuntimeUpdateStatusResponse,
+	RuntimeUsageOverviewRequest,
+	RuntimeUsageOverviewResponse,
 	RuntimeWorkspaceChangesRequest,
 	RuntimeWorkspaceChangesResponse,
 	RuntimeWorkspaceFileSearchRequest,
@@ -301,6 +303,8 @@ import {
 	runtimeTimeTrackingSettingsSaveRequestSchema,
 	runtimeTimeTrackingSettingsSchema,
 	runtimeUpdateStatusResponseSchema,
+	runtimeUsageOverviewRequestSchema,
+	runtimeUsageOverviewResponseSchema,
 	runtimeWorkspaceChangesRequestSchema,
 	runtimeWorkspaceChangesResponseSchema,
 	runtimeWorkspaceFileSearchRequestSchema,
@@ -585,6 +589,13 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskTimeFinalizeRequest,
 		) => Promise<{ prompt: string | null; reason: string | null }>;
+	};
+	/**
+	 * Machine-wide spend and throughput from the usage ledger. Deliberately not workspace-scoped:
+	 * "what did I spend today" is a question about this install, not about the open project.
+	 */
+	usageApi: {
+		getOverview: (input: RuntimeUsageOverviewRequest) => Promise<RuntimeUsageOverviewResponse>;
 	};
 	memoryApi: {
 		getProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryResponse>;
@@ -1177,6 +1188,16 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeTimeTrackingSettingsSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.timeTrackingApi.saveSettings(input);
+			}),
+	}),
+	// Machine-wide spend and throughput from the usage ledger. Not workspace-scoped, like the
+	// time-tracking settings: "what did I spend today" spans every project by design.
+	usage: t.router({
+		getOverview: t.procedure
+			.input(runtimeUsageOverviewRequestSchema)
+			.output(runtimeUsageOverviewResponseSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.usageApi.getOverview(input);
 			}),
 	}),
 	memory: t.router({
