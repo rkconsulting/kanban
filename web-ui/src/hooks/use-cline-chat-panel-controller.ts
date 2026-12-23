@@ -17,6 +17,8 @@ const COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS = 250;
 
 interface UseClineChatPanelControllerInput {
 	taskId: string;
+	/** Project the task belongs to; scopes the transcript cache and its invalidation. */
+	projectId?: string | null;
 	/**
 	 * Storage scope for the unsent draft, e.g. `${workspaceId}:${taskId}`. Defaults to the taskId.
 	 * Scoping per task stops a draft bleeding into the next card and lets it survive a reload.
@@ -77,6 +79,7 @@ interface UseClineChatPanelControllerResult {
 
 export function useClineChatPanelController({
 	taskId,
+	projectId = null,
 	draftScope: draftScopeInput,
 	summary,
 	onSendMessage,
@@ -139,6 +142,10 @@ export function useClineChatPanelController({
 		reloadChat,
 	} = useClineChatSession({
 		taskId,
+		projectId,
+		// A cached transcript that was written before this stamp is refreshed in the background: the
+		// stamp moves whenever a turn touches the task, which is exactly when history changed.
+		historyUpdatedAt: summary?.updatedAt ?? null,
 		onSendMessage,
 		onCancelTurn,
 		onLoadMessages,

@@ -37,6 +37,8 @@ function createDeferred<T>() {
 
 function HookHarness({
 	taskId,
+	projectId,
+	historyUpdatedAt,
 	onSendMessage,
 	onLoadMessages,
 	incomingMessages,
@@ -44,6 +46,8 @@ function HookHarness({
 	onSnapshot,
 }: {
 	taskId: string;
+	projectId?: string | null;
+	historyUpdatedAt?: number | null;
 	onSendMessage?: (
 		taskId: string,
 		text: string,
@@ -56,6 +60,8 @@ function HookHarness({
 }): null {
 	const state = useClineChatSession({
 		taskId,
+		projectId,
+		historyUpdatedAt,
 		onSendMessage,
 		onLoadMessages,
 		incomingMessages,
@@ -824,5 +830,214 @@ describe("useClineChatSession", () => {
 
 		expect(onSendMessage).toHaveBeenCalledWith("task-1", "/clear");
 		expect(snapshots.at(-1)?.messageIds).toEqual([]);
+	});
+
+	it("shows a transcript already seen again without asking for its history", async () => {
+		const history: ClineChatMessage[] = [
+			{ id: "turn-1", role: "user", content: "First", createdAt: 1 },
+			{ id: "reply-1", role: "assistant", content: "Done", createdAt: 2 },
+		];
+		const onLoadMessages = vi.fn(async (taskId: string) =>
+			taskId === "task-1"
+				? history
+				: [{ id: `${taskId}-message`, role: "user" as const, content: "Other", createdAt: 3 }],
+		);
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-a"
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+		expect(onLoadMessages).toHaveBeenCalledTimes(1);
+
+		// Leave the task, then come back to it: the second visit is served from the cache, so the
+		// transcript never pays for the history read again.
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-2"
+					projectId="project-a"
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+		expect(onLoadMessages).toHaveBeenCalledTimes(2);
+		expect(snapshots.at(-1)?.messageIds).toEqual(["task-2-message"]);
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-a"
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(onLoadMessages).toHaveBeenCalledTimes(2);
+		expect(snapshots.at(-1)?.messageIds).toEqual(["turn-1", "reply-1"]);
+		expect(snapshots.at(-1)?.isLoadingHistory).toBe(false);
+	});
+
+	it("re-reads history for a cached task when its summary moved on", async () => {
+		const cachedHistory: ClineChatMessage[] = [
+			{ id: "old-reply", role: "assistant", content: "Older", createdAt: 1 },
+		];
+		const newerHistory: ClineChatMessage[] = [
+			...cachedHistory,
+			{ id: "new-reply", role: "assistant", content: "Newer", createdAt: 2 },
+		];
+		const followedLoad = createDeferred<ClineChatMessage[] | null>();
+		let deferTaskOneLoad = false;
+		const onLoadMessages = vi.fn(async (taskId: string) => {
+			if (taskId !== "task-1") {
+				return [{ id: "other-task", role: "user" as const, content: "Other", createdAt: 9 }];
+			}
+			return deferTaskOneLoad ? followedLoad.promise : cachedHistory;
+		});
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-a"
+					historyUpdatedAt={1_000}
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+		expect(snapshots.at(-1)?.messageIds).toEqual(["old-reply"]);
+
+		// Away from the task, and back: the stamp moved, so a turn ran while it was not on screen. The
+		// cached tail is shown at once and refreshed in the background instead of being left stale.
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-2"
+					projectId="project-a"
+					historyUpdatedAt={1_000}
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+		deferTaskOneLoad = true;
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-a"
+					historyUpdatedAt={2_000}
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(onLoadMessages).toHaveBeenCalledTimes(3);
+		expect(snapshots.at(-1)?.messageIds).toEqual(["old-reply"]);
+
+		await act(async () => {
+			deferTaskOneLoad = false;
+			followedLoad.resolve(newerHistory);
+			await followedLoad.promise;
+			await Promise.resolve();
+		});
+
+		expect(snapshots.at(-1)?.messageIds).toEqual(["old-reply", "new-reply"]);
+	});
+
+	it("re-reads history after the runtime cleared the cached chat", async () => {
+		const beforeClear: ClineChatMessage[] = [{ id: "before", role: "assistant", content: "Before", createdAt: 1 }];
+		const afterClear: ClineChatMessage[] = [{ id: "after", role: "assistant", content: "After", createdAt: 2 }];
+		const onLoadMessages = vi
+			.fn<() => Promise<ClineChatMessage[] | null>>()
+			.mockResolvedValueOnce(beforeClear)
+			.mockResolvedValue(afterClear);
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-a"
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+		expect(snapshots.at(-1)?.messageIds).toEqual(["before"]);
+
+		// The runtime discarded the conversation (`/clear`, a prong switch, a restore from Done). The
+		// cached copy describes a conversation that no longer exists, so it must not be served.
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-a"
+					onLoadMessages={onLoadMessages}
+					incomingMessages={[]}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(onLoadMessages).toHaveBeenCalledTimes(2);
+		expect(snapshots.at(-1)?.messageIds).toEqual(["after"]);
+	});
+
+	it("keeps two projects' transcripts apart", async () => {
+		const onLoadMessages = vi.fn(async (taskId: string) => [
+			{ id: `${taskId}-message`, role: "assistant" as const, content: taskId, createdAt: 1 },
+		]);
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-a"
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+		expect(snapshots.at(-1)?.messageIds).toEqual(["task-1-message"]);
+
+		// Same task id, another project: the id alone is not a key.
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					projectId="project-b"
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(onLoadMessages).toHaveBeenCalledTimes(2);
 	});
 });

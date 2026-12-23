@@ -19,6 +19,7 @@ import {
 	useProjectStateEntry,
 	useProjectStateHydrationNonce,
 } from "@/stores/project-state-store";
+import { invalidateProjectTranscripts } from "@/stores/transcript-cache-store";
 
 interface UseWorkspaceSyncInput {
 	/** The project on screen. A cached project is rendered the moment it is requested. */
@@ -65,6 +66,20 @@ export function useWorkspaceSync({
 	// Pin the project on screen, so the LRU can never evict the board being looked at.
 	useEffect(() => {
 		activateProjectState(activeProjectId);
+	}, [activeProjectId]);
+
+	/*
+		A project switch hands that project's cached transcripts back. They are the bulk of the
+		transcript cache, and unlike a board they are one re-read away — keeping every project's
+		transcripts alive would grow the client's memory with the number of projects visited.
+	*/
+	const previousTranscriptProjectIdRef = useRef<string | null>(null);
+	useEffect(() => {
+		const previousProjectId = previousTranscriptProjectIdRef.current;
+		previousTranscriptProjectIdRef.current = activeProjectId;
+		if (previousProjectId && previousProjectId !== activeProjectId) {
+			invalidateProjectTranscripts(previousProjectId);
+		}
 	}, [activeProjectId]);
 
 	/*

@@ -57,6 +57,7 @@ import {
 } from "@/components/shared/runtime-shortcut-icons";
 import { TimeTrackingSection } from "@/components/shared/time-tracking-section";
 import { TurnGuardSection } from "@/components/shared/turn-guard-section";
+import { TranscriptCacheBudgetField } from "@/components/transcript-cache-budget-field";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
@@ -79,6 +80,7 @@ import type {
 } from "@/runtime/types";
 import { useRuntimeConfig } from "@/runtime/use-runtime-config";
 import { readOutputRateMeterEnabled, setOutputRateMeterEnabled } from "@/stores/output-rate-meter-store";
+import { readTranscriptCacheBudgetMb, setTranscriptCacheBudgetMb } from "@/stores/transcript-cache-store";
 import {
 	type BrowserNotificationPermission,
 	getBrowserNotificationPermission,
@@ -501,6 +503,9 @@ export function RuntimeSettingsDialog({
 	// thing everywhere in this dialog. Off by default: the composer's tok/s readout is opt-in.
 	const [initialOutputRateMeterEnabled, setInitialOutputRateMeterEnabled] = useState(readOutputRateMeterEnabled);
 	const [outputRateMeterEnabled, setOutputRateMeterEnabledDraft] = useState(readOutputRateMeterEnabled);
+	// Also a browser preference: the transcript cache lives in this tab, so its budget does too.
+	const [initialTranscriptCacheBudgetMb, setInitialTranscriptCacheBudgetMb] = useState(readTranscriptCacheBudgetMb);
+	const [transcriptCacheBudgetMb, setTranscriptCacheBudgetMbDraft] = useState(readTranscriptCacheBudgetMb);
 	const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationPermission>("unsupported");
 	const [shortcuts, setShortcuts] = useState<RuntimeProjectShortcut[]>([]);
 	const [worktreeSetupCommand, setWorktreeSetupCommand] = useState("");
@@ -670,6 +675,9 @@ export function RuntimeSettingsDialog({
 		if (outputRateMeterEnabled !== initialOutputRateMeterEnabled) {
 			return true;
 		}
+		if (transcriptCacheBudgetMb !== initialTranscriptCacheBudgetMb) {
+			return true;
+		}
 		if (!areRuntimeProjectShortcutsEqual(shortcuts, initialShortcuts)) {
 			return true;
 		}
@@ -708,10 +716,12 @@ export function RuntimeSettingsDialog({
 		initialSelectedAgentId,
 		initialShortcuts,
 		initialThemeId,
+		initialTranscriptCacheBudgetMb,
 		initialWorktreeSetupCommand,
 		readyForReviewNotificationsEnabled,
 		selectedAgentId,
 		shortcuts,
+		transcriptCacheBudgetMb,
 		worktreeSetupCommand,
 	]);
 
@@ -766,6 +776,9 @@ export function RuntimeSettingsDialog({
 		const persistedOutputRateMeterEnabled = readOutputRateMeterEnabled();
 		setInitialOutputRateMeterEnabled(persistedOutputRateMeterEnabled);
 		setOutputRateMeterEnabledDraft(persistedOutputRateMeterEnabled);
+		const persistedTranscriptCacheBudgetMb = readTranscriptCacheBudgetMb();
+		setInitialTranscriptCacheBudgetMb(persistedTranscriptCacheBudgetMb);
+		setTranscriptCacheBudgetMbDraft(persistedTranscriptCacheBudgetMb);
 	}, [open]);
 
 	useEffect(() => {
@@ -952,6 +965,11 @@ export function RuntimeSettingsDialog({
 			// Writes through the shared store, so a mounted composer picks it up immediately.
 			setOutputRateMeterEnabled(outputRateMeterEnabled);
 			setInitialOutputRateMeterEnabled(outputRateMeterEnabled);
+		}
+		if (transcriptCacheBudgetMb !== initialTranscriptCacheBudgetMb) {
+			// Shrinks the cache to the new budget on the spot, not on the next transcript write.
+			setTranscriptCacheBudgetMb(transcriptCacheBudgetMb);
+			setInitialTranscriptCacheBudgetMb(transcriptCacheBudgetMb);
 		}
 		onSaved?.();
 		handleDialogOpenChange(false);
@@ -1329,6 +1347,14 @@ export function RuntimeSettingsDialog({
 							than the turn. Counts reasoning and tool-call tokens. Only the native Cline agent reports the usage
 							it needs, so CLI agents show nothing.
 						</p>
+
+						<div className="mt-5">
+							<TranscriptCacheBudgetField
+								budgetMb={transcriptCacheBudgetMb}
+								disabled={controlsDisabled}
+								onBudgetChange={setTranscriptCacheBudgetMbDraft}
+							/>
+						</div>
 
 						<h6 className="text-[12px] font-semibold uppercase tracking-wider text-text-secondary mt-5 mb-2">
 							Layout

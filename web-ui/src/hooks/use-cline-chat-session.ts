@@ -2,16 +2,29 @@
 // It merges loaded history with streamed updates and guards against stale task
 // switches so chat surfaces can stay reactive without duplicating logic.
 import { isClineClearSlashCommand } from "@runtime-cline-slash-commands";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
 import { useOptimisticUserMessages } from "@/hooks/use-optimistic-user-messages";
+import { useTranscriptCacheScope } from "@/hooks/use-transcript-cache-scope";
 import { mergeTaskChatMessages, upsertTaskChatMessage } from "@/runtime/task-chat-messages";
 import type { RuntimeTaskChatMessage, RuntimeTaskImage, RuntimeTaskSessionMode } from "@/runtime/types";
+import {
+	invalidateCachedTranscript,
+	isCachedTranscriptCurrent,
+	readCachedTranscript,
+} from "@/stores/transcript-cache-store";
 
 export type ClineChatMessage = RuntimeTaskChatMessage;
 
 interface UseClineChatSessionInput {
 	taskId: string;
+	/** Project the task belongs to; scopes the transcript cache and its invalidation. */
+	projectId?: string | null;
+	/**
+	 * The task summary's `updatedAt`. It is compared with the stamp a cached transcript was written
+	 * from, so an entry written before a turn ran is refreshed instead of shown as current.
+	 */
+	historyUpdatedAt?: number | null;
 	onSendMessage?: (
 		taskId: string,
 		text: string,
@@ -46,6 +59,8 @@ interface UseClineChatSessionResult {
 
 export function useClineChatSession({
 	taskId,
+	projectId = null,
+	historyUpdatedAt = null,
 	onSendMessage,
 	onCancelTurn,
 	onLoadMessages,
@@ -72,14 +87,38 @@ export function useClineChatSession({
 		setError(null);
 	}, [optimistic.clear, taskId]);
 
+	// Pin this task and keep its cached entry in step with what is shown. Declared before the load, so
+	// the pin is in place before anything can evict or write.
+	useTranscriptCacheScope({ projectId, taskId, historyUpdatedAt, messages });
+
+	// Read only when a load decides whether a cached transcript is still current: a turn moves the
+	// stamp on every streamed delta, and as a dependency it would re-run the load continuously.
+	const historyUpdatedAtRef = useRef(historyUpdatedAt);
+	historyUpdatedAtRef.current = historyUpdatedAt;
+
 	useEffect(() => {
 		if (!onLoadMessages) {
 			setMessages([]);
 			return;
 		}
 		setError(null);
+		// A cached transcript is the whole point of the cache: it is on screen at once, with no
+		// history request and without the loading placeholder a first visit shows.
+		const cached = readCachedTranscript(projectId, taskId);
+		if (cached) {
+			setIsLoading(false);
+			setMessages((currentMessages) => mergeTaskChatMessages(cached.messages, currentMessages));
+			optimistic.settle(cached.messages);
+			if (isCachedTranscriptCurrent(cached, historyUpdatedAtRef.current)) {
+				return;
+			}
+			// The task was reported as having moved on since the entry was written (a turn ran while
+			// it was not on screen), so refresh it in the background: what is shown stays put while
+			// the newer history lands.
+		} else {
+			setIsLoading(true);
+		}
 		let cancelled = false;
-		setIsLoading(true);
 		void onLoadMessages(taskId)
 			.then((loadedMessages) => {
 				if (cancelled) {
@@ -105,7 +144,7 @@ export function useClineChatSession({
 		return () => {
 			cancelled = true;
 		};
-	}, [onLoadMessages, optimistic.settle, reloadToken, taskId]);
+	}, [onLoadMessages, optimistic.settle, projectId, reloadToken, taskId]);
 
 	/**
 	 * Drop what is shown and re-read the persisted history.
@@ -115,11 +154,14 @@ export function useClineChatSession({
 	 * and a prong switch cannot drift apart.
 	 */
 	const reloadChat = useCallback(() => {
+		// The conversation was replaced, so the cached copy is not a shortcut to anything: drop it
+		// and let the load re-read history, which is the only source of truth here.
+		invalidateCachedTranscript(projectId, taskId);
 		setMessages([]);
 		// The chat it belonged to is gone; a bubble the runtime never echoed cannot outlive it.
 		optimistic.clear();
 		setReloadToken((token) => token + 1);
-	}, [optimistic.clear]);
+	}, [optimistic.clear, projectId, taskId]);
 
 	useEffect(() => {
 		if (incomingMessages === null) {

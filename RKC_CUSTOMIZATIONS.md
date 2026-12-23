@@ -14,23 +14,23 @@ or diff sizes, so ordinary work does not make it stale.
 
 Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another ref.
 
-- **Added by the fork:** 527 files, 11 of them not committed yet.
-- **Upstream files the fork touches:** 147 (3 renamed, 4 deleted).
+- **Added by the fork:** 531 files, 4 of them not committed yet.
+- **Upstream files the fork touches:** 148 (3 renamed, 4 deleted).
 
 ### Added by the fork
 
 | Area | Files |
 | --- | --- |
 | `test/runtime` | 114 |
-| `web-ui/src/components` | 106 |
-| `web-ui/src/hooks` | 43 |
+| `web-ui/src/components` | 107 |
+| `web-ui/src/hooks` | 44 |
 | `src/workspace` | 42 |
 | `src/memory` | 32 |
 | `src/cline-sdk` | 28 |
 | `web-ui/src/utils` | 24 |
 | `src/auto-continue` | 17 |
+| `web-ui/src/stores` | 15 |
 | `web-ui/src/runtime` | 14 |
-| `web-ui/src/stores` | 13 |
 | `src/commands` | 11 |
 | `src/core` | 9 |
 | `src/time-tracking` | 7 |
@@ -75,9 +75,9 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `src/server` | 4 |
 | `src/trpc` | 4 |
 | `test/integration` | 4 |
+| `web-ui/(root)` | 4 |
 | `packages/desktop` | 3 |
 | `src/core` | 3 |
-| `web-ui/(root)` | 3 |
 | `docs` | 2 |
 | `web-ui/src/(root)` | 2 |
 | `web-ui/src/git-actions` | 2 |
@@ -95,7 +95,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `web-ui/src/utils` | 1 |
 
 <details>
-<summary>All 147 upstream files the fork touches</summary>
+<summary>All 148 upstream files the fork touches</summary>
 
 - `(repo root)`: `AGENTS.md`, `CHANGELOG.md`, `DEVELOPMENT.md`, `package-lock.json`, `package.json`, `README.md`
 - `docs`: `docs/architecture.md`, `docs/README.md`
@@ -116,7 +116,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 - `src/workspace`: `src/workspace/git-sync.ts`, `src/workspace/git-utils.ts`, `src/workspace/task-worktree.ts`, `src/workspace/turn-checkpoints.ts`, `src/workspace/worktree-build-detection.ts`
 - `test/integration`: `test/integration/runtime-state-stream.integration.test.ts`, `test/integration/shutdown-coordinator.integration.test.ts`, `test/integration/task-worktree.integration.test.ts`, `test/integration/workspace-state.integration.test.ts`
 - `test/runtime`: `test/runtime/api-validation.test.ts`, `test/runtime/cline-sdk/cline-event-adapter.test.ts`, `test/runtime/cline-sdk/cline-message-repository.test.ts`, `test/runtime/cline-sdk/cline-session-runtime.test.ts`, `test/runtime/cline-sdk/cline-task-session-service.test.ts`, `test/runtime/config/runtime-config.test.ts`, `test/runtime/graceful-shutdown.test.ts`, `test/runtime/locked-file-system.test.ts`, `test/runtime/process-termination.test.ts`, `test/runtime/task-worktree-mirroring.test.ts`, `test/runtime/task-worktree.test.ts`, `test/runtime/terminal/agent-registry.test.ts`, `test/runtime/terminal/agent-session-adapters.test.ts`, `test/runtime/terminal/session-manager.test.ts`, `test/runtime/trpc/projects-api.test.ts`, `test/runtime/trpc/runtime-api.test.ts`, `test/runtime/worktree-build-detection.test.ts`
-- `web-ui/(root)`: `web-ui/tsconfig.json`, `web-ui/vite.config.ts`, `web-ui/vitest.config.ts`
+- `web-ui/(root)`: `web-ui/tsconfig.json`, `web-ui/vite.config.ts`, `web-ui/vitest.config.ts`, `web-ui/vitest.setup.ts`
 - `web-ui/src/(root)`: `web-ui/src/App.tsx`, `web-ui/src/main.tsx`
 - `web-ui/src/components`: `web-ui/src/components/app-toaster.ts`, `web-ui/src/components/board-card.test.tsx`, `web-ui/src/components/board-card.tsx`, `web-ui/src/components/board-column.tsx`, `web-ui/src/components/card-detail-view.test.tsx`, `web-ui/src/components/card-detail-view.tsx`, `web-ui/src/components/detail-panels/agent-terminal-panel.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.test.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.tsx`, `web-ui/src/components/detail-panels/cline-chat-composer.tsx`, `web-ui/src/components/detail-panels/cline-chat-message-item.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.test.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.tsx`, `web-ui/src/components/detail-panels/cline-markdown-content.tsx`, `web-ui/src/components/detail-panels/cline-thinking-indicator.tsx`, `web-ui/src/components/detail-panels/column-context-panel.test.tsx`, `web-ui/src/components/detail-panels/column-context-panel.tsx`, `web-ui/src/components/kanban-board.tsx`, `web-ui/src/components/project-navigation-panel.test.tsx`, `web-ui/src/components/project-navigation-panel.tsx`, `web-ui/src/components/runtime-settings-dialog.test.tsx`, `web-ui/src/components/runtime-settings-dialog.tsx`, `web-ui/src/components/task-create-dialog.tsx`, `web-ui/src/components/task-image-strip.tsx`, `web-ui/src/components/task-inline-create-card.tsx`, `web-ui/src/components/task-prompt-composer.tsx`, `web-ui/src/components/top-bar.test.tsx`, `web-ui/src/components/top-bar.tsx`, `web-ui/src/components/ui/button.tsx`
 - `web-ui/src/git-actions`: `web-ui/src/git-actions/build-task-git-action-prompt.test.ts`, `web-ui/src/git-actions/build-task-git-action-prompt.ts`
@@ -164,7 +164,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | Time tracking | agent, focused-user, before-task and manual time per task; invoice-style report | `src/time-tracking/`, `src/trpc/time-tracking-api.ts`, `web-ui/src/components/shared/task-time-section.tsx` | card time dialog; `timeTracking.*`; `time_tracking_report` tool | records are machine-local evidence; buckets are never summed into one figure |
 | Base-branch sync + reconcile | fetch and fast-forward the checkout, memory-only reconcile, agent-assisted divergence reconcile | `src/workspace/base-branch-*.ts`, `memory-safe-checkout.ts`, `memory-only-push.ts` | top-bar `⇅` control; `workspace.syncBaseBranch` / `reconcileBaseBranch` / `prepare…` / `land…` | autosync on; moving local commits is always an explicit user action |
 | Context compaction | SDK presets plus Kanban's measured pre-flight guard, and a manual Compact with honest outcomes | `src/cline-sdk/cline-compaction-*.ts`, `cline-history-compaction.ts`, `compaction-tuning.ts` | Settings → Context; composer Compact button; `runtime.compactTaskSession` | prompt budget = window − `min(maxTokens, 32 000)`; a compaction is never decided by an estimate alone |
-| Native chat transcript | coalesced streamed deltas, virtualized list, stick-to-bottom, copy, jump controls, loading placeholder, per-task drafts, reconnect grace | `web-ui/src/hooks/use-cline-chat-*`, `stores/chat-message-store.ts`, `hooks/use-bottom-stick.ts`, `storage/composer-draft-store.ts` | chat panel | full history comes from `getTaskChatMessages` on demand |
+| Native chat transcript | coalesced streamed deltas, virtualized list, stick-to-bottom, copy, jump controls, loading placeholder, per-task drafts, reconnect grace, byte-bounded transcript cache | `web-ui/src/hooks/use-cline-chat-*`, `stores/chat-message-store.ts`, `stores/transcript-cache-store.ts`, `hooks/use-bottom-stick.ts`, `storage/composer-draft-store.ts` | chat panel; `Settings → Appearance` (cache budget, `kanban.transcript-cache-budget-mb`) | full history comes from `getTaskChatMessages` on demand; the cache only shortcuts that read and is invalidated by a cleared chat, a reload and a project switch |
 | Conversation prongs | fork a transcript at any user turn, switch between prongs, prune a turn and its tail | `src/cline-sdk/task-prongs.ts`, `cline-chat-fork.ts` | `runtime.forkTaskChatSession` / `switchTaskChatProng` / `pruneTaskChatSession`; the user bubble's pencil/scissors; the `‹ 2 / 3 ›` switcher | a prong replays into a fresh SDK session; nothing in the SDK's own history is rewritten |
 | Usage accounting | machine-wide per-request ledger: spend today/this week, weighted tok/s per provider × model, per project | `src/usage/`, `web-ui/src/components/usage-dialog.tsx` | `usage.getOverview`; top-bar spend pill; Usage dialog | `~/.cline/kanban/usage/<YYYY-MM>.json`; an unpriced request is counted, never shown as `$0.00` |
 | Composer telemetry | task cost pill, context meter, measured tok/s (and task average), model picker, nudge badge | `web-ui/src/components/detail-panels/cline-meter-box.tsx`, `web-ui/src/utils/task-cost.ts`, `src/cline-sdk/cline-generation-rate.ts` | composer footer | tok/s is opt-in and off by default; every surface reads the session summary |

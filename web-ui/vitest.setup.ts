@@ -1,3 +1,6 @@
+import { beforeEach } from "vitest";
+import { resetTranscriptCacheStore } from "./src/stores/transcript-cache-store";
+
 // Node.js v22+ adds a built-in localStorage to globalThis that lacks
 // Web Storage API methods when --localstorage-file is not provided.
 // This conflicts with jsdom's proper implementation because vitest's
@@ -84,3 +87,8 @@ if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
 		}),
 	});
 }
+// The transcript cache is process-wide memory, exactly like a real session: a test that mounts the
+// chat panel must never be served the previous test's transcript.
+beforeEach(() => {
+	resetTranscriptCacheStore();
+});

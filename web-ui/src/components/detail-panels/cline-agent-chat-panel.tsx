@@ -170,6 +170,8 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			handleCancelTurn,
 		} = useClineChatPanelController({
 			taskId,
+			// The project scopes the transcript cache: its entries are dropped when the project changes.
+			projectId: workspaceId,
 			draftScope: `${workspaceId ?? "global"}:${taskId}`,
 			summary,
 			onSendMessage,

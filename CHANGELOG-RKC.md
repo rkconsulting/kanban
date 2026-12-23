@@ -7,6 +7,18 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **Going back to a task no longer re-reads its transcript.** The live chat store is a delta buffer
+  (it drops a task's messages the moment nothing observes it), so every re-selection paid the whole
+  persisted-history read — seconds and tens of MB of heap for a maxed 1M-token conversation.
+  `web-ui/src/stores/transcript-cache-store.ts` now keeps loaded transcripts in a byte-bounded LRU
+  keyed by project **and** task, and `useClineChatSession` serves a hit with no history request and no
+  loading placeholder. The task on screen is pinned and never evicted; a project switch hands its
+  entries back; `reloadChat` (fork, prong switch, prune, `/clear`) and the runtime's
+  `task_chat_cleared` frame invalidate instead of serving, so a stale copy can never win. An entry
+  records the summary `updatedAt` it was written from: a quiet task costs no request, while one that
+  ran while off screen is shown at once and refreshed behind it. The budget is a browser preference
+  (`Settings → Appearance`, `LocalStorageKey.TranscriptCacheBudgetMb`, default 64 MB); lowering it
+  evicts immediately.
 - **`board.json` no longer carries base64, and `sessions.json` no longer carries whole transcripts.**
   Card images move into a content-addressed store (`src/state/card-image-store.ts`,
   `~/.cline/kanban/card-images/<sha256>.<ext>`, `KANBAN_CARD_IMAGE_STORE_DIR`): the card keeps the key,

@@ -33,6 +33,35 @@
       `kanban.project-state-cache-limit` are the knob today (default 5, clamped 1–20) but have no UI
       affordance; add the number input next to the tokens/sec switch.
 
+## Shipped — going back to a task no longer re-reads its transcript
+
+The live chat store is a delta buffer: `chat-message-store.ts` drops a task's messages the moment no
+surface observes it, so every re-selection paid the whole persisted-history read. A maxed 1M-token
+conversation is a few MB of text — seconds of runtime work per visit, and the heap it had just freed
+came straight back.
+
+- [x] `web-ui/src/stores/transcript-cache-store.ts` — loaded transcripts in a byte-bounded LRU, keyed
+      by project **and** task, `retainedBytes` maintained on every write/delete, entries holding the
+      hook's own array (no copy) and measured by `measureTranscriptBytes` (one `.length` read per
+      message plus a per-message overhead). The task on screen is pinned and survives an eviction pass
+      even when it alone exceeds the budget.
+- [x] `useClineChatSession` — a hit is shown with no history request and no loading placeholder; a hit
+      whose summary `updatedAt` moved is shown *and* refreshed in the background; a miss is the old
+      path. `reloadChat` invalidates before re-reading, and the write effect files the **outgoing**
+      task's messages under its own key and stamp (the switch commit still carries them).
+- [x] Invalidation seams: `task_chat_cleared` in `use-runtime-state-stream.ts`, and the project switch
+      in `use-workspace-sync.ts` (`invalidateProjectTranscripts`).
+- [x] Budget as a browser preference — `Settings → Appearance` → `components/transcript-cache-budget-field.tsx`,
+      `LocalStorageKey.TranscriptCacheBudgetMb`, default 64 MB, clamped 1–256; saving a smaller budget
+      evicts on the spot.
+- [x] Tests: `stores/transcript-cache-store.test.ts` (byte measurement, LRU eviction, pinned active
+      task, project invalidation, empty-transcript handling, budget clamping) and four new
+      `use-cline-chat-session.test.tsx` cases (no history request on re-selection, background refresh on
+      a moved stamp, cleared chat re-reads, two projects kept apart). `web-ui/vitest.setup.ts` resets
+      the cache before every test.
+- [x] Mutation-checked: dropping the cache read, dropping the active pin, and dropping the reload
+      invalidation each fail a test.
+
 ## Shipped — stored state stays small: projected summaries, pruned dead entries, stored images
 
 The switch got cheap; the data it draws from did not. One project's `sessions.json` held 1195 entries

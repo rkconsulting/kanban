@@ -1094,7 +1094,7 @@ Key invariants:
 | `hooks/` | domain logic (navigation, sessions, chat, git actions, terminals) |
 | `components/` | rendering; `ui/` holds Button/Dialog/Tooltip/etc primitives, `shared/` holds cross-surface pieces |
 | `runtime/` | tRPC client, state-stream hook + reducer, workspace/config queries |
-| `stores/` | module-level external stores consumed with `useSyncExternalStore` (per-project board/session cache, chat deltas, settings, handoff status) |
+| `stores/` | module-level external stores consumed with `useSyncExternalStore` (per-project board/session cache, chat deltas, loaded transcripts, settings, handoff status) |
 | `terminal/`, `resize/`, `telemetry/`, `utils/` | cross-cutting helpers |
 
 ### Card git state
@@ -1570,6 +1570,58 @@ Key invariants:
   `components/reconnecting-banner.tsx` pill for a short window, and `App` only swaps in
   `RuntimeDisconnectedFallback` after a sustained outage (~2.5 s). Never map `isRuntimeDisconnected`
   straight to an early return — that unmount throws away the in-memory draft and transcript.
+
+### Transcript cache (performance-sensitive)
+
+The live chat store is a delta buffer: it drops a task's messages as soon as no surface observes it,
+so selecting a task again used to re-read its whole persisted history. A maxed 1M-token conversation
+is a few MB of text, which is seconds of runtime work spent on a transcript that had just been thrown
+away.
+
+```text
+useTranscriptCacheScope   (pin + write, the "when" half)
+   ├─ pin      activateTranscriptCacheEntry(projectId, taskId)          on selection
+   └─ write    writeCachedTranscript(...) on every messages/stamp change
+
+useClineChatSession       (the "what" half)
+   ├─ load     readCachedTranscript -> hit: show it, no history request
+   │           hit + moved summary stamp -> show it, then refresh in the background
+   │           miss -> onLoadMessages -> setMessages -> write effect stores what is on screen
+   ├─ reload   invalidateCachedTranscript -> the load above re-reads history
+   └─ scope    key = `${projectId}\0${taskId}`
+```
+
+Key invariants:
+
+- `stores/transcript-cache-store.ts` is the only owner: a `Map` keyed by project **and** task, an
+  insertion-ordered recency clock, `retainedBytes` maintained on every write/delete, and LRU eviction
+  to the configured budget. There is no copy of a transcript in it — entries hold the array the hook
+  already has, and the byte figure is its text plus a small per-message overhead
+  (`measureTranscriptBytes`, one property read per message).
+- **The runtime stays the source of truth.** Every seam that knows the conversation moved on drops
+  the entry instead of serving it: `reloadChat` (a fork, a prong switch, a prune, a cleared chat),
+  `task_chat_cleared` in `runtime/use-runtime-state-stream.ts`, and a project switch
+  (`hooks/use-workspace-sync.ts` → `invalidateProjectTranscripts`). History is never *written* from
+  the cache into the runtime.
+- An entry records the summary `updatedAt` it was written from. A hit whose stamp still matches means
+  nothing ran since, so no request is made; a moved stamp means a turn ran while the task was off
+  screen, and the cached transcript is shown at once while history refreshes behind it
+  (`isCachedTranscriptCurrent`). The hook reads the stamp through a ref, never as an effect
+  dependency: a streamed turn moves it on every delta.
+- The task on screen is pinned (`activeKey`) and is never evicted, even when it alone exceeds the
+  budget — evicting it would cost exactly the re-read the cache exists to avoid.
+- The budget is a browser preference (`Settings → Appearance` → `TranscriptCacheBudgetField`,
+  `LocalStorageKey.TranscriptCacheBudgetMb`, default 64 MB, clamped 1–256). Lowering it evicts
+  immediately via `setTranscriptCacheBudgetMb`; it is not runtime config, because the cache lives in
+  this tab.
+- `hooks/use-transcript-cache-scope.ts` owns both ETL-ish steps — the pin and the write — and is
+  called by the chat session hook *before* its load effect, so the pin is in place before anything can
+  evict or write. The write effect runs on `[messages, projectId, taskId, historyUpdatedAt]` with the
+  scope and stamp in one ref: the commit that switches tasks still carries the **outgoing** task's
+  messages, so they are filed under their own key and stamp rather than mislabelled as the newly
+  selected task.
+- `web-ui/vitest.setup.ts` resets the store before every test. The cache is process-wide memory, so
+  without it one test's transcript would answer the next test's load.
 
 ### Chat transcript controls (copy, jump to top/bottom)
 

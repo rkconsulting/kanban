@@ -16,6 +16,7 @@ import type {
 } from "@/runtime/types";
 import { clearTaskChatMessages, ingestTaskChatMessage, resetChatMessageStore } from "@/stores/chat-message-store";
 import { ingestHandoffTaskStatuses } from "@/stores/handoff-task-status-store";
+import { invalidateCachedTranscript } from "@/stores/transcript-cache-store";
 
 const STREAM_RECONNECT_BASE_DELAY_MS = 500;
 const STREAM_RECONNECT_MAX_DELAY_MS = 5_000;
@@ -164,6 +165,9 @@ export function useRuntimeStateStream(requestedWorkspaceId: string | null): UseR
 							return;
 						}
 						clearTaskChatMessages(payload.taskId);
+						// The cached transcript describes a conversation the runtime discarded, so it
+						// must not be served as a shortcut when the task is selected again.
+						invalidateCachedTranscript(payload.workspaceId, payload.taskId);
 						return;
 					}
 					if (payload.type === "task_sessions_updated") {
