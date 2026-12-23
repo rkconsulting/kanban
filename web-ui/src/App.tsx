@@ -256,6 +256,9 @@ export default function App(): ReactElement {
 		sendTaskSessionInput,
 		sendTaskChatMessage,
 		cancelTaskChatTurn,
+		forkTaskChatMessage,
+		pruneTaskChatMessage,
+		switchTaskChatProng,
 		fetchTaskChatMessages,
 		cleanupTaskWorkspace,
 		fetchTaskWorkspaceInfo,
@@ -1186,6 +1189,9 @@ export default function App(): ReactElement {
 									onSendClineChatMessage={sendTaskChatMessage}
 									onCancelClineChatTurn={cancelTaskChatTurn}
 									onLoadClineChatMessages={fetchTaskChatMessages}
+									onForkClineChatMessage={forkTaskChatMessage}
+									onPruneClineChatMessage={pruneTaskChatMessage}
+									onSwitchClineChatProng={switchTaskChatProng}
 									onMoveToTrash={handleMoveToTrash}
 									isMoveToTrashLoading={moveToTrashLoadingById[selectedCard.card.id] ?? false}
 									gitHistoryPanel={

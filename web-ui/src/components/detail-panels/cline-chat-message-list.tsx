@@ -16,6 +16,21 @@ interface ClineChatMessageListProps {
 	scrollKey?: string;
 	/** Render the loading placeholder in place of the transcript (history is being fetched). */
 	loading?: boolean;
+	/** A fork (or prune) is possible right now — no turn is running. */
+	canFork?: boolean;
+	canPrune?: boolean;
+	onRequestFork?: (message: ClineChatMessage) => void;
+	onRequestPrune?: (message: ClineChatMessage) => void;
+}
+
+/** The per-row props every branch of the list hands down. */
+function toRowProps({
+	canFork = false,
+	canPrune = false,
+	onRequestFork,
+	onRequestPrune,
+}: Pick<ClineChatMessageListProps, "canFork" | "canPrune" | "onRequestFork" | "onRequestPrune">) {
+	return { canFork, canPrune, onRequestFork, onRequestPrune };
 }
 
 /*
@@ -54,7 +69,8 @@ function useStickToNewestContent(
 	return stick;
 }
 
-function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineChatMessageListProps): ReactElement {
+function ScrollableMessageList(props: ClineChatMessageListProps): ReactElement {
+	const { messages, footer, scrollKey, loading } = props;
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const scrollToBottom = useCallback(() => {
 		const container = containerRef.current;
@@ -94,7 +110,7 @@ function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineCh
 						className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-2 py-3"
 					>
 						{messages.map((message) => (
-							<ClineChatMessageItem key={message.id} message={message} />
+							<ClineChatMessageItem key={message.id} message={message} {...toRowProps(props)} />
 						))}
 					</div>
 					<TranscriptScrollButtons
@@ -114,7 +130,8 @@ function ScrollableMessageList({ messages, footer, scrollKey, loading }: ClineCh
 	);
 }
 
-function VirtualizedMessageList({ messages, footer, scrollKey, loading }: ClineChatMessageListProps): ReactElement {
+function VirtualizedMessageList(props: ClineChatMessageListProps): ReactElement {
+	const { messages, footer, scrollKey, loading } = props;
 	const virtuosoRef = useRef<VirtuosoHandle | null>(null);
 	const scrollToBottom = useCallback(() => {
 		// `scrollTo` clamps to the scroller's true end, whereas `scrollToIndex` stops at the
@@ -155,7 +172,7 @@ function VirtualizedMessageList({ messages, footer, scrollKey, loading }: ClineC
 						followOutput="auto"
 						itemContent={(_, message) => (
 							<div className="px-2 pb-2">
-								<ClineChatMessageItem message={message} />
+								<ClineChatMessageItem message={message} {...toRowProps(props)} />
 							</div>
 						)}
 					/>

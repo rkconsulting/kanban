@@ -732,6 +732,30 @@ export const runtimeTaskGuardPendingSchema = z.discriminatedUnion("kind", [
 ]);
 export type RuntimeTaskGuardPending = z.infer<typeof runtimeTaskGuardPendingSchema>;
 
+/**
+ * One prong of a task's conversation.
+ *
+ * A task's chat is a tree, not a line: forking at a message keeps everything before it, re-sends
+ * the (usually edited) turn as a new branch, and leaves the old branch intact. Prong identity is
+ * Kanban's; the SDK session that currently holds a prong's history is disposable and is re-created
+ * whenever the prong is opened, which is why `sessionId` is a pointer rather than an identity.
+ */
+export const runtimeTaskProngSchema = z.object({
+	id: z.string(),
+	/** 1, 2, 3 … in creation order. Never re-used, never renumbered. */
+	number: z.number().int().positive(),
+	/** The prong it was forked from; `null` for a conversation's first prong. */
+	parentId: z.string().nullable(),
+	/** 1-based human turn it branched at (`null` for the first prong). */
+	forkedAtUserTurn: z.number().int().positive().nullable(),
+	/** Short human-facing description, used by the switcher's tooltip. */
+	label: z.string(),
+	/** The SDK session that currently holds this prong's history (empty until its start binds). */
+	sessionId: z.string(),
+	createdAt: z.number(),
+});
+export type RuntimeTaskProng = z.infer<typeof runtimeTaskProngSchema>;
+
 export const runtimeTaskSessionSummarySchema = z.object({
 	taskId: z.string(),
 	state: runtimeTaskSessionStateSchema,
@@ -837,6 +861,16 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	 * runtime mutation rather than a browser-local "I already said yes".
 	 */
 	pendingGuard: runtimeTaskGuardPendingSchema.nullable().optional(),
+
+	/**
+	 * The task's conversation prongs, oldest first. Present once a session has started; a task that
+	 * never ran has none. Forking appends, pruning drops the forks that branched from the pruned
+	 * part, and switching only moves `activeProngId` — so the graph lives on the summary (and
+	 * therefore in `sessions.json`) instead of in a file of its own.
+	 */
+	prongs: z.array(runtimeTaskProngSchema).optional(),
+	/** Which prong's transcript the board is showing. Optional so older summaries stay valid. */
+	activeProngId: z.string().nullable().optional(),
 	/**
 	 * The agent's last `GIT_STATUS:` report: is this task's work committed / pushed? Recorded
 	 * runtime-side at turn end from the final message so every surface reads one field instead of
@@ -2513,6 +2547,65 @@ export const runtimeTaskChatCancelResponseSchema = z.object({
 	error: z.string().optional(),
 });
 export type RuntimeTaskChatCancelResponse = z.infer<typeof runtimeTaskChatCancelResponseSchema>;
+
+/**
+ * Fork the task's conversation at one of its user turns.
+ *
+ * `messageId` is a transcript row (a random id that only means something to the surface that shows
+ * it); the runtime turns it into a position in the persisted conversation and starts a new prong
+ * from everything before it, with `text` as the forked turn's message. An empty `text` means "fork
+ * at this point and let the composer take it from here". Nothing is destroyed: the prong the user
+ * forked from stays switchable.
+ */
+export const runtimeTaskChatForkRequestSchema = z.object({
+	taskId: z.string().min(1),
+	messageId: z.string().min(1),
+	text: z.string().optional(),
+});
+export type RuntimeTaskChatForkRequest = z.infer<typeof runtimeTaskChatForkRequestSchema>;
+
+export const runtimeTaskChatForkResponseSchema = z.object({
+	ok: z.boolean(),
+	summary: runtimeTaskSessionSummarySchema.nullable(),
+	/** `forked` on success; otherwise the reason nothing happened. */
+	outcome: z.enum(["forked", "session_busy", "no_history", "stale_transcript", "failed"]),
+	error: z.string().optional(),
+});
+export type RuntimeTaskChatForkResponse = z.infer<typeof runtimeTaskChatForkResponseSchema>;
+
+/** Show another prong of this task's conversation. Refused while a turn is running. */
+export const runtimeTaskChatProngSwitchRequestSchema = z.object({
+	taskId: z.string().min(1),
+	prongId: z.string().min(1),
+});
+export type RuntimeTaskChatProngSwitchRequest = z.infer<typeof runtimeTaskChatProngSwitchRequestSchema>;
+
+export const runtimeTaskChatProngSwitchResponseSchema = z.object({
+	ok: z.boolean(),
+	summary: runtimeTaskSessionSummarySchema.nullable(),
+	outcome: z.enum(["switched", "session_busy", "unknown_prong", "no_history", "failed"]),
+	error: z.string().optional(),
+});
+export type RuntimeTaskChatProngSwitchResponse = z.infer<typeof runtimeTaskChatProngSwitchResponseSchema>;
+
+/**
+ * Reset the task to just before one of its user turns — the message itself and everything after it
+ * is removed. This is the destructive counterpart of a fork, for an instruction that was sent to
+ * the wrong task; the prongs that branched from the removed part go with it.
+ */
+export const runtimeTaskChatPruneRequestSchema = z.object({
+	taskId: z.string().min(1),
+	messageId: z.string().min(1),
+});
+export type RuntimeTaskChatPruneRequest = z.infer<typeof runtimeTaskChatPruneRequestSchema>;
+
+export const runtimeTaskChatPruneResponseSchema = z.object({
+	ok: z.boolean(),
+	summary: runtimeTaskSessionSummarySchema.nullable(),
+	outcome: z.enum(["pruned", "session_busy", "no_history", "stale_transcript", "failed"]),
+	error: z.string().optional(),
+});
+export type RuntimeTaskChatPruneResponse = z.infer<typeof runtimeTaskChatPruneResponseSchema>;
 
 export const runtimeShellSessionStartRequestSchema = z.object({
 	taskId: z.string(),

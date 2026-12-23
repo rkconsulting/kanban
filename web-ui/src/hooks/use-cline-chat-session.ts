@@ -37,6 +37,11 @@ interface UseClineChatSessionResult {
 		options?: { mode?: RuntimeTaskSessionMode; images?: RuntimeTaskImage[] },
 	) => Promise<boolean>;
 	cancelTurn: () => Promise<boolean>;
+	/**
+	 * Drop what is shown and re-read the persisted history. Used when the conversation itself was
+	 * replaced (a fork, a prong switch, a prune): the tail belongs to a conversation that is gone.
+	 */
+	reloadChat: () => void;
 }
 
 export function useClineChatSession({
@@ -102,24 +107,36 @@ export function useClineChatSession({
 		};
 	}, [onLoadMessages, optimistic.settle, reloadToken, taskId]);
 
+	/**
+	 * Drop what is shown and re-read the persisted history.
+	 *
+	 * The empty step is not optional: the load below *merges*, so a plain re-read would union the
+	 * replaced conversation's tail back in. This is one function so a runtime-driven clear, a fork
+	 * and a prong switch cannot drift apart.
+	 */
+	const reloadChat = useCallback(() => {
+		setMessages([]);
+		// The chat it belonged to is gone; a bubble the runtime never echoed cannot outlive it.
+		optimistic.clear();
+		setReloadToken((token) => token + 1);
+	}, [optimistic.clear]);
+
 	useEffect(() => {
 		if (incomingMessages === null) {
 			return;
 		}
 		if (incomingMessages.length === 0) {
 			// An explicit empty buffer is the runtime discarding this task's live chat: a restore
-			// from Done (which rebuilds the transcript from persisted history) or `/clear`. Dropping
-			// what we show is not enough — the history still exists on the runtime, and nothing would
-			// load it again, so the transcript stayed blank until its surface remounted. Re-read it.
-			setMessages([]);
-			// The chat it belonged to is gone; a bubble the runtime never echoed cannot outlive it.
-			optimistic.clear();
-			setReloadToken((token) => token + 1);
+			// from Done (which rebuilds the transcript from persisted history), `/clear`, or another
+			// prong being opened. Dropping what we show is not enough — the history still exists on
+			// the runtime, and nothing would load it again, so the transcript stayed blank until its
+			// surface remounted. Re-read it.
+			reloadChat();
 			return;
 		}
 		setMessages((currentMessages) => mergeTaskChatMessages(currentMessages, incomingMessages));
 		optimistic.settle(incomingMessages);
-	}, [incomingMessages, optimistic.clear, optimistic.settle]);
+	}, [incomingMessages, optimistic.settle, reloadChat]);
 
 	useEffect(() => {
 		if (!incomingMessage) {
@@ -220,5 +237,6 @@ export function useClineChatSession({
 		error,
 		sendMessage,
 		cancelTurn,
+		reloadChat,
 	};
 }

@@ -16,7 +16,7 @@ import { LinkedCheckoutsSection } from "@/components/shared/linked-checkouts-sec
 import { TaskTimeSection } from "@/components/shared/task-time-section";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
+import type { ClineChatActionResult, ForkClineChatMessageOptions } from "@/hooks/use-cline-chat-runtime-actions";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useTaskSessionResurrect } from "@/hooks/use-task-session-resurrect";
@@ -217,6 +217,9 @@ export function CardDetailView({
 	onSendClineChatMessage,
 	onCancelClineChatTurn,
 	onLoadClineChatMessages,
+	onForkClineChatMessage,
+	onPruneClineChatMessage,
+	onSwitchClineChatProng,
 	onMoveToTrash,
 	isMoveToTrashLoading,
 	gitHistoryPanel,
@@ -298,6 +301,11 @@ export function CardDetailView({
 	) => Promise<ClineChatActionResult>;
 	onCancelClineChatTurn?: (taskId: string) => Promise<{ ok: boolean; message?: string }>;
 	onLoadClineChatMessages?: (taskId: string) => Promise<ClineChatMessage[] | null>;
+	/** Branch the conversation at one of its user turns, keeping the branch it came from. */
+	onForkClineChatMessage?: (taskId: string, options: ForkClineChatMessageOptions) => Promise<ClineChatActionResult>;
+	/** Remove that turn and its tail; the panel confirms first. */
+	onPruneClineChatMessage?: (taskId: string, messageId: string) => Promise<ClineChatActionResult>;
+	onSwitchClineChatProng?: (taskId: string, prongId: string) => Promise<ClineChatActionResult>;
 	onMoveToTrash: () => void;
 	isMoveToTrashLoading?: boolean;
 	gitHistoryPanel?: ReactNode;
@@ -595,6 +603,9 @@ export function CardDetailView({
 			onSendMessage={onSendClineChatMessage}
 			onCancelTurn={onCancelClineChatTurn}
 			onLoadMessages={onLoadClineChatMessages}
+			onForkMessage={onForkClineChatMessage}
+			onPruneMessage={onPruneClineChatMessage}
+			onSwitchProng={onSwitchClineChatProng}
 			incomingMessages={detailChatStream.messages}
 			onCommit={onAgentCommitTask ? () => onAgentCommitTask(selection.card.id) : undefined}
 			onOpenPr={onAgentOpenPrTask ? () => onAgentOpenPrTask(selection.card.id) : undefined}

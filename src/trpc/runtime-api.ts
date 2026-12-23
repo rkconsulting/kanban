@@ -24,7 +24,7 @@ import { createClineMcpSettingsService } from "../cline-sdk/cline-mcp-settings-s
 import { createClineProviderService } from "../cline-sdk/cline-provider-service";
 import { joinSessionWarningMessages } from "../cline-sdk/cline-session-state";
 import { isClineClearSlashCommand } from "../cline-sdk/cline-slash-commands";
-import type { ClineTaskSessionService } from "../cline-sdk/cline-task-session-service";
+import type { ClineTaskSessionService, TaskProngLaunchRequest } from "../cline-sdk/cline-task-session-service";
 import type { RuntimeConfigState } from "../config/runtime-config";
 import { updateGlobalRuntimeConfig, updateRuntimeConfig } from "../config/runtime-config";
 import type {
@@ -48,7 +48,10 @@ import {
 	parseShellSessionStartRequest,
 	parseTaskChatAbortRequest,
 	parseTaskChatCancelRequest,
+	parseTaskChatForkRequest,
 	parseTaskChatMessagesRequest,
+	parseTaskChatProngSwitchRequest,
+	parseTaskChatPruneRequest,
 	parseTaskChatReloadRequest,
 	parseTaskChatSendRequest,
 	parseTaskSessionInputRequest,
@@ -176,6 +179,55 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 
 	const buildConfigResponse = (runtimeConfig: RuntimeConfigState) =>
 		buildRuntimeConfigResponse(runtimeConfig, clineProviderService.getProviderSettingsSummary());
+
+	/**
+	 * Everything opening a conversation prong needs that is not the conversation itself.
+	 *
+	 * A prong is opened in the task's own worktree, on the model the install is configured for, with
+	 * the compaction budget resolved for that model — the same three things a cold start resolves. The
+	 * conversation (which messages, which prompt) is the caller's, so a fork, a prong switch and a
+	 * prune all share this and cannot drift apart.
+	 */
+	const resolveProngLaunch = async (
+		workspaceScope: RuntimeTrpcWorkspaceScope,
+		taskId: string,
+	): Promise<TaskProngLaunchRequest> => {
+		let cwd = workspaceScope.workspacePath;
+		let baseRef = "";
+		if (!isHomeAgentSessionId(taskId)) {
+			baseRef = await resolveTaskBaseRef(workspaceScope.workspacePath, taskId);
+			const worktree = await resolveTaskSessionWorktree({
+				cwd: workspaceScope.workspacePath,
+				taskId,
+				baseRef,
+			});
+			cwd = worktree.path;
+		}
+		const clineLaunchConfig = await clineProviderService.resolveLaunchConfig();
+		const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
+		const { compaction, contextWindowTokens, contextBudgetTokens } = await resolveKanbanCompactionConfig({
+			runtimeConfig: scopedRuntimeConfig,
+			providerId: clineLaunchConfig.providerId,
+			modelId: clineLaunchConfig.modelId,
+		});
+		const terminalManager = await deps.getScopedTerminalManager(workspaceScope);
+		return {
+			cwd,
+			workspacePath: workspaceScope.workspacePath,
+			...(baseRef ? { baseRef } : {}),
+			providerId: clineLaunchConfig.providerId,
+			modelId: clineLaunchConfig.modelId,
+			apiKey: clineLaunchConfig.apiKey,
+			baseUrl: clineLaunchConfig.baseUrl,
+			reasoningEffort: clineLaunchConfig.reasoningEffort,
+			compaction,
+			contextWindowTokens,
+			contextBudgetTokens,
+			// The live entry is the primary source inside the service; this covers a card that is
+			// being opened for the first time in this process.
+			previousTaskSummary: terminalManager.getSummary(taskId) ?? null,
+		};
+	};
 
 	return {
 		loadConfig: async (workspaceScope) => {
@@ -931,6 +983,81 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					summary: null,
 					error: message,
 				};
+			}
+		},
+		forkTaskChatSession: async (workspaceScope, input) => {
+			const body = parseTaskChatForkRequest(input);
+			try {
+				const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
+				const launch = await resolveProngLaunch(workspaceScope, body.taskId);
+				// A fork opens a new session, so its first turn carries the task status protocol the
+				// way a launch turn does. Empty text stays empty: that forks the branch point and
+				// leaves the composer to take it from there.
+				const response = await clineTaskSessionService.forkTaskSession({
+					taskId: body.taskId,
+					messageId: body.messageId,
+					text: resolveTaskSessionPrompt({ taskId: body.taskId, prompt: body.text }),
+					launch,
+				});
+				if (!response.ok || !response.summary) {
+					return response;
+				}
+				// The fork dispatches a turn, so the pre-turn checkpoint is captured exactly as a
+				// launch turn's is — otherwise the Changes view's "last turn" mode has no anchor.
+				let summary = response.summary;
+				try {
+					const checkpoint = await captureTaskTurnCheckpoint({
+						cwd: launch.cwd,
+						taskId: body.taskId,
+						turn: (summary.latestTurnCheckpoint?.turn ?? 0) + 1,
+					});
+					summary = clineTaskSessionService.applyTurnCheckpoint(body.taskId, checkpoint) ?? summary;
+				} catch {
+					// Best effort, like every other checkpoint.
+				}
+				deps.broadcastTaskChatCleared?.(workspaceScope.workspaceId, body.taskId);
+				return { ...response, summary };
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return { ok: false, summary: null, outcome: "failed" as const, error: message };
+			}
+		},
+		switchTaskChatProng: async (workspaceScope, input) => {
+			const body = parseTaskChatProngSwitchRequest(input);
+			try {
+				const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
+				const launch = await resolveProngLaunch(workspaceScope, body.taskId);
+				const response = await clineTaskSessionService.switchTaskProng({
+					taskId: body.taskId,
+					prongId: body.prongId,
+					launch,
+				});
+				if (response.ok) {
+					deps.broadcastTaskChatCleared?.(workspaceScope.workspaceId, body.taskId);
+				}
+				return response;
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return { ok: false, summary: null, outcome: "failed" as const, error: message };
+			}
+		},
+		pruneTaskChatSession: async (workspaceScope, input) => {
+			const body = parseTaskChatPruneRequest(input);
+			try {
+				const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
+				const launch = await resolveProngLaunch(workspaceScope, body.taskId);
+				const response = await clineTaskSessionService.pruneTaskSession({
+					taskId: body.taskId,
+					messageId: body.messageId,
+					launch,
+				});
+				if (response.ok) {
+					deps.broadcastTaskChatCleared?.(workspaceScope.workspaceId, body.taskId);
+				}
+				return response;
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return { ok: false, summary: null, outcome: "failed" as const, error: message };
 			}
 		},
 		startShellSession: async (workspaceScope, input) => {

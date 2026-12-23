@@ -1,5 +1,50 @@
 # TODO
 
+## Shipped — conversation prongs: fork, switch and prune a task's transcript
+
+A task's chat was one line. Going back to an earlier instruction meant `/clear` (losing everything)
+or living with it. It is now a tree of **prongs**: fork at any user turn to branch from just before
+it with an edited message, switch between branches with `‹ 2 / 3 ›`, and prune a turn (and its tail)
+when an instruction was sent to the wrong task. Nothing is ever rewritten in the SDK's own session —
+a prong is replayed into a fresh session, exactly as compaction already did.
+
+- [x] `core/api-contract.ts` — `runtimeTaskProngSchema`, `prongs` / `activeProngId` on the session
+      summary, and the fork / prong-switch / prune request+response pairs (each with an `outcome` so
+      a no-op says why).
+- [x] `cline-chat-fork.ts` (pure) — turns a transcript row into a position in the persisted
+      conversation: the Nth **human** turn (a `tool_result` carrier is not one), text-checked, with a
+      unique-text fallback for a drifted conversation and a fail-closed `stale_transcript`.
+- [x] `task-prongs.ts` (pure) — numbering, active prong, session pointer, and `prongsAfterPrune`
+      (a fork made before the cut never contained it, so it survives; one made at or after it goes).
+- [x] `cline-session-runtime.ts` — `readPersistedTaskSession(taskId, sessionId?)` pins a read to one
+      prong's session instead of "the newest one".
+- [x] `cline-task-session-service.ts` — `startTaskSession` builds the entry from `initialMessages`
+      (it used to hand them to the SDK and ignore them locally), gains `prongId` / `prongs` /
+      `rebuildFromHistory` / `clearTurnCheckpoints`, and stamps the prong's session when the start
+      binds. New `forkTaskSession`, `switchTaskProng`, `pruneTaskSession` share one `openTaskProng`
+      (runtime-level stop, never the service stop, and refused while a turn runs).
+- [x] `session-summary-carry.ts` — the graph outlives a summary rebuild; `/clear` collapses it.
+- [x] `trpc` — `runtime.forkTaskChatSession` / `switchTaskChatProng` / `pruneTaskChatSession`, plus a
+      shared `resolveProngLaunch` (worktree + launch config + compaction) and a turn checkpoint for a
+      fork, since a fork dispatches a turn.
+- [x] web-ui — `useClineChatMessageActions` (dialogs + switch + `reloadChat`), fork/prune dialogs, the
+      prong switcher, the user bubble extracted to `cline-chat-user-message.tsx` with its pencil and
+      scissors, and `useClineChatSession.reloadChat` (empty *then* re-read, because the load merges).
+- [x] Tests: the cut resolver, the prong list, six service cases (fork keeps the parent, refuses while
+      running, stale row, switch pins the target's session, prune drops the fork, `/clear` collapses),
+      the runtime-api fork path, the bubble affordances, the switcher, the fork dialog and the reload.
+- [x] Docs: `AGENTS.md`, `STRUCTURE.md`, this file.
+
+Gates: `tsc --noEmit` + `web:typecheck` clean, `vitest run` 139 files / 1371 tests, web-ui 119 files
+/ 885 tests, biome clean.
+
+### Follow-ups
+
+- [ ] Per-prong turn checkpoints: switching a prong clears `latestTurnCheckpoint`, so the Changes
+      pane's "last turn" mode has no anchor until the new branch runs.
+- [ ] A prong list popover (a tooltip is the only place a prong's own number is visible today).
+- [ ] Prune currently keeps forks made *before* the cut; a "prune everything" option may be wanted.
+- [ ] Fold `sendTaskChatMessage`'s cold start onto the same launch resolver the prong paths use.
 ## Shipped — the board loads again: a seed loop could starve the hydration
 
 The Linked projects dialog is mounted for the whole session, and a closed dialog's query answers

@@ -5,6 +5,9 @@
 import type { AutoContinueDeliveryUpdate, AutoContinueRecord } from "../auto-continue/auto-continue-record";
 import type {
 	RuntimeClineReasoningEffort,
+	RuntimeTaskChatForkResponse,
+	RuntimeTaskChatProngSwitchResponse,
+	RuntimeTaskChatPruneResponse,
 	RuntimeTaskCompactionStats,
 	RuntimeTaskContextCompactResponse,
 	RuntimeTaskGuardConfirmResponse,
@@ -12,6 +15,7 @@ import type {
 	RuntimeTaskImage,
 	RuntimeTaskLandResponse,
 	RuntimeTaskLastLand,
+	RuntimeTaskProng,
 	RuntimeTaskReview,
 	RuntimeTaskSessionInputOrigin,
 	RuntimeTaskSessionMode,
@@ -35,6 +39,7 @@ import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { loadLinkedProjectHandoffSettingsForRepo, loadLinkedProjectLinks } from "../workspace/linked-project-links";
 import { readTaskLandResult } from "../workspace/task-land-result-store";
 import { captureTaskTurnCheckpoint, deleteTaskTurnCheckpointRef } from "../workspace/turn-checkpoints";
+import { normalizeUserTurnText, resolveRewindCut } from "./cline-chat-fork";
 import { describeCompactionNote, formatTokenCount } from "./cline-compaction-report";
 import {
 	type KanbanClineCompactionConfig,
@@ -109,6 +114,15 @@ import {
 import { resolveCarriedSummaryPatch } from "./session-summary-carry";
 import { buildTaskLandCompletedTurnPatch, readTaskLandTurnCompletion } from "./task-land-completion";
 import { toLastLand } from "./task-land-summary";
+import {
+	appendForkProng,
+	buildProngLabel,
+	createInitialProng,
+	prongsAfterPrune,
+	resolveActiveProng,
+	resolveTaskProngs,
+	withProngSession,
+} from "./task-prongs";
 import { readPersistedSessionCostUsd, resolveCarriedSpendPatch } from "./task-spend-carry";
 import { TIME_TRACKING_REPORT_TOOL_NAME, type TimeTrackingReportToolInput } from "./time-tracking-tool";
 
@@ -181,7 +195,42 @@ export interface StartClineTaskSessionRequest {
 	 * uses it to carry the task's already-incurred spend into the replaced summary.
 	 */
 	previousTaskSummary?: RuntimeTaskSessionSummary | null;
+	/**
+	 * The conversation prong this start opens. Defaults to the summary's active prong (or the newest
+	 * one). Every start binds the prong to the session it just created, so a prong always points at
+	 * wherever its transcript currently lives.
+	 */
+	prongId?: string;
+	/** The conversation graph to install; omitted keeps the one the task already has. */
+	prongs?: RuntimeTaskProng[];
+	/**
+	 * `initialMessages` is the task's whole conversation — rebuild the entry from it and start a new
+	 * session on it. Used to open a prong, where the history comes from Kanban's own cut rather than
+	 * from the newest persisted session.
+	 */
+	rebuildFromHistory?: boolean;
+	/** The conversation is being replaced, so the old turns' diffs no longer describe it. */
+	clearTurnCheckpoints?: boolean;
 }
+
+/**
+ * What opening a prong needs beyond the conversation itself: the launch configuration the runtime
+ * resolved for this task. The conversation fields are owned by the prong path, which is why they
+ * are omitted here — a caller cannot accidentally start a turn nobody asked for.
+ */
+export type TaskProngLaunchRequest = Omit<
+	StartClineTaskSessionRequest,
+	| "taskId"
+	| "prompt"
+	| "images"
+	| "initialMessages"
+	| "prongId"
+	| "prongs"
+	| "rebuildFromHistory"
+	| "clearTurnCheckpoints"
+	| "resumeFromTrash"
+	| "resumeFromPersistence"
+>;
 
 export interface ClineTaskSessionService {
 	onSummary(listener: (summary: RuntimeTaskSessionSummary) => void): () => void;
@@ -216,6 +265,32 @@ export interface ClineTaskSessionService {
 	 * the ordinary Continue even if the browser goes away mid-dialog.
 	 */
 	confirmTaskGuard(taskId: string): RuntimeTaskGuardConfirmResponse;
+	/**
+	 * Branches the conversation at one of its user turns, keeping the prong it forked from.
+	 * `text` is the forked turn's message; empty forks the branch point and lets the composer
+	 * take it from there. Refused while a turn is running — two prongs never run at once.
+	 */
+	forkTaskSession(input: {
+		taskId: string;
+		messageId: string;
+		text: string;
+		launch: TaskProngLaunchRequest;
+	}): Promise<RuntimeTaskChatForkResponse>;
+	/** Opens another prong: rebuilds its history into a fresh session and makes it active. */
+	switchTaskProng(input: {
+		taskId: string;
+		prongId: string;
+		launch: TaskProngLaunchRequest;
+	}): Promise<RuntimeTaskChatProngSwitchResponse>;
+	/**
+	 * Resets the task to just before one of its user turns — the message and everything after it is
+	 * removed, along with the forks that branched from the removed part. Destructive by design.
+	 */
+	pruneTaskSession(input: {
+		taskId: string;
+		messageId: string;
+		launch: TaskProngLaunchRequest;
+	}): Promise<RuntimeTaskChatPruneResponse>;
 	/**
 	 * Is this task's SDK session still bound to a live agent runtime?
 	 *
@@ -1238,8 +1313,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const resting = existing?.summary.state === "running" || existing?.summary.state === "awaiting_review";
 		if (existing && resting) {
 			// A restart from Done always rebuilds the entry: the card was retired, and its persisted
-			// transcript and carried spend are the point of the restore.
-			const rebuildsEntry = request.resumeFromTrash === true;
+			// transcript and carried spend are the point of the restore. Opening a prong rebuilds it
+			// too — the conversation being opened is not the one the entry is holding.
+			const rebuildsEntry = request.resumeFromTrash === true || request.rebuildFromHistory === true;
 			const inPlaceResume = request.resumeFromPersistence === true;
 			// An in-place resume is how a *dead* session comes back. For a live one it must be a
 			// no-op: Kanban resurrects a task on selection, so rebuilding a live session here would
@@ -1289,8 +1365,33 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			}
 		}
 
-		const entry = persistedResumeSnapshot
-			? createTaskEntryFromPersistedSession(request.taskId, persistedResumeSnapshot.messages, {
+		// The conversation graph travels with the task, and an opening prong may bring its own (a
+		// fork appends one, a prune drops some). A conversation that never had one starts with its
+		// first prong, so every later surface has an id to point at.
+		const carriedProngs = request.prongs ?? resolveTaskProngs(previousSummary);
+		const installedProngs = carriedProngs.length > 0 ? carriedProngs : [createInitialProng(now())];
+		const requestedProng = request.prongId
+			? installedProngs.find((prong) => prong.id === request.prongId)
+			: undefined;
+		const activeProng = requestedProng ?? resolveActiveProng(previousSummary, installedProngs) ?? installedProngs[0];
+		const activeProngId = activeProng?.id ?? installedProngs[0]?.id ?? "";
+		const prongSummary: Partial<RuntimeTaskSessionSummary> = {
+			prongs: installedProngs,
+			activeProngId,
+			// Replacing the conversation invalidates the old turns' diffs: the Changes view would
+			// otherwise offer "last turn" for a turn this conversation no longer contains.
+			...(request.clearTurnCheckpoints ? { latestTurnCheckpoint: null, previousTurnCheckpoint: null } : {}),
+			// A guard question belongs to the turn that was stopped, and that turn is not part of the
+			// conversation being opened. Carried, it would ask the user to approve spending on a turn
+			// that no longer exists (`spendGuardStep` stays: it describes the task's allowance).
+			...(request.prongId ? { pendingGuard: null } : {}),
+		};
+		// The conversation to start on: whatever persisted session was resumed, or the history the
+		// caller cut for a prong. Not both — a prong is already the resolved copy.
+		const historyMessages = persistedResumeSnapshot?.messages ?? request.initialMessages ?? null;
+
+		const entry = historyMessages
+			? createTaskEntryFromPersistedSession(request.taskId, historyMessages, {
 					state: initialState,
 					mode: resolvedMode,
 					workspacePath: request.cwd,
@@ -1299,6 +1400,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					reviewReason: initialReviewReason,
 					...carriedSpend,
 					...carriedSummary,
+					...prongSummary,
 				})
 			: ({
 					summary: {
@@ -1311,6 +1413,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 						reviewReason: initialReviewReason,
 						...carriedSpend,
 						...carriedSummary,
+						...prongSummary,
 					},
 					messages: [],
 					activeAssistantMessageId: null,
@@ -1444,7 +1547,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					cwd: request.cwd,
 					prompt: runtimePrompt,
 					taskTitle: request.taskTitle,
-					initialMessages: persistedResumeSnapshot?.messages ?? request.initialMessages,
+					initialMessages: historyMessages ?? undefined,
 					images: request.images,
 					providerId,
 					modelId,
@@ -1473,6 +1576,19 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 						);
 					},
 				});
+				// The session that now holds this prong's history. A prong is a conversation, not a
+				// session: reopening it later replays exactly this history into yet another session,
+				// which is why the pointer is refreshed on every start rather than trusted.
+				this.emitSummary(
+					updateSummary(entry, {
+						prongs: withProngSession(
+							entry.summary.prongs ?? installedProngs,
+							activeProngId,
+							startResult.sessionId,
+						),
+						activeProngId,
+					}),
+				);
 				const warningMessage = formatStartWarnings(startResult.warnings);
 				if (warningMessage) {
 					this.emitSummary(
@@ -1995,6 +2111,216 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		);
 	}
 
+	async forkTaskSession(input: {
+		taskId: string;
+		messageId: string;
+		text: string;
+		launch: TaskProngLaunchRequest;
+	}): Promise<RuntimeTaskChatForkResponse> {
+		const entry = this.messageRepository.getTaskEntry(input.taskId);
+		if (entry?.summary.state === "running") {
+			return { ok: false, summary: cloneSummary(entry.summary), outcome: "session_busy" };
+		}
+		const cut = await this.resolveConversationCut(input.taskId, input.messageId);
+		if (!cut.ok) {
+			return { ok: false, summary: entry ? cloneSummary(entry.summary) : null, outcome: cut.reason };
+		}
+		const previousSummary = entry?.summary ?? input.launch.previousTaskSummary ?? null;
+		const prongs = resolveTaskProngs(previousSummary);
+		const parent = resolveActiveProng(previousSummary, prongs);
+		if (!parent) {
+			return { ok: false, summary: entry ? cloneSummary(entry.summary) : null, outcome: "no_history" };
+		}
+		const forked = appendForkProng({
+			prongs,
+			parent,
+			forkedAtUserTurn: cut.userTurn,
+			label: buildProngLabel(normalizeUserTurnText(input.text)),
+			at: now(),
+		});
+		try {
+			const summary = await this.openTaskProng({
+				taskId: input.taskId,
+				launch: input.launch,
+				prongs: forked.prongs,
+				activeProngId: forked.prong.id,
+				keptMessages: cut.keptMessages,
+				prompt: input.text,
+				clearTurnCheckpoints: false,
+			});
+			return { ok: true, summary, outcome: "forked" };
+		} catch (error) {
+			return {
+				ok: false,
+				summary: entry ? cloneSummary(entry.summary) : null,
+				outcome: "failed",
+				error: toErrorMessage(error),
+			};
+		}
+	}
+
+	async switchTaskProng(input: {
+		taskId: string;
+		prongId: string;
+		launch: TaskProngLaunchRequest;
+	}): Promise<RuntimeTaskChatProngSwitchResponse> {
+		const entry = this.messageRepository.getTaskEntry(input.taskId);
+		if (entry?.summary.state === "running") {
+			return { ok: false, summary: cloneSummary(entry.summary), outcome: "session_busy" };
+		}
+		const previousSummary = entry?.summary ?? input.launch.previousTaskSummary ?? null;
+		const prongs = resolveTaskProngs(previousSummary);
+		const target = prongs.find((prong) => prong.id === input.prongId);
+		if (!target) {
+			return { ok: false, summary: entry ? cloneSummary(entry.summary) : null, outcome: "unknown_prong" };
+		}
+		const active = resolveActiveProng(previousSummary, prongs);
+		if (active?.id === target.id && entry) {
+			// Already here. Rebuilding it would only replace a live session with a replay of itself.
+			return { ok: true, summary: cloneSummary(entry.summary), outcome: "switched" };
+		}
+		const snapshot = target.sessionId.trim()
+			? await this.sessionRuntime.readPersistedTaskSession(input.taskId, target.sessionId).catch(() => null)
+			: null;
+		if (!snapshot) {
+			return { ok: false, summary: entry ? cloneSummary(entry.summary) : null, outcome: "no_history" };
+		}
+		try {
+			const summary = await this.openTaskProng({
+				taskId: input.taskId,
+				launch: input.launch,
+				prongs,
+				activeProngId: target.id,
+				keptMessages: snapshot.messages,
+				prompt: "",
+				clearTurnCheckpoints: true,
+			});
+			return { ok: true, summary, outcome: "switched" };
+		} catch (error) {
+			return {
+				ok: false,
+				summary: entry ? cloneSummary(entry.summary) : null,
+				outcome: "failed",
+				error: toErrorMessage(error),
+			};
+		}
+	}
+
+	async pruneTaskSession(input: {
+		taskId: string;
+		messageId: string;
+		launch: TaskProngLaunchRequest;
+	}): Promise<RuntimeTaskChatPruneResponse> {
+		const entry = this.messageRepository.getTaskEntry(input.taskId);
+		if (entry?.summary.state === "running") {
+			return { ok: false, summary: cloneSummary(entry.summary), outcome: "session_busy" };
+		}
+		const cut = await this.resolveConversationCut(input.taskId, input.messageId);
+		if (!cut.ok) {
+			return { ok: false, summary: entry ? cloneSummary(entry.summary) : null, outcome: cut.reason };
+		}
+		const previousSummary = entry?.summary ?? input.launch.previousTaskSummary ?? null;
+		const prongs = resolveTaskProngs(previousSummary);
+		const active = resolveActiveProng(previousSummary, prongs);
+		if (!active) {
+			return { ok: false, summary: entry ? cloneSummary(entry.summary) : null, outcome: "no_history" };
+		}
+		// Forks that branched before the removed turn never contained it, so they stay; the ones
+		// that branched at or after it (and their descendants) go with the turns they copied.
+		const remainingProngs = prongsAfterPrune({
+			prongs,
+			activeProngId: active.id,
+			userTurn: cut.userTurn,
+		});
+		try {
+			const summary = await this.openTaskProng({
+				taskId: input.taskId,
+				launch: input.launch,
+				prongs: remainingProngs,
+				activeProngId: active.id,
+				keptMessages: cut.keptMessages,
+				prompt: "",
+				clearTurnCheckpoints: true,
+			});
+			return { ok: true, summary, outcome: "pruned" };
+		} catch (error) {
+			return {
+				ok: false,
+				summary: entry ? cloneSummary(entry.summary) : null,
+				outcome: "failed",
+				error: toErrorMessage(error),
+			};
+		}
+	}
+
+	/**
+	 * Turns a transcript row the user clicked into a position in the persisted conversation.
+	 *
+	 * The row id is only meaningful to the transcript it came from, so the position (and the turn's
+	 * text, as a check) is what the cut is resolved from — see `cline-chat-fork.ts` for why the two
+	 * are needed together.
+	 */
+	private async resolveConversationCut(
+		taskId: string,
+		messageId: string,
+	): Promise<
+		| { ok: true; keptMessages: ClineSdkPersistedMessage[]; userTurn: number }
+		| { ok: false; reason: "no_history" | "stale_transcript" }
+	> {
+		const snapshot = await this.sessionRuntime.readPersistedTaskSession(taskId).catch(() => null);
+		if (!snapshot) {
+			return { ok: false, reason: "no_history" };
+		}
+		const transcript = await this.loadTaskSessionMessages(taskId).catch(() => []);
+		const index = transcript.findIndex((message) => message.id === messageId);
+		const target = index >= 0 ? transcript[index] : undefined;
+		if (!target || target.role !== "user") {
+			// The transcript moved on (a reload, another prong) or the row was never a user turn.
+			return { ok: false, reason: "stale_transcript" };
+		}
+		let userTurn = 0;
+		for (let position = 0; position <= index; position += 1) {
+			if (transcript[position]?.role === "user") {
+				userTurn += 1;
+			}
+		}
+		const cut = resolveRewindCut(snapshot.messages, { userTurn, expectedText: target.content });
+		if (!cut.ok) {
+			return { ok: false, reason: cut.reason };
+		}
+		return { ok: true, keptMessages: cut.keptMessages, userTurn: cut.userTurn };
+	}
+
+	/**
+	 * Replaces the task's conversation with one prong's history.
+	 *
+	 * Two prongs never run beside each other: they share one worktree, so the session this task is
+	 * bound to is stopped before the next one starts. The runtime-level stop is deliberate — the
+	 * service-level `stopTaskSession` writes `interrupted`, which the board answers by moving the
+	 * card to Done.
+	 */
+	private async openTaskProng(input: {
+		taskId: string;
+		launch: TaskProngLaunchRequest;
+		prongs: RuntimeTaskProng[];
+		activeProngId: string;
+		keptMessages: ClineSdkPersistedMessage[];
+		prompt: string;
+		clearTurnCheckpoints: boolean;
+	}): Promise<RuntimeTaskSessionSummary> {
+		await this.sessionRuntime.stopTaskSession(input.taskId).catch(() => null);
+		return await this.startTaskSession({
+			...input.launch,
+			taskId: input.taskId,
+			prompt: input.prompt,
+			initialMessages: input.keptMessages,
+			prongs: input.prongs,
+			prongId: input.activeProngId,
+			rebuildFromHistory: true,
+			clearTurnCheckpoints: input.clearTurnCheckpoints,
+		});
+	}
+
 	async reloadTaskSession(taskId: string): Promise<RuntimeTaskSessionSummary | null> {
 		let entry = this.messageRepository.getTaskEntry(taskId);
 		if (!entry) {
@@ -2061,6 +2387,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			return null;
 		}
 
+		// `/clear` starts the task's conversation over, so the graph starts over with it: forks of a
+		// conversation that no longer exists would only be reachable as empty prongs.
+		const clearedProng = createInitialProng(now());
 		const clearedEntry: ClineTaskSessionEntry = {
 			summary: {
 				...createDefaultSummary(taskId),
@@ -2075,6 +2404,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				...(typeof existingEntry.summary.spendGuardStep === "number"
 					? { spendGuardStep: existingEntry.summary.spendGuardStep }
 					: {}),
+				prongs: [clearedProng],
+				activeProngId: clearedProng.id,
 			},
 			messages: [],
 			activeAssistantMessageId: null,

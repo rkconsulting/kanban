@@ -17,7 +17,10 @@ import type { TaskKnowledgePromptTemplates } from "@/agent-actions/task-knowledg
 import { ClineAgentActivityIndicator } from "@/components/detail-panels/cline-agent-activity-indicator";
 import { ClineChatComposer } from "@/components/detail-panels/cline-chat-composer";
 import { ClineChatErrorRow } from "@/components/detail-panels/cline-chat-error-row";
+import { ClineChatForkDialog } from "@/components/detail-panels/cline-chat-fork-dialog";
 import { ClineChatMessageList } from "@/components/detail-panels/cline-chat-message-list";
+import { ClineChatProngSwitcher } from "@/components/detail-panels/cline-chat-prong-switcher";
+import { ClineChatPruneDialog } from "@/components/detail-panels/cline-chat-prune-dialog";
 import {
 	buildClineAgentModelPickerOptions,
 	buildClineSelectedModelButtonText,
@@ -26,7 +29,7 @@ import {
 import { TaskActionRow } from "@/components/detail-panels/task-action-row";
 import { Link } from "@/components/ui/link";
 import { useClineChatPanelController } from "@/hooks/use-cline-chat-panel-controller";
-import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
+import type { ClineChatActionResult, ForkClineChatMessageOptions } from "@/hooks/use-cline-chat-runtime-actions";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 import { useRuntimeSettingsClineController } from "@/hooks/use-runtime-settings-cline-controller";
 import type {
@@ -89,6 +92,11 @@ export interface ClineAgentChatPanelProps {
 	onLoadMessages?: (taskId: string) => Promise<ClineChatMessage[] | null>;
 	incomingMessages?: ClineChatMessage[] | null;
 	incomingMessage?: ClineChatMessage | null;
+	/** Fork the conversation at one of its user turns, keeping the branch it came from. */
+	onForkMessage?: (taskId: string, options: ForkClineChatMessageOptions) => Promise<ClineChatActionResult>;
+	/** Remove that turn and its tail. The panel confirms before calling this. */
+	onPruneMessage?: (taskId: string, messageId: string) => Promise<ClineChatActionResult>;
+	onSwitchProng?: (taskId: string, prongId: string) => Promise<ClineChatActionResult>;
 	onCommit?: () => void;
 	onOpenPr?: () => void;
 	/** Land the task's work on its own new feature branch instead of the base ref. */
@@ -125,6 +133,9 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			onLoadMessages,
 			incomingMessages,
 			incomingMessage,
+			onForkMessage,
+			onPruneMessage,
+			onSwitchProng,
 			onCommit,
 			onOpenPr,
 			onOpenFeatureBranch,
@@ -152,6 +163,7 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			showActionRow: shouldShowActionRow,
 			agentActivity,
 			showCancelAutomaticAction,
+			messageActions,
 			handleSendText,
 			handleSendDraft,
 			handleCancelTurn,
@@ -164,6 +176,9 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			onLoadMessages,
 			incomingMessages,
 			incomingMessage,
+			onForkMessage,
+			onPruneMessage,
+			onSwitchProng,
 			onCommit,
 			onOpenPr,
 			onMoveToTrash,
@@ -431,10 +446,15 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 
 		return (
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+				<ClineChatProngSwitcher {...messageActions.prongs} />
 				<ClineChatMessageList
 					messages={messages}
 					loading={isLoadingTranscript}
-					scrollKey={`${isLoadingTranscript}:${agentActivity?.phase ?? "none"}:${shouldShowActionRow}:${showCancelAutomaticAction}:${isCreditLimitNoticeVisible}`}
+					scrollKey={`${isLoadingTranscript}:${agentActivity?.phase ?? "none"}:${shouldShowActionRow}:${showCancelAutomaticAction}:${isCreditLimitNoticeVisible}:${messageActions.prongs.position}`}
+					canFork={messageActions.canFork}
+					canPrune={messageActions.canPrune}
+					onRequestFork={messageActions.onRequestFork}
+					onRequestPrune={messageActions.onRequestPrune}
 					footer={panelFooter}
 				/>
 				{panelError ? (
@@ -498,6 +518,8 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 						cancelAutomaticActionLabel={cancelAutomaticActionLabel}
 					/>
 				) : null}
+				<ClineChatForkDialog {...messageActions.forkDialog} />
+				<ClineChatPruneDialog {...messageActions.pruneDialog} />
 			</div>
 		);
 	},

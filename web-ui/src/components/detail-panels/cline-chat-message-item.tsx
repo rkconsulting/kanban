@@ -1,6 +1,5 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { stripPlanModePrompt } from "@runtime-plan-mode-prompt";
-import { stripTaskStatusMarkers, stripTaskStatusProtocol } from "@runtime-task-status-marker";
+import { stripTaskStatusMarkers } from "@runtime-task-status-marker";
 import { Brain, ChevronDown, ChevronRight, XCircle } from "lucide-react";
 import { memo, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -9,10 +8,10 @@ import {
 	parseToolMessageContent,
 	parseToolOutput,
 } from "@/components/detail-panels/cline-chat-message-utils";
+import { ClineChatUserMessage } from "@/components/detail-panels/cline-chat-user-message";
 import { ClineMarkdownContent } from "@/components/detail-panels/cline-markdown-content";
 import { TaskHandoffWidget } from "@/components/detail-panels/task-handoff-widget";
 import { TaskLandWidget } from "@/components/detail-panels/task-land-widget";
-import { TaskImageStrip } from "@/components/task-image-strip";
 import { cn } from "@/components/ui/cn";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Spinner } from "@/components/ui/spinner";
@@ -182,8 +181,17 @@ function ReasoningMessageBlock({ message }: { message: ClineChatMessage }): Reac
 
 export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 	message,
+	canFork = false,
+	canPrune = false,
+	onRequestFork,
+	onRequestPrune,
 }: {
 	message: ClineChatMessage;
+	/** A fork (or prune) is possible at all right now — no turn is running. */
+	canFork?: boolean;
+	canPrune?: boolean;
+	onRequestFork?: (message: ClineChatMessage) => void;
+	onRequestPrune?: (message: ClineChatMessage) => void;
 }): ReactElement {
 	if (message.role === "tool") {
 		// Jobs the app runs get their own widgets: the land's live ladder, and the handoff's list
@@ -201,19 +209,12 @@ export const ClineChatMessageItem = memo(function ClineChatMessageItem({
 		return <ReasoningMessageBlock message={message} />;
 	}
 	if (message.role === "user") {
-		// Kanban wraps the task prompt in its own instructions (the plan-mode preamble and the task
-		// status protocol block). They are addressed to the agent, and a resumed session rehydrates
-		// them from the prompt the SDK persisted, so the transcript shows only what the user typed.
-		const normalizedUserContent = stripTaskStatusProtocol(stripPlanModePrompt(message.content));
-		const hasText = normalizedUserContent.trim().length > 0;
-		const hasImages = Boolean(message.images && message.images.length > 0);
 		return (
-			<div className="ml-auto max-w-[85%] rounded-md bg-accent/10 border border-accent/20 px-3 py-2 text-sm text-text-primary">
-				{hasText ? <div className="whitespace-pre-wrap break-words">{normalizedUserContent}</div> : null}
-				{hasImages ? (
-					<TaskImageStrip images={message.images ?? []} className={hasText ? "mt-2" : undefined} />
-				) : null}
-			</div>
+			<ClineChatUserMessage
+				message={message}
+				onFork={canFork && onRequestFork ? () => onRequestFork(message) : undefined}
+				onPrune={canPrune && onRequestPrune ? () => onRequestPrune(message) : undefined}
+			/>
 		);
 	}
 	if (message.role === "assistant") {

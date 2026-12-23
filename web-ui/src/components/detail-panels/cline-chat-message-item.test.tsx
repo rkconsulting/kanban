@@ -131,4 +131,44 @@ describe("ClineChatMessageItem", () => {
 			expect(container.querySelector('button[aria-label="Copy response"]')).toBeNull();
 		}
 	});
+
+	it("offers fork and prune on a user turn", async () => {
+		const onFork = vi.fn();
+		const onPrune = vi.fn();
+		const message = createMessage({ role: "user", content: "Fix the parser" });
+
+		await act(async () => {
+			root.render(
+				<ClineChatMessageItem message={message} canFork canPrune onRequestFork={onFork} onRequestPrune={onPrune} />,
+			);
+		});
+
+		const fork = container.querySelector<HTMLButtonElement>('button[aria-label="Fork from this message"]');
+		const prune = container.querySelector<HTMLButtonElement>('button[aria-label="Prune the task to this point"]');
+		expect(fork).not.toBeNull();
+		expect(prune).not.toBeNull();
+
+		// The item hands its own row back, so the caller never has to look anything up again.
+		await act(async () => fork?.click());
+		await act(async () => prune?.click());
+		expect(onFork).toHaveBeenCalledWith(message);
+		expect(onPrune).toHaveBeenCalledWith(message);
+	});
+
+	it("hides both affordances while a turn owns the conversation", async () => {
+		await act(async () => {
+			root.render(
+				<ClineChatMessageItem
+					message={createMessage({ role: "user", content: "Fix the parser" })}
+					canFork={false}
+					canPrune={false}
+					onRequestFork={vi.fn()}
+					onRequestPrune={vi.fn()}
+				/>,
+			);
+		});
+
+		expect(container.querySelector('button[aria-label="Fork from this message"]')).toBeNull();
+		expect(container.querySelector('button[aria-label="Prune the task to this point"]')).toBeNull();
+	});
 });

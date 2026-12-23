@@ -86,7 +86,9 @@ type SendTaskSessionInputMock = Mock<
 type StopTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
 type AbortTaskSessionMock = Mock<(taskId: string) => Promise<void>>;
 type ClearTaskSessionsMock = Mock<(taskId: string) => Promise<void>>;
-type ReadPersistedTaskSessionMock = Mock<(taskId: string) => Promise<ClinePersistedTaskSessionSnapshot | null>>;
+type ReadPersistedTaskSessionMock = Mock<
+	(taskId: string, sessionId?: string) => Promise<ClinePersistedTaskSessionSnapshot | null>
+>;
 type ListSessionPendingPromptsMock = Mock<(taskId: string) => Promise<ClineSdkPendingPrompt[]>>;
 type DisposeMock = Mock<() => Promise<void>>;
 
@@ -265,8 +267,14 @@ function createFakeClineSessionRuntime(): FakeClineSessionRuntimeController {
 			canRestartTaskSession(taskId: string): boolean {
 				return lastStartRequestByTaskId.has(taskId);
 			},
-			async readPersistedTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null> {
-				return await readPersistedTaskSessionMock(taskId);
+			async readPersistedTaskSession(
+				taskId: string,
+				sessionId?: string,
+			): Promise<ClinePersistedTaskSessionSnapshot | null> {
+				// Keep the 1-argument shape for the unpinned read, so assertions on it stay exact.
+				return sessionId
+					? await readPersistedTaskSessionMock(taskId, sessionId)
+					: await readPersistedTaskSessionMock(taskId);
 			},
 			async listSessionPendingPrompts(taskId: string): Promise<ClineSdkPendingPrompt[]> {
 				return await listSessionPendingPromptsMock(taskId);
@@ -3301,6 +3309,239 @@ describe("InMemoryClineTaskSessionService", () => {
 			await vi.waitFor(() => {
 				expect(service.getSummary("task-1")?.warningMessage).toContain("nothing in it could be shortened");
 			});
+		});
+	});
+
+	describe("conversation prongs", () => {
+		function twoTurnConversation(): ClinePersistedTaskSessionSnapshot {
+			return createPersistedSnapshot([
+				{ role: "user", content: "First" },
+				{ role: "assistant", content: "Working" },
+				{ role: "user", content: "Second" },
+				{ role: "assistant", content: "Kept going" },
+			]);
+		}
+
+		/** Opens the task on its persisted conversation, which is what the transcript shows. */
+		async function openHydratedTask(
+			service: ClineTaskSessionService,
+			runtime: FakeClineSessionRuntimeController,
+		): Promise<void> {
+			await service.startTaskSession({
+				taskId: "task-1",
+				cwd: "/tmp/worktree",
+				prompt: "",
+				resumeFromPersistence: true,
+			});
+			await waitForTaskSessionId(runtime, "task-1");
+		}
+
+		/**
+		 * Ends the turn a prong open dispatched. Opening a prong starts a turn, and a turn that is
+		 * still running is exactly what the next prong action must refuse, so the tests settle it
+		 * the way the SDK does before moving on.
+		 */
+		async function settleOpenTurn(
+			service: ClineTaskSessionService,
+			runtime: FakeClineSessionRuntimeController,
+			expectedStarts: number,
+		): Promise<void> {
+			await vi.waitFor(() => {
+				expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(expectedStarts);
+			});
+			const sessionId = runtime.getTaskSessionId("task-1");
+			if (!sessionId) {
+				throw new Error("No session bound for task-1");
+			}
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "completed", text: "done" });
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.state).not.toBe("running");
+			});
+		}
+
+		function findUserRow(service: ClineTaskSessionService, content: string): string {
+			const row = service
+				.listMessages("task-1")
+				.find((message) => message.role === "user" && message.content === content);
+			if (!row) {
+				throw new Error(`No user row for "${content}"`);
+			}
+			return row.id;
+		}
+
+		it("forks at a user turn, keeping the prong it forked from", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(twoTurnConversation());
+			await openHydratedTask(service, runtime);
+
+			const response = await service.forkTaskSession({
+				taskId: "task-1",
+				messageId: findUserRow(service, "Second"),
+				text: "Second, take two",
+				launch: { cwd: "/tmp/worktree" },
+			});
+
+			expect(response.ok).toBe(true);
+			expect(response.outcome).toBe("forked");
+			// One prong at a time: the bound session is stopped by the runtime-level stop (the
+			// service one would report `interrupted`, which moves the card to Done).
+			expect(runtime.stopTaskSessionMock).toHaveBeenCalledWith("task-1");
+			const prongs = response.summary?.prongs ?? [];
+			expect(prongs).toHaveLength(2);
+			expect(prongs[1]?.parentId).toBe(prongs[0]?.id);
+			expect(prongs[1]?.forkedAtUserTurn).toBe(2);
+			expect(response.summary?.activeProngId).toBe(prongs[1]?.id);
+			// The new prong starts on everything *before* the clicked turn, plus the edited text.
+			// The start runs in the background, so wait for the runtime to receive it.
+			await vi.waitFor(() => {
+				expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(2);
+			});
+			const startRequest = runtime.startTaskSessionMock.mock.calls.at(-1)?.[0];
+			expect(startRequest?.prompt).toBe("resolved:Second, take two");
+			expect(startRequest?.initialMessages).toEqual([
+				{ role: "user", content: "First" },
+				{ role: "assistant", content: "Working" },
+			]);
+			expect(service.listMessages("task-1").map((message) => message.content)).toEqual([
+				"First",
+				"Working",
+				"Second, take two",
+			]);
+		});
+
+		it("refuses to fork, switch or prune while a turn is running", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(twoTurnConversation());
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate" });
+			await waitForTaskSessionId(runtime, "task-1");
+			const rowId = findUserRow(service, "Investigate");
+
+			expect(
+				await service.forkTaskSession({
+					taskId: "task-1",
+					messageId: rowId,
+					text: "x",
+					launch: { cwd: "/tmp/worktree" },
+				}),
+			).toMatchObject({ ok: false, outcome: "session_busy" });
+			expect(
+				await service.pruneTaskSession({ taskId: "task-1", messageId: rowId, launch: { cwd: "/tmp/worktree" } }),
+			).toMatchObject({
+				ok: false,
+				outcome: "session_busy",
+			});
+			expect(
+				await service.switchTaskProng({ taskId: "task-1", prongId: "prong-1", launch: { cwd: "/tmp/worktree" } }),
+			).toMatchObject({
+				ok: false,
+				outcome: "session_busy",
+			});
+		});
+
+		it("reports a stale row instead of cutting somewhere else", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(twoTurnConversation());
+			await openHydratedTask(service, runtime);
+
+			expect(
+				await service.forkTaskSession({
+					taskId: "task-1",
+					messageId: "gone",
+					text: "x",
+					launch: { cwd: "/tmp/worktree" },
+				}),
+			).toMatchObject({ ok: false, outcome: "stale_transcript" });
+			expect(
+				await service.pruneTaskSession({ taskId: "task-1", messageId: "gone", launch: { cwd: "/tmp/worktree" } }),
+			).toMatchObject({
+				ok: false,
+				outcome: "stale_transcript",
+			});
+		});
+
+		it("opens another prong from the session that holds its history", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(twoTurnConversation());
+			await openHydratedTask(service, runtime);
+			await service.forkTaskSession({
+				taskId: "task-1",
+				messageId: findUserRow(service, "Second"),
+				text: "Second, take two",
+				launch: { cwd: "/tmp/worktree" },
+			});
+			// A prong's session id is stamped when the background start binds, and the fork's turn
+			// has to finish before another prong may be opened.
+			await settleOpenTurn(service, runtime, 2);
+			const firstProng = service.getSummary("task-1")?.prongs?.[0];
+			if (!firstProng?.sessionId) {
+				throw new Error("No first prong session");
+			}
+
+			const response = await service.switchTaskProng({
+				taskId: "task-1",
+				prongId: firstProng.id,
+				launch: { cwd: "/tmp/worktree" },
+			});
+
+			expect(response.ok).toBe(true);
+			expect(response.summary?.activeProngId).toBe(firstProng.id);
+			expect(runtime.readPersistedTaskSessionMock).toHaveBeenCalledWith("task-1", firstProng.sessionId);
+			expect(service.listMessages("task-1").map((message) => message.content)).toEqual([
+				"First",
+				"Working",
+				"Second",
+				"Kept going",
+			]);
+		});
+
+		it("prunes the clicked turn and the forks that branched from it", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(twoTurnConversation());
+			await openHydratedTask(service, runtime);
+			await service.forkTaskSession({
+				taskId: "task-1",
+				messageId: findUserRow(service, "Second"),
+				text: "Second, take two",
+				launch: { cwd: "/tmp/worktree" },
+			});
+			await settleOpenTurn(service, runtime, 2);
+			const firstProng = service.getSummary("task-1")?.prongs?.[0];
+			if (!firstProng?.sessionId) {
+				throw new Error("No first prong session");
+			}
+			await service.switchTaskProng({ taskId: "task-1", prongId: firstProng.id, launch: { cwd: "/tmp/worktree" } });
+
+			const response = await service.pruneTaskSession({
+				taskId: "task-1",
+				messageId: findUserRow(service, "Second"),
+				launch: { cwd: "/tmp/worktree" },
+			});
+
+			expect(response.ok).toBe(true);
+			expect(response.outcome).toBe("pruned");
+			// That fork copied the pruned turn's tail, so it goes with it; the pruned prong keeps
+			// everything before the removed turn.
+			expect(response.summary?.prongs?.map((prong) => prong.id)).toEqual([firstProng.id]);
+			expect(response.summary?.state).toBe("idle");
+			expect(service.listMessages("task-1").map((message) => message.content)).toEqual(["First", "Working"]);
+		});
+
+		it("collapses the graph when the conversation is cleared", async () => {
+			const { service, runtime } = createTrackedService();
+			runtime.readPersistedTaskSessionMock.mockResolvedValue(twoTurnConversation());
+			await openHydratedTask(service, runtime);
+			await service.forkTaskSession({
+				taskId: "task-1",
+				messageId: findUserRow(service, "Second"),
+				text: "Second, take two",
+				launch: { cwd: "/tmp/worktree" },
+			});
+
+			const cleared = await service.clearTaskSession("task-1");
+
+			// A fresh conversation starts with one prong; forks of the old one would be empty branches.
+			expect(cleared?.prongs).toHaveLength(1);
+			expect(cleared?.activeProngId).toBe(cleared?.prongs?.[0]?.id);
 		});
 	});
 });

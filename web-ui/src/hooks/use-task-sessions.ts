@@ -6,7 +6,11 @@ import { useCallback } from "react";
 
 import { notifyError, showAppToast } from "@/components/app-toaster";
 import { selectNewestTaskSessionSummary } from "@/hooks/home-sidebar-agent-panel-session-summary";
-import { type ClineChatActionResult, useClineChatRuntimeActions } from "@/hooks/use-cline-chat-runtime-actions";
+import {
+	type ClineChatActionResult,
+	type ForkClineChatMessageOptions,
+	useClineChatRuntimeActions,
+} from "@/hooks/use-cline-chat-runtime-actions";
 import { estimateTaskSessionGeometry } from "@/runtime/task-session-geometry";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import type {
@@ -77,6 +81,11 @@ export interface UseTaskSessionsResult {
 	) => Promise<ClineChatActionResult>;
 	abortTaskChatTurn: (taskId: string) => Promise<ClineChatActionResult>;
 	cancelTaskChatTurn: (taskId: string) => Promise<ClineChatActionResult>;
+	/** Branch the conversation at one of its user turns, keeping the branch it came from. */
+	forkTaskChatMessage: (taskId: string, options: ForkClineChatMessageOptions) => Promise<ClineChatActionResult>;
+	/** Remove that turn and its tail; the panel confirms first. */
+	pruneTaskChatMessage: (taskId: string, messageId: string) => Promise<ClineChatActionResult>;
+	switchTaskChatProng: (taskId: string, prongId: string) => Promise<ClineChatActionResult>;
 	fetchTaskChatMessages: (taskId: string) => Promise<RuntimeTaskChatMessage[] | null>;
 	cleanupTaskWorkspace: (taskId: string) => Promise<RuntimeWorktreeDeleteResponse | null>;
 	fetchTaskWorkspaceInfo: (task: BoardCard) => Promise<RuntimeTaskWorkspaceInfoResponse | null>;
@@ -125,6 +134,9 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 		loadTaskChatMessages: fetchTaskChatMessages,
 		abortTaskChatTurn,
 		cancelTaskChatTurn,
+		forkTaskChatMessage,
+		pruneTaskChatMessage,
+		switchTaskChatProng,
 	} = useClineChatRuntimeActions({
 		currentProjectId,
 		onSessionSummary: upsertSession,
@@ -332,6 +344,9 @@ export function useTaskSessions({ currentProjectId, setSessions }: UseTaskSessio
 		sendTaskChatMessage,
 		abortTaskChatTurn,
 		cancelTaskChatTurn,
+		forkTaskChatMessage,
+		pruneTaskChatMessage,
+		switchTaskChatProng,
 		fetchTaskChatMessages,
 		cleanupTaskWorkspace,
 		fetchTaskWorkspaceInfo,

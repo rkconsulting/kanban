@@ -17,6 +17,8 @@ interface HookSnapshot {
 		text: string,
 		options?: { mode?: RuntimeTaskSessionMode; images?: RuntimeTaskImage[] },
 	) => Promise<boolean>;
+	/** Drop what is shown and re-read the persisted history (a prong switch, a prune). */
+	reloadChat: () => void;
 }
 
 function createDeferred<T>() {
@@ -71,6 +73,7 @@ function HookHarness({
 			isDispatching: state.isDispatching,
 			isLoadingHistory: state.isLoadingHistory,
 			sendMessage: state.sendMessage,
+			reloadChat: state.reloadChat,
 		});
 	}, [
 		onSnapshot,
@@ -80,6 +83,7 @@ function HookHarness({
 		state.isSending,
 		state.messages,
 		state.sendMessage,
+		state.reloadChat,
 	]);
 
 	return null;
@@ -496,6 +500,46 @@ describe("useClineChatSession", () => {
 
 		expect(onLoadMessages).toHaveBeenCalledTimes(2);
 		expect(snapshots.at(-1)?.messageIds).toEqual(["loaded-1", "loaded-2"]);
+	});
+
+	it("replaces the transcript on an explicit reload, never unions the old tail back in", async () => {
+		const fullConversation: ClineChatMessage[] = [
+			{ id: "turn-1", role: "user", content: "First", createdAt: 1 },
+			{ id: "reply-1", role: "assistant", content: "Working", createdAt: 2 },
+			{ id: "turn-2", role: "user", content: "Second", createdAt: 3 },
+			{ id: "reply-2", role: "assistant", content: "Kept going", createdAt: 4 },
+		];
+		// A prong switch (or a prune) leaves the runtime holding a *shorter* conversation.
+		const forkedConversation: ClineChatMessage[] = [
+			{ id: "turn-1", role: "user", content: "First", createdAt: 1 },
+			{ id: "reply-1", role: "assistant", content: "Working", createdAt: 2 },
+		];
+		const onLoadMessages = vi
+			.fn<() => Promise<ClineChatMessage[] | null>>()
+			.mockResolvedValueOnce(fullConversation)
+			.mockResolvedValue(forkedConversation);
+		const snapshots: HookSnapshot[] = [];
+
+		await act(async () => {
+			root.render(
+				<HookHarness
+					taskId="task-1"
+					onLoadMessages={onLoadMessages}
+					onSnapshot={(snapshot) => snapshots.push(snapshot)}
+				/>,
+			);
+			await Promise.resolve();
+		});
+		expect(snapshots.at(-1)?.messageIds).toEqual(["turn-1", "reply-1", "turn-2", "reply-2"]);
+
+		await act(async () => {
+			snapshots.at(-1)?.reloadChat();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		// The load merges, so the tail could only be gone because the reload emptied first.
+		expect(snapshots.at(-1)?.messageIds).toEqual(["turn-1", "reply-1"]);
 	});
 
 	it("stays empty when the cleared chat has no persisted history", async () => {

@@ -27,6 +27,12 @@ interface UseClineChatRuntimeActionsInput {
 	onSessionSummary?: (summary: RuntimeTaskSessionSummary) => void;
 }
 
+export interface ForkClineChatMessageOptions {
+	messageId: string;
+	/** The forked turn's text; empty forks the branch point and leaves the composer to it. */
+	text: string;
+}
+
 interface UseClineChatRuntimeActionsResult {
 	sendTaskChatMessage: (
 		taskId: string,
@@ -36,6 +42,28 @@ interface UseClineChatRuntimeActionsResult {
 	loadTaskChatMessages: (taskId: string) => Promise<RuntimeTaskChatMessage[] | null>;
 	abortTaskChatTurn: (taskId: string) => Promise<ClineChatActionResult>;
 	cancelTaskChatTurn: (taskId: string) => Promise<ClineChatActionResult>;
+	/** Branches the conversation at one of its user turns, keeping the old branch. */
+	forkTaskChatMessage: (taskId: string, options: ForkClineChatMessageOptions) => Promise<ClineChatActionResult>;
+	/** Removes that turn and everything after it. Destructive, and only ever user-initiated. */
+	pruneTaskChatMessage: (taskId: string, messageId: string) => Promise<ClineChatActionResult>;
+	/** Shows another prong of the same conversation. */
+	switchTaskChatProng: (taskId: string, prongId: string) => Promise<ClineChatActionResult>;
+}
+
+/** The message a failed prong action reports, in the user's own terms. */
+function describeProngOutcome(outcome: string | undefined, fallback: string): string {
+	switch (outcome) {
+		case "session_busy":
+			return "The agent is still working on this task. Pause it first.";
+		case "no_history":
+			return "That conversation is no longer on disk.";
+		case "stale_transcript":
+			return "The transcript changed since it was loaded. Reload the card and try again.";
+		case "unknown_prong":
+			return "That branch no longer exists.";
+		default:
+			return fallback;
+	}
 }
 
 function toErrorMessage(error: unknown): string {
@@ -132,10 +160,92 @@ export function useClineChatRuntimeActions({
 		[currentProjectId, onSessionSummary],
 	);
 
+	const forkTaskChatMessage = useCallback(
+		async (taskId: string, options: ForkClineChatMessageOptions): Promise<ClineChatActionResult> => {
+			if (!currentProjectId) {
+				return { ok: false, message: "No project selected." };
+			}
+			try {
+				const payload = await getRuntimeTrpcClient(currentProjectId).runtime.forkTaskChatSession.mutate({
+					taskId,
+					messageId: options.messageId,
+					text: options.text,
+				});
+				if (!payload.ok) {
+					return { ok: false, message: describeProngOutcome(payload.outcome, payload.error ?? "Could not fork.") };
+				}
+				if (payload.summary) {
+					onSessionSummary?.(payload.summary);
+				}
+				return { ok: true };
+			} catch (error) {
+				return { ok: false, message: toErrorMessage(error) };
+			}
+		},
+		[currentProjectId, onSessionSummary],
+	);
+
+	const pruneTaskChatMessage = useCallback(
+		async (taskId: string, messageId: string): Promise<ClineChatActionResult> => {
+			if (!currentProjectId) {
+				return { ok: false, message: "No project selected." };
+			}
+			try {
+				const payload = await getRuntimeTrpcClient(currentProjectId).runtime.pruneTaskChatSession.mutate({
+					taskId,
+					messageId,
+				});
+				if (!payload.ok) {
+					return {
+						ok: false,
+						message: describeProngOutcome(payload.outcome, payload.error ?? "Could not prune."),
+					};
+				}
+				if (payload.summary) {
+					onSessionSummary?.(payload.summary);
+				}
+				return { ok: true };
+			} catch (error) {
+				return { ok: false, message: toErrorMessage(error) };
+			}
+		},
+		[currentProjectId, onSessionSummary],
+	);
+
+	const switchTaskChatProng = useCallback(
+		async (taskId: string, prongId: string): Promise<ClineChatActionResult> => {
+			if (!currentProjectId) {
+				return { ok: false, message: "No project selected." };
+			}
+			try {
+				const payload = await getRuntimeTrpcClient(currentProjectId).runtime.switchTaskChatProng.mutate({
+					taskId,
+					prongId,
+				});
+				if (!payload.ok) {
+					return {
+						ok: false,
+						message: describeProngOutcome(payload.outcome, payload.error ?? "Could not switch."),
+					};
+				}
+				if (payload.summary) {
+					onSessionSummary?.(payload.summary);
+				}
+				return { ok: true };
+			} catch (error) {
+				return { ok: false, message: toErrorMessage(error) };
+			}
+		},
+		[currentProjectId, onSessionSummary],
+	);
+
 	return {
 		sendTaskChatMessage,
 		loadTaskChatMessages,
 		abortTaskChatTurn,
 		cancelTaskChatTurn,
+		forkTaskChatMessage,
+		pruneTaskChatMessage,
+		switchTaskChatProng,
 	};
 }

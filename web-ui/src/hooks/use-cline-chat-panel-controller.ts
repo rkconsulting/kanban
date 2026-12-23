@@ -3,7 +3,8 @@
 // declarative and shared across detail and sidebar surfaces.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { ClineChatActionResult } from "@/hooks/use-cline-chat-runtime-actions";
+import { type ClineChatMessageActions, useClineChatMessageActions } from "@/hooks/use-cline-chat-message-actions";
+import type { ClineChatActionResult, ForkClineChatMessageOptions } from "@/hooks/use-cline-chat-runtime-actions";
 import { type ClineChatMessage, useClineChatSession } from "@/hooks/use-cline-chat-session";
 import { useStableLoading } from "@/hooks/use-stable-loading";
 import type { RuntimeTaskImage, RuntimeTaskSessionMode, RuntimeTaskSessionSummary } from "@/runtime/types";
@@ -31,6 +32,11 @@ interface UseClineChatPanelControllerInput {
 	onLoadMessages?: (taskId: string) => Promise<ClineChatMessage[] | null>;
 	incomingMessages?: ClineChatMessage[] | null;
 	incomingMessage?: ClineChatMessage | null;
+	/** Branch the conversation at one of its user turns, keeping the branch it came from. */
+	onForkMessage?: (taskId: string, options: ForkClineChatMessageOptions) => Promise<ClineChatActionResult>;
+	/** Remove that turn and its tail. Destructive, and confirmed in the panel. */
+	onPruneMessage?: (taskId: string, messageId: string) => Promise<ClineChatActionResult>;
+	onSwitchProng?: (taskId: string, prongId: string) => Promise<ClineChatActionResult>;
 	onCommit?: () => void;
 	onOpenPr?: () => void;
 	onMoveToTrash?: () => void;
@@ -62,6 +68,8 @@ interface UseClineChatPanelControllerResult {
 	agentActivity: AgentActivityStatus | null;
 	showActionRow: boolean;
 	showCancelAutomaticAction: boolean;
+	/** Fork/prune affordances and their dialogs, plus the branch switcher's view of the prongs. */
+	messageActions: ClineChatMessageActions;
 	handleSendText: (text: string, mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<boolean>;
 	handleSendDraft: (mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]) => Promise<boolean>;
 	handleCancelTurn: () => void;
@@ -76,6 +84,9 @@ export function useClineChatPanelController({
 	onLoadMessages,
 	incomingMessages = null,
 	incomingMessage = null,
+	onForkMessage,
+	onPruneMessage,
+	onSwitchProng,
 	onCommit,
 	onOpenPr,
 	onMoveToTrash,
@@ -116,15 +127,24 @@ export function useClineChatPanelController({
 		writeComposerDraft(draftScopeRef.current, latestDraftRef.current);
 	});
 
-	const { messages, isSending, isDispatching, isCanceling, isLoadingHistory, error, sendMessage, cancelTurn } =
-		useClineChatSession({
-			taskId,
-			onSendMessage,
-			onCancelTurn,
-			onLoadMessages,
-			incomingMessages,
-			incomingMessage,
-		});
+	const {
+		messages,
+		isSending,
+		isDispatching,
+		isCanceling,
+		isLoadingHistory,
+		error,
+		sendMessage,
+		cancelTurn,
+		reloadChat,
+	} = useClineChatSession({
+		taskId,
+		onSendMessage,
+		onCancelTurn,
+		onLoadMessages,
+		incomingMessages,
+		incomingMessage,
+	});
 	// Only cover an empty transcript: an early streamed message can arrive before history, and the
 	// real message content should never hide behind the loader. Debounced so a fast load never
 	// flashes it (see useStableLoading).
@@ -143,6 +163,18 @@ export function useClineChatPanelController({
 	// PR can also have been produced from the CLI, so the user decides when to fire.
 	const showActionRow = showActionRowRequested && Boolean(onCommit || onOpenPr || onMoveToTrash || onSendMessage);
 	const showCancelAutomaticAction = Boolean(cancelAutomaticActionLabel && onCancelAutomaticAction);
+	// Opening, cutting or switching a branch all replace the conversation, and none of them may
+	// happen while the agent owns the turn (they share one worktree and one live session).
+	const messageActions = useClineChatMessageActions({
+		taskId,
+		summary,
+		messages,
+		isBusy: summary?.state === "running" || isDispatching,
+		reloadChat,
+		onForkMessage,
+		onPruneMessage,
+		onSwitchProng,
+	});
 
 	const handleSendText = useCallback(
 		async (text: string, mode?: RuntimeTaskSessionMode, images?: RuntimeTaskImage[]): Promise<boolean> => {
@@ -196,6 +228,7 @@ export function useClineChatPanelController({
 		agentActivity,
 		showActionRow,
 		showCancelAutomaticAction,
+		messageActions,
 		handleSendText,
 		handleSendDraft,
 		handleCancelTurn,

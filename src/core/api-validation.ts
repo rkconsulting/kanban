@@ -23,7 +23,10 @@ import {
 	type RuntimeShellSessionStartRequest,
 	type RuntimeTaskChatAbortRequest,
 	type RuntimeTaskChatCancelRequest,
+	type RuntimeTaskChatForkRequest,
 	type RuntimeTaskChatMessagesRequest,
+	type RuntimeTaskChatProngSwitchRequest,
+	type RuntimeTaskChatPruneRequest,
 	type RuntimeTaskChatReloadRequest,
 	type RuntimeTaskChatSendRequest,
 	type RuntimeTaskLandRequest,
@@ -61,7 +64,10 @@ import {
 	runtimeShellSessionStartRequestSchema,
 	runtimeTaskChatAbortRequestSchema,
 	runtimeTaskChatCancelRequestSchema,
+	runtimeTaskChatForkRequestSchema,
 	runtimeTaskChatMessagesRequestSchema,
+	runtimeTaskChatProngSwitchRequestSchema,
+	runtimeTaskChatPruneRequestSchema,
 	runtimeTaskChatReloadRequestSchema,
 	runtimeTaskChatSendRequestSchema,
 	runtimeTaskLandRequestSchema,
@@ -430,6 +436,51 @@ export function parseTaskChatCancelRequest(value: unknown): RuntimeTaskChatCance
 	return {
 		taskId,
 	};
+}
+
+/** The fork request with its text normalized: absent means "fork without a new turn". */
+export function parseTaskChatForkRequest(value: unknown): RuntimeTaskChatForkRequest & { text: string } {
+	const parsed = parseWithSchema(runtimeTaskChatForkRequestSchema, value);
+	const taskId = parsed.taskId.trim();
+	if (!taskId) {
+		throw new Error("Task chat taskId cannot be empty.");
+	}
+	const messageId = parsed.messageId.trim();
+	if (!messageId) {
+		throw new Error("Task chat messageId cannot be empty.");
+	}
+	// An empty text is meaningful: fork at this point and let the composer take it from here.
+	return {
+		taskId,
+		messageId,
+		text: parsed.text?.trim() ?? "",
+	};
+}
+
+export function parseTaskChatPruneRequest(value: unknown): RuntimeTaskChatPruneRequest {
+	const parsed = parseWithSchema(runtimeTaskChatPruneRequestSchema, value);
+	const taskId = parsed.taskId.trim();
+	if (!taskId) {
+		throw new Error("Task chat prune taskId cannot be empty.");
+	}
+	const messageId = parsed.messageId.trim();
+	if (!messageId) {
+		throw new Error("Task chat prune messageId cannot be empty.");
+	}
+	return { taskId, messageId };
+}
+
+export function parseTaskChatProngSwitchRequest(value: unknown): RuntimeTaskChatProngSwitchRequest {
+	const parsed = parseWithSchema(runtimeTaskChatProngSwitchRequestSchema, value);
+	const taskId = parsed.taskId.trim();
+	if (!taskId) {
+		throw new Error("Task chat prong switch taskId cannot be empty.");
+	}
+	const prongId = parsed.prongId.trim();
+	if (!prongId) {
+		throw new Error("Task chat prong switch prongId cannot be empty.");
+	}
+	return { taskId, prongId };
 }
 
 export function parseClineProviderModelsRequest(value: unknown): RuntimeClineProviderModelsRequest {

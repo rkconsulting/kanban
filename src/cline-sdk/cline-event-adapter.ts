@@ -7,13 +7,13 @@ import type {
 	RuntimeTaskSessionSummary,
 	RuntimeTaskSessionUsage,
 } from "../core/api-contract";
-import type { UsageSample } from "../usage/usage-buckets";
 import {
 	createToolCallSignature,
 	detectRepeatedToolCall,
 	pushToolCallSignature,
 	type RepeatedToolCall,
 } from "../turn-guard/turn-guard-repeat";
+import type { UsageSample } from "../usage/usage-buckets";
 import {
 	type ContextOverflowMessageVariant,
 	extractContextLimitTokens,

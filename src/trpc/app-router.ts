@@ -112,8 +112,14 @@ import type {
 	RuntimeTaskChatAbortResponse,
 	RuntimeTaskChatCancelRequest,
 	RuntimeTaskChatCancelResponse,
+	RuntimeTaskChatForkRequest,
+	RuntimeTaskChatForkResponse,
 	RuntimeTaskChatMessagesRequest,
 	RuntimeTaskChatMessagesResponse,
+	RuntimeTaskChatProngSwitchRequest,
+	RuntimeTaskChatProngSwitchResponse,
+	RuntimeTaskChatPruneRequest,
+	RuntimeTaskChatPruneResponse,
 	RuntimeTaskChatReloadRequest,
 	RuntimeTaskChatReloadResponse,
 	RuntimeTaskChatSendRequest,
@@ -275,8 +281,14 @@ import {
 	runtimeTaskChatAbortResponseSchema,
 	runtimeTaskChatCancelRequestSchema,
 	runtimeTaskChatCancelResponseSchema,
+	runtimeTaskChatForkRequestSchema,
+	runtimeTaskChatForkResponseSchema,
 	runtimeTaskChatMessagesRequestSchema,
 	runtimeTaskChatMessagesResponseSchema,
+	runtimeTaskChatProngSwitchRequestSchema,
+	runtimeTaskChatProngSwitchResponseSchema,
+	runtimeTaskChatPruneRequestSchema,
+	runtimeTaskChatPruneResponseSchema,
 	runtimeTaskChatReloadRequestSchema,
 	runtimeTaskChatReloadResponseSchema,
 	runtimeTaskChatSendRequestSchema,
@@ -407,6 +419,21 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskChatSendRequest,
 		) => Promise<RuntimeTaskChatSendResponse>;
+		/** Branches this task's conversation at one of its user turns, keeping the old prong. */
+		forkTaskChatSession: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskChatForkRequest,
+		) => Promise<RuntimeTaskChatForkResponse>;
+		/** Opens another prong of this task's conversation. */
+		switchTaskChatProng: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskChatProngSwitchRequest,
+		) => Promise<RuntimeTaskChatProngSwitchResponse>;
+		/** Resets the task to just before one of its user turns, removing that turn and its tail. */
+		pruneTaskChatSession: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskChatPruneRequest,
+		) => Promise<RuntimeTaskChatPruneResponse>;
 		reloadTaskChatSession: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskChatReloadRequest,
@@ -841,6 +868,24 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeTaskChatSendResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.sendTaskChatMessage(ctx.workspaceScope, input);
+			}),
+		forkTaskChatSession: workspaceProcedure
+			.input(runtimeTaskChatForkRequestSchema)
+			.output(runtimeTaskChatForkResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.forkTaskChatSession(ctx.workspaceScope, input);
+			}),
+		switchTaskChatProng: workspaceProcedure
+			.input(runtimeTaskChatProngSwitchRequestSchema)
+			.output(runtimeTaskChatProngSwitchResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.switchTaskChatProng(ctx.workspaceScope, input);
+			}),
+		pruneTaskChatSession: workspaceProcedure
+			.input(runtimeTaskChatPruneRequestSchema)
+			.output(runtimeTaskChatPruneResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.pruneTaskChatSession(ctx.workspaceScope, input);
 			}),
 		abortTaskChatTurn: workspaceProcedure
 			.input(runtimeTaskChatAbortRequestSchema)

@@ -154,7 +154,12 @@ export interface ClineSessionRuntime {
 	getTaskSessionId(taskId: string): string | null;
 	getTaskProviderId(taskId: string): string | null;
 	canRestartTaskSession(taskId: string): boolean;
-	readPersistedTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null>;
+	/**
+	 * Reads a task's persisted conversation. Without a `sessionId` this is the conversation the task
+	 * is currently bound to (or its newest one); with one it is that prong's history, which is how a
+	 * fork or a prong switch reads a branch that is not the active session.
+	 */
+	readPersistedTaskSession(taskId: string, sessionId?: string): Promise<ClinePersistedTaskSessionSnapshot | null>;
 	/** Prompts the SDK still holds for this task's session; empty when it holds none (or is gone). */
 	listSessionPendingPrompts(taskId: string): Promise<ClineSdkPendingPrompt[]>;
 	dispose(): Promise<void>;
@@ -546,9 +551,12 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		return this.lastStartRequestByTaskId.has(taskId);
 	}
 
-	async readPersistedTaskSession(taskId: string): Promise<ClinePersistedTaskSessionSnapshot | null> {
+	async readPersistedTaskSession(
+		taskId: string,
+		sessionId?: string,
+	): Promise<ClinePersistedTaskSessionSnapshot | null> {
 		const sessionHost = await this.ensureSessionHost();
-		const record = await this.findPersistedTaskSessionRecord(taskId, sessionHost);
+		const record = await this.findPersistedTaskSessionRecord(taskId, sessionHost, sessionId);
 		if (!record) {
 			return null;
 		}
@@ -644,7 +652,17 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 	private async findPersistedTaskSessionRecord(
 		taskId: string,
 		sessionHost: ClineSessionHostBoundary,
+		pinnedSessionId?: string,
 	): Promise<ClineSdkSessionRecord | null> {
+		if (pinnedSessionId?.trim()) {
+			// A prong's history lives in whichever session last held it. A record that belongs to
+			// another task is never returned, because a prong pointer must not reach across tasks.
+			const pinned = await sessionHost.get(pinnedSessionId.trim()).catch(() => null);
+			if (pinned?.sessionId.startsWith(buildSessionIdPrefix(taskId))) {
+				return pinned;
+			}
+			return null;
+		}
 		const activeSessionId = this.sessionIdByTaskId.get(taskId);
 		if (activeSessionId) {
 			const activeRecord = (await sessionHost.get(activeSessionId)) ?? null;

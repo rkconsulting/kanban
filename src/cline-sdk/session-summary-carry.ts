@@ -61,5 +61,10 @@ export function resolveCarriedSummaryPatch(
 		// the user said yes.
 		...(typeof previousSummary.spendGuardStep === "number" ? { spendGuardStep: previousSummary.spendGuardStep } : {}),
 		pendingGuard: previousSummary.pendingGuard ?? null,
+		// The conversation graph is the task's, not the session's: replacing the session (restore
+		// from Done, a restart, opening another prong) must not silently collapse every fork the
+		// user made back into one line.
+		...(previousSummary.prongs ? { prongs: previousSummary.prongs.map((prong) => ({ ...prong })) } : {}),
+		...(previousSummary.activeProngId !== undefined ? { activeProngId: previousSummary.activeProngId } : {}),
 	};
 }

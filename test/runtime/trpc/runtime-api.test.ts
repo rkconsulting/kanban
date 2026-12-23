@@ -267,6 +267,21 @@ function createClineTaskSessionServiceMock() {
 		rebindPersistedTaskSession: vi.fn<(...args: unknown[]) => Promise<RuntimeTaskSessionSummary | null>>(
 			async () => null,
 		),
+		forkTaskSession: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
+			ok: false,
+			summary: null,
+			outcome: "failed",
+		})),
+		switchTaskProng: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
+			ok: false,
+			summary: null,
+			outcome: "failed",
+		})),
+		pruneTaskSession: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
+			ok: false,
+			summary: null,
+			outcome: "failed",
+		})),
 		isTaskSessionLive: vi.fn<(...args: unknown[]) => boolean>(() => false),
 		getSummary: vi.fn<(...args: unknown[]) => RuntimeTaskSessionSummary | null>(() => null),
 		listSummaries: vi.fn<(...args: unknown[]) => RuntimeTaskSessionSummary[]>(() => []),
@@ -1900,6 +1915,56 @@ describe("createRuntimeApi startTaskSession", () => {
 			}),
 		);
 		expect(response.message).toEqual(latestMessage);
+	});
+
+	it("forks a conversation in the task worktree and tells the browser its chat changed", async () => {
+		const summary = createSummary({ agentId: "cline", pid: null, state: "running" });
+		setSelectedProviderSettings({
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			apiKey: "anthropic-api-key",
+		});
+		taskWorktreeMocks.resolveTaskSessionWorktree.mockResolvedValue({ path: "/tmp/existing-worktree" });
+		const clineTaskSessionService = createClineTaskSessionServiceMock();
+		clineTaskSessionService.forkTaskSession.mockResolvedValue({ ok: true, summary, outcome: "forked" });
+		const broadcastTaskChatCleared = vi.fn();
+
+		const api = createTestRuntimeApi({
+			getActiveWorkspaceId: vi.fn(() => "workspace-1"),
+			loadScopedRuntimeConfig: vi.fn(async () => createRuntimeConfigState()),
+			setActiveRuntimeConfig: vi.fn(),
+			// The launch resolves the task's last known summary through the terminal manager.
+			getScopedTerminalManager: vi.fn(async () => ({ getSummary: vi.fn(() => null) }) as never),
+			getScopedClineTaskSessionService: vi.fn(async () => clineTaskSessionService as never),
+			broadcastTaskChatCleared,
+			resolveInteractiveShellCommand: vi.fn(),
+			runCommand: vi.fn(),
+		});
+
+		const response = await api.forkTaskChatSession(
+			{ workspaceId: "workspace-1", workspacePath: "/tmp/repo" },
+			{ taskId: "task-1", messageId: "row-1", text: "Second, take two" },
+		);
+
+		expect(response).toMatchObject({ ok: true, outcome: "forked" });
+		const forkCall = clineTaskSessionService.forkTaskSession.mock.calls[0]?.[0] as {
+			text: string;
+			launch: Record<string, unknown>;
+		};
+		// A fork opens a new session, so its first turn carries the task status protocol — the
+		// user's own words stay the last thing the agent reads.
+		expect(forkCall.text).toContain("Second, take two");
+		expect(forkCall.text).toContain("KANBAN_STATUS");
+		expect(forkCall.launch).toMatchObject({
+			cwd: "/tmp/existing-worktree",
+			baseRef: "main",
+			providerId: "anthropic",
+			apiKey: "anthropic-api-key",
+		});
+		// The transcript the browser holds belongs to the prong that is no longer active.
+		expect(broadcastTaskChatCleared).toHaveBeenCalledWith("workspace-1", "task-1");
+		// A fork dispatches a turn, so its pre-turn checkpoint is captured like a launch turn's.
+		expect(clineTaskSessionService.applyTurnCheckpoint).toHaveBeenCalled();
 	});
 
 	it("prepares the task worktree before cold-starting the session, then reports the rebuild", async () => {

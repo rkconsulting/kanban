@@ -1449,6 +1449,43 @@ Key invariants:
 - `utils/clipboard.ts` falls back to `execCommand` because `navigator.clipboard` only exists in a
   secure context — an instance served over plain http from a LAN address or tunnel has none.
 
+### Conversation prongs (fork / switch / prune)
+
+```text
+user bubble (detail-panels/cline-chat-user-message.tsx)
+   pencil  "Fork from this message"        -> cline-chat-fork-dialog.tsx   (edit form, no confirm)
+   scissors "Prune the task to this point" -> cline-chat-prune-dialog.tsx  (AlertDialog)
+
+hooks/use-cline-chat-message-actions.ts   dialogs + prongs view + reloadChat() on success
+   -> hooks/use-cline-chat-panel-controller.ts -> detail-panels/cline-agent-chat-panel.tsx
+        detail-panels/cline-chat-prong-switcher.tsx   "‹ 2 / 3 ›" above the scroller
+
+runtime.forkTaskChatSession / switchTaskChatProng / pruneTaskChatSession
+   -> trpc/runtime-api.ts   resolveProngLaunch (worktree + launch config + compaction)
+   -> cline-task-session-service.ts   openTaskProng (runtime-level stop, then startTaskSession
+        with rebuildFromHistory) -> forkTaskSession / switchTaskProng / pruneTaskSession
+        pure helpers: cline-chat-fork.ts (the cut), task-prongs.ts (the graph)
+```
+
+Key invariants:
+
+- A **prong is Kanban's**, the SDK session is disposable: every open replays the prong's history
+  into a new session and re-stamps `prong.sessionId`. `prongs` / `activeProngId` ride the session
+  summary, so they persist in `sessions.json` and survive a rebuild through
+  `session-summary-carry.ts`; `/clear` collapses the graph to one empty prong.
+- The **cut is a position in the persisted conversation** (the Nth human turn, text-checked), never
+  a transcript row id: ids are random per hydration and one persisted message expands into several
+  rows. `tool_result` carriers are `user` messages in the SDK format but not human turns.
+- **One prong at a time**: fork/switch/prune refuse while a turn runs and stop the bound session
+  through the runtime, not the service's `stopTaskSession` (that one writes `interrupted`, which
+  moves the card to Done).
+- **A replaced conversation is emptied before it is re-read**: `reloadChat()` clears the list and the
+  optimistic bubbles, *then* re-reads, because the history load merges. The runtime also broadcasts
+  `task_chat_cleared` so the live store buffer drops the old branch.
+- The switcher's number is a **position among surviving prongs**, so a prune cannot make it lie; the
+  prong's own number and fork point live in the tooltip. The dialog state is local to the panel
+  (a click opened it), unlike the turn guard's, which is driven by runtime state.
+
 ### Large boards (performance-sensitive)
 
 ```text

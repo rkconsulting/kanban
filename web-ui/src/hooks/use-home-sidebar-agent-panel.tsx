@@ -85,7 +85,14 @@ export function useHomeSidebarAgentPanel({
 	useEffect(() => {
 		currentTaskIdRef.current = taskId;
 	}, [taskId]);
-	const { sendTaskChatMessage, loadTaskChatMessages, cancelTaskChatTurn } = useClineChatRuntimeActions({
+	const {
+		sendTaskChatMessage,
+		loadTaskChatMessages,
+		cancelTaskChatTurn,
+		forkTaskChatMessage,
+		pruneTaskChatMessage,
+		switchTaskChatProng,
+	} = useClineChatRuntimeActions({
 		currentProjectId,
 		onSessionSummary: upsertSessionSummary,
 	});
@@ -153,6 +160,9 @@ export function useHomeSidebarAgentPanel({
 				onSendMessage={handleSendHomeClineChatMessage}
 				onCancelTurn={handleCancelHomeClineChatTurn}
 				onLoadMessages={handleLoadHomeClineChatMessages}
+				onForkMessage={forkTaskChatMessage}
+				onPruneMessage={pruneTaskChatMessage}
+				onSwitchProng={switchTaskChatProng}
 				incomingMessages={homeChatStream.messages}
 				composerPlaceholder="Ask Cline to add, edit, start, or link tasks"
 			/>
