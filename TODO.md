@@ -2729,3 +2729,60 @@ transcript content".
 - [ ] Follow-ups: per-project thresholds; a spend-guard chip in the card corner (would extend
       `cornerReserveClass`); guard Kanban's own auxiliary calls (memory/auto-review); a per-task
       "raise limit" control in the composer.
+
+## Shipped — turn-end reactions for every project, not just the open one
+
+Auto-review (fire the card's configured git action, then move the card on) and the base-branch
+autosync both fired only for the project the browser had open, because the trigger lived in a
+client hook: a card that landed in a background project stayed where it was and that project's
+checkout stayed behind until someone opened it. Everything either reaction needed already ran
+runtime-side (`task-review.ts` inside `task_land`, `workspace.syncBaseBranch`), so only the trigger
+moved.
+
+- [x] `src/auto-actions/review-auto-action.ts` (new) — the rule, pure: a landed card moves to Done
+      for `commit` mode (the work is already pushed) and asks for its PR once for `pr` mode; a
+      review with uncommitted work fires the card's git action once (`armedMode`), and a clean
+      worktree after that action finishes the card. Keyed on the turn plus the landing
+      (`reviewAutoActionKey`) so a re-emitted summary cannot act twice.
+- [x] `src/auto-actions/task-auto-actions.ts` (new) — the service: reads the card from the board,
+      probes the task worktree only when neither a land nor a clean report decides it, sends the
+      action as one `act` turn (Cline chat, else PTY paste + Enter), and moves the card to Done
+      with `trashTaskAndGetReadyLinkedTaskIds`, stopping its session and dropping its worktree.
+      A send it cannot deliver is a `reportRuntimeWarning`, never silence.
+- [x] `src/prompts/task-git-action-prompt.ts` (new) — the commit/PR prompt from the same Settings
+      template the action row uses, with `{{base_ref}}` substitution; the runtime needed its own
+      builder because no browser is involved.
+- [x] `runtime-state-hub.ts` — subscribes to the hub's `onTaskSessionSummary` seam, called from
+      `queueTaskSessionSummaryBroadcast` (the one funnel both session owners pass) behind a
+      try/catch so a broken handler can never stop the board from broadcasting.
+      `runtime-server.ts` binds the service there and disposes it with the workspace.
+- [x] `src/workspace/base-branch-autosync.ts` (new) — `runBaseBranchAutosync`: fast-forward, settle
+      Kanban's memory commits, rebase a memory-only divergence, and report in one sentence. A
+      memory push Kanban gave up on is reported rather than rebased over.
+- [x] `task-land.ts` — the post-push step is the ladder, seeded with `autoRebaseDivergedBranch` /
+      `autoRebaseMemoryOnlyDivergence` from the runtime config, and its reconcile sentence rides the
+      land's message so a background checkout change is observable.
+- [x] `workspace.autosyncBaseBranch` (new endpoint) — the same ladder on demand, which is what the
+      open project's hook now calls.
+- [x] `useReviewAutoActions` deleted (with its test): a browser copy would double an agent turn.
+      `use-base-branch-autosync` reduced to one `autosyncBaseBranch` call per (branch, behind count)
+      plus reporting; it no longer reconciles, and the `⇅` control still owns the explicit actions
+      and the hand-off dialog.
+- [x] The service only acts on a turn this run watched settle: the first summary it sees for a task
+      is adopted, so a review hydrated at startup is left for a human (the auto-continue rule).
+- [x] Tests: the planner's whole rule table, the service end to end on a real board + worktree
+      (landed card moves, disabled card does not, uncommitted review fires the action once even on a
+      re-emit, PTY fallback, undeliverable action warns, home/shell ids ignored), the hub funnel
+      (handler receives every summary, a throwing handler does not escape), the ladder (fast-forward,
+      user divergence left alone, memory-only rebase, setting off, not-checked-out) and a land in a
+      project whose checkout only carried memory. Mutation-checked: the landed→Done rule and the
+      land's ladder each fail their own tests when reverted.
+
+### Follow-ups
+
+- The runtime move to Done does not start linked Backlog tasks that became ready (the browser path
+  does). They stay in Backlog, visible, and can be started from the board.
+- Cards in `in_progress` whose turn ends are still moved to Review by the browser
+  (`use-board-interactions`). Only auto-review's own move is runtime-side; a background project's
+  landed card therefore goes straight to Done when auto-review is on, and otherwise reports
+  `awaiting_review` until its board is opened.

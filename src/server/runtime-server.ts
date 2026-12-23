@@ -4,6 +4,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { join } from "node:path";
 
 import { createHTTPHandler } from "@trpc/server/adapters/standalone";
+import { createTaskAutoActions } from "../auto-actions/task-auto-actions";
 import type { AutoContinueNudgeDelivery } from "../auto-continue/auto-continue-scheduler";
 import { createAutoContinueScheduler } from "../auto-continue/auto-continue-scheduler";
 import { loadAutoContinueTask } from "../auto-continue/auto-continue-task-lookup";
@@ -15,6 +16,7 @@ import {
 	createInMemoryClineTaskSessionService,
 } from "../cline-sdk/cline-task-session-service";
 import { createClineWatcherRegistry } from "../cline-sdk/cline-watcher-registry";
+import { loadGlobalRuntimeConfig } from "../config/runtime-config";
 import type {
 	RuntimeCommandRunResponse,
 	RuntimeRunUpdateResponse,
@@ -193,7 +195,25 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 		}
 		return service;
 	};
+	// Auto-review runs here rather than in the browser, so a card that lands in a project nobody has
+	// open still moves on. The hub calls it from the one funnel every session summary passes through.
+	const taskAutoActions = createTaskAutoActions({
+		getClineTaskSessionService: getScopedClineTaskSessionService,
+		getTerminalManager: getScopedTerminalManager,
+		getWorkspacePath: deps.workspaceRegistry.getWorkspacePathById,
+		loadRuntimeConfig: loadGlobalRuntimeConfig,
+		broadcastWorkspaceStateUpdated: (workspaceId, workspacePath) => {
+			void deps.runtimeStateHub.broadcastRuntimeWorkspaceStateUpdated(workspaceId, workspacePath);
+		},
+		broadcastProjectsUpdated: (workspaceId) => {
+			void deps.runtimeStateHub.broadcastRuntimeProjectsUpdated(workspaceId);
+		},
+	});
+	const unsubscribeTaskAutoActions = deps.runtimeStateHub.onTaskSessionSummary((workspaceId, summary) => {
+		taskAutoActions.noteSessionSummary(workspaceId, summary);
+	});
 	const disposeClineTaskSessionServiceAsync = async (workspaceId: string): Promise<void> => {
+		taskAutoActions.disposeWorkspace(workspaceId);
 		const service = clineTaskSessionServiceByWorkspaceId.get(workspaceId);
 		if (!service) {
 			return;
@@ -605,6 +625,7 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			// Stop observing first, then let any nudge already being decided finish its delivery
 			// before the sessions it targets are disposed underneath it.
 			unsubscribeAutoContinue();
+			unsubscribeTaskAutoActions();
 			await autoContinueScheduler.close();
 			await Promise.all(
 				Array.from(clineTaskSessionServiceByWorkspaceId.values()).map(async (service) => {

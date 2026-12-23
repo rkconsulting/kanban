@@ -8,7 +8,7 @@
 // The commit runs the repository's hooks, so it looks like one the user made.
 import type { RuntimeTaskLandResponse } from "../core/api-contract";
 import { isLockBusyError, type LockRequest, lockedFileSystem } from "../fs/locked-file-system";
-import { syncBaseBranchCheckout } from "./base-branch-sync";
+import { runBaseBranchAutosync } from "./base-branch-autosync";
 import { getTaskLandLock } from "./base-branch-sync-git";
 import { runGit } from "./git-utils";
 import { commitTaskWork } from "./task-land-commit";
@@ -46,6 +46,14 @@ export interface LandTaskWorkOptions {
 	onLine?: (line: string) => void;
 	/** Rebase the worktree onto `origin/<target>` before pushing. Defaults on. */
 	autoRebase?: boolean;
+	/**
+	 * Keep the user's checkout of `baseRef` in step with origin after the push: fast-forward, settle
+	 * Kanban's memory commits, and rebase a divergence whose only local commits are memory. The
+	 * browser used to decide this for whichever project it had open; a land runs it for its own
+	 * project with nobody watching.
+	 */
+	autoRebaseDivergedBranch?: boolean;
+	autoRebaseMemoryOnlyDivergence?: boolean;
 	/** Unwind a paused integration instead of landing anything. */
 	abort?: boolean;
 	deps?: TaskLandIntegrationDeps;
@@ -259,21 +267,26 @@ async function runLandTaskWork(options: LandTaskWorkOptions): Promise<RuntimeTas
 
 	// Only a base landing moves the user's checkout. A feature branch is not the branch the
 	// checkout sits on, so there is nothing there to fast-forward and the base ref stays put.
-	// Best effort either way: a diverged checkout is reported, never forced.
+	// The ladder is the runtime's own: it runs here, for this project, whether or not a browser has
+	// it open. It never rewrites the user's commits - a real divergence is reported, not forced.
 	if (!isFeatureLanding) {
 		progress.emit("sync", `fast-forwarding ${options.baseRef}`);
 	}
 	const synced = isFeatureLanding
 		? null
-		: await syncBaseBranchCheckout({
+		: await runBaseBranchAutosync({
 				repoPath: options.repoPath,
 				baseRef: options.baseRef,
 				excludePath: options.worktreePath,
+				autoRebaseDivergedBranch: options.autoRebaseDivergedBranch === true,
+				autoRebaseMemoryOnlyDivergence: options.autoRebaseMemoryOnlyDivergence !== false,
 			}).catch(() => null);
 	const ffNote =
-		synced && !synced.ok
-			? ` Pushed to ${options.baseRef}, but the local checkout was not fast-forwarded: ${synced.message}`
+		synced && !synced.response.ok
+			? ` Pushed to ${options.baseRef}, but the local checkout was not fast-forwarded: ${synced.response.message}`
 			: "";
+	// A reconcile that failed already reads through `ffNote`; only its success needs a sentence.
+	const reconcileNote = synced?.reconciled && synced.detail ? ` ${synced.detail}` : "";
 	const branchNote = isFeatureLanding ? ` ${options.baseRef} was left untouched.` : "";
 
 	// git prints "Everything up-to-date" on stderr; runGit folds stderr into .output.
@@ -294,9 +307,9 @@ async function runLandTaskWork(options: LandTaskWorkOptions): Promise<RuntimeTas
 		commitId,
 		gitStatus: "pushed",
 		message: nothingPushed
-			? `${targetBranch} was already up to date with the task worktree.${branchNote}${ffNote}`
+			? `${targetBranch} was already up to date with the task worktree.${branchNote}${ffNote}${reconcileNote}`
 			: committedResult.committed
-				? `Committed and pushed ${commitId ?? "the task work"} to ${targetBranch}.${branchNote}${ffNote}`
-				: `Pushed the task work to ${targetBranch}.${branchNote}${ffNote}`,
+				? `Committed and pushed ${commitId ?? "the task work"} to ${targetBranch}.${branchNote}${ffNote}${reconcileNote}`
+				: `Pushed the task work to ${targetBranch}.${branchNote}${ffNote}${reconcileNote}`,
 	});
 }

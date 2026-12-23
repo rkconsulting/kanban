@@ -14,21 +14,21 @@ or diff sizes, so ordinary work does not make it stale.
 
 Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another ref.
 
-- **Added by the fork:** 493 files.
-- **Upstream files the fork touches:** 142 (3 renamed, 2 deleted).
+- **Added by the fork:** 506 files.
+- **Upstream files the fork touches:** 144 (3 renamed, 4 deleted).
 
 ### Added by the fork
 
 | Area | Files |
 | --- | --- |
+| `test/runtime` | 108 |
 | `web-ui/src/components` | 103 |
-| `test/runtime` | 102 |
-| `web-ui/src/hooks` | 45 |
-| `src/workspace` | 41 |
+| `web-ui/src/hooks` | 43 |
+| `src/workspace` | 42 |
 | `src/memory` | 32 |
 | `src/cline-sdk` | 28 |
 | `web-ui/src/utils` | 22 |
-| `src/auto-continue` | 14 |
+| `src/auto-continue` | 17 |
 | `web-ui/src/runtime` | 13 |
 | `src/commands` | 11 |
 | `web-ui/src/stores` | 10 |
@@ -37,10 +37,11 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `src/usage` | 6 |
 | `(repo root)` | 5 |
 | `src/config` | 5 |
+| `src/auto-actions` | 4 |
+| `src/prompts` | 4 |
 | `src/turn-guard` | 4 |
 | `web-ui/src/agent-actions` | 4 |
 | `docs` | 3 |
-| `src/prompts` | 3 |
 | `src/trpc` | 3 |
 | `src/projects` | 2 |
 | `src/queued-turn` | 2 |
@@ -64,7 +65,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | Area | Files |
 | --- | --- |
 | `web-ui/src/components` | 28 |
-| `web-ui/src/hooks` | 23 |
+| `web-ui/src/hooks` | 25 |
 | `test/runtime` | 17 |
 | `src/cline-sdk` | 10 |
 | `web-ui/src/runtime` | 10 |
@@ -94,7 +95,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `web-ui/src/utils` | 1 |
 
 <details>
-<summary>All 142 upstream files the fork touches</summary>
+<summary>All 144 upstream files the fork touches</summary>
 
 - `(repo root)`: `AGENTS.md`, `CHANGELOG.md`, `DEVELOPMENT.md`, `package-lock.json`, `package.json`, `README.md`
 - `docs`: `docs/architecture.md`, `docs/README.md`
@@ -119,7 +120,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 - `web-ui/src/(root)`: `web-ui/src/App.tsx`, `web-ui/src/main.tsx`
 - `web-ui/src/components`: `web-ui/src/components/app-toaster.ts`, `web-ui/src/components/board-card.test.tsx`, `web-ui/src/components/board-card.tsx`, `web-ui/src/components/board-column.tsx`, `web-ui/src/components/card-detail-view.test.tsx`, `web-ui/src/components/card-detail-view.tsx`, `web-ui/src/components/detail-panels/agent-terminal-panel.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.test.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.tsx`, `web-ui/src/components/detail-panels/cline-chat-composer.tsx`, `web-ui/src/components/detail-panels/cline-chat-message-item.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.test.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.tsx`, `web-ui/src/components/detail-panels/cline-markdown-content.tsx`, `web-ui/src/components/detail-panels/cline-thinking-indicator.tsx`, `web-ui/src/components/detail-panels/column-context-panel.test.tsx`, `web-ui/src/components/detail-panels/column-context-panel.tsx`, `web-ui/src/components/kanban-board.tsx`, `web-ui/src/components/project-navigation-panel.test.tsx`, `web-ui/src/components/project-navigation-panel.tsx`, `web-ui/src/components/runtime-settings-dialog.test.tsx`, `web-ui/src/components/runtime-settings-dialog.tsx`, `web-ui/src/components/task-create-dialog.tsx`, `web-ui/src/components/task-inline-create-card.tsx`, `web-ui/src/components/task-prompt-composer.tsx`, `web-ui/src/components/top-bar.test.tsx`, `web-ui/src/components/top-bar.tsx`, `web-ui/src/components/ui/button.tsx`
 - `web-ui/src/git-actions`: `web-ui/src/git-actions/build-task-git-action-prompt.test.ts`, `web-ui/src/git-actions/build-task-git-action-prompt.ts`
-- `web-ui/src/hooks`: `web-ui/src/hooks/use-board-interactions.test.tsx`, `web-ui/src/hooks/use-board-interactions.ts`, `web-ui/src/hooks/use-cline-chat-panel-controller.test.tsx`, `web-ui/src/hooks/use-cline-chat-panel-controller.ts`, `web-ui/src/hooks/use-cline-chat-runtime-actions.ts`, `web-ui/src/hooks/use-cline-chat-session.test.tsx`, `web-ui/src/hooks/use-cline-chat-session.ts`, `web-ui/src/hooks/use-git-actions.test.tsx`, `web-ui/src/hooks/use-git-actions.ts`, `web-ui/src/hooks/use-home-agent-session.test.tsx`, `web-ui/src/hooks/use-home-sidebar-agent-panel.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.test.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.ts`, `web-ui/src/hooks/use-project-navigation.ts`, `web-ui/src/hooks/use-project-ui-state.test.tsx`, `web-ui/src/hooks/use-runtime-settings-cline-controller.test.tsx`, `web-ui/src/hooks/use-startup-onboarding.test.tsx`, `web-ui/src/hooks/use-task-branch-options.ts`, `web-ui/src/hooks/use-task-editor.test.tsx`, `web-ui/src/hooks/use-task-editor.ts`, `web-ui/src/hooks/use-task-sessions.ts`, `web-ui/src/hooks/use-terminal-panels.ts`, `web-ui/src/hooks/use-workspace-sync.ts`
+- `web-ui/src/hooks`: `web-ui/src/hooks/use-board-interactions.test.tsx`, `web-ui/src/hooks/use-board-interactions.ts`, `web-ui/src/hooks/use-cline-chat-panel-controller.test.tsx`, `web-ui/src/hooks/use-cline-chat-panel-controller.ts`, `web-ui/src/hooks/use-cline-chat-runtime-actions.ts`, `web-ui/src/hooks/use-cline-chat-session.test.tsx`, `web-ui/src/hooks/use-cline-chat-session.ts`, `web-ui/src/hooks/use-git-actions.test.tsx`, `web-ui/src/hooks/use-git-actions.ts`, `web-ui/src/hooks/use-home-agent-session.test.tsx`, `web-ui/src/hooks/use-home-sidebar-agent-panel.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.test.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.ts`, `web-ui/src/hooks/use-project-navigation.ts`, `web-ui/src/hooks/use-project-ui-state.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.ts`, `web-ui/src/hooks/use-runtime-settings-cline-controller.test.tsx`, `web-ui/src/hooks/use-startup-onboarding.test.tsx`, `web-ui/src/hooks/use-task-branch-options.ts`, `web-ui/src/hooks/use-task-editor.test.tsx`, `web-ui/src/hooks/use-task-editor.ts`, `web-ui/src/hooks/use-task-sessions.ts`, `web-ui/src/hooks/use-terminal-panels.ts`, `web-ui/src/hooks/use-workspace-sync.ts`
 - `web-ui/src/resize`: `web-ui/src/resize/use-card-detail-layout.ts`
 - `web-ui/src/runtime`: `web-ui/src/runtime/native-agent.test.ts`, `web-ui/src/runtime/native-agent.ts`, `web-ui/src/runtime/runtime-config-query.ts`, `web-ui/src/runtime/use-runtime-config.test.tsx`, `web-ui/src/runtime/use-runtime-config.ts`, `web-ui/src/runtime/use-runtime-project-config.test.tsx`, `web-ui/src/runtime/use-runtime-project-config.ts`, `web-ui/src/runtime/use-runtime-state-stream.ts`, `web-ui/src/runtime/use-runtime-workspace-changes.test.tsx`, `web-ui/src/runtime/use-runtime-workspace-changes.ts`
 - `web-ui/src/storage`: `web-ui/src/storage/local-storage-store.ts`
@@ -151,6 +152,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | Turn guard | stops a turn when the task's spend reaches a step, or when the agent repeats the same tool call, then asks before continuing | `src/turn-guard/`, `web-ui/src/components/turn-guard-dialog.tsx` | `runtime.getTurnGuardSettings` / `saveTurnGuardSettings` / `confirmTaskGuard`; Settings → Turn guard; composer badge | spend guard on, $4 step; repeat threshold 5; auto-continue skips a guarded task |
 | Queued turn | one composer message armed for the end of the agent's turn, whichever card is open | `src/queued-turn/`, `web-ui/src/hooks/use-queued-turn.ts` | `runtime.setQueuedTurn`; Queue/Unqueue button in the composer | the arm lives on the runtime and is never persisted (only `summary.queuedTurnAt`); Pause, abort, stop, `/clear` and a restart drop it |
 | Land pipeline | commits the worktree, integrates `origin/<base>`, pushes, fast-forwards the checkout; a conflicted rebase stays paused and resumable | `src/workspace/task-land*.ts` (12 modules), `src/cline-sdk/task-land-tool.ts`, `task-land-completion.ts` | `task_land` tool; `kanban task land [--status\|--abort\|--branch\|--message]`; `runtime.landTask`; transcript widget | task worktree is rebased, the user's checkout never is; per-repo queue + `kanban-task-land.lock`; commits run repo hooks (no `--no-verify`) |
+| Auto-review (card action) | a finished card finishes itself: the card's configured git action runs once, then the card moves to Done | `src/auto-actions/`, `src/prompts/task-git-action-prompt.ts` | session-summary seam in `runtime-state-hub.ts`; no Settings toggle; policy per card (`autoReviewEnabled` / `autoReviewMode`) | off per card; a successful land is the arming fact; a turn nobody watched run is adopted, never acted on |
 | Auto-review | deterministic, model-free review of a landed commit | `src/review/task-review.ts` | card pill for a non-`ok` verdict | runs on every land; `.only` is the only `fail` |
 | Task worktrees | lossless rebuild (staging swap + patch/HEAD restore), ignored-path provisioning, turn checkpoints | `src/workspace/task-worktree*.ts`, `worktree-*.ts`, `ignored-paths.ts`, `turn-checkpoints.ts` | `workspace.ensureWorktree`; session start/resume | rebuild only when the probe proves the directory unusable; the notice is toasted |
 | Linked projects + granted checkouts | a project relation, per-task checkout grants, publishing a checkout's work | `src/workspace/linked-*.ts`, `project-links/`, `task-linked-checkouts/` | Linked projects dialog; `kanban workspace links\|link\|checkouts`; `workspace.getLinkedCheckouts` | nothing is linked or granted by default; the CLI demands `--user-approved` |

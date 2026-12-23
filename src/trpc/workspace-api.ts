@@ -40,6 +40,7 @@ import {
 	WorkspaceStateConflictError,
 } from "../state/workspace-state";
 import type { TerminalSessionManager } from "../terminal/session-manager";
+import { runBaseBranchAutosync } from "../workspace/base-branch-autosync";
 import { reconcileBaseBranchDivergence } from "../workspace/base-branch-reconcile";
 import { landBranchReconcileWorktree } from "../workspace/base-branch-reconcile-land";
 import { prepareBranchReconcileWorktree, removeReconcileWorktree } from "../workspace/base-branch-reconcile-worktree";
@@ -424,6 +425,10 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 				repoPath: workspaceScope.workspacePath,
 				baseRef,
 				autoRebase: config?.landAutoRebase ?? true,
+				// The checkout is kept current here, in the runtime, so a land in a project nobody is
+				// looking at leaves that checkout up to date and settles Kanban's own memory commits.
+				autoRebaseDivergedBranch: config?.autoRebaseDivergedBranch ?? false,
+				autoRebaseMemoryOnlyDivergence: config?.autoRebaseMemoryOnlyDivergence ?? true,
 				...(body.abort ? { abort: true } : {}),
 				...(body.branch ? { targetBranch: body.branch } : {}),
 				// The agent writes the message. The fallback describes the task, never the task id.
@@ -466,6 +471,30 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 					? { recordedAt: status.lastResult.recordedAt, result: status.lastResult.result }
 					: null,
 			};
+		},
+		/**
+		 * The autosync ladder for one project: fast-forward, settle Kanban's memory commits, and
+		 * rebase a memory-only divergence. A land runs the same ladder for its own project; this is
+		 * the caller for a checkout that drifted while nobody landed anything (another machine, a
+		 * CLI push), and it decides, reports and never touches the user's own commits.
+		 */
+		autosyncBaseBranch: async (workspaceScope, input): Promise<RuntimeBaseBranchSyncResponse> => {
+			const body = parseBaseBranchSyncRequest(input);
+			const [context, config] = await Promise.all([
+				loadWorkspaceContext(workspaceScope.workspacePath).catch(() => null),
+				loadGlobalRuntimeConfig().catch(() => null),
+			]);
+			const result = await runBaseBranchAutosync({
+				repoPath: workspaceScope.workspacePath,
+				baseRef: body.baseRef ?? context?.git.currentBranch ?? "",
+				autoRebaseDivergedBranch: config?.autoRebaseDivergedBranch ?? false,
+				autoRebaseMemoryOnlyDivergence: config?.autoRebaseMemoryOnlyDivergence ?? true,
+			});
+			const summary = await getGitSyncSummary(workspaceScope.workspacePath).catch(() => null);
+			if (result.outcome !== "diverged" && result.response.ok) {
+				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
+			}
+			return { ...result.response, summary };
 		},
 		reconcileBaseBranch: async (workspaceScope, input): Promise<RuntimeBaseBranchSyncResponse> => {
 			const body = parseBaseBranchReconcileRequest(input);

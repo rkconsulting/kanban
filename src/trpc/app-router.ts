@@ -521,6 +521,10 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeBaseBranchSyncRequest,
 		) => Promise<RuntimeBaseBranchSyncResponse>;
+		autosyncBaseBranch: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeBaseBranchSyncRequest,
+		) => Promise<RuntimeBaseBranchSyncResponse>;
 		landTask: (scope: RuntimeTrpcWorkspaceScope, input: RuntimeTaskLandRequest) => Promise<RuntimeTaskLandResponse>;
 		getTaskLandStatus: (
 			scope: RuntimeTrpcWorkspaceScope,
@@ -1031,6 +1035,15 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeBaseBranchSyncResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.workspaceApi.syncBaseBranch(ctx.workspaceScope, input);
+			}),
+		// The ladder a land runs for its own project, for a checkout that drifted with no land behind
+		// it. It decides (fast-forward, memory settle, memory-only rebase) and reports; the browser
+		// only asks and renders the outcome.
+		autosyncBaseBranch: workspaceProcedure
+			.input(runtimeBaseBranchSyncRequestSchema)
+			.output(runtimeBaseBranchSyncResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.workspaceApi.autosyncBaseBranch(ctx.workspaceScope, input);
 			}),
 		landTask: workspaceProcedure
 			.input(runtimeTaskLandRequestSchema)

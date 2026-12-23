@@ -55,6 +55,22 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
   spoken for by the composer's queued message (`queuedTurnAt`) or a waiting turn guard
   (`pendingGuard`) is left alone. The card and composer badges are unchanged: they still read the
   recorded decision from the summary.
+- **Auto-review and the base-branch autosync no longer depend on which project the browser has
+  open.** Both were client-owned reactions, so a card finished in a background project only moved
+  on — and only got its checkout fast-forwarded — once that project was opened. The triggers moved
+  into the runtime, on the same `onTaskSessionSummary` seam auto-continue now uses. `src/auto-actions/`
+  decides from the session summary the runtime already records (a successful land settles the card
+  to `awaiting_review`; that is the arming fact) and acts: `commit`-mode cards move to Done,
+  `pr`-mode cards get their PR prompt once, and a review that arrives with uncommitted work fires
+  the card's configured git action. A settled turn the runtime never watched run is adopted rather
+  than acted on, so a restart does not finish cards nobody saw land. `useReviewAutoActions` is
+  deleted — a second copy in the browser would double an agent turn.
+- The base-branch ladder (fast-forward → settle Kanban's memory commits → rebase a memory-only
+  divergence) is now `runBaseBranchAutosync`, and `task_land` runs it after the push, so a land in
+  another project leaves that checkout level with the branch and says so in the land's message.
+  `use-base-branch-autosync` was reduced to asking the runtime (`workspace.autosyncBaseBranch`) for
+  the open project and reporting the outcome; it no longer decides or reconciles anything itself,
+  and the `⇅` control keeps the explicit divergence actions and the agent hand-off dialog.
 
 ### Fixed
 

@@ -39,25 +39,23 @@ function createSummary(overrides: Partial<RuntimeGitSyncSummary> = {}): RuntimeG
 function Harness({
 	homeGitSummary,
 	refreshGitHistory,
-	autoRebaseDivergedBranch = false,
 	onAgentHandoffNeeded,
 }: {
 	homeGitSummary: RuntimeGitSyncSummary | null;
 	refreshGitHistory: () => void;
-	autoRebaseDivergedBranch?: boolean;
 	onAgentHandoffNeeded?: () => void;
 }): null {
 	useBaseBranchAutosync({
 		currentProjectId: PROJECT_ID,
 		homeGitSummary,
 		refreshGitHistory,
-		autoRebaseDivergedBranch,
 		...(onAgentHandoffNeeded ? { onAgentHandoffNeeded } : {}),
 	});
 	return null;
 }
 
-function createSyncMutation(
+/** The runtime answers one call with the whole ladder's verdict. */
+function createAutosyncMutation(
 	overrides: {
 		ok?: boolean;
 		outcome?: string;
@@ -82,24 +80,6 @@ function createSyncMutation(
 		summary: overrides.summary === false ? null : createSummary({ behindCount: 0 }),
 		message: overrides.message ?? "Updated main to origin.",
 		...(overrides.error ? { error: overrides.error } : {}),
-	}));
-}
-
-function createReconcileMutation(overrides: { ok?: boolean; outcome?: string; message?: string } = {}) {
-	const ok = overrides.ok ?? true;
-	return vi.fn(async () => ({
-		ok,
-		outcome: overrides.outcome ?? "reconciled-rebase",
-		baseRef: "main",
-		path: "/tmp/repo",
-		branch: "main",
-		aheadCount: 1,
-		behindCount: 0,
-		preservedLocalEdits: false,
-		memoryOnly: true,
-		stashRef: null,
-		summary: createSummary({ behindCount: 0 }),
-		message: overrides.message ?? "Rebased 1 local commit(s) onto origin/main.",
 	}));
 }
 
@@ -133,9 +113,9 @@ describe("useBaseBranchAutosync", () => {
 		}
 	});
 
-	it("syncs the base branch once when the checkout falls behind", async () => {
-		const mutate = createSyncMutation();
-		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { syncBaseBranch: { mutate } } });
+	it("asks the runtime to run the ladder once when the checkout falls behind", async () => {
+		const mutate = createAutosyncMutation();
+		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { autosyncBaseBranch: { mutate } } });
 		const refreshGitHistory = vi.fn();
 
 		await act(async () => {
@@ -152,13 +132,13 @@ describe("useBaseBranchAutosync", () => {
 	});
 
 	it("asks the runtime to resolve the branch when no summary is loaded yet", async () => {
-		const mutate = createSyncMutation({
+		const mutate = createAutosyncMutation({
 			ok: true,
 			outcome: "up-to-date",
 			message: "main is already up to date.",
 			summary: false,
 		});
-		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { syncBaseBranch: { mutate } } });
+		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { autosyncBaseBranch: { mutate } } });
 		const refreshGitHistory = vi.fn();
 
 		await act(async () => {
@@ -177,13 +157,13 @@ describe("useBaseBranchAutosync", () => {
 	it("stays silent about a diverged branch and never retries it", async () => {
 		// A divergence lasts until somebody acts, so it is the top-bar control's job to
 		// report it - a toast here would re-appear on every app load.
-		const mutate = createSyncMutation({
+		const mutate = createAutosyncMutation({
 			ok: false,
 			outcome: "diverged",
 			message: "main has 1 local commit(s) that are not on origin.",
 			summary: false,
 		});
-		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { syncBaseBranch: { mutate } } });
+		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { autosyncBaseBranch: { mutate } } });
 		const refreshGitHistory = vi.fn();
 
 		await act(async () => {
@@ -196,61 +176,15 @@ describe("useBaseBranchAutosync", () => {
 		expect(showAppToastMock).not.toHaveBeenCalled();
 		expect(refreshGitHistory).not.toHaveBeenCalled();
 	});
-
-	it("rebases a diverged branch only when that setting is on", async () => {
-		const mutate = createSyncMutation({
-			ok: false,
-			outcome: "diverged",
-			message: "main has 1 local commit(s) that are not on origin.",
-			summary: false,
-		});
-		const reconcileMutate = vi.fn(async () => ({
-			ok: true,
-			outcome: "reconciled-rebase",
-			baseRef: "main",
-			path: "/tmp/repo",
-			branch: "main",
-			aheadCount: 1,
-			behindCount: 0,
-			preservedLocalEdits: false,
-			stashRef: null,
-			summary: createSummary({ behindCount: 0 }),
-			message: "Rebased 1 local commit(s) onto origin/main.",
-		}));
-		getRuntimeTrpcClientMock.mockReturnValue({
-			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
-		});
-		const refreshGitHistory = vi.fn();
-
-		await act(async () => {
-			root.render(
-				<Harness homeGitSummary={createSummary()} refreshGitHistory={refreshGitHistory} autoRebaseDivergedBranch />,
-			);
-			await Promise.resolve();
-			await Promise.resolve();
-			await Promise.resolve();
-		});
-
-		expect(reconcileMutate).toHaveBeenCalledWith({ baseRef: "main", strategy: "rebase" });
-		expect(refreshGitHistory).toHaveBeenCalledTimes(1);
-	});
-
-	it("asks for the agent hand-off when an automatic memory-only reconcile conflicts", async () => {
-		const mutate = createSyncMutation({
-			ok: false,
-			outcome: "diverged",
-			message: "main has 1 local commit(s) that are not on origin.",
-			summary: false,
-			memoryOnly: true,
-		});
-		const reconcileMutate = createReconcileMutation({
+	it("asks for the agent hand-off when the runtime's memory-only reconcile conflicts", async () => {
+		const mutate = createAutosyncMutation({
 			ok: false,
 			outcome: "reconcile-conflicted",
 			message: "main could not be rebased onto origin.",
+			summary: false,
+			memoryOnly: true,
 		});
-		getRuntimeTrpcClientMock.mockReturnValue({
-			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
-		});
+		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { autosyncBaseBranch: { mutate } } });
 		const onAgentHandoffNeeded = vi.fn();
 
 		await act(async () => {
@@ -263,18 +197,16 @@ describe("useBaseBranchAutosync", () => {
 			);
 			await Promise.resolve();
 			await Promise.resolve();
-			await Promise.resolve();
 		});
 
 		// A memory conflict is Kanban's own bookkeeping, so the automatic path reaches the
 		// hand-off instead of stopping on a dead end.
-		expect(reconcileMutate).toHaveBeenCalledWith({ baseRef: "main", strategy: "rebase" });
 		expect(onAgentHandoffNeeded).toHaveBeenCalledTimes(1);
 		expect(showAppToastMock).not.toHaveBeenCalled();
 	});
 
-	it("reports a memory push Kanban gave up on instead of rebasing over it", async () => {
-		const mutate = createSyncMutation({
+	it("reports a memory push Kanban gave up on instead of hiding it", async () => {
+		const mutate = createAutosyncMutation({
 			ok: false,
 			outcome: "diverged",
 			message: "Kanban's own project-memory commit(s) could not be pushed to origin/main after 3 attempts.",
@@ -282,44 +214,31 @@ describe("useBaseBranchAutosync", () => {
 			memoryOnly: true,
 			error: "pre-receive hook declined",
 		});
-		const reconcileMutate = createReconcileMutation();
-		getRuntimeTrpcClientMock.mockReturnValue({
-			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
-		});
+		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { autosyncBaseBranch: { mutate } } });
 
 		await act(async () => {
 			root.render(<Harness homeGitSummary={createSummary()} refreshGitHistory={() => {}} />);
 			await Promise.resolve();
 			await Promise.resolve();
-			await Promise.resolve();
 		});
 
-		// The commits are already Kanban's own; what is broken is the push. Rebasing the checkout
-		// would only hide it, so the user is told and the divergence control stays.
-		expect(reconcileMutate).not.toHaveBeenCalled();
+		// The commits are already Kanban's own; what is broken is the push. The user is told and
+		// the divergence control stays.
 		expect(showAppToastMock).toHaveBeenCalledWith(expect.objectContaining({ intent: "warning" }));
 	});
 
 	it("reports a conflicting reconcile when no agent can take it", async () => {
-		const mutate = createSyncMutation({
-			ok: false,
-			outcome: "diverged",
-			message: "main has 1 local commit(s) that are not on origin.",
-			summary: false,
-			memoryOnly: true,
-		});
-		const reconcileMutate = createReconcileMutation({
+		const mutate = createAutosyncMutation({
 			ok: false,
 			outcome: "reconcile-conflicted",
 			message: "main could not be rebased onto origin.",
+			summary: false,
+			memoryOnly: true,
 		});
-		getRuntimeTrpcClientMock.mockReturnValue({
-			workspace: { syncBaseBranch: { mutate }, reconcileBaseBranch: { mutate: reconcileMutate } },
-		});
+		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { autosyncBaseBranch: { mutate } } });
 
 		await act(async () => {
 			root.render(<Harness homeGitSummary={createSummary()} refreshGitHistory={() => {}} />);
-			await Promise.resolve();
 			await Promise.resolve();
 			await Promise.resolve();
 		});
@@ -329,8 +248,8 @@ describe("useBaseBranchAutosync", () => {
 	});
 
 	it("does not retry the same branch and behind count", async () => {
-		const mutate = createSyncMutation();
-		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { syncBaseBranch: { mutate } } });
+		const mutate = createAutosyncMutation();
+		getRuntimeTrpcClientMock.mockReturnValue({ workspace: { autosyncBaseBranch: { mutate } } });
 		const refreshGitHistory = () => {};
 
 		await act(async () => {

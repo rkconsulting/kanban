@@ -22,6 +22,7 @@ import type {
 	RuntimeTaskSessionSummary,
 	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
+import { reportRuntimeWarning } from "../core/runtime-logger";
 import { listHandoffTaskWatchesForWorkspace } from "../state/task-handoff-tracking";
 import type { TerminalSessionManager } from "../terminal/session-manager";
 import { buildHandoffTaskStatusSignature, resolveHandoffTaskStatuses } from "../workspace/task-handoff-status";
@@ -268,8 +269,9 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		for (const listener of taskSessionSummaryListeners) {
 			try {
 				listener(workspaceId, summary);
-			} catch {
-				// A listener is a side channel: it must never break the state stream.
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				reportRuntimeWarning(`Task session summary listener failed: ${message}`);
 			}
 		}
 		const pending =

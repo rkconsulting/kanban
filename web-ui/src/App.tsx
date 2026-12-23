@@ -423,7 +423,6 @@ export default function App(): ReactElement {
 	const {
 		runningGitAction,
 		branchReconcileHandoffToken,
-		taskGitActionLoadingByTaskId,
 		commitTaskLoadingById,
 		openPrTaskLoadingById,
 		agentCommitTaskLoadingById,
@@ -442,7 +441,6 @@ export default function App(): ReactElement {
 		handleAgentCommitTask,
 		handleAgentOpenPrTask,
 		handleAgentFeatureTask,
-		runAutoReviewGitAction,
 		resetGitActionState,
 	} = useGitActions({
 		currentProjectId,
@@ -667,8 +665,6 @@ export default function App(): ReactElement {
 		fetchTaskWorkspaceInfo,
 		sendTaskSessionInput,
 		readyForReviewNotificationsEnabled,
-		taskGitActionLoadingByTaskId,
-		runAutoReviewGitAction,
 	});
 
 	const {

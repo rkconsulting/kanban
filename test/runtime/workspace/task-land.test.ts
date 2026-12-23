@@ -396,4 +396,31 @@ describe("landTaskWork", () => {
 			.filter((line) => line === "task: add feature");
 		expect(landed).toHaveLength(1);
 	});
+
+	it("settles a checkout that only carries Kanban's own memory divergence", async () => {
+		// The user's checkout holds an unpushed project-memory commit; then the task lands, so the
+		// checkout is behind too. That is Kanban's own bookkeeping on both sides, and leaving it as
+		// a standing divergence is what made the branch control look broken. The land runs the
+		// autosync ladder itself, with nobody watching this project: memory is pushed or rebased,
+		// and the checkout ends level with the branch.
+		mkdirSync(join(repoPath, ".kanban"), { recursive: true });
+		writeFileSync(join(repoPath, ".kanban", "memory.md"), "# memory\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "[UPD] update project memory"]);
+		writeFileSync(join(worktreePath, "feature.txt"), "task work\n", "utf8");
+
+		const result = await landTaskWork({
+			worktreePath,
+			repoPath,
+			baseRef: "main",
+			taskId: TASK_ID,
+			message: "task: add feature",
+		});
+
+		expect(result.ok).toBe(true);
+		// No divergence is left behind, and the memory commit is on the branch.
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(git(origin, ["rev-parse", "main"]));
+		expect(git(origin, ["log", "--format=%s", "main"])).toContain("[UPD] update project memory");
+		expect(readFileSync(join(repoPath, ".kanban", "memory.md"), "utf8")).toBe("# memory\n");
+	});
 });

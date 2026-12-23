@@ -37,6 +37,7 @@ kanban/
 | `time-tracking/` | per-task time records (focused user time, before-task time, manual positions, generated reports), the machine-wide settings/prompt defaults (en/de), the pure totals + between-turn-reading maths, and the invoice-format report renderer |
 | `usage/` | the machine-wide spend ledger: hourly buckets per provider/model/project (`~/.cline/kanban/usage/<YYYY-MM>.json`), the recorder that turns one completed request into a bucket and flushes it under a lock, the pure bucket/trend maths and the overview builder behind `usage.getOverview` |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
+| `auto-actions/` | turn-end automation for every project, not just the open one: the pure auto-review decision (`review-auto-action.ts`), the runtime service that fires the card's git action or moves it to Done from the session-summary seam (`task-auto-actions.ts`), the delivery into a Cline chat or a CLI agent's PTY (`review-action-delivery.ts`) and what Done means for a task Kanban finished itself (`task-done-transition.ts`) |
 | `queued-turn/` | the composer's queued turn: its shape/normalisation and which settled state is a turn end (`queued-turn.ts`), plus the in-memory per-task arms the session service dispatches (`queued-turn-store.ts`). Deliberately not persisted — a stale auto-send after a restart is the one outcome it must not produce |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the runtime trigger (scheduler + turn tracker + board lookup) that judges settled turns in every project, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
@@ -1837,15 +1838,23 @@ Key invariants:
   reconcile pushes the memory it rebased (`lock: false`, the caller holds the sync lock); a
   divergence the user owns is never pushed. Any rebase/merge/cherry-pick already in progress
   blocks the call (`reconcile-blocked`).
+- The ladder itself is `src/workspace/base-branch-autosync.ts` (`runBaseBranchAutosync`): sync
+  (fast-forward + memory settle) → rebase a memory-only divergence → report. It runs where the
+  change happened, so a **land in a project nobody has open** settles that checkout too —
+  `task-land.ts` calls it after the push and appends what the reconcile did to the land's
+  message. The same ladder is reachable on demand through `workspace.autosyncBaseBranch`, which
+  is what `use-base-branch-autosync` asks for the open project once per (branch, behind count);
+  that hook now only asks and reports, it never decides or reconciles anything itself.
 - The divergence has no toast. It is derived state (`aheadCount > 0 && behindCount > 0`),
   so `use-base-branch-autosync` stays silent about it and the top bar renders a one-glyph
   `⇅` control next to the branch button. The control's popover owns the actions; the
   automatic path only reconciles when Settings → General → "Rebase diverged branches
-  automatically" is on. The autosync is nevertheless the **trigger**: when its automatic
-  memory-only reconcile comes back `reconcile-conflicted` it calls `onAgentHandoffNeeded`,
-  the top bar threads that as `branchReconcileHandoffToken`, and `useBaseBranchReconcile`
-  consumes it once to open the hand-off. `reconcile-conflicted` / `reconcile-blocked` are
-  not silent outcomes, so a failed reconcile never looks like "nothing happened".
+  automatically" is on, or for Kanban's own memory-only divergence. The hook is nevertheless
+  the **trigger for the hand-off**: when the runtime's automatic memory-only reconcile comes
+  back `reconcile-conflicted` it calls `onAgentHandoffNeeded`, the top bar threads that as
+  `branchReconcileHandoffToken`, and `useBaseBranchReconcile` consumes it once to open the
+  hand-off. `reconcile-conflicted` / `reconcile-blocked` are not silent outcomes, so a failed
+  reconcile never looks like "nothing happened".
 - Agent-assisted conflict resolution is a two-step hand-off, both steps gated on
   Settings → General → "Offer agent-assisted conflict resolution":
   `prepareBranchReconcileWorktree` creates a scratch worktree under
@@ -2015,7 +2024,24 @@ Key invariants:
   The card's committed/pushed checks read `RuntimeTaskSessionSummary.lastLand`, which outranks the
   agent's `GIT_STATUS:` claim and is rehydrated from the durable land record on a rebuild — that is
   what keeps ✓✓ after a restore from Done.
-- Auto-review (`src/review/task-review.ts`) runs on every landed commit, in the land tool before
+- **Auto-review's card action runs runtime-side** (`src/auto-actions/`), for every project rather
+  than only the open one. `createTaskAutoActions` is bound to the runtime state hub
+  (`onTaskSessionSummary`, the listener seam auto-continue also uses) and called from `queueTaskSessionSummaryBroadcast` — the one
+  funnel both session owners pass — so a summary settling into `awaiting_review` (including the
+  settle a successful land writes from inside Kanban) is enough to act. The rule is pure
+  (`review-auto-action.ts`): a landed card moves to Done for `commit` mode because the work is
+  already pushed, and asks for its PR once for `pr` mode; a review that arrives with uncommitted
+  work fires the card's configured git action once (`src/prompts/task-git-action-prompt.ts` builds
+  the prompt from the same Settings template the action row uses), and the card moves to Done on
+  the settled turn that leaves the worktree clean. Arming is per task, the decision is keyed on the
+  turn plus the landing (`reviewAutoActionKey`) so a re-emitted summary cannot act twice, and only
+  the `awaiting_review` state counts — `awaiting_review` from a plain session-status event is not a
+  turn. Done means Done: the card moves, its session is stopped and its worktree dropped (lossless,
+  like any trash move). A blocked send is reported through `reportRuntimeWarning`, never silently.
+  `useReviewAutoActions` is gone from the web UI: a browser that fired a second copy would double
+  an agent turn. It only acts on a turn this run watched settle — the first summary a run sees for a
+  task is adopted, never acted on, so cards hydrated at startup are left for a human.
+- The deterministic commit review (`src/review/task-review.ts`) runs on every landed commit, in the land tool before
   it returns: it reads the commit's file list and a bounded `git show` per file, so it stays
   cheap and model-free. A focused test (`.only`) is the one `fail` — it disables the suite — while
   `.skip`, source-without-test, a `package.json` change without a version bump, `.kanban/`-only

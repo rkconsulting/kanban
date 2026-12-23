@@ -1,10 +1,12 @@
-// Explicit, user-triggered reconciliation of a diverged base-branch checkout.
+// Reconciliation of a diverged base-branch checkout.
 //
 // A fast-forward cannot help once the local branch carries commits of its own.
 // Rebase (the default) keeps history linear; merge exists only as an explicit
 // alternative. This module is the only place allowed to move local commits, and it
-// is reachable only through the explicit `workspace.reconcileBaseBranch` mutation -
-// the automatic sync in `base-branch-sync.ts` must never call it.
+// has exactly two callers: the explicit `workspace.reconcileBaseBranch` mutation, and
+// the autosync ladder (`base-branch-autosync.ts`) - which by default only ever reaches
+// it for a divergence whose commits are all Kanban's own project memory. The plain sync
+// in `base-branch-sync.ts` must never call it.
 //
 // A rebase that conflicts is aborted before the stash is put back, so a failed
 // reconciliation always leaves the checkout exactly as it was found.
@@ -55,8 +57,9 @@ export async function readInProgressGitOperation(path: string): Promise<string |
 /**
  * Rebase (or merge) the local checkout of `baseRef` onto `origin/<baseRef>`.
  *
- * Only called for an explicit user action: it moves local commits, which the
- * automatic sync deliberately never does.
+ * Moves local commits, which the plain sync never does: the callers are the explicit reconcile
+ * action and the autosync ladder, and the ladder only takes this step for Kanban's own memory
+ * divergence unless the user turned on `autoRebaseDivergedBranch`.
  */
 export async function reconcileBaseBranchDivergence(options: {
 	repoPath: string;

@@ -1,11 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { showAppToast } from "@/components/app-toaster";
 import { type UseGitHistoryDataResult, useGitHistoryData } from "@/components/git-history/use-git-history-data";
-import {
-	buildTaskGitActionPrompt,
-	type TaskGitAction,
-	type TaskLandingAction,
-} from "@/git-actions/build-task-git-action-prompt";
+import { buildTaskGitActionPrompt, type TaskLandingAction } from "@/git-actions/build-task-git-action-prompt";
 import { useBaseBranchAutosync } from "@/hooks/use-base-branch-autosync";
 import { isNativeClineAgentSelected } from "@/runtime/native-agent";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
@@ -86,7 +82,6 @@ export interface UseGitActionsResult {
 	handleAgentCommitTask: (taskId: string) => void;
 	handleAgentOpenPrTask: (taskId: string) => void;
 	handleAgentFeatureTask: (taskId: string) => void;
-	runAutoReviewGitAction: (taskId: string, action: TaskGitAction) => Promise<boolean>;
 	resetGitActionState: () => void;
 }
 
@@ -173,14 +168,12 @@ export function useGitActions({
 		setBranchReconcileHandoffToken((current) => current + 1);
 	}, []);
 
-	// Task agents push to origin, so the home checkout drifts behind. Sync it
-	// automatically instead of asking the agent to touch the main worktree.
+	// Task agents push to origin, so the home checkout drifts behind. The runtime decides what to
+	// do about it (and does the same for a land in a project nobody has open); this only asks.
 	useBaseBranchAutosync({
 		currentProjectId,
 		homeGitSummary,
 		refreshGitHistory,
-		autoRebaseDivergedBranch: runtimeProjectConfig?.autoRebaseDivergedBranch ?? false,
-		autoRebaseMemoryOnlyDivergence: runtimeProjectConfig?.autoRebaseMemoryOnlyDivergence ?? true,
 		...((runtimeProjectConfig?.agentAssistedBranchReconcile ?? true)
 			? { onAgentHandoffNeeded: requestBranchReconcileHandoff }
 			: {}),
@@ -546,13 +539,6 @@ export function useGitActions({
 		}
 	}, [currentProjectId, isDiscardingHomeWorkingChanges, refreshGitHistory]);
 
-	const runAutoReviewGitAction = useCallback(
-		async (taskId: string, action: TaskGitAction) => {
-			return await runTaskGitAction(taskId, action, "card");
-		},
-		[runTaskGitAction],
-	);
-
 	const resetGitActionState = useCallback(() => {
 		setRunningGitAction(null);
 		setTaskGitActionLoadingByTaskId({});
@@ -600,7 +586,6 @@ export function useGitActions({
 		handleAgentCommitTask,
 		handleAgentOpenPrTask,
 		handleAgentFeatureTask,
-		runAutoReviewGitAction,
 		resetGitActionState,
 	};
 }
