@@ -78,7 +78,9 @@ function toSdkUserImages(images?: RuntimeTaskImage[]): string[] | undefined {
 	const userImages = images
 		.map((image) => {
 			const mimeType = image.mimeType.trim();
-			const data = image.data.trim();
+			// A stored image is hydrated by the start handler before it reaches here; one that is
+			// still keyed has no bytes to send, so it is skipped rather than sent as an empty URL.
+			const data = image.data?.trim();
 			if (!mimeType || !data) {
 				return null;
 			}

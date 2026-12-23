@@ -7,6 +7,20 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **`board.json` no longer carries base64, and `sessions.json` no longer carries whole transcripts.**
+  Card images move into a content-addressed store (`src/state/card-image-store.ts`,
+  `~/.cline/kanban/card-images/<sha256>.<ext>`, `KANBAN_CARD_IMAGE_STORE_DIR`): the card keeps the key,
+  `GET /api/card-images/<ref>` serves the bytes to the browser, and a session start hydrates them back
+  into the inline shape the agent needs. A settled session summary is persisted *projected*
+  (`src/state/session-summary-projection.ts`): the activity prose a card renders is bounded to 160
+  characters, every field a surface reads (cost, git status, land, review, warning, guard, timing,
+  checkpoints, prongs) is kept whole, and a live state is never touched. Entries whose card no longer
+  exists are pruned after 14 days (`src/state/session-prune.ts`,
+  `KANBAN_SESSION_PRUNE_RETENTION_DAYS`); a settled card in Done is compacted, never deleted, because
+  its summary is what renders its cost and git chip. Both happen at the one write seam and, for
+  boards written by older builds, in a startup maintenance pass
+  (`src/state/workspace-state.ts` → `runWorkspaceStateMaintenance`), which bumps the revision only
+  when a file actually changed so a connected browser re-reads it.
 - **Switching back to a project you already opened is instant.** The web UI keeps one client-side
   state entry per project (`web-ui/src/stores/project-state-store.ts`: board, session summaries,
   revision, git info and path) instead of replacing a single board and re-reading it. A cached project

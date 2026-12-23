@@ -14,15 +14,15 @@ or diff sizes, so ordinary work does not make it stale.
 
 Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another ref.
 
-- **Added by the fork:** 516 files, 3 of them not committed yet.
-- **Upstream files the fork touches:** 145 (3 renamed, 4 deleted).
+- **Added by the fork:** 527 files, 11 of them not committed yet.
+- **Upstream files the fork touches:** 147 (3 renamed, 4 deleted).
 
 ### Added by the fork
 
 | Area | Files |
 | --- | --- |
-| `test/runtime` | 109 |
-| `web-ui/src/components` | 105 |
+| `test/runtime` | 114 |
+| `web-ui/src/components` | 106 |
 | `web-ui/src/hooks` | 43 |
 | `src/workspace` | 42 |
 | `src/memory` | 32 |
@@ -32,11 +32,12 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `web-ui/src/runtime` | 14 |
 | `web-ui/src/stores` | 13 |
 | `src/commands` | 11 |
-| `src/core` | 8 |
+| `src/core` | 9 |
 | `src/time-tracking` | 7 |
 | `src/usage` | 6 |
 | `(repo root)` | 5 |
 | `src/config` | 5 |
+| `src/state` | 5 |
 | `src/auto-actions` | 4 |
 | `src/prompts` | 4 |
 | `src/turn-guard` | 4 |
@@ -55,7 +56,6 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `.plan` | 1 |
 | `scripts` | 1 |
 | `src/review` | 1 |
-| `src/state` | 1 |
 | `web-ui/src/git-actions` | 1 |
 | `web-ui/src/prompts` | 1 |
 | `web-ui/src/resize` | 1 |
@@ -64,15 +64,15 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 
 | Area | Files |
 | --- | --- |
-| `web-ui/src/components` | 28 |
+| `web-ui/src/components` | 29 |
 | `web-ui/src/hooks` | 26 |
 | `test/runtime` | 17 |
 | `src/cline-sdk` | 10 |
 | `web-ui/src/runtime` | 10 |
 | `(repo root)` | 6 |
+| `src/terminal` | 5 |
 | `src/workspace` | 5 |
 | `src/server` | 4 |
-| `src/terminal` | 4 |
 | `src/trpc` | 4 |
 | `test/integration` | 4 |
 | `packages/desktop` | 3 |
@@ -95,7 +95,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `web-ui/src/utils` | 1 |
 
 <details>
-<summary>All 145 upstream files the fork touches</summary>
+<summary>All 147 upstream files the fork touches</summary>
 
 - `(repo root)`: `AGENTS.md`, `CHANGELOG.md`, `DEVELOPMENT.md`, `package-lock.json`, `package.json`, `README.md`
 - `docs`: `docs/architecture.md`, `docs/README.md`
@@ -111,14 +111,14 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 - `src/prompts`: `src/prompts/append-system-prompt.ts`
 - `src/server`: `src/server/runtime-server.ts`, `src/server/runtime-state-hub.ts`, `src/server/shutdown-coordinator.ts`, `src/server/workspace-registry.ts`
 - `src/state`: `src/state/workspace-state.ts`
-- `src/terminal`: `src/terminal/agent-registry.ts`, `src/terminal/agent-session-adapters.ts`, `src/terminal/claude-workspace-trust.ts`, `src/terminal/session-manager.ts`
+- `src/terminal`: `src/terminal/agent-registry.ts`, `src/terminal/agent-session-adapters.ts`, `src/terminal/claude-workspace-trust.ts`, `src/terminal/session-manager.ts`, `src/terminal/task-image-prompt.ts`
 - `src/trpc`: `src/trpc/app-router.ts`, `src/trpc/projects-api.ts`, `src/trpc/runtime-api.ts`, `src/trpc/workspace-api.ts`
 - `src/workspace`: `src/workspace/git-sync.ts`, `src/workspace/git-utils.ts`, `src/workspace/task-worktree.ts`, `src/workspace/turn-checkpoints.ts`, `src/workspace/worktree-build-detection.ts`
 - `test/integration`: `test/integration/runtime-state-stream.integration.test.ts`, `test/integration/shutdown-coordinator.integration.test.ts`, `test/integration/task-worktree.integration.test.ts`, `test/integration/workspace-state.integration.test.ts`
 - `test/runtime`: `test/runtime/api-validation.test.ts`, `test/runtime/cline-sdk/cline-event-adapter.test.ts`, `test/runtime/cline-sdk/cline-message-repository.test.ts`, `test/runtime/cline-sdk/cline-session-runtime.test.ts`, `test/runtime/cline-sdk/cline-task-session-service.test.ts`, `test/runtime/config/runtime-config.test.ts`, `test/runtime/graceful-shutdown.test.ts`, `test/runtime/locked-file-system.test.ts`, `test/runtime/process-termination.test.ts`, `test/runtime/task-worktree-mirroring.test.ts`, `test/runtime/task-worktree.test.ts`, `test/runtime/terminal/agent-registry.test.ts`, `test/runtime/terminal/agent-session-adapters.test.ts`, `test/runtime/terminal/session-manager.test.ts`, `test/runtime/trpc/projects-api.test.ts`, `test/runtime/trpc/runtime-api.test.ts`, `test/runtime/worktree-build-detection.test.ts`
 - `web-ui/(root)`: `web-ui/tsconfig.json`, `web-ui/vite.config.ts`, `web-ui/vitest.config.ts`
 - `web-ui/src/(root)`: `web-ui/src/App.tsx`, `web-ui/src/main.tsx`
-- `web-ui/src/components`: `web-ui/src/components/app-toaster.ts`, `web-ui/src/components/board-card.test.tsx`, `web-ui/src/components/board-card.tsx`, `web-ui/src/components/board-column.tsx`, `web-ui/src/components/card-detail-view.test.tsx`, `web-ui/src/components/card-detail-view.tsx`, `web-ui/src/components/detail-panels/agent-terminal-panel.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.test.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.tsx`, `web-ui/src/components/detail-panels/cline-chat-composer.tsx`, `web-ui/src/components/detail-panels/cline-chat-message-item.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.test.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.tsx`, `web-ui/src/components/detail-panels/cline-markdown-content.tsx`, `web-ui/src/components/detail-panels/cline-thinking-indicator.tsx`, `web-ui/src/components/detail-panels/column-context-panel.test.tsx`, `web-ui/src/components/detail-panels/column-context-panel.tsx`, `web-ui/src/components/kanban-board.tsx`, `web-ui/src/components/project-navigation-panel.test.tsx`, `web-ui/src/components/project-navigation-panel.tsx`, `web-ui/src/components/runtime-settings-dialog.test.tsx`, `web-ui/src/components/runtime-settings-dialog.tsx`, `web-ui/src/components/task-create-dialog.tsx`, `web-ui/src/components/task-inline-create-card.tsx`, `web-ui/src/components/task-prompt-composer.tsx`, `web-ui/src/components/top-bar.test.tsx`, `web-ui/src/components/top-bar.tsx`, `web-ui/src/components/ui/button.tsx`
+- `web-ui/src/components`: `web-ui/src/components/app-toaster.ts`, `web-ui/src/components/board-card.test.tsx`, `web-ui/src/components/board-card.tsx`, `web-ui/src/components/board-column.tsx`, `web-ui/src/components/card-detail-view.test.tsx`, `web-ui/src/components/card-detail-view.tsx`, `web-ui/src/components/detail-panels/agent-terminal-panel.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.test.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.tsx`, `web-ui/src/components/detail-panels/cline-chat-composer.tsx`, `web-ui/src/components/detail-panels/cline-chat-message-item.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.test.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.tsx`, `web-ui/src/components/detail-panels/cline-markdown-content.tsx`, `web-ui/src/components/detail-panels/cline-thinking-indicator.tsx`, `web-ui/src/components/detail-panels/column-context-panel.test.tsx`, `web-ui/src/components/detail-panels/column-context-panel.tsx`, `web-ui/src/components/kanban-board.tsx`, `web-ui/src/components/project-navigation-panel.test.tsx`, `web-ui/src/components/project-navigation-panel.tsx`, `web-ui/src/components/runtime-settings-dialog.test.tsx`, `web-ui/src/components/runtime-settings-dialog.tsx`, `web-ui/src/components/task-create-dialog.tsx`, `web-ui/src/components/task-image-strip.tsx`, `web-ui/src/components/task-inline-create-card.tsx`, `web-ui/src/components/task-prompt-composer.tsx`, `web-ui/src/components/top-bar.test.tsx`, `web-ui/src/components/top-bar.tsx`, `web-ui/src/components/ui/button.tsx`
 - `web-ui/src/git-actions`: `web-ui/src/git-actions/build-task-git-action-prompt.test.ts`, `web-ui/src/git-actions/build-task-git-action-prompt.ts`
 - `web-ui/src/hooks`: `web-ui/src/hooks/use-board-interactions.test.tsx`, `web-ui/src/hooks/use-board-interactions.ts`, `web-ui/src/hooks/use-cline-chat-panel-controller.test.tsx`, `web-ui/src/hooks/use-cline-chat-panel-controller.ts`, `web-ui/src/hooks/use-cline-chat-runtime-actions.ts`, `web-ui/src/hooks/use-cline-chat-session.test.tsx`, `web-ui/src/hooks/use-cline-chat-session.ts`, `web-ui/src/hooks/use-git-actions.test.tsx`, `web-ui/src/hooks/use-git-actions.ts`, `web-ui/src/hooks/use-home-agent-session.test.tsx`, `web-ui/src/hooks/use-home-sidebar-agent-panel.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.test.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.ts`, `web-ui/src/hooks/use-project-navigation.ts`, `web-ui/src/hooks/use-project-ui-state.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.ts`, `web-ui/src/hooks/use-runtime-settings-cline-controller.test.tsx`, `web-ui/src/hooks/use-startup-onboarding.test.tsx`, `web-ui/src/hooks/use-task-branch-options.ts`, `web-ui/src/hooks/use-task-editor.test.tsx`, `web-ui/src/hooks/use-task-editor.ts`, `web-ui/src/hooks/use-task-sessions.ts`, `web-ui/src/hooks/use-terminal-panels.ts`, `web-ui/src/hooks/use-workspace-sync.test.tsx`, `web-ui/src/hooks/use-workspace-sync.ts`
 - `web-ui/src/resize`: `web-ui/src/resize/use-card-detail-layout.ts`
@@ -169,6 +169,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | Usage accounting | machine-wide per-request ledger: spend today/this week, weighted tok/s per provider × model, per project | `src/usage/`, `web-ui/src/components/usage-dialog.tsx` | `usage.getOverview`; top-bar spend pill; Usage dialog | `~/.cline/kanban/usage/<YYYY-MM>.json`; an unpriced request is counted, never shown as `$0.00` |
 | Composer telemetry | task cost pill, context meter, measured tok/s (and task average), model picker, nudge badge | `web-ui/src/components/detail-panels/cline-meter-box.tsx`, `web-ui/src/utils/task-cost.ts`, `src/cline-sdk/cline-generation-rate.ts` | composer footer | tok/s is opt-in and off by default; every surface reads the session summary |
 | Sidebar + board | live per-project running counts, dismissible support cards, alphabetical project order, lazily mounted card sections | `src/server/running-task-tracker.ts`, `src/core/running-task-session.ts`, `web-ui/src/components/project-navigation-panel.tsx` | sidebar + header | counts are stamped runtime-side onto the global `projects_updated` frame |
+| Workspace state size | settled session summaries are persisted projected, dead entries are pruned, card images live in a content-addressed store instead of `board.json` | `src/state/session-summary-projection.ts`, `session-prune.ts`, `card-image-store.ts`, `card-image-migration.ts`, `src/core/task-image.ts` | `maintainWorkspaceState` / `runWorkspaceStateMaintenance` at registry startup; `GET /api/card-images/<ref>` | settled prose bounded to 160 chars; dead entries pruned after 14 days (`KANBAN_SESSION_PRUNE_RETENTION_DAYS`); store at `~/.cline/kanban/card-images` (`KANBAN_CARD_IMAGE_STORE_DIR`) |
 | Provider failures | unwraps the provider's real message instead of echoing the wrapper, and never writes it as assistant prose | `src/cline-sdk/cline-provider-error.ts`, `cline-provider-failure-message.ts` | chat error row; `summary.warningMessage` | detail bounded to 2 000 characters |
 | CLI additions | `task land\|status\|start\|handoff\|link`, `project create`, `workspace links\|link\|checkouts`, `memory` | `src/commands/memory*.ts`, `project.ts`, `workspace*.ts`, `task-handoff.ts`, `task.ts` | `kanban …` | `man/kanban.1` documents upstream commands only |
 
@@ -210,6 +211,7 @@ files carries a `schemaVersion`; a shape change has to keep reading older files.
 | `~/.cline/kanban/new-projects.json` | where `project create` may write | `src/projects/new-project-settings.ts` |
 | `~/.cline/kanban/task-worktree-state/`, `trashed-task-patches/`, `linked-checkout-patches/` | what a worktree rebuild restores | `src/workspace/task-worktree-state.ts`, `worktree-patch.ts` |
 | `~/.cline/kanban/task-land-results/` | last land result per task (`--status`) | `src/workspace/task-land-result-store.ts` |
+| `~/.cline/kanban/card-images/<sha256>.<ext>` | card image bytes, content-addressed and machine-wide (a board stores only the key) | `src/state/card-image-store.ts` |
 | `~/.cline/kanban/reconcile-worktrees/`, `task-handoffs/` | divergence reconcile scratch space; cross-project edges | `src/workspace/base-branch-reconcile-worktree.ts`, `task-handoffs.ts` |
 
 ## Security posture

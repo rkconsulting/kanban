@@ -15,6 +15,7 @@ import {
 	type RuntimeWorkspaceIndexEntry,
 	removeWorkspaceIndexEntry,
 	removeWorkspaceStateFiles,
+	runWorkspaceStateMaintenance,
 } from "../state/workspace-state";
 import { TerminalSessionManager } from "../terminal/session-manager";
 import { recoverRestartedWorkspaceSessions } from "./restarted-session-recovery";
@@ -203,6 +204,13 @@ export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDepen
 	// from an older build. They are hidden from every list and cannot be created any more,
 	// so one pass at startup removes them for good.
 	await pruneKanbanWorktreeWorkspaceEntries();
+	// Bring every project's stored state into its current persisted shape: card images move out of
+	// `board.json` into the content-addressed store, settled session summaries are written
+	// projected, and entries whose card is long gone are dropped. Detached on purpose — it walks
+	// every project's files, nothing the app renders waits for it, and the smaller files are what
+	// the next read (and every project switch) benefits from. Each workspace takes its own lock
+	// and bumps its revision, so a connected browser re-reads what changed.
+	void runWorkspaceStateMaintenance().catch(() => undefined);
 	const launchedFromGitRepo = deps.hasGitRepository(deps.cwd);
 	const initialWorkspace = launchedFromGitRepo ? await loadWorkspaceContext(deps.cwd) : null;
 	let indexedWorkspace: RuntimeWorkspaceIndexEntry | null = null;

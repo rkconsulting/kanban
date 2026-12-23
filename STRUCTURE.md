@@ -574,6 +574,44 @@ Broadcasts are deduped before they reach clients: `projects_updated` by a task-c
 signature and `workspace_state_updated` by workspace revision plus git state, so checkpoint churn cannot
 re-send a full board that did not change.
 
+### The persisted shape of a board and its sessions
+
+Both files are read (and zod-validated) by both processes on every project switch, so what they hold
+is part of the design, not an implementation detail.
+
+- `src/state/session-summary-projection.ts` — pure. `projectSessionSummary` turns a *settled* entry
+  (`interrupted` / `awaiting_review`, no waiting `pendingGuard`) into the shape a surface renders: the
+  activity prose (`activityText`, `finalMessage`, `toolInputSummary`) is bounded to
+  `SETTLED_ACTIVITY_PREVIEW_CHARS` (160) and everything else — cost, `lastLand`, `reportedGitStatus`,
+  review, warning, guard, checkpoints, prongs, timing — is kept whole. A live state, and an entry
+  already compact, are returned by **identity**, which is what lets the caller decide "nothing to
+  write" without comparing deep values. `projectWorkspaceSessions` applies it to a whole record.
+- `src/state/session-prune.ts` — pure. `pruneDeadSessionSummaries` deletes an entry whose card is on
+  no board once `updatedAt` is older than `DEFAULT_SESSION_PRUNE_RETENTION_MS` (14 days,
+  `KANBAN_SESSION_PRUNE_RETENTION_DAYS`). It never touches `running`/`idle`/`failed`, never a guard
+  question, and never a card the board still has: a Done card's summary is *compacted*, not deleted,
+  because it is what renders that card's cost and git chip.
+- `src/state/card-image-store.ts` — the machine-wide content-addressed store
+  (`~/.cline/kanban/card-images/<sha256>.<ext>`, `KANBAN_CARD_IMAGE_STORE_DIR`). `putCardImage` writes
+  once per distinct content, `readCardImageFile` serves a key, `hydrateTaskImages` turns keys back into
+  the inline shape a session start needs. A key that is not `<64 hex>.<png|jpg|gif|webp>` is not a key,
+  so a ref cannot reach a path outside the store.
+- `src/state/card-image-migration.ts` — pure transform + store writes: `externalizeBoardImages` replaces
+  a card's inline `data` with a key (no-ops when a card has no inline image, so it is safe on every
+  save).
+- `src/core/task-image.ts` — the shared key grammar, the mime↔extension mapping, the route constant and
+  `resolveTaskImageSrc` (store URL, else `data:` URL). The web UI imports it as `@runtime-task-image`
+  (`web-ui/tsconfig.json` + `vite.config.ts` + `vitest.config.ts`).
+- `src/state/workspace-state.ts` — applies both at the two write seams (`saveWorkspaceState`,
+  `mutateWorkspaceState`) and returns the persisted shape, so the browser's copy stays the small one.
+  `maintainWorkspaceState(workspaceId)` rewrites one project's files into that shape under its lock and
+  bumps the revision only when something changed; `runWorkspaceStateMaintenance()` runs it over every
+  indexed project, detached from registry startup. Its result reports bytes before/after, images moved
+  and entries pruned.
+- Serving: `src/server/runtime-server.ts` answers `GET /api/card-images/<ref>` with
+  `Cache-Control: private, max-age=31536000, immutable` (the path *is* the content hash), behind the
+  same passcode gate as the rest of `/api/`.
+
 ### Project memory
 
 Per-project memory is stored **inside the repo** at `<repoRoot>/.kanban/`. Only distilled

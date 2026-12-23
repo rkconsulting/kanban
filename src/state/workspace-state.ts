@@ -26,6 +26,9 @@ import {
 	resolveOwningRepositoryPath,
 } from "../workspace/kanban-worktree-roots";
 import { resolveLinkedCheckoutWorktreePath } from "../workspace/linked-checkout-paths";
+import { externalizeBoardImages } from "./card-image-migration";
+import { pruneDeadSessionSummaries, resolveSessionPruneRetentionMs } from "./session-prune";
+import { projectWorkspaceSessions } from "./session-summary-projection";
 
 const RUNTIME_HOME_PARENT_DIR = ".cline";
 const RUNTIME_HOME_DIR = "kanban";
@@ -712,6 +715,11 @@ function toWorkspaceStateResponse(
 	};
 }
 
+/** The persisted form of a board: card images live in the store, not in the file. */
+async function externalizeBoardImagesForWrite(board: RuntimeBoardData): Promise<RuntimeBoardData> {
+	return (await externalizeBoardImages(board)).board;
+}
+
 export class WorkspaceStateConflictError extends Error {
 	readonly currentRevision: number;
 
@@ -866,8 +874,11 @@ export async function saveWorkspaceState(
 		) {
 			throw new WorkspaceStateConflictError(expectedRevision, currentMeta.revision);
 		}
-		const board = parsedPayload.board;
-		const sessions = parsedPayload.sessions;
+		// A save is the one seam every writer (the browser's board persistence, the CLI's board
+		// client) passes, so the persisted shape is decided here: card images leave the file for
+		// the content-addressed store, and a settled session summary is written projected.
+		const board = await externalizeBoardImagesForWrite(parsedPayload.board);
+		const sessions = projectWorkspaceSessions(parsedPayload.sessions);
 		const nextRevision = currentMeta.revision + 1;
 		const nextMeta: WorkspaceStateMeta = {
 			revision: nextRevision,
@@ -887,6 +898,107 @@ export async function saveWorkspaceState(
 
 		return toWorkspaceStateResponse(context, board, sessions, nextRevision);
 	});
+}
+
+export interface WorkspaceStateMaintenanceOptions {
+	/** Age past which a settled summary whose card is gone is removed. Defaults to 14 days. */
+	sessionRetentionMs?: number;
+	now?: number;
+}
+
+export interface WorkspaceStateMaintenanceResult {
+	workspaceId: string;
+	boardBytesBefore: number;
+	boardBytesAfter: number;
+	sessionsBytesBefore: number;
+	sessionsBytesAfter: number;
+	imagesExternalized: number;
+	imageBytesRemoved: number;
+	sessionsPruned: number;
+	changed: boolean;
+}
+
+function measureJsonBytes(value: unknown): number {
+	return Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+}
+
+/**
+ * Rewrite one project's stored state into its current persisted shape.
+ *
+ * Three things happen here and nowhere else, so a board written by an older build heals on the
+ * next launch instead of staying big forever:
+ *
+ *  - inline card images move into the content-addressed store (`card-image-store.ts`),
+ *  - every settled session summary is written projected (`session-summary-projection.ts`),
+ *  - entries whose card no longer exists and are past the retention window are dropped
+ *    (`session-prune.ts`).
+ *
+ * The revision is bumped when the files actually change, so a connected browser re-reads them
+ * instead of holding the old (large) snapshot. A pass that changes nothing does not rewrite
+ * anything — it is a `stat` and two parses.
+ */
+export async function maintainWorkspaceState(
+	workspaceId: string,
+	options: WorkspaceStateMaintenanceOptions = {},
+): Promise<WorkspaceStateMaintenanceResult> {
+	return await lockedFileSystem.withLock(getWorkspaceDirectoryLockRequest(workspaceId), async () => {
+		const boardBefore = await readWorkspaceBoard(workspaceId);
+		const sessionsBefore = await readWorkspaceSessions(workspaceId);
+		const images = await externalizeBoardImages(boardBefore);
+		const projected = projectWorkspaceSessions(sessionsBefore);
+		const pruned = pruneDeadSessionSummaries(projected, images.board, {
+			retentionMs: options.sessionRetentionMs ?? resolveSessionPruneRetentionMs(),
+			...(options.now !== undefined ? { now: options.now } : {}),
+		});
+		const result: WorkspaceStateMaintenanceResult = {
+			workspaceId,
+			boardBytesBefore: measureJsonBytes(boardBefore),
+			boardBytesAfter: measureJsonBytes(images.board),
+			sessionsBytesBefore: measureJsonBytes(sessionsBefore),
+			sessionsBytesAfter: measureJsonBytes(pruned.sessions),
+			imagesExternalized: images.externalizedImages,
+			imageBytesRemoved: images.bytesSaved,
+			sessionsPruned: pruned.prunedTaskIds.length,
+			changed: images.board !== boardBefore || pruned.sessions !== sessionsBefore,
+		};
+		if (!result.changed) {
+			return result;
+		}
+		const currentMeta = await readWorkspaceMeta(workspaceId);
+		const nextMeta: WorkspaceStateMeta = {
+			revision: currentMeta.revision + 1,
+			updatedAt: Date.now(),
+		};
+		await lockedFileSystem.writeJsonFileAtomic(getWorkspaceBoardPath(workspaceId), images.board, {
+			lock: null,
+		});
+		await lockedFileSystem.writeJsonFileAtomic(getWorkspaceSessionsPath(workspaceId), pruned.sessions, {
+			lock: null,
+		});
+		await lockedFileSystem.writeJsonFileAtomic(getWorkspaceMetaPath(workspaceId), nextMeta, {
+			lock: null,
+		});
+		invalidateWorkspaceStateCaches(workspaceId);
+		return result;
+	});
+}
+
+/**
+ * The startup pass over every registered project. A project that is busy or missing is skipped and
+ * retried on the next launch: this is housekeeping, never a reason to fail startup.
+ */
+export async function runWorkspaceStateMaintenance(
+	options: WorkspaceStateMaintenanceOptions = {},
+): Promise<WorkspaceStateMaintenanceResult[]> {
+	const results: WorkspaceStateMaintenanceResult[] = [];
+	for (const entry of await listWorkspaceIndexEntries()) {
+		try {
+			results.push(await maintainWorkspaceState(entry.workspaceId, options));
+		} catch {
+			// Best effort: a locked or unreadable project is left for the next launch.
+		}
+	}
+	return results;
 }
 
 export interface RuntimeWorkspaceAtomicMutationResult<T> {
@@ -922,8 +1034,10 @@ export async function mutateWorkspaceState<T>(
 			};
 		}
 
-		const nextBoard = mutation.board;
-		const nextSessions = mutation.sessions ?? currentSessions;
+		// Same persisted shape as a full save: the mutation decided *what* changed, this decides
+		// how it is stored.
+		const nextBoard = await externalizeBoardImagesForWrite(mutation.board);
+		const nextSessions = projectWorkspaceSessions(mutation.sessions ?? currentSessions);
 		const nextRevision = currentMeta.revision + 1;
 		const nextMeta: WorkspaceStateMeta = {
 			revision: nextRevision,

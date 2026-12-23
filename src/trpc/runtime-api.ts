@@ -62,6 +62,7 @@ import {
 import { isHomeAgentSessionId } from "../core/home-agent-session";
 import { resolveTaskTitle } from "../core/task-title.js";
 import { openInBrowser } from "../server/browser";
+import { hydrateTaskImages } from "../state/card-image-store";
 import { loadWorkspaceState } from "../state/workspace-state";
 import { buildRuntimeConfigResponse, resolveAgentCommand } from "../terminal/agent-registry";
 import type { TerminalSessionManager } from "../terminal/session-manager";
@@ -419,6 +420,10 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				// Every task prompt opens with the task status protocol block so auto-continue can
 				// tell "finished" apart from "out of turn"; the user's own request stays last.
 				const taskPrompt = resolveTaskSessionPrompt({ taskId: body.taskId, prompt: body.prompt });
+				// A card stores its images as keys in the content-addressed store; the agent needs
+				// the bytes, and this launch is the only place they are needed. Resolving here (and
+				// not in the browser) is what lets `board.json` stay free of base64.
+				const sessionImages = await hydrateTaskImages(body.images);
 				const requestedClineTaskMode = body.mode ?? "act";
 				const scopedRuntimeConfig = await deps.loadScopedRuntimeConfig(workspaceScope);
 				// A task session is only ever started in a worktree that is a usable git worktree, so
@@ -498,7 +503,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 						baseRef: body.baseRef,
 						prompt: taskPrompt,
 						taskTitle: resolvedClineTitle.length > 0 ? resolvedClineTitle : undefined,
-						images: body.images,
+						images: sessionImages,
 						resumeFromTrash: body.resumeFromTrash,
 						// Restoring from Done already rehydrates persisted history; an in-place
 						// resume needs it too, and with an empty prompt it lands idle (no turn).
@@ -569,7 +574,7 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 					autonomousModeEnabled: scopedRuntimeConfig.agentAutonomousModeEnabled,
 					cwd: taskCwd,
 					prompt: taskPrompt,
-					images: body.images,
+					images: sessionImages,
 					startInPlanMode: body.startInPlanMode,
 					resumeSession: isResume,
 					cols: body.cols,

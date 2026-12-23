@@ -1,3 +1,4 @@
+import { resolveTaskImageSrc } from "@runtime-task-image";
 import { X } from "lucide-react";
 import type { ReactElement } from "react";
 import { cn } from "@/components/ui/cn";
@@ -28,13 +29,16 @@ export function TaskImageStrip({
 			) : null}
 			<div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto pr-1">
 				{images.map((image) => {
+					// A card's image is persisted as a store key, so this is a URL the runtime
+					// serves; a draft or a chat attachment is still inline base64.
+					const src = resolveTaskImageSrc(image);
 					const preview = (
 						<>
-							<img
-								src={`data:${image.mimeType};base64,${image.data}`}
-								alt={image.name ?? "attached image"}
-								className="h-5 w-5 rounded object-cover"
-							/>
+							{src ? (
+								<img src={src} alt={image.name ?? "attached image"} className="h-5 w-5 rounded object-cover" />
+							) : (
+								<div className="h-5 w-5 rounded bg-surface-3" aria-hidden />
+							)}
 							<span className="min-w-0 max-w-32 truncate text-[11px] text-text-secondary">
 								{image.name ?? "Image"}
 							</span>

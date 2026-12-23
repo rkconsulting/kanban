@@ -465,4 +465,65 @@ describe.sequential("workspace-state integration", () => {
 			await expect(listWorkspaceIndexEntries()).rejects.toThrow("repoPath");
 		});
 	});
+
+	it("persists card images as store keys and settled summaries projected", async () => {
+		await withTemporaryHome(async () => {
+			const { path: sandboxRoot, cleanup } = createTempDir("kanban-workspace-images-");
+			try {
+				const workspacePath = join(sandboxRoot, "project-images");
+				mkdirSync(workspacePath, { recursive: true });
+				initGitRepository(workspacePath);
+
+				const imageBytes = Buffer.alloc(80_000, 3);
+				const board = createBoard("Task One");
+				const card = board.columns[0]?.cards[0];
+				if (card) {
+					card.images = [
+						{ id: "img-1", data: imageBytes.toString("base64"), mimeType: "image/png", name: "shot.png" },
+					];
+				}
+				const longMessage = "Abschlussbericht Zeile.\n".repeat(1200);
+				const sessions = {
+					"task-1": {
+						...createSessionSummary("task-1"),
+						state: "interrupted" as const,
+						latestHookActivity: {
+							activityText: longMessage,
+							toolName: null,
+							toolInputSummary: null,
+							finalMessage: longMessage,
+							hookEventName: "agent_end",
+							notificationType: null,
+							source: "cline-sdk",
+						},
+					},
+				};
+
+				const saved = await saveWorkspaceState(workspacePath, {
+					board,
+					sessions,
+					expectedRevision: 0,
+				});
+
+				// The response is the persisted shape, so the browser keeps the same small object.
+				const savedImage = saved.board.columns[0]?.cards[0]?.images?.[0];
+				expect(savedImage?.data).toBeUndefined();
+				expect(savedImage?.ref).toMatch(/^[0-9a-f]{64}\.png$/);
+				expect(saved.sessions["task-1"]?.latestHookActivity?.finalMessage?.length).toBeLessThan(400);
+
+				const rawBoard = readFileSync(join(saved.statePath, "board.json"), "utf8");
+				const rawSessions = readFileSync(join(saved.statePath, "sessions.json"), "utf8");
+				expect(rawBoard).not.toContain(imageBytes.toString("base64").slice(0, 40));
+				expect(rawBoard).toContain(savedImage?.ref ?? "missing-ref");
+				expect(rawSessions).not.toContain(longMessage);
+
+				// And the persisted shape reads back as the same state.
+				const reloaded = await loadWorkspaceState(workspacePath);
+				expect(reloaded.revision).toBe(saved.revision);
+				expect(reloaded.board.columns[0]?.cards[0]?.images?.[0]?.ref).toBe(savedImage?.ref);
+			} finally {
+				cleanup();
+			}
+		});
+	});
 });

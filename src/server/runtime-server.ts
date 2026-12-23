@@ -31,6 +31,7 @@ import {
 	getKanbanRuntimeTls,
 	isKanbanRemoteHost,
 } from "../core/runtime-endpoint";
+import { CARD_IMAGE_ROUTE_PREFIX } from "../core/task-image";
 import { archiveDiscardedMessages, archiveTurnCompletion } from "../memory/project-memory-archive";
 import { startMemoryConsolidationScheduler } from "../memory/project-memory-scheduler";
 import {
@@ -45,6 +46,7 @@ import {
 	validatePasscode,
 	validateSession,
 } from "../security/passcode-manager";
+import { readCardImageFile } from "../state/card-image-store";
 import { loadWorkspaceContextById } from "../state/workspace-state";
 import type { TerminalSessionManager } from "../terminal/session-manager";
 import { createTerminalWebSocketBridge } from "../terminal/ws-server";
@@ -522,6 +524,25 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			}
 			if (pathname.startsWith("/api/trpc")) {
 				await trpcHttpHandler(req, res);
+				return;
+			}
+			// A card's images live in the content-addressed store, and the board only carries the
+			// key — so the browser renders them from here. The path *is* the content hash, which is
+			// why the response can be cached forever; a changed image is a different key.
+			if (pathname.startsWith(`${CARD_IMAGE_ROUTE_PREFIX}/`)) {
+				const ref = pathname.slice(CARD_IMAGE_ROUTE_PREFIX.length + 1);
+				const stored = await readCardImageFile(ref);
+				if (!stored) {
+					res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+					res.end('{"error":"Not found"}');
+					return;
+				}
+				res.writeHead(200, {
+					"Content-Type": stored.contentType,
+					"Content-Length": String(stored.content.byteLength),
+					"Cache-Control": "private, max-age=31536000, immutable",
+				});
+				res.end(stored.content);
 				return;
 			}
 			if (pathname.startsWith("/api/")) {

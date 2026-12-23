@@ -24,6 +24,7 @@
       "@runtime-shell-session-task-id": ["../src/terminal/shell-session-task-id.ts"],
       "@runtime-shortcuts": ["../src/config/shortcut-utils.ts"],
       "@runtime-task-id": ["../src/core/task-id.ts"],
+      "@runtime-task-image": ["../src/core/task-image.ts"],
       "@runtime-task-spend": ["../src/core/task-spend.ts"],
       "@runtime-task-status-marker": ["../src/auto-continue/task-status-marker.ts"],
       "@runtime-task-title": ["../src/core/task-title.ts"],

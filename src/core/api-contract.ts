@@ -97,11 +97,25 @@ export const runtimeTaskClineSettingsSchema = z.object({
 	reasoningEffort: runtimeClineReasoningEffortSchema.optional(),
 });
 export type RuntimeTaskClineSettings = z.infer<typeof runtimeTaskClineSettingsSchema>;
+/**
+ * One image attached to a card (or to a chat turn).
+ *
+ * The bytes never live in `board.json`: a card stores `ref` — the key of a content-addressed file
+ * in the runtime's card-image store (`src/state/card-image-store.ts`) — plus the metadata a surface
+ * renders. `data` is still accepted inline because a freshly pasted image reaches the runtime that
+ * way, and because boards written by older builds carry base64; the maintenance pass externalises
+ * those in place. A surface renders either shape through `resolveTaskImageSrc`.
+ */
 export const runtimeTaskImageSchema = z.object({
 	id: z.string(),
-	data: z.string(),
+	/** Inline base64 payload, when the bytes are not (yet) in the store. */
+	data: z.string().optional(),
+	/** Store key (`<sha256>.<ext>`) once the bytes live on disk. */
+	ref: z.string().optional(),
 	mimeType: z.string(),
 	name: z.string().optional(),
+	/** Decoded size in bytes, so a strip can size itself before the file is fetched. */
+	bytes: z.number().int().nonnegative().optional(),
 });
 export type RuntimeTaskImage = z.infer<typeof runtimeTaskImageSchema>;
 

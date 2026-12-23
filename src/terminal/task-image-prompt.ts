@@ -56,7 +56,9 @@ export async function prepareTaskPromptWithImages(input: {
 	prompt: string;
 	images?: RuntimeTaskImage[];
 }): Promise<string> {
-	const images = input.images?.filter((image) => image.data.trim().length > 0) ?? [];
+	// A card stores its images as store keys; the start handler hydrates them before launch, so an
+	// image without bytes here is one the store could not resolve and is skipped.
+	const images = input.images?.filter((image) => (image.data ?? "").trim().length > 0) ?? [];
 	if (images.length === 0) {
 		return input.prompt;
 	}
@@ -65,7 +67,7 @@ export async function prepareTaskPromptWithImages(input: {
 	const imageFileEntries = await Promise.all(
 		images.map(async (image, index) => {
 			const filePath = join(tempDir, buildTaskImageFileName(image, index));
-			await writeFile(filePath, Buffer.from(image.data, "base64"));
+			await writeFile(filePath, Buffer.from(image.data ?? "", "base64"));
 			return {
 				path: filePath,
 				name: image.name,

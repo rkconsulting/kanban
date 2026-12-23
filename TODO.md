@@ -33,6 +33,38 @@
       `kanban.project-state-cache-limit` are the knob today (default 5, clamped 1–20) but have no UI
       affordance; add the number input next to the tokens/sec switch.
 
+## Shipped — stored state stays small: projected summaries, pruned dead entries, stored images
+
+The switch got cheap; the data it draws from did not. One project's `sessions.json` held 1195 entries
+(1030 of them settled Done cards) at 5.5 MB, because a settled entry carried the agent's final message
+twice, and one `board.json` carried 716 KB of base64 across two cards.
+
+- [x] `src/state/session-summary-projection.ts` — a settled summary (`interrupted` /
+      `awaiting_review`, no waiting guard) is persisted projected: `activityText`, `finalMessage` and
+      `toolInputSummary` are bounded to 160 characters, everything a surface reads (cost, `lastLand`,
+      `lastGitStatus`, review, warning, guard, checkpoints, prongs, timing) is kept whole, and a
+      running/idle/failed entry is returned by identity. Applied in one place, `projectWorkspaceSessions`,
+      so a "no change" record is not rewritten.
+- [x] `src/state/session-prune.ts` — an entry whose card no longer exists is deleted once it is older
+      than the window (14 days, `KANBAN_SESSION_PRUNE_RETENTION_DAYS`). Never a `running`/`idle`/
+      `failed` entry, never a guard question, and never a card the board still has: a Done card's
+      summary is what renders its cost and git chip, so it is compacted, not deleted.
+- [x] `src/state/card-image-store.ts` + `card-image-migration.ts` + `src/core/task-image.ts` — images
+      move to `~/.cline/kanban/card-images/<sha256>.<ext>` (machine-wide, content addressed,
+      `KANBAN_CARD_IMAGE_STORE_DIR`), the card keeps `{ ref, mimeType, name, bytes }`, and the bytes
+      come back through `GET /api/card-images/<ref>` (browser) or `hydrateTaskImages` (a session
+      start). `web-ui/src/components/task-image-strip.tsx` renders either shape.
+- [x] `maintainWorkspaceState` / `runWorkspaceStateMaintenance` (`src/state/workspace-state.ts`) — the
+      startup pass that applies all three to boards written by older builds. Detached from startup,
+      lock-protected per workspace, and the revision is bumped only when a file changed.
+- [x] Measured on this machine (read-only projection over the real files): `sessions.json` 92.3 MB →
+      5.7 MB in total; the largest project 5.5 MB → 983 KB and this one 5.5 MB → 477 KB; boards
+      3.50 MB → 2.67 MB, with the 1.5 MB board at 746 KB once its 716 KB of base64 is gone.
+- [ ] Follow-up: the remaining board bytes are task **prompts** (632 KB of that 1.5 MB board). Moving
+      them out would need a fetch in the editor and at task start, so it is a separate decision.
+- [ ] Follow-up: the browser still receives hydrated image bytes for a task it starts; only the board
+      and the strip use the store URL.
+
 ## Shipped — a project switch is a re-render from memory
 
 A switch replaced the single board, merged the previous project's sessions into a map nothing pruned,
