@@ -1,216 +1,159 @@
-import type { Dispatch, SetStateAction } from "react";
-import { startTransition, useCallback, useEffect, useRef, useState } from "react";
+// Applies the runtime's workspace snapshots into the per-project state store.
+//
+// The hook owns the reconciliation, not the state: the store keeps one entry per project, so a
+// switch back to a project that is already loaded is a re-render from memory. The runtime stays the
+// source of truth — a snapshot from another revision is the only thing that re-hydrates a board, and
+// a project whose entry the store already holds is never asked for its state again.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { notifyError } from "@/components/app-toaster";
-import { createInitialBoardData } from "@/data/board-data";
-import { selectNewestTaskSessionSummary } from "@/hooks/home-sidebar-agent-panel-session-summary";
-import type {
-	RuntimeGitRepositoryInfo,
-	RuntimeTaskSessionSummary,
-	RuntimeWorkspaceStateResponse,
-} from "@/runtime/types";
+import type { RuntimeTaskSessionSummary, RuntimeWorkspaceStateResponse } from "@/runtime/types";
 import { fetchWorkspaceState } from "@/runtime/workspace-state-query";
-import { normalizeBoardData } from "@/state/board-state";
-import type { BoardData } from "@/types";
+import { EMPTY_PROJECT_SESSIONS, mergeProjectSessions } from "@/stores/project-state-entry";
+import {
+	activateProjectState,
+	applyProjectWorkspaceState,
+	hasHydratedProjectState,
+	type ProjectStateEntry,
+	setProjectStateRevision,
+	useProjectStateEntry,
+	useProjectStateHydrationNonce,
+} from "@/stores/project-state-store";
 
 interface UseWorkspaceSyncInput {
+	/** The project on screen. A cached project is rendered the moment it is requested. */
+	activeProjectId: string | null;
+	/** The project the runtime stream currently describes; snapshots are reconciled against it. */
 	currentProjectId: string | null;
 	streamedWorkspaceState: RuntimeWorkspaceStateResponse | null;
-	hasNoProjects: boolean;
+	/** Session summaries of every project the runtime tracks (the cross-project frames). */
+	sessionsByWorkspaceId: Record<string, Record<string, RuntimeTaskSessionSummary>>;
 	hasReceivedSnapshot: boolean;
 	isDocumentVisible: boolean;
-	setBoard: Dispatch<SetStateAction<BoardData>>;
-	setSessions: Dispatch<SetStateAction<Record<string, RuntimeTaskSessionSummary>>>;
-	setCanPersistWorkspaceState: Dispatch<SetStateAction<boolean>>;
 }
 
 interface UseWorkspaceSyncResult {
-	workspacePath: string | null;
-	workspaceGit: RuntimeGitRepositoryInfo | null;
-	workspaceRevision: number | null;
-	setWorkspaceRevision: Dispatch<SetStateAction<number | null>>;
+	/** The cached state of the project on screen; `null` until the first hydrate lands. */
+	projectState: ProjectStateEntry | null;
+	/** That project's session summaries, with the runtime's live frames merged in. */
+	sessions: Record<string, RuntimeTaskSessionSummary>;
+	/** Bumps whenever a board was hydrated, so persistence can skip echoing it straight back. */
 	workspaceHydrationNonce: number;
 	isWorkspaceStateRefreshing: boolean;
-	isWorkspaceMetadataPending: boolean;
+	/** The project on screen has never been hydrated — the only reason to show a loading surface. */
+	isProjectStatePending: boolean;
 	refreshWorkspaceState: () => Promise<void>;
 	resetWorkspaceSyncState: () => void;
-}
-
-function mergeTaskSessionSummaries(
-	currentSessions: Record<string, RuntimeTaskSessionSummary>,
-	nextSessions: Record<string, RuntimeTaskSessionSummary>,
-): Record<string, RuntimeTaskSessionSummary> {
-	const mergedSessions = { ...currentSessions };
-	for (const [taskId, summary] of Object.entries(nextSessions)) {
-		const newestSummary = selectNewestTaskSessionSummary(mergedSessions[taskId] ?? null, summary);
-		if (newestSummary) {
-			mergedSessions[taskId] = newestSummary;
-		}
-	}
-	return mergedSessions;
+	setWorkspaceRevision: (revision: number) => void;
 }
 
 export function useWorkspaceSync({
+	activeProjectId,
 	currentProjectId,
 	streamedWorkspaceState,
-	hasNoProjects,
+	sessionsByWorkspaceId,
 	hasReceivedSnapshot,
 	isDocumentVisible,
-	setBoard,
-	setSessions,
-	setCanPersistWorkspaceState,
 }: UseWorkspaceSyncInput): UseWorkspaceSyncResult {
-	const [workspacePath, setWorkspacePath] = useState<string | null>(null);
-	const [workspaceGit, setWorkspaceGit] = useState<RuntimeGitRepositoryInfo | null>(null);
-	const [appliedWorkspaceProjectId, setAppliedWorkspaceProjectId] = useState<string | null>(null);
-	const [workspaceRevision, setWorkspaceRevision] = useState<number | null>(null);
-	const [workspaceHydrationNonce, setWorkspaceHydrationNonce] = useState(0);
+	const projectState = useProjectStateEntry(activeProjectId);
+	const workspaceHydrationNonce = useProjectStateHydrationNonce();
 	const [isWorkspaceStateRefreshing, setIsWorkspaceStateRefreshing] = useState(false);
-	const workspaceVersionRef = useRef<{ projectId: string | null; revision: number | null }>({
-		projectId: null,
-		revision: null,
-	});
 	const workspaceRefreshRequestIdRef = useRef(0);
+	const currentProjectIdRef = useRef<string | null>(currentProjectId);
+	currentProjectIdRef.current = currentProjectId;
 
-	const isWorkspaceMetadataPending = currentProjectId !== null && appliedWorkspaceProjectId !== currentProjectId;
-
+	// Pin the project on screen, so the LRU can never evict the board being looked at.
 	useEffect(() => {
-		if (workspaceVersionRef.current.projectId !== currentProjectId) {
+		activateProjectState(activeProjectId);
+	}, [activeProjectId]);
+
+	/*
+		The snapshot is reconciled into the project the *runtime* describes, never into the project on
+		screen: during a cached switch the two differ for a moment, and attributing one project's
+		board to the other is the one mistake this store cannot recover from.
+	*/
+	useEffect(() => {
+		if (!currentProjectId || !streamedWorkspaceState) {
 			return;
 		}
-		workspaceVersionRef.current = {
-			projectId: currentProjectId,
-			revision: workspaceRevision,
-		};
-	}, [currentProjectId, workspaceRevision]);
+		applyProjectWorkspaceState(currentProjectId, streamedWorkspaceState);
+	}, [currentProjectId, streamedWorkspaceState]);
 
-	const applyWorkspaceState = useCallback(
-		(nextWorkspaceState: RuntimeWorkspaceStateResponse | null) => {
-			if (!nextWorkspaceState) {
-				setCanPersistWorkspaceState(false);
-				setWorkspacePath(null);
-				setWorkspaceGit(null);
-				setAppliedWorkspaceProjectId(null);
-				setBoard(createInitialBoardData());
-				setSessions({});
-				setWorkspaceRevision(null);
-				workspaceVersionRef.current = {
-					projectId: currentProjectId,
-					revision: null,
-				};
-				return;
-			}
-			const currentVersion = workspaceVersionRef.current;
-			const isSameProject = currentVersion.projectId === currentProjectId;
-			const currentRevision = isSameProject ? currentVersion.revision : null;
-			if (isSameProject && currentRevision !== null && nextWorkspaceState.revision < currentRevision) {
-				return;
-			}
-			const shouldHydrateBoard = !isSameProject || currentRevision !== nextWorkspaceState.revision;
-			const hydratedBoard = shouldHydrateBoard
-				? (normalizeBoardData(nextWorkspaceState.board) ?? createInitialBoardData())
-				: null;
-			/*
-				Hydrating a board with hundreds of cards is the single most expensive update in
-				the app. Applying it as a transition keeps it interruptible: the spinner keeps
-				painting, input stays responsive, and picking another project (or cancelling)
-				simply discards the in-progress render instead of freezing the tab.
-			*/
-			startTransition(() => {
-				setWorkspacePath(nextWorkspaceState.repoPath);
-				setWorkspaceGit(nextWorkspaceState.git);
-				setSessions((currentSessions) => {
-					const incomingSessions = nextWorkspaceState.sessions ?? {};
-					return mergeTaskSessionSummaries(currentSessions, incomingSessions);
-				});
-				if (hydratedBoard) {
-					setBoard(hydratedBoard);
-					setWorkspaceHydrationNonce((current) => current + 1);
-				}
-				setWorkspaceRevision(nextWorkspaceState.revision);
-				setAppliedWorkspaceProjectId(currentProjectId);
-				setCanPersistWorkspaceState(true);
-			});
-			workspaceVersionRef.current = {
-				projectId: currentProjectId,
-				revision: nextWorkspaceState.revision,
-			};
-		},
-		[currentProjectId, setBoard, setCanPersistWorkspaceState, setSessions],
-	);
+	/*
+		The runtime's live session frames are merged in at read time rather than written back into the
+		entry. They already arrive per project (`sessionsByWorkspaceId`), so a return to a cached
+		project shows its live turns without a store write — and without the second App render a write
+		per frame would cost. Newest summary wins, so a local optimistic one is never clobbered.
+	*/
+	const liveSessions = activeProjectId ? sessionsByWorkspaceId[activeProjectId] : undefined;
+	const sessions = useMemo(() => {
+		const storedSessions = projectState?.sessions ?? EMPTY_PROJECT_SESSIONS;
+		if (!liveSessions) {
+			return storedSessions;
+		}
+		return mergeProjectSessions(storedSessions, liveSessions);
+	}, [liveSessions, projectState?.sessions]);
 
 	const refreshWorkspaceState = useCallback(async () => {
-		if (!currentProjectId) {
+		const requestedProjectId = currentProjectIdRef.current;
+		if (!requestedProjectId) {
 			return;
 		}
 		const requestId = workspaceRefreshRequestIdRef.current + 1;
 		workspaceRefreshRequestIdRef.current = requestId;
-		const requestedProjectId = currentProjectId;
 		setIsWorkspaceStateRefreshing(true);
+		const isStillCurrent = () =>
+			workspaceRefreshRequestIdRef.current === requestId && currentProjectIdRef.current === requestedProjectId;
 		try {
 			const refreshed = await fetchWorkspaceState(requestedProjectId);
-			if (
-				workspaceRefreshRequestIdRef.current !== requestId ||
-				workspaceVersionRef.current.projectId !== requestedProjectId
-			) {
+			if (!isStillCurrent()) {
 				return;
 			}
-			applyWorkspaceState(refreshed);
+			applyProjectWorkspaceState(requestedProjectId, refreshed);
 		} catch (error) {
-			if (
-				workspaceRefreshRequestIdRef.current !== requestId ||
-				workspaceVersionRef.current.projectId !== requestedProjectId
-			) {
+			if (!isStillCurrent()) {
 				return;
 			}
-			const message = error instanceof Error ? error.message : String(error);
-			notifyError(message);
+			notifyError(error instanceof Error ? error.message : String(error));
 		} finally {
 			if (workspaceRefreshRequestIdRef.current === requestId) {
 				setIsWorkspaceStateRefreshing(false);
 			}
 		}
-	}, [applyWorkspaceState, currentProjectId]);
+	}, []);
 
-	const resetWorkspaceSyncState = useCallback(() => {
-		workspaceRefreshRequestIdRef.current += 1;
-		setCanPersistWorkspaceState(false);
-		setWorkspaceRevision(null);
-		setIsWorkspaceStateRefreshing(false);
-		setAppliedWorkspaceProjectId(null);
-		workspaceVersionRef.current = {
-			projectId: currentProjectId,
-			revision: null,
-		};
-	}, [currentProjectId, setCanPersistWorkspaceState]);
-
+	/*
+		Hydrate once. A project the store already holds is reconciled by revision through the stream
+		itself, so returning to it must never cost a `workspace.getState` round trip.
+	*/
 	useEffect(() => {
-		if (hasNoProjects) {
-			applyWorkspaceState(null);
+		if (!hasReceivedSnapshot || !isDocumentVisible || !currentProjectId) {
 			return;
 		}
-		if (!streamedWorkspaceState) {
-			return;
-		}
-		applyWorkspaceState(streamedWorkspaceState);
-	}, [applyWorkspaceState, hasNoProjects, streamedWorkspaceState]);
-
-	useEffect(() => {
-		if (!hasReceivedSnapshot || !isDocumentVisible) {
+		if (hasHydratedProjectState(currentProjectId)) {
 			return;
 		}
 		void refreshWorkspaceState();
-	}, [hasReceivedSnapshot, isDocumentVisible, refreshWorkspaceState]);
+	}, [currentProjectId, hasReceivedSnapshot, isDocumentVisible, refreshWorkspaceState]);
+
+	/** Aborts any in-flight refresh; the store keeps every project's state across a switch. */
+	const resetWorkspaceSyncState = useCallback(() => {
+		workspaceRefreshRequestIdRef.current += 1;
+		setIsWorkspaceStateRefreshing(false);
+	}, []);
+
+	const setWorkspaceRevision = useCallback((revision: number) => {
+		setProjectStateRevision(currentProjectIdRef.current, revision);
+	}, []);
 
 	return {
-		workspacePath,
-		workspaceGit,
-		workspaceRevision,
-		setWorkspaceRevision,
+		projectState,
+		sessions,
 		workspaceHydrationNonce,
 		isWorkspaceStateRefreshing,
-		isWorkspaceMetadataPending,
+		isProjectStatePending: activeProjectId !== null && projectState?.hydrated !== true,
 		refreshWorkspaceState,
 		resetWorkspaceSyncState,
+		setWorkspaceRevision,
 	};
 }

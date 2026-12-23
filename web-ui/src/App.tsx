@@ -2,7 +2,7 @@
 // Keep this file focused on wiring top-level hooks and surfaces together, and
 // push runtime-specific orchestration down into hooks and service modules.
 import { FolderOpen } from "lucide-react";
-import type { ReactElement } from "react";
+import type { Dispatch, ReactElement, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AddProjectDialog } from "@/components/add-project-dialog";
@@ -77,6 +77,7 @@ import { useTerminalConnectionReady } from "@/runtime/use-terminal-connection-re
 import { useWorkspacePersistence } from "@/runtime/use-workspace-persistence";
 import { saveWorkspaceState } from "@/runtime/workspace-state-query";
 import { applyTaskDetailClineSettingsChange, findCardSelection } from "@/state/board-state";
+import { updateProjectBoard, updateProjectSessions } from "@/stores/project-state-store";
 import {
 	getTaskWorkspaceInfo,
 	getTaskWorkspaceSnapshot,
@@ -90,9 +91,6 @@ import { countRunningTasksAcrossProjects } from "@/utils/running-task-count";
 
 export default function App(): ReactElement {
 	const terminalThemeColors = useTerminalThemeColors();
-	const [board, setBoard] = useState<BoardData>(() => createInitialBoardData());
-	const [sessions, setSessions] = useState<Record<string, RuntimeTaskSessionSummary>>({});
-	const [canPersistWorkspaceState, setCanPersistWorkspaceState] = useState(false);
 	const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 	const [settingsInitialSection, setSettingsInitialSection] = useState<RuntimeSettingsSection | null>(null);
 	const [isProjectMemoryOpen, setIsProjectMemoryOpen] = useState(false);
@@ -108,7 +106,6 @@ export default function App(): ReactElement {
 	const taskEditorResetRef = useRef<() => void>(() => {});
 	const lastStreamErrorRef = useRef<string | null>(null);
 	const handleProjectSwitchStart = useCallback(() => {
-		setCanPersistWorkspaceState(false);
 		setIsGitHistoryOpen(false);
 		setIsProjectMemoryOpen(false);
 		setPendingTaskStartAfterEditId(null);
@@ -116,6 +113,7 @@ export default function App(): ReactElement {
 	}, []);
 	const {
 		currentProjectId,
+		activeProjectId,
 		projects,
 		workspaceState: streamedWorkspaceState,
 		workspaceMetadata,
@@ -148,9 +146,53 @@ export default function App(): ReactElement {
 	const { showReconnecting, showBlockingFallback } = useConnectionGrace(isRuntimeDisconnected);
 	const activeNotificationWorkspaceId = navigationCurrentProjectId;
 	const isDocumentVisible = useDocumentVisibility();
+	const {
+		projectState,
+		sessions,
+		workspaceHydrationNonce,
+		isWorkspaceStateRefreshing,
+		isProjectStatePending,
+		refreshWorkspaceState,
+		resetWorkspaceSyncState,
+		setWorkspaceRevision,
+	} = useWorkspaceSync({
+		activeProjectId,
+		currentProjectId,
+		streamedWorkspaceState,
+		sessionsByWorkspaceId,
+		hasReceivedSnapshot,
+		isDocumentVisible,
+	});
+	/*
+		The board and the session summaries of the project on screen come from the per-project store,
+		not from component state: a cached project renders in the frame it is selected, and no
+		project's cards or sessions are ever merged into another's. Writes go back into that project's
+		entry, so a local edit travels with its project instead of dying with the next switch.
+	*/
+	const [emptyBoard] = useState<BoardData>(() => createInitialBoardData());
+	const board = projectState?.board ?? emptyBoard;
+	const activeProjectIdRef = useRef<string | null>(activeProjectId);
+	activeProjectIdRef.current = activeProjectId;
+	const setBoard = useCallback<Dispatch<SetStateAction<BoardData>>>((update) => {
+		updateProjectBoard(activeProjectIdRef.current, update);
+	}, []);
+	const setSessions = useCallback<Dispatch<SetStateAction<Record<string, RuntimeTaskSessionSummary>>>>((update) => {
+		updateProjectSessions(activeProjectIdRef.current, update);
+	}, []);
+	/*
+		Persist only what the runtime is actually pointed at: during a cached switch the project on
+		screen is not yet the stream's project, and writing one project's board into the other is the
+		one mistake this cache cannot recover from.
+	*/
+	const canPersistWorkspaceState =
+		activeProjectId !== null && activeProjectId === currentProjectId && projectState?.hydrated === true;
+	const workspacePath = projectState?.path ?? null;
+	const workspaceGit = projectState?.git ?? null;
+	const workspaceRevision = projectState?.revision ?? null;
 	const isInitialRuntimeLoad =
 		!hasReceivedSnapshot && currentProjectId === null && projects.length === 0 && !streamError;
-	const isAwaitingWorkspaceSnapshot = currentProjectId !== null && streamedWorkspaceState === null;
+	/** True only while the project on screen has never been hydrated — never for a cached one. */
+	const isAwaitingWorkspaceSnapshot = isProjectStatePending;
 	const {
 		config: runtimeProjectConfig,
 		isLoading: isRuntimeProjectConfigLoading,
@@ -249,33 +291,13 @@ export default function App(): ReactElement {
 		setSessions,
 	});
 
-	const {
-		workspacePath,
-		workspaceGit,
-		workspaceRevision,
-		setWorkspaceRevision,
-		workspaceHydrationNonce,
-		isWorkspaceStateRefreshing,
-		isWorkspaceMetadataPending,
-		refreshWorkspaceState,
-		resetWorkspaceSyncState,
-	} = useWorkspaceSync({
-		currentProjectId,
-		streamedWorkspaceState,
-		hasNoProjects,
-		hasReceivedSnapshot,
-		isDocumentVisible,
-		setBoard,
-		setSessions,
-		setCanPersistWorkspaceState,
-	});
 	const { selectedTaskId, selectedCard, setSelectedTaskId, handleBack } = useDetailTaskNavigation({
 		board,
 		currentProjectId,
 		isAwaitingWorkspaceSnapshot,
 		isInitialRuntimeLoad,
 		isProjectSwitching,
-		isWorkspaceMetadataPending,
+		isWorkspaceMetadataPending: isProjectStatePending,
 		onDetailClosed: () => {
 			setIsGitHistoryOpen(false);
 		},
@@ -379,7 +401,7 @@ export default function App(): ReactElement {
 		isProjectSwitching,
 		isInitialRuntimeLoad,
 		isAwaitingWorkspaceSnapshot,
-		isWorkspaceMetadataPending,
+		isWorkspaceMetadataPending: isProjectStatePending,
 		hasReceivedSnapshot,
 	});
 
@@ -830,7 +852,7 @@ export default function App(): ReactElement {
 	const navbarWorkspaceHint = hasNoProjects ? undefined : activeWorkspaceHint;
 	const navbarRuntimeHint = hasNoProjects ? undefined : runtimeHint;
 	const shouldHideProjectDependentTopBarActions =
-		!selectedCard && (isProjectSwitching || isAwaitingWorkspaceSnapshot || isWorkspaceMetadataPending);
+		!selectedCard && (isProjectSwitching || isAwaitingWorkspaceSnapshot || isProjectStatePending);
 	const switchingProjectName = useMemo(() => {
 		if (!isProjectSwitching || !navigationCurrentProjectId) {
 			return null;

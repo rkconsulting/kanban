@@ -29,6 +29,33 @@
       against the current areas and sizes before the next round of PRs.
 - [ ] **Keep the map honest** — run `npm run fork:map -- --check` in the pre-push story so the
       inventory cannot drift from the branch.
+- [ ] **Cache-limit field in Settings → Appearance** — `setProjectStateCacheLimit` /
+      `kanban.project-state-cache-limit` are the knob today (default 5, clamped 1–20) but have no UI
+      affordance; add the number input next to the tokens/sec switch.
+
+## Shipped — a project switch is a re-render from memory
+
+A switch replaced the single board, merged the previous project's sessions into a map nothing pruned,
+and re-read everything on the way back in. Now one client-side entry per project answers the render and
+only a revision difference can invalidate it.
+
+- [x] `web-ui/src/stores/project-state-store.ts` — one entry per project (`board`, `sessions`,
+      `revision`, `git`, `path`, `hydrated`), LRU of 5 with the project on screen pinned, projects
+      never merged. The **revision** decides: older snapshot ignored, different revision re-hydrates
+      the board, equal revision returns `"unchanged"` with the same board object.
+- [x] `hooks/use-workspace-sync.ts` reconciles into the project the *stream* describes and stops being
+      the board's owner; `workspace.getState` is now only a first-visit fallback and the
+      revision-conflict refetch, so a switch makes no query.
+- [x] `hooks/use-project-navigation.ts` exposes `activeProjectId` (the requested project once cached,
+      else the stream's) and turns `isProjectSwitching` off for a cached target, so the overlay and
+      the inner spinner are reserved for a project being opened for the first time.
+- [x] A return shows the project's live turns immediately: its `sessionsByWorkspaceId` slice is merged
+      into the entry at read time (newest wins), so no streamed patch costs a store write.
+- [x] Board persistence is gated on `activeProjectId === currentProjectId`, so a board can never be
+      written into the project the runtime is not on.
+- [x] Tests: a second switch makes no state query and returns the same board object; a revision bump
+      re-hydrates; the LRU evicts the least recently used and keeps the active one; two projects'
+      boards and sessions never mix. The three guards were mutation-checked.
 
 ## Shipped — a stopped turn is visible in a project you are not looking at
 

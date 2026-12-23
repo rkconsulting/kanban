@@ -7,6 +7,17 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **Switching back to a project you already opened is instant.** The web UI keeps one client-side
+  state entry per project (`web-ui/src/stores/project-state-store.ts`: board, session summaries,
+  revision, git info and path) instead of replacing a single board and re-reading it. A cached project
+  renders in the frame it is selected — no project-switch overlay, no inner spinner — and the runtime's
+  revision is the only thing that can invalidate it: an unchanged revision makes the return snapshot a
+  no-op, a newer one re-hydrates the board, an older one is ignored. The store is an LRU of the last
+  five projects (`~/.localStorage` key `kanban.project-state-cache-limit`) with the project on screen
+  pinned, and projects are never merged. `useWorkspaceSync` now only *reconciles* — it merges the
+  project's live session frames at read time, so no streamed patch costs a store write — while
+  `workspace.getState` is a first-visit fallback and the conflict refetch, not a switch step, and the
+  local board is persisted only while the project on screen is the one the runtime stream points at.
 - **A stopped turn is visible in a project you are not looking at.** Session summaries are now
   delivered to every connected client instead of only to the browser subscribed to that project:
   `task_sessions_updated` frames stay workspace-tagged and tiny and are fanned out globally, a

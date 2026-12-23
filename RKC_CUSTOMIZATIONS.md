@@ -14,8 +14,8 @@ or diff sizes, so ordinary work does not make it stale.
 
 Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another ref.
 
-- **Added by the fork:** 513 files, 7 of them not committed yet.
-- **Upstream files the fork touches:** 144 (3 renamed, 4 deleted).
+- **Added by the fork:** 516 files, 3 of them not committed yet.
+- **Upstream files the fork touches:** 145 (3 renamed, 4 deleted).
 
 ### Added by the fork
 
@@ -30,8 +30,8 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `web-ui/src/utils` | 24 |
 | `src/auto-continue` | 17 |
 | `web-ui/src/runtime` | 14 |
+| `web-ui/src/stores` | 13 |
 | `src/commands` | 11 |
-| `web-ui/src/stores` | 10 |
 | `src/core` | 8 |
 | `src/time-tracking` | 7 |
 | `src/usage` | 6 |
@@ -65,7 +65,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | Area | Files |
 | --- | --- |
 | `web-ui/src/components` | 28 |
-| `web-ui/src/hooks` | 25 |
+| `web-ui/src/hooks` | 26 |
 | `test/runtime` | 17 |
 | `src/cline-sdk` | 10 |
 | `web-ui/src/runtime` | 10 |
@@ -95,7 +95,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `web-ui/src/utils` | 1 |
 
 <details>
-<summary>All 144 upstream files the fork touches</summary>
+<summary>All 145 upstream files the fork touches</summary>
 
 - `(repo root)`: `AGENTS.md`, `CHANGELOG.md`, `DEVELOPMENT.md`, `package-lock.json`, `package.json`, `README.md`
 - `docs`: `docs/architecture.md`, `docs/README.md`
@@ -120,7 +120,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 - `web-ui/src/(root)`: `web-ui/src/App.tsx`, `web-ui/src/main.tsx`
 - `web-ui/src/components`: `web-ui/src/components/app-toaster.ts`, `web-ui/src/components/board-card.test.tsx`, `web-ui/src/components/board-card.tsx`, `web-ui/src/components/board-column.tsx`, `web-ui/src/components/card-detail-view.test.tsx`, `web-ui/src/components/card-detail-view.tsx`, `web-ui/src/components/detail-panels/agent-terminal-panel.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.test.tsx`, `web-ui/src/components/detail-panels/cline-agent-chat-panel.tsx`, `web-ui/src/components/detail-panels/cline-chat-composer.tsx`, `web-ui/src/components/detail-panels/cline-chat-message-item.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.test.tsx`, `web-ui/src/components/detail-panels/cline-chat-model-selector.tsx`, `web-ui/src/components/detail-panels/cline-markdown-content.tsx`, `web-ui/src/components/detail-panels/cline-thinking-indicator.tsx`, `web-ui/src/components/detail-panels/column-context-panel.test.tsx`, `web-ui/src/components/detail-panels/column-context-panel.tsx`, `web-ui/src/components/kanban-board.tsx`, `web-ui/src/components/project-navigation-panel.test.tsx`, `web-ui/src/components/project-navigation-panel.tsx`, `web-ui/src/components/runtime-settings-dialog.test.tsx`, `web-ui/src/components/runtime-settings-dialog.tsx`, `web-ui/src/components/task-create-dialog.tsx`, `web-ui/src/components/task-inline-create-card.tsx`, `web-ui/src/components/task-prompt-composer.tsx`, `web-ui/src/components/top-bar.test.tsx`, `web-ui/src/components/top-bar.tsx`, `web-ui/src/components/ui/button.tsx`
 - `web-ui/src/git-actions`: `web-ui/src/git-actions/build-task-git-action-prompt.test.ts`, `web-ui/src/git-actions/build-task-git-action-prompt.ts`
-- `web-ui/src/hooks`: `web-ui/src/hooks/use-board-interactions.test.tsx`, `web-ui/src/hooks/use-board-interactions.ts`, `web-ui/src/hooks/use-cline-chat-panel-controller.test.tsx`, `web-ui/src/hooks/use-cline-chat-panel-controller.ts`, `web-ui/src/hooks/use-cline-chat-runtime-actions.ts`, `web-ui/src/hooks/use-cline-chat-session.test.tsx`, `web-ui/src/hooks/use-cline-chat-session.ts`, `web-ui/src/hooks/use-git-actions.test.tsx`, `web-ui/src/hooks/use-git-actions.ts`, `web-ui/src/hooks/use-home-agent-session.test.tsx`, `web-ui/src/hooks/use-home-sidebar-agent-panel.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.test.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.ts`, `web-ui/src/hooks/use-project-navigation.ts`, `web-ui/src/hooks/use-project-ui-state.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.ts`, `web-ui/src/hooks/use-runtime-settings-cline-controller.test.tsx`, `web-ui/src/hooks/use-startup-onboarding.test.tsx`, `web-ui/src/hooks/use-task-branch-options.ts`, `web-ui/src/hooks/use-task-editor.test.tsx`, `web-ui/src/hooks/use-task-editor.ts`, `web-ui/src/hooks/use-task-sessions.ts`, `web-ui/src/hooks/use-terminal-panels.ts`, `web-ui/src/hooks/use-workspace-sync.ts`
+- `web-ui/src/hooks`: `web-ui/src/hooks/use-board-interactions.test.tsx`, `web-ui/src/hooks/use-board-interactions.ts`, `web-ui/src/hooks/use-cline-chat-panel-controller.test.tsx`, `web-ui/src/hooks/use-cline-chat-panel-controller.ts`, `web-ui/src/hooks/use-cline-chat-runtime-actions.ts`, `web-ui/src/hooks/use-cline-chat-session.test.tsx`, `web-ui/src/hooks/use-cline-chat-session.ts`, `web-ui/src/hooks/use-git-actions.test.tsx`, `web-ui/src/hooks/use-git-actions.ts`, `web-ui/src/hooks/use-home-agent-session.test.tsx`, `web-ui/src/hooks/use-home-sidebar-agent-panel.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.test.tsx`, `web-ui/src/hooks/use-linked-backlog-task-actions.ts`, `web-ui/src/hooks/use-project-navigation.ts`, `web-ui/src/hooks/use-project-ui-state.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.test.tsx`, `web-ui/src/hooks/use-review-auto-actions.ts`, `web-ui/src/hooks/use-runtime-settings-cline-controller.test.tsx`, `web-ui/src/hooks/use-startup-onboarding.test.tsx`, `web-ui/src/hooks/use-task-branch-options.ts`, `web-ui/src/hooks/use-task-editor.test.tsx`, `web-ui/src/hooks/use-task-editor.ts`, `web-ui/src/hooks/use-task-sessions.ts`, `web-ui/src/hooks/use-terminal-panels.ts`, `web-ui/src/hooks/use-workspace-sync.test.tsx`, `web-ui/src/hooks/use-workspace-sync.ts`
 - `web-ui/src/resize`: `web-ui/src/resize/use-card-detail-layout.ts`
 - `web-ui/src/runtime`: `web-ui/src/runtime/native-agent.test.ts`, `web-ui/src/runtime/native-agent.ts`, `web-ui/src/runtime/runtime-config-query.ts`, `web-ui/src/runtime/use-runtime-config.test.tsx`, `web-ui/src/runtime/use-runtime-config.ts`, `web-ui/src/runtime/use-runtime-project-config.test.tsx`, `web-ui/src/runtime/use-runtime-project-config.ts`, `web-ui/src/runtime/use-runtime-state-stream.ts`, `web-ui/src/runtime/use-runtime-workspace-changes.test.tsx`, `web-ui/src/runtime/use-runtime-workspace-changes.ts`
 - `web-ui/src/storage`: `web-ui/src/storage/local-storage-store.ts`

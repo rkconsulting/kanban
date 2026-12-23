@@ -25,6 +25,7 @@ export enum LocalStorageKey {
 	Theme = "kanban.theme",
 	ComposerDrafts = "kanban.composer-drafts.v1",
 	OutputRateMeterEnabled = "kanban.output-rate-meter-enabled",
+	ProjectStateCacheLimit = "kanban.project-state-cache-limit",
 	UsageSpendPillEnabled = "kanban.usage-spend-pill-enabled",
 }
 

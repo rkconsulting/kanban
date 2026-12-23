@@ -4,6 +4,7 @@ import { notifyError, showAppToast } from "@/components/app-toaster";
 import { buildProjectPathname, parseProjectIdFromPathname } from "@/hooks/app-utils";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import { useRuntimeStateStream } from "@/runtime/use-runtime-state-stream";
+import { deleteProjectState, useHasHydratedProjectState } from "@/stores/project-state-store";
 import { isLocalhostAccess } from "@/utils/localhost-detection";
 import { useWindowEvent } from "@/utils/react-use";
 
@@ -45,7 +46,10 @@ export interface UseProjectNavigationResult {
 	isAddProjectDialogOpen: boolean;
 	setIsAddProjectDialogOpen: (open: boolean) => void;
 	pendingNativeGitInitPath: string | null;
+	/** The project the runtime stream is on. */
 	currentProjectId: string | null;
+	/** The project whose state is on screen — a cached project wins over the stream's. */
+	activeProjectId: string | null;
 	projects: ReturnType<typeof useRuntimeStateStream>["projects"];
 	workspaceState: ReturnType<typeof useRuntimeStateStream>["workspaceState"];
 	workspaceMetadata: ReturnType<typeof useRuntimeStateStream>["workspaceMetadata"];
@@ -95,7 +99,19 @@ export function useProjectNavigation({ onProjectSwitchStart }: UseProjectNavigat
 	} = useRuntimeStateStream(requestedProjectId);
 
 	const hasNoProjects = hasReceivedSnapshot && projects.length === 0 && currentProjectId === null;
-	const isProjectSwitching = requestedProjectId !== null && requestedProjectId !== currentProjectId && !hasNoProjects;
+	/*
+		A project the store already holds is rendered the moment it is requested, so switching to it
+		is not a load: no overlay, and no wait for the runtime to re-point its stream. Only a project
+		being opened for the first time still pays the switch (and the overlay is what says so).
+	*/
+	const isRequestedProjectCached = useHasHydratedProjectState(requestedProjectId);
+	const isProjectSwitching =
+		requestedProjectId !== null &&
+		requestedProjectId !== currentProjectId &&
+		!hasNoProjects &&
+		!isRequestedProjectCached;
+	/** The project whose state is on screen: the requested one once it is cached, else the stream's. */
+	const activeProjectId = isRequestedProjectCached ? requestedProjectId : currentProjectId;
 	const navigationCurrentProjectId = requestedProjectId ?? currentProjectId;
 
 	const handleSelectProject = useCallback(
@@ -186,6 +202,8 @@ export function useProjectNavigation({ onProjectSwitchStart }: UseProjectNavigat
 				if (!payload.ok) {
 					throw new Error(payload.error ?? "Could not remove project.");
 				}
+				// Its cached board must not resurface if the same project is registered again.
+				deleteProjectState(projectId);
 				if (currentProjectId === projectId) {
 					onProjectSwitchStart();
 					setRequestedProjectId(null);
@@ -279,6 +297,7 @@ export function useProjectNavigation({ onProjectSwitchStart }: UseProjectNavigat
 		setIsAddProjectDialogOpen,
 		pendingNativeGitInitPath: pendingGitInitPath,
 		currentProjectId,
+		activeProjectId,
 		projects,
 		workspaceState,
 		workspaceMetadata,

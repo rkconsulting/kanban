@@ -1056,7 +1056,7 @@ Key invariants:
 | `hooks/` | domain logic (navigation, sessions, chat, git actions, terminals) |
 | `components/` | rendering; `ui/` holds Button/Dialog/Tooltip/etc primitives, `shared/` holds cross-surface pieces |
 | `runtime/` | tRPC client, state-stream hook + reducer, workspace/config queries |
-| `stores/` | module-level external stores consumed with `useSyncExternalStore` |
+| `stores/` | module-level external stores consumed with `useSyncExternalStore` (per-project board/session cache, chat deltas, settings, handoff status) |
 | `terminal/`, `resize/`, `telemetry/`, `utils/` | cross-cutting helpers |
 
 ### Card git state
@@ -1412,6 +1412,40 @@ web-ui useRuntimeStateStream -> runtime-state-stream-reducer
   message. Card titles resolve only for the open project (its board is loaded); the row still names
   the project, and opening it parks a card selection until the target board hydrates.
 
+### Per-project state cache (performance-sensitive)
+
+```text
+workspace snapshot / workspace_state_updated (the runtime's project only)
+   -> useWorkspaceSync -> stores/project-state-store.applyProjectWorkspaceState
+        revision <  entry.revision  -> "stale"      (a late frame never rewinds a board)
+        revision != entry.revision  -> "hydrated"   (normalizeBoardData replaces the board)
+        revision == entry.revision  -> "reconciled" / "unchanged" (sessions + git only)
+task_sessions_updated (any project)
+   -> sessionsByWorkspaceId[activeProjectId] merged into the entry at read time
+      (newest summary wins per task; no store write per frame)
+project on screen
+   -> App board/sessions = that project's entry; setBoard/setSessions write back into it
+```
+
+- `stores/project-state-entry.ts` owns the entry shape and the pure rules (`resolveProjectStateSnapshot`,
+  `mergeProjectSessions`); `stores/project-state-store.ts` owns the entries, the LRU, the clock and the
+  listeners, so the reconciliation is testable without a module-level cache.
+- One entry per project — `{ board, sessions, revision, git, path, hydrated }` — and never a merge
+  across projects. The store is an LRU (default 5, `kanban.project-state-cache-limit` through
+  `setProjectStateCacheLimit`) with the project on screen pinned against eviction; transcripts are
+  a separate card (`stores/chat-message-store.ts`).
+- A project the store already holds renders in the frame it is selected: `useProjectNavigation`
+  exposes `activeProjectId` (the requested project once cached, else the stream's) and drops
+  `isProjectSwitching` for a cached target, so neither the overlay nor the inner spinner appears.
+  `isProjectStatePending` — no hydrated entry — is the only loading signal.
+- A snapshot is reconciled into `currentProjectId`, the project the runtime stream describes, never
+  into the project on screen: during a cached switch the two differ for a moment, and one project's
+  board must never be attributed to the other.
+- `workspace.getState` is a first-visit fallback and the revision-conflict refetch, never a switch
+  step — `useWorkspaceSync` asks only when the project has no hydrated entry.
+- The local board is persisted only while `activeProjectId === currentProjectId`.
+- Entries are immutable snapshots, like the runtime's board cache: copy a board before mutating it.
+
 ### Chat streaming (performance-sensitive)
 
 ```text
@@ -1592,7 +1626,8 @@ session summary flush / state save / websocket connect
                                (dedupe workspace_state_updated by revision + git signature)
 
 App render
-   -> hooks/use-workspace-sync  (board hydration runs inside startTransition)
+   -> hooks/use-workspace-sync  (reconciles into stores/project-state-store by revision;
+                                 a cached project renders without a fetch or a spinner)
    -> components/kanban-board   (stable canLinkTasks / onCardSelect)
    -> components/board-column   (hooks/use-incremental-card-list, >150 cards render 120 first)
    -> components/board-card     (memo; resolves backlog-edit vs detail-open internally)
