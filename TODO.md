@@ -1,5 +1,44 @@
 # TODO
 
+## Next — fork maintenance (from the rkc-custom review)
+
+`RKC_CUSTOMIZATIONS.md` is the map; this is the queue behind it.
+
+- [ ] **Security hardening**, smallest first: (a) make link/grant approval a real gate — the UI writes
+      a short-lived intent record and `kanban workspace …` consumes it instead of trusting
+      `--user-approved`; (b) default `task_handoff` auto-start **off** for tool-initiated calls;
+      (c) frame injected memory as data, not instructions; (d) redact `Bearer …` / `sk-…` / `api_key=`
+      in provider error detail before it is shown or logged; (e) `Host`/`Origin` allowlist on `/api/*`.
+- [ ] **CLI reference** — `docs/fork/cli.md` for `task land|status|start|handoff|link`, `project create`,
+      `workspace …` and `memory …`; update `man/kanban.1`; a guard test that every registered verb
+      appears (same shape as the worktree-contract guard).
+- [ ] **Seam reduction (pilot on `api-contract.ts`)** — move fork schemas to `src/contracts/rkc/*`
+      re-exported from `api-contract.ts` (no import churn), mount fork procedures from
+      `src/trpc/rkc-procedures.ts`, then measure the conflict surface on the next upstream pull before
+      continuing with `app-router.ts` and `cline-event-adapter.ts`.
+- [ ] **One settings store** — `machineSettingsStore<T>()` for path resolution, env override,
+      corrupt-file fallback, normalisation and locked writes; migrate auto-continue and time-tracking
+      first. Add `schemaVersion` to the machine-local JSON files so a shape change cannot silently
+      reset a user's settings.
+- [ ] **Simplification passes** — `task-land-*` 15 files → 4–5; trim this file to "next 10" plus an
+      archived backlog; revisit archive digest/prune, global-memory shorthands and the tok/s meter
+      against actual use before keeping them.
+- [ ] **`AGENTS.md` split** — move per-area narrative to `docs/fork/<area>.md`, keep the hard rules and
+      an index in `AGENTS.md` (146 KB is injected into every session). Measure agent behaviour after.
+- [ ] **Upstream issue #692** — the chapter table still describes 18 chapters and 41 commits; refresh it
+      against the current areas and sizes before the next round of PRs.
+- [ ] **Keep the map honest** — run `npm run fork:map -- --check` in the pre-push story so the
+      inventory cannot drift from the branch.
+
+## Shipped — the fork documents itself (`RKC_CUSTOMIZATIONS.md`)
+
+- [x] `RKC_CUSTOMIZATIONS.md` — feature areas with modules/entry points/defaults, prompt surfaces,
+      machine-local state, security posture, and the upstream seam list.
+- [x] `scripts/rkc-fork-map.mjs` + `npm run fork:map` — generated inventory block (`--write`,
+      `--check`, `--added`, `--seams`, `KANBAN_FORK_BASE`), file-inventory only and counting untracked
+      files as additions so ordinary commits do not make it stale.
+- [x] `docs/README.md` and `STRUCTURE.md` point at it.
+
 ## Shipped — queued composer turn ("auto-send this when the turn ends")
 
 The composer can hold one message for the end of the agent's turn. It is a **runtime** arm, so it
@@ -72,6 +111,7 @@ Gates: `tsc --noEmit` + `web:typecheck` clean, `vitest run` 139 files / 1371 tes
 - [ ] A prong list popover (a tooltip is the only place a prong's own number is visible today).
 - [ ] Prune currently keeps forks made *before* the cut; a "prune everything" option may be wanted.
 - [ ] Fold `sendTaskChatMessage`'s cold start onto the same launch resolver the prong paths use.
+
 ## Shipped — the board loads again: a seed loop could starve the hydration
 
 The Linked projects dialog is mounted for the whole session, and a closed dialog's query answers

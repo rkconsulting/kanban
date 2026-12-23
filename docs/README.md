@@ -11,7 +11,9 @@ This follows the usual split a small engineering team would want:
 If you are new to the codebase, read these in order:
 
 1. [`../README.md`](../README.md) for the product overview and local setup.
-2. [`architecture.md`](./architecture.md) for the system map, runtime model, and key file guide.
+2. [`../RKC_CUSTOMIZATIONS.md`](../RKC_CUSTOMIZATIONS.md) for what this fork adds on top of upstream,
+   where each addition lives, and where the upstream seams are.
+3. [`architecture.md`](./architecture.md) for the system map, runtime model, and key file guide.
 
 This `docs/` folder should stand on its own for normal onboarding. Active plans and handoffs may still exist in `.plan/docs`, but a new engineer should not need those to understand the current architecture.
 

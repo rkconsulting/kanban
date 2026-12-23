@@ -7,6 +7,18 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **This fork now documents itself.** `RKC_CUSTOMIZATIONS.md` is the inventory an engineer needs before
+  changing anything here: every feature area with its modules, entry points and defaults; the prompt
+  surfaces an agent receives and the file that owns each; the machine-local state files and what writes
+  them; the security posture (remote-mode-only passcode, prompt-enforced sandbox, agent-executed tools);
+  and the full list of upstream-owned files the fork modifies — its merge seams.
+- The statistics block in it is generated from git by `scripts/rkc-fork-map.mjs`, wired as
+  `npm run fork:map`: `--write` refreshes the block, `--check` fails when it is stale, `--added` /
+  `--seams` print the raw lists, and `KANBAN_FORK_BASE` maps against another ref. It carries file
+  inventories only — never commit counts or diff sizes — and counts untracked files as additions, so it
+  is right before a land as well as after it, and ordinary work does not make it stale.
+- The engineering docs index (`docs/README.md`) points at it as the second thing to read, and
+  `STRUCTURE.md` records where it lives and how to regenerate it.
 - **Queue a composer message for the end of the agent's turn.** A secondary *Queue* button beside
   Send/Stop arms the task: the runtime sends what is in the composer the moment this turn ends —
   with another card selected, another project open or the tab closed — and auto-continue skips that

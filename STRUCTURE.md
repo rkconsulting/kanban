@@ -15,7 +15,8 @@ kanban/
 ├── test/                 runtime unit/integration tests (vitest)
 ├── docs/                 stable human-facing architecture/onboarding docs
 ├── .plan/                active plans and deep change-history context
-├── scripts/              build/dev/dogfood tooling
+├── scripts/              build/dev/dogfood tooling, and the fork map generator
+├── RKC_CUSTOMIZATIONS.md this fork's inventory: feature areas, state files, seams
 └── packages/             workspace packages
 ```
 
@@ -410,6 +411,12 @@ Key invariants:
 
 `CHANGELOG-RKC.md` is this fork's own changelog; every change prepends an entry under
 `## Unreleased`. Upstream's `CHANGELOG.md` remains release-prep material.
+
+`RKC_CUSTOMIZATIONS.md` is the fork's inventory: the feature areas and where they live, the prompt
+surfaces an agent receives, every machine-local state file, the security posture, and the list of
+upstream-owned files the fork modifies (its merge seams). Its statistics block is generated from git by
+`scripts/rkc-fork-map.mjs` (`npm run fork:map -- --write`, `--check` to verify, `--added` / `--seams`
+for the raw lists), so it cannot drift from the branch.
 
 ### Context compaction
 
