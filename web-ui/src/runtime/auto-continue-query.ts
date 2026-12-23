@@ -1,15 +1,11 @@
-// tRPC wrappers for the auto-continue endpoints.
+// tRPC wrappers for the auto-continue settings, diagnostics and per-task switch.
 //
-// Kept in one module so the hook and the settings panel cannot drift on payload shape, and so the
-// OpenRouter key is only ever part of a *save* payload — the runtime never sends it back.
+// The trigger is runtime-side, so nothing here sends a prompt: the runtime decides, nudges and
+// records the delivery. Kept in one module so the settings store and the settings panel cannot
+// drift on payload shape, and so the OpenRouter key is only ever part of a *save* payload — the
+// runtime never sends it back.
 
-import type {
-	RuntimeAutoContinueDecisionsProvider,
-	RuntimeAutoContinueDiagnostics,
-	RuntimeAutoContinueEvaluateRequest,
-	RuntimeAutoContinueEvaluateResponse,
-	RuntimeAutoContinueNudgeAckRequest,
-} from "@runtime-contract";
+import type { RuntimeAutoContinueDecisionsProvider, RuntimeAutoContinueDiagnostics } from "@runtime-contract";
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 
 export interface AutoContinueSettingsView {
@@ -48,23 +44,8 @@ export async function saveAutoContinueSettings(
 	return await getRuntimeTrpcClient(projectId).runtime.saveAutoContinueSettings.mutate(patch);
 }
 
-export async function requestAutoContinueDecision(
-	projectId: string | null,
-	request: RuntimeAutoContinueEvaluateRequest,
-): Promise<RuntimeAutoContinueEvaluateResponse> {
-	return await getRuntimeTrpcClient(projectId).runtime.evaluateAutoContinue.mutate(request);
-}
-
 export async function fetchAutoContinueDiagnostics(projectId: string | null): Promise<RuntimeAutoContinueDiagnostics> {
 	return await getRuntimeTrpcClient(projectId).runtime.getAutoContinueDiagnostics.query();
-}
-
-/** Tells the runtime whether a nudge actually reached the session. */
-export async function acknowledgeAutoContinueNudge(
-	projectId: string | null,
-	request: RuntimeAutoContinueNudgeAckRequest,
-): Promise<boolean> {
-	return await getRuntimeTrpcClient(projectId).runtime.acknowledgeAutoContinueNudge.mutate(request);
 }
 
 /**

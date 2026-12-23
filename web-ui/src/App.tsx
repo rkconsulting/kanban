@@ -41,7 +41,6 @@ import { createIdleTaskSession } from "@/hooks/app-utils";
 import { KanbanAccessBlockedFallback } from "@/hooks/kanban-access-blocked-fallback";
 import { RuntimeDisconnectedFallback } from "@/hooks/runtime-disconnected-fallback";
 import { useAppHotkeys } from "@/hooks/use-app-hotkeys";
-import { useAutoContinueSettings } from "@/hooks/use-auto-continue-settings";
 import { useBoardInteractions } from "@/hooks/use-board-interactions";
 import { useConnectionGrace } from "@/hooks/use-connection-grace";
 import { useDebugTools } from "@/hooks/use-debug-tools";
@@ -70,7 +69,6 @@ import { useWorkspaceSync } from "@/hooks/use-workspace-sync";
 import { LayoutCustomizationsProvider } from "@/resize/layout-customizations";
 import { ResizableBottomPane } from "@/resize/resizable-bottom-pane";
 import { useProjectNavigationLayout } from "@/resize/use-project-navigation-layout";
-import { requestAutoContinueDecision } from "@/runtime/auto-continue-query";
 import { getTaskAgentNavbarHint, isTaskAgentSetupSatisfied } from "@/runtime/native-agent";
 import { recordBeforeTaskTime } from "@/runtime/time-tracking-query";
 import type { RuntimeClineReasoningEffort, RuntimeTaskSessionSummary } from "@/runtime/types";
@@ -210,7 +208,6 @@ export default function App(): ReactElement {
 		prepareWaitForConnection: prepareWaitForTerminalConnectionReady,
 	} = useTerminalConnectionReady();
 	const readyForReviewNotificationsEnabled = runtimeProjectConfig?.readyForReviewNotificationsEnabled ?? true;
-	const { settings: autoContinueSettings } = useAutoContinueSettings(currentProjectId);
 	// The turn guard's question is answered from anywhere in the app: a stopped turn is a stopped
 	// turn whether the user is looking at the card, the board or another panel.
 	const pendingGuard = usePendingGuard({ workspaceId: currentProjectId, sessions });
@@ -218,23 +215,6 @@ export default function App(): ReactElement {
 	const pendingGuardTaskTitle = useMemo(
 		() => (pendingGuardTaskId ? (findCardSelection(board, pendingGuardTaskId)?.card.title ?? null) : null),
 		[board, pendingGuardTaskId],
-	);
-	const evaluateAutoContinue = useCallback(
-		async (request: Parameters<typeof requestAutoContinueDecision>[1]) => {
-			const response = await requestAutoContinueDecision(currentProjectId, request);
-			if (!response.ok || response.action === null) {
-				return null;
-			}
-			return {
-				action: response.action,
-				prompt: response.prompt,
-				attempt: response.attempt,
-				costUsd: response.costUsd,
-				reason: response.reason ?? "",
-				decisionAt: response.decisionAt,
-			};
-		},
-		[currentProjectId],
 	);
 	const shortcuts = runtimeProjectConfig?.shortcuts ?? [];
 	const selectedShortcutLabel = useMemo(() => {
@@ -689,8 +669,6 @@ export default function App(): ReactElement {
 		readyForReviewNotificationsEnabled,
 		taskGitActionLoadingByTaskId,
 		runAutoReviewGitAction,
-		autoContinueEnabled: autoContinueSettings?.enabled === true,
-		evaluateAutoContinue,
 	});
 
 	const {

@@ -4,12 +4,10 @@ import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { notifyError, showAppToast } from "@/components/app-toaster";
 import type { TaskGitAction } from "@/git-actions/build-task-git-action-prompt";
-import { type UseAutoContinueOptions, useAutoContinue } from "@/hooks/use-auto-continue";
 import { useLinkedBacklogTaskActions } from "@/hooks/use-linked-backlog-task-actions";
 import { useProgrammaticCardMoves } from "@/hooks/use-programmatic-card-moves";
 import { useReviewAutoActions } from "@/hooks/use-review-auto-actions";
 import type { UseTaskSessionsResult } from "@/hooks/use-task-sessions";
-import { acknowledgeAutoContinueNudge } from "@/runtime/auto-continue-query";
 import type { RuntimeTaskSessionSummary, RuntimeTaskWorkspaceInfoResponse } from "@/runtime/types";
 import {
 	applyDragResult,
@@ -81,9 +79,6 @@ interface UseBoardInteractionsInput {
 	readyForReviewNotificationsEnabled: boolean;
 	taskGitActionLoadingByTaskId: Record<string, TaskGitActionLoadingStateLike>;
 	runAutoReviewGitAction: (taskId: string, action: TaskGitAction) => Promise<boolean>;
-	/** Auto-continue setting; absent/false means the turn-end hook never asks for a decision. */
-	autoContinueEnabled?: boolean;
-	evaluateAutoContinue?: UseAutoContinueOptions["evaluate"];
 }
 
 export interface UseBoardInteractionsResult {
@@ -142,8 +137,6 @@ export function useBoardInteractions({
 	readyForReviewNotificationsEnabled,
 	taskGitActionLoadingByTaskId,
 	runAutoReviewGitAction,
-	autoContinueEnabled,
-	evaluateAutoContinue,
 }: UseBoardInteractionsInput): UseBoardInteractionsResult {
 	const previousSessionsRef = useRef<Record<string, RuntimeTaskSessionSummary>>({});
 	const notificationPermissionPromptInFlightRef = useRef(false);
@@ -593,57 +586,9 @@ export function useBoardInteractions({
 		resetKey: currentProjectId,
 	});
 
-	// Auto-continue nudges a task whose agent stopped mid-task. Transport differs by agent: a
-	// native Cline session takes the text as a chat turn (submitting "\r" would send a second,
-	// empty message), while a PTY agent needs the paste-then-Enter pair the action row uses.
-	const sendAutoContinuePrompt = useCallback(
-		async (taskId: string, prompt: string): Promise<boolean> => {
-			const typed = await sendTaskSessionInput(taskId, prompt, {
-				appendNewline: false,
-				mode: "paste",
-				origin: "auto_continue",
-			});
-			if (!typed.ok) {
-				return false;
-			}
-			if (sessions[taskId]?.agentId === "cline") {
-				return true;
-			}
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 200);
-			});
-			const submitted = await sendTaskSessionInput(taskId, "\r", { appendNewline: false });
-			return submitted.ok;
-		},
-		[sendTaskSessionInput, sessions],
-	);
-
-	// The decision is recorded before the send, so the client has to report whether the nudge
-	// actually reached the session; otherwise a send failure and a delivered nudge look identical.
-	const acknowledgeAutoContinueNudgeDelivery = useCallback(
-		async (taskId: string, delivered: boolean, error: string | null, decisionAt: number | null) => {
-			await acknowledgeAutoContinueNudge(currentProjectId, {
-				taskId,
-				delivered,
-				decisionAt,
-				error,
-			}).catch(() => {
-				// Best effort: the recorded decision still stands, only its delivery note is missing.
-			});
-		},
-		[currentProjectId],
-	);
-
-	useAutoContinue({
-		board,
-		sessions,
-		enabled: autoContinueEnabled === true,
-		evaluate: evaluateAutoContinue ?? (async () => null),
-		sendPrompt: sendAutoContinuePrompt,
-		acknowledgeNudge: acknowledgeAutoContinueNudgeDelivery,
-		// The runtime records the nudge count and its judged cost on the session summary, so the
-		// card and detail view read it from there rather than keeping a second copy on the board.
-	});
+	// Auto-continue is not mounted here: its trigger is runtime-side (see the runtime's
+	// `auto-continue-scheduler`), so a turn that ends in a project nobody has open is judged too.
+	// The card and composer badges still read the decision the runtime records on the summary.
 
 	const resumeTaskFromTrash = useCallback(
 		async (task: BoardCard, taskId: string, options?: { optimisticMoveApplied?: boolean }): Promise<void> => {

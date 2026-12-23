@@ -111,6 +111,44 @@ Gates: `tsc --noEmit` + `web:typecheck` clean, `vitest run` 139 files / 1371 tes
 - [ ] A prong list popover (a tooltip is the only place a prong's own number is visible today).
 - [ ] Prune currently keeps forks made *before* the cut; a "prune everything" option may be wanted.
 - [ ] Fold `sendTaskChatMessage`'s cold start onto the same launch resolver the prong paths use.
+## Shipped — auto-continue fires for every project, not only the open one
+
+The trigger lived in the browser (`useAutoContinue` in `use-board-interactions`), so a turn that ended
+in a project nobody had open was never nudged — and the same finished turn could be nudged late, hours
+afterwards, the moment the user came back. The runtime already receives every session summary of every
+tracked workspace and already makes the decision, so only the trigger moved.
+
+- [x] `src/server/runtime-state-hub.ts` — `onTaskSessionSummary(listener)`, called from
+      `queueTaskSessionSummaryBroadcast` (the one funnel both session owners pass), so a runtime
+      feature can see a project nobody is streaming. A throwing listener never breaks the stream.
+- [x] `src/auto-continue/auto-continue-scheduler.ts` — the trigger: claim a settled turn once, read the
+      card, call `handleEvaluateAutoContinue`, deliver the nudge, record the delivery.
+- [x] `src/auto-continue/auto-continue-turn-tracker.ts` — per-task dedupe keyed on the **settled
+      stretch between two `running` summaries** (a `state:updatedAt` key re-opened a turn whenever the
+      decision patch moved `updatedAt`); a settled turn this runtime never saw running is adopted, and
+      `queuedTurnAt` / `pendingGuard` mark a turn as spoken for.
+- [x] `src/auto-continue/auto-continue-task-lookup.ts` — the card's title/prompt/column from the
+      cached board, once per judged turn.
+- [x] `src/server/runtime-server.ts` — subscribes the scheduler, delivers a nudge through
+      `sendTaskSessionInput(origin "auto_continue")` or the PTY paste-then-Enter pair, records the
+      delivery on whichever owner knows the task, and closes the scheduler before disposing sessions.
+- [x] Web UI — `use-auto-continue.ts` (and its test) retired; `App` / `use-board-interactions` no
+      longer pass an enabled flag or an evaluator; `auto-continue-query.ts` keeps only the settings,
+      diagnostics and per-task switch helpers. The card and composer badges read the summary as before.
+- [x] Tests: `test/runtime/auto-continue/auto-continue-scheduler.test.ts` — an unopened workspace is
+      nudged exactly once, a re-emitted settled turn is not judged again, the next turn is, an armed
+      queued turn and a pending guard are skipped, plan/budget/marker-less turns stop, a hydrated turn
+      is adopted, the feature-off case records nothing, a Backlog/unknown card is skipped, the
+      per-task switch applies from the next turn, and a failed delivery is recorded. Mutation-checked
+      against both the settled-turn guard and the spoken-for reader.
+
+Follow-ups:
+
+- [ ] Board column moves are still client-side: a background nudge restarts the turn, but the card
+      only moves from Review back to In progress when that project is opened. Decide whether the
+      runtime should own that transition.
+- [ ] The spend guard's per-task gate belongs in `auto-continue-turn-tracker.ts` now that the trigger
+      is runtime-side (`summary.spendGuardPending`), not in a browser hook.
 
 ## Shipped — the board loads again: a seed loop could starve the hydration
 

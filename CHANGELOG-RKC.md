@@ -41,6 +41,20 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
   comes back on the next send, so dismissing is never a silent "yes". Auto-continue skips a guarded
   task without reporting an error, because a nudge would spend past an unanswered question.
   Settings → Turn guard edits the step size and the repeat threshold.
+### Changed
+
+- **Auto-continue now fires for every project, not only the one the browser has open.** The trigger
+  moved from the web UI (`useAutoContinue`) into the runtime: `src/auto-continue/auto-continue-scheduler.ts`
+  subscribes to the state hub's new `onTaskSessionSummary` seam, so a turn that ends in a background
+  project is judged and nudged there and then — and the same finished turn is never nudged late when
+  the project is reopened. The decision itself is unchanged (`handleEvaluateAutoContinue` /
+  `decideAutoContinue`, the optional Jev judge, the recorded decision and its cost on the session
+  summary). A turn is identified by the settled stretch between two `running` summaries rather than
+  by `state:updatedAt` (which moves on every patch, so recording a stop used to look like a new turn),
+  a settled turn the runtime never watched run is adopted rather than nudged, and a turn already
+  spoken for by the composer's queued message (`queuedTurnAt`) or a waiting turn guard
+  (`pendingGuard`) is left alone. The card and composer badges are unchanged: they still read the
+  recorded decision from the summary.
 
 ### Fixed
 

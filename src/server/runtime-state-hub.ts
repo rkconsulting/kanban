@@ -49,6 +49,13 @@ export interface CreateRuntimeStateHubDependencies {
 export interface RuntimeStateHub {
 	trackTerminalManager: (workspaceId: string, manager: TerminalSessionManager) => void;
 	trackClineTaskSessionService: (workspaceId: string, workspacePath: string, service: ClineTaskSessionService) => void;
+	/**
+	 * Every session summary of every tracked owner, for runtime work that must happen for **all**
+	 * projects rather than only the one the browser is streaming (auto-continue's trigger). Called
+	 * from the same funnel that feeds the running counts, so a listener sees exactly what a client
+	 * connected to that project would see.
+	 */
+	onTaskSessionSummary: (listener: (workspaceId: string, summary: RuntimeTaskSessionSummary) => void) => () => void;
 	broadcastTaskChatMessage: (workspaceId: string, taskId: string, message: ClineTaskMessage) => void;
 	broadcastTaskChatCleared: (workspaceId: string, taskId: string) => void;
 	handleUpgrade: (
@@ -91,6 +98,8 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 	const lastHandoffStatusSignatureByWorkspaceId = new Map<string, string>();
 	// Live per-project counts for the sidebar, fed by every summary of every tracked owner.
 	const runningTaskTracker = createRunningTaskTracker();
+	// Runtime features that must see every project's summaries, not just the streamed one.
+	const taskSessionSummaryListeners = new Set<(workspaceId: string, summary: RuntimeTaskSessionSummary) => void>();
 	const runtimeStateWebSocketServer = new WebSocketServer({ noServer: true });
 	const workspaceMetadataMonitor = createWorkspaceMetadataMonitor({
 		onMetadataUpdated: (workspaceId, workspaceMetadata) => {
@@ -253,8 +262,16 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 
 	const queueTaskSessionSummaryBroadcast = (workspaceId: string, summary: RuntimeTaskSessionSummary) => {
 		// Every summary of both owners funnels through here, which makes this the one seam
-		// that keeps the sidebar's per-project running count current.
+		// that keeps the sidebar's per-project running count current — and the one seam a
+		// runtime feature can use to see a project nobody is streaming.
 		runningTaskTracker.note(workspaceId, summary);
+		for (const listener of taskSessionSummaryListeners) {
+			try {
+				listener(workspaceId, summary);
+			} catch {
+				// A listener is a side channel: it must never break the state stream.
+			}
+		}
 		const pending =
 			pendingTaskSessionSummariesByWorkspaceId.get(workspaceId) ?? new Map<string, RuntimeTaskSessionSummary>();
 		pending.set(summary.taskId, summary);
@@ -707,6 +724,12 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			});
 			clineMessageUnsubscribeByWorkspaceId.set(workspaceId, unsubscribeMessage);
 		},
+		onTaskSessionSummary: (listener) => {
+			taskSessionSummaryListeners.add(listener);
+			return () => {
+				taskSessionSummaryListeners.delete(listener);
+			};
+		},
 		broadcastTaskChatMessage,
 		broadcastTaskChatCleared,
 		handleUpgrade: (request, socket, head, context) => {
@@ -770,6 +793,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			lastWorkspaceStateSignatureByWorkspaceId.clear();
 			lastHandoffStatusSignatureByWorkspaceId.clear();
 			runningTaskTracker.clear();
+			taskSessionSummaryListeners.clear();
 			lastProjectsPayloadSignature = null;
 			await new Promise<void>((resolveCloseWebSockets) => {
 				runtimeStateWebSocketServer.close(() => {

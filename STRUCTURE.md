@@ -38,6 +38,7 @@ kanban/
 | `usage/` | the machine-wide spend ledger: hourly buckets per provider/model/project (`~/.cline/kanban/usage/<YYYY-MM>.json`), the recorder that turns one completed request into a bucket and flushes it under a lock, the pure bucket/trend maths and the overview builder behind `usage.getOverview` |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 | `queued-turn/` | the composer's queued turn: its shape/normalisation and which settled state is a turn end (`queued-turn.ts`), plus the in-memory per-task arms the session service dispatches (`queued-turn-store.ts`). Deliberately not persisted — a stale auto-send after a restart is the one outcome it must not produce |
+| `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the runtime trigger (scheduler + turn tracker + board lookup) that judges settled turns in every project, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
 
 ### Native Cline boundary (`src/cline-sdk/`)
 
@@ -845,16 +846,27 @@ any agent message
                                                     summary.planOnlyTurn
                                                     -> card git badge / auto-continue pill
 
+runtimeStateHub.onTaskSessionSummary     every summary of every tracked owner, all projects
+   -> auto-continue-scheduler            the trigger (src/auto-continue/)
+        auto-continue-turn-tracker       one judgement per settled turn between two `running`
+                                         summaries; a settled turn it never saw running is adopted;
+                                         queuedTurnAt / pendingGuard mark a turn as spoken for, and
+                                         a `turn_canceled` turn is a deliberate stop
+        auto-continue-task-lookup        the card's title + prompt + column (in_progress | review),
+                                         read from the cached board, once per judged turn
+        -> auto-continue-evaluate-handler   the summary is read from the owner, never from a caller;
+                                            records the decision either way, with its inputs
+                                            -> recordAutoContinueDecision -> summary.lastAutoContinueDecision
+                                               (marker, sessionState, planOnlyTurn, nudgesUsed,
+                                                nudgeBudget, judgeScore, delivery, error)
+        -> deliver: sendTaskSessionInput(origin "auto_continue") | paste-then-Enter for a PTY agent
+        -> markAutoContinueDelivery        delivery = sent | failed (+ deliveryError) on that decision
+
 runtime.evaluateAutoContinue
-   -> auto-continue-evaluate-handler   the session summary is read runtime-side, not trusted
-                                       from the browser (state, plan mode AND the final message);
-                                       records the decision either way, with its inputs
-                                       -> recordAutoContinueDecision -> summary.lastAutoContinueDecision
-                                          (marker, sessionState, planOnlyTurn, nudgesUsed, nudgeBudget,
-                                           judgeScore, delivery, error)
+   -> auto-continue-evaluate-handler   the same decision path, exposed for any other caller
 
 runtime.acknowledgeAutoContinueNudge
-   -> markAutoContinueDelivery         delivery = sent | failed (+ deliveryError) on that decision
+   -> markAutoContinueDelivery         the same delivery write, exposed for any other caller
 
 runtime.getAutoContinueDiagnostics
    -> auto-continue-diagnostics        pure aggregate over both owners' listSummaries()
@@ -911,20 +923,27 @@ Key invariants:
 - The `judgeConfirmationEnabled` setting is the judge-outage escape hatch: off means tier 0 (the
   agent's own report) is the only gate. It does not let a judged turn through — the judge is simply
   not consulted.
-- The card-side **column gate** accepts `in_progress` **and** `review`. A native Cline turn ends in
-  `awaiting_review`, and `use-board-interactions` moves such a card from `in_progress` to `review` on
-  that state — so gating on `in_progress` alone meant a task could only ever be nudged on its very
-  first finished turn. A nudge restarts the turn, which moves the card back by the same effect.
+- The **column gate** in `auto-continue-task-lookup.ts` accepts `in_progress` **and** `review`. A
+  native Cline turn ends in `awaiting_review`, and the board moves such a card from `in_progress` to
+  `review` on that state — so gating on `in_progress` alone meant a task could only ever be nudged on
+  its very first finished turn.
 - `planMode` for a nudge comes from the **session** (`mode === "plan"`, or `planOnlyTurn` for the
   plan-only launch turn the adapter publishes), never from the card's `startInPlanMode`. That flag is
   a launch preference that outlives the plan turn, so reading it suppressed every later turn of every
   plan-first card.
-- A finished turn is only eligible when this app run **saw the task running first**
-  (`seenRunningTaskIdsRef`). Since a restart keeps every card, a hydrated summary arrives
-  already carrying the turn the previous run handled; nudging it would restart every `partial`
-  task on every launch. A finished turn that appears without a preceding live turn is adopted
-  (its key is recorded, nothing is sent), which also fails closed for a turn that ran entirely
-  outside this app run.
+- `auto-continue-turn-tracker.ts` identifies a turn as **the settled stretch between two `running`
+  summaries**, never by `state:updatedAt`: recording a decision patches the summary, and every patch
+  moves `updatedAt`, so a timestamp key re-opened a turn that had just been judged. A settled summary
+  is judged once however often it is re-emitted, and the next judgement waits for the session to run
+  again. A settled turn the runtime never saw running (a restart, a restore from Done) is **adopted**
+  — nothing is sent — which keeps a restart from re-nudging every `partial` task.
+- A settled turn another feature already claimed is never nudged: `queuedTurnAt` (the composer's
+  queued turn, dispatched by the session service at the turn boundary) and `pendingGuard` (a turn
+  guard waiting for the user) both mark it spoken for. The turn is still recorded as handled, so a
+  later turn is judged normally.
+- A turn the user **stopped** is a deliberate end: Pause, Stop and an interrupting reply settle to
+  `idle` with `latestHookActivity.hookEventName === "turn_canceled"`, and nudging one would restart
+  the turn the user just ended. The tracker filters those out with the same "handled" rule.
 - `GIT_STATUS` is the git half of the protocol and is **advisory only**: it never feeds a
   decision. `cline-event-adapter` parses it once when a turn ends and stores it on
   `RuntimeTaskSessionSummary.reportedGitStatus`, so the card reads one field instead of re-parsing
@@ -989,18 +1008,21 @@ Key invariants:
   itself), so no key reaches the browser: the settings response reports
   `openRouterApiKeyConfigured`, `openRouterApiKeyShared` and `typeSafeApiKeyConfigured`, and the
   evaluate response hands back the nudge `prompt` for the caller to send.
-- Web wiring: `useAutoContinue` (mounted in `use-board-interactions`) watches session summaries for
-  a finished turn on an `in_progress` **or** `review` card, asks the runtime for a decision, and on
-  `continue` writes the prompt back with `origin: "auto_continue"` — which the Cline service records
-  as a `"system"` note, so a nudge never appears as a user message — then acknowledges delivery
-  through `runtime.acknowledgeAutoContinueNudge`. Settings live in Settings → Auto-continue
-  (`components/shared/auto-continue-section.tsx`, with the provider selector and key fields in
-  `auto-continue-provider-fields.tsx`, the judge toggle and threshold presets in the section, and
-  the activity block in `auto-continue-health.tsx`); API keys are write-only.
+- Runtime wiring: `runtime-server.ts` subscribes `auto-continue-scheduler.ts` to
+  `runtimeStateHub.onTaskSessionSummary`, so every project's settled turns are judged whichever one
+  the browser streams (see the flow above). A nudge is delivered with
+  `sendTaskSessionInput(..., "auto_continue")` — recorded by the Cline service as a `"system"` note,
+  so it never appears as a user message — or as the paste-then-Enter pair for a PTY agent, and the
+  delivery result is written back with `markAutoContinueDelivery`. The web UI holds no trigger: the
+  card and composer badges read the recorded decision from the summary. Settings live in
+  Settings → Auto-continue (`components/shared/auto-continue-section.tsx`, with the provider selector
+  and key fields in `auto-continue-provider-fields.tsx`, the judge toggle and threshold presets in
+  the section, and the activity block in `auto-continue-health.tsx`); API keys are write-only.
 - The settings are shared by **one store**: `stores/auto-continue-settings-store.ts` (a cached
-  snapshot plus subscribers, consumed through `useSyncExternalStore` by both `App` and the settings
-  panel). Per-hook `useState` meant enabling the feature in Settings never reached the running
-  board until a reload.
+  snapshot plus subscribers, consumed through `useSyncExternalStore` by the settings panel). Per-hook
+  `useState` meant enabling the feature in Settings never reached the panel's own sections until a
+  reload, and the runtime reads the settings file on every judged turn, so the switch needs no
+  restart for the loop itself.
 - The readout is `components/shared/auto-continue-pill.tsx`, driven by
   `utils/auto-continue.ts::resolveAutoContinueDisplay`, and it has three states: a muted
   `Nudges off` while the user's own per-task switch is on, an amber `Auto-continue ×N` once Kanban
@@ -1020,10 +1042,10 @@ Key invariants:
   `setAutoContinueDisabled`). It lives on the summary rather than in the browser or on the card
   because it is a **standing instruction**: it has to survive a reload, a second browser, a runtime
   restart and a summary rebuild (`session-summary-carry.ts` carries it). Two enforcement points, on
-  purpose — `useAutoContinue` skips the task (no decision call, no judge call) and tier 0 stops with
-  `disabled_by_user` ahead of every heuristic, so a stale browser cannot restart a loop the user
-  stopped. The muted chip stays visible so the switch can be found and undone; re-enabling applies
-  from the **next** finished turn, because the turn the user vetoed is recorded as handled.
+  purpose — the scheduler's turn tracker skips the task (no decision call, no judge call) and tier 0
+  stops with `disabled_by_user` ahead of every heuristic, so a second browser cannot restart a loop
+  the user stopped. The muted chip stays visible so the switch can be found and undone; re-enabling
+  applies from the **next** finished turn, because the turn the user vetoed is marked handled.
 
 ## Web UI (`web-ui/src/`)
 

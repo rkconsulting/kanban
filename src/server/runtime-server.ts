@@ -4,8 +4,12 @@ import { createServer as createHttpsServer } from "node:https";
 import { join } from "node:path";
 
 import { createHTTPHandler } from "@trpc/server/adapters/standalone";
+import type { AutoContinueNudgeDelivery } from "../auto-continue/auto-continue-scheduler";
+import { createAutoContinueScheduler } from "../auto-continue/auto-continue-scheduler";
+import { loadAutoContinueTask } from "../auto-continue/auto-continue-task-lookup";
 import { handleClineMcpOauthCallback } from "../cline-sdk/cline-mcp-runtime-service";
 import { createInMemoryClineMessageRepository } from "../cline-sdk/cline-message-repository";
+import { createClineProviderService } from "../cline-sdk/cline-provider-service";
 import {
 	type ClineTaskSessionService,
 	createInMemoryClineTaskSessionService,
@@ -200,6 +204,67 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 	const disposeClineTaskSessionService = (workspaceId: string): void => {
 		void disposeClineTaskSessionServiceAsync(workspaceId);
 	};
+
+	/*
+		Auto-continue's trigger. It subscribes to the hub rather than to a workspace, because the
+		whole point is a turn that ends in a project nobody is streaming: the hub sees every summary
+		of every tracked owner, and the decision itself is still made runtime-side. The delivery is
+		the same two-step the composer's send uses — the native Cline session takes the text as one
+		chat turn, a PTY agent needs the paste-then-Enter pair.
+	*/
+	const autoContinueProviderService = createClineProviderService();
+	const deliverAutoContinueNudge = async (
+		workspaceId: string,
+		workspacePath: string,
+		taskId: string,
+		prompt: string,
+	): Promise<AutoContinueNudgeDelivery> => {
+		const clineTaskSessionService = await getScopedClineTaskSessionService({ workspaceId, workspacePath });
+		const clineSummary = await clineTaskSessionService.sendTaskSessionInput(
+			taskId,
+			prompt,
+			undefined,
+			undefined,
+			"auto_continue",
+		);
+		if (clineSummary) {
+			return { delivered: true, error: null };
+		}
+		const terminalManager = await deps.ensureTerminalManagerForWorkspace(workspaceId, workspacePath);
+		if (!terminalManager.writeInput(taskId, Buffer.from(prompt, "utf8"))) {
+			return { delivered: false, error: "Task session is not running." };
+		}
+		// Submitting "\r" too early sends an empty turn, so the paste is followed by the same pause
+		// the composer's transport waits for.
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 200);
+		});
+		const submitted = terminalManager.writeInput(taskId, Buffer.from("\r", "utf8"));
+		return submitted
+			? { delivered: true, error: null }
+			: { delivered: false, error: "The auto-continue prompt was typed but not submitted." };
+	};
+	const autoContinueScheduler = createAutoContinueScheduler({
+		loadTask: loadAutoContinueTask,
+		getSharedOpenRouterApiKey: () => autoContinueProviderService.getSharedOpenRouterApiKey(),
+		resolveTarget: async (workspaceId) => {
+			const workspacePath = deps.workspaceRegistry.getWorkspacePathById(workspaceId);
+			if (!workspacePath) {
+				return null;
+			}
+			return {
+				owners: [
+					await getScopedClineTaskSessionService({ workspaceId, workspacePath }),
+					await deps.ensureTerminalManagerForWorkspace(workspaceId, workspacePath),
+				],
+				deliverNudge: (taskId, prompt) => deliverAutoContinueNudge(workspaceId, workspacePath, taskId, prompt),
+			};
+		},
+	});
+	const unsubscribeAutoContinue = deps.runtimeStateHub.onTaskSessionSummary((workspaceId, summary) => {
+		autoContinueScheduler.observe(workspaceId, summary);
+	});
+
 	const prepareForStateReset = async (): Promise<void> => {
 		const workspaceIds = new Set<string>();
 		for (const { workspaceId } of deps.workspaceRegistry.listManagedWorkspaces()) {
@@ -537,6 +602,10 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			// minute of spend, and a pending sample is only ever in memory until this write.
 			await usageRecorder.flush();
 			usageRecorder.dispose();
+			// Stop observing first, then let any nudge already being decided finish its delivery
+			// before the sessions it targets are disposed underneath it.
+			unsubscribeAutoContinue();
+			await autoContinueScheduler.close();
 			await Promise.all(
 				Array.from(clineTaskSessionServiceByWorkspaceId.values()).map(async (service) => {
 					await service.dispose();
