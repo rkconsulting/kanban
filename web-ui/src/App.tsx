@@ -85,6 +85,7 @@ import {
 } from "@/stores/workspace-metadata-store";
 import { useTerminalThemeColors } from "@/terminal/theme-colors";
 import type { BoardData } from "@/types";
+import { collectTaskAttentionItems, type TaskAttentionItem } from "@/utils/cross-project-attention";
 import { countRunningTasksAcrossProjects } from "@/utils/running-task-count";
 
 export default function App(): ReactElement {
@@ -118,6 +119,7 @@ export default function App(): ReactElement {
 		projects,
 		workspaceState: streamedWorkspaceState,
 		workspaceMetadata,
+		sessionsByWorkspaceId,
 		latestTaskReadyForReview,
 		latestMcpAuthStatuses,
 		clineSessionContextVersion,
@@ -278,6 +280,64 @@ export default function App(): ReactElement {
 			setIsGitHistoryOpen(false);
 		},
 	});
+
+	// Cross-project attention: a waiting turn guard, a failed turn or an armed queued message in any
+	// project the runtime is streaming — not only the open one. Derived from the session summaries
+	// the socket already delivers (no per-card fetch), so it costs one pass over live sessions.
+	const resolveActiveProjectTaskTitle = useCallback(
+		(taskId: string) => findCardSelection(board, taskId)?.card.title ?? null,
+		[board],
+	);
+	const attentionItems = useMemo(
+		() =>
+			collectTaskAttentionItems({
+				sessionsByWorkspaceId,
+				projects,
+				activeWorkspaceId: currentProjectId,
+				resolveActiveProjectTaskTitle,
+			}),
+		[sessionsByWorkspaceId, projects, currentProjectId, resolveActiveProjectTaskTitle],
+	);
+	// Opening an item is a project switch plus a card selection. The card only exists once the
+	// target project's board is hydrated, so the selection is parked and applied by the effect
+	// below — the same shape the "start after edit" jump uses.
+	const [pendingAttentionTarget, setPendingAttentionTarget] = useState<{
+		workspaceId: string;
+		taskId: string;
+	} | null>(null);
+	const handleOpenAttentionItem = useCallback(
+		(item: TaskAttentionItem) => {
+			if (item.workspaceId !== currentProjectId) {
+				setPendingAttentionTarget({ workspaceId: item.workspaceId, taskId: item.taskId });
+				handleSelectProject(item.workspaceId);
+				return;
+			}
+			setSelectedTaskId(item.taskId);
+		},
+		[currentProjectId, handleSelectProject, setSelectedTaskId],
+	);
+	useEffect(() => {
+		if (!pendingAttentionTarget || pendingAttentionTarget.workspaceId !== currentProjectId) {
+			return;
+		}
+		if (findCardSelection(board, pendingAttentionTarget.taskId)) {
+			setSelectedTaskId(pendingAttentionTarget.taskId);
+			setPendingAttentionTarget(null);
+			return;
+		}
+		// The project is loaded and the card is not in it (deleted, moved to another project): drop
+		// the jump instead of remembering it forever. While the board is still hydrating, wait.
+		if (!isAwaitingWorkspaceSnapshot && !isProjectSwitching) {
+			setPendingAttentionTarget(null);
+		}
+	}, [
+		board,
+		currentProjectId,
+		isAwaitingWorkspaceSnapshot,
+		isProjectSwitching,
+		pendingAttentionTarget,
+		setSelectedTaskId,
+	]);
 
 	// Focused time on the open card: any focused detail view (terminal tab, changes pane, git
 	// actions, settings over it) counts; a background tab or a defocused window counts nothing.
@@ -966,6 +1026,8 @@ export default function App(): ReactElement {
 						onOpenProjectLinks={hasNoProjects ? undefined : handleOpenProjectLinks}
 						usageOverview={usage.overview}
 						onOpenUsage={handleOpenUsage}
+						attentionItems={attentionItems}
+						onOpenAttentionItem={handleOpenAttentionItem}
 						showDebugButton={debugModeEnabled}
 						onOpenDebugDialog={debugModeEnabled ? handleOpenDebugDialog : undefined}
 						shortcuts={shortcuts}

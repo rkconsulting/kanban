@@ -1,6 +1,11 @@
 // Streams live runtime state to browser clients over websocket.
 // It listens to terminal and native Cline updates, normalizes them into the
-// shared API contract, and fans out workspace-scoped snapshots and deltas.
+// shared API contract, and fans out snapshots and deltas.
+//
+// One socket carries every project: a client subscribes to a workspace for the *large* frames
+// (the board snapshot, workspace state, chat deltas), while session frames are workspace-tagged
+// and delivered globally — a stopped turn or a waiting turn guard in a project the user is not
+// looking at still has to reach them, and the session summary is tiny.
 import type { IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ClineTaskMessage, ClineTaskSessionService } from "../cline-sdk/cline-task-session-service";
@@ -26,6 +31,7 @@ import { reportRuntimeWarning } from "../core/runtime-logger";
 import { listHandoffTaskWatchesForWorkspace } from "../state/task-handoff-tracking";
 import type { TerminalSessionManager } from "../terminal/session-manager";
 import { buildHandoffTaskStatusSignature, resolveHandoffTaskStatuses } from "../workspace/task-handoff-status";
+import { createLiveSessionSummaries } from "./live-session-summaries";
 import { buildProjectActivitySignature, createRunningTaskTracker, withRunningTaskCounts } from "./running-task-tracker";
 import { createWorkspaceMetadataMonitor } from "./workspace-metadata-monitor";
 import type { ResolvedWorkspaceStreamTarget, WorkspaceRegistry } from "./workspace-registry";
@@ -99,6 +105,10 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 	const lastHandoffStatusSignatureByWorkspaceId = new Map<string, string>();
 	// Live per-project counts for the sidebar, fed by every summary of every tracked owner.
 	const runningTaskTracker = createRunningTaskTracker();
+	// The latest summary of every task of every tracked owner. One socket now carries every
+	// project's session frames, so this is both what a connecting client is replayed and what a
+	// frame for a project nobody has open is built from.
+	const liveSessionSummaries = createLiveSessionSummaries();
 	// Runtime features that must see every project's summaries, not just the streamed one.
 	const taskSessionSummaryListeners = new Set<(workspaceId: string, summary: RuntimeTaskSessionSummary) => void>();
 	const runtimeStateWebSocketServer = new WebSocketServer({ noServer: true });
@@ -244,14 +254,16 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		}
 		pendingTaskSessionSummariesByWorkspaceId.delete(workspaceId);
 		const summaries = Array.from(pending.values());
-		const runtimeClients = runtimeStateClientsByWorkspaceId.get(workspaceId);
-		if (runtimeClients && runtimeClients.size > 0) {
+		// Session frames are global and workspace-tagged: one socket carries every project, so a
+		// stopped turn or a waiting turn guard in a project the user is not looking at still
+		// arrives. Chat deltas keep their own workspace-scoped channel — they are the heavy ones.
+		if (runtimeStateClients.size > 0) {
 			const payload: RuntimeStateStreamTaskSessionsMessage = {
 				type: "task_sessions_updated",
 				workspaceId,
 				summaries,
 			};
-			for (const client of runtimeClients) {
+			for (const client of runtimeStateClients) {
 				sendRuntimeStateMessage(client, payload);
 			}
 		}
@@ -266,6 +278,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		// that keeps the sidebar's per-project running count current — and the one seam a
 		// runtime feature can use to see a project nobody is streaming.
 		runningTaskTracker.note(workspaceId, summary);
+		liveSessionSummaries.note(workspaceId, summary);
 		for (const listener of taskSessionSummaryListeners) {
 			try {
 				listener(workspaceId, summary);
@@ -421,6 +434,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 		lastWorkspaceStateSignatureByWorkspaceId.delete(workspaceId);
 		lastHandoffStatusSignatureByWorkspaceId.delete(workspaceId);
 		runningTaskTracker.forget(workspaceId);
+		liveSessionSummaries.forget(workspaceId);
 		workspaceMetadataMonitor.disposeWorkspace(workspaceId);
 
 		if (!options?.disconnectClients) {
@@ -634,16 +648,20 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 					workspaceClients.add(client);
 					runtimeStateClientsByWorkspaceId.set(monitorWorkspaceId, workspaceClients);
 					runtimeStateWorkspaceIdByClient.set(client, monitorWorkspaceId);
-					const clineSummaries = Array.from(
-						clinePreviousSummaryByWorkspaceId.get(monitorWorkspaceId)?.values() ?? [],
-					);
-					if (clineSummaries.length > 0) {
-						sendRuntimeStateMessage(client, {
-							type: "task_sessions_updated",
-							workspaceId: monitorWorkspaceId,
-							summaries: clineSummaries,
-						} satisfies RuntimeStateStreamTaskSessionsMessage);
+				}
+				// Replay every tracked project's summaries, not only the requested one: one socket
+				// carries every project, so a (re)connect must not lose another project's stopped
+				// turn or waiting guard. Frames stay workspace-tagged and per-project.
+				for (const summariesWorkspaceId of liveSessionSummaries.workspaceIds()) {
+					const summaries = liveSessionSummaries.list(summariesWorkspaceId);
+					if (summaries.length === 0) {
+						continue;
 					}
+					sendRuntimeStateMessage(client, {
+						type: "task_sessions_updated",
+						workspaceId: summariesWorkspaceId,
+						summaries,
+					} satisfies RuntimeStateStreamTaskSessionsMessage);
 				}
 				if (workspace.removedRequestedWorkspacePath) {
 					sendRuntimeStateMessage(client, {
@@ -679,10 +697,11 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			if (terminalSummaryUnsubscribeByWorkspaceId.has(workspaceId)) {
 				return;
 			}
-			// Seed from what the manager hydrated; these summaries already reached clients in
-			// the workspace snapshot, so only the running count needs them, not a delta frame.
+			// Seed from what the manager hydrated: the running count and the replay a connecting
+			// client receives both need them, not a delta frame.
 			for (const summary of manager.listSummaries()) {
 				runningTaskTracker.note(workspaceId, summary);
+				liveSessionSummaries.note(workspaceId, summary);
 			}
 			const unsubscribe = manager.onSummary((summary) => {
 				queueTaskSessionSummaryBroadcast(workspaceId, summary);
@@ -795,6 +814,7 @@ export function createRuntimeStateHub(deps: CreateRuntimeStateHubDependencies): 
 			lastWorkspaceStateSignatureByWorkspaceId.clear();
 			lastHandoffStatusSignatureByWorkspaceId.clear();
 			runningTaskTracker.clear();
+			liveSessionSummaries.clear();
 			taskSessionSummaryListeners.clear();
 			lastProjectsPayloadSignature = null;
 			await new Promise<void>((resolveCloseWebSockets) => {

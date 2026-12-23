@@ -27,7 +27,7 @@ kanban/
 | `cli.ts`, `index.ts` | CLI entry, startup/shutdown, runtime wiring |
 | `commands/` | CLI subcommands: `task` (+ `handoff`), `project create`, `workspace checkouts`, `memory`, `hooks`, and the shared `command-output` / `content-input` plumbing |
 | `core/` | shared contracts, agent catalog, validation, task helpers, shutdown budget, the shared "a task session is running" rule (`running-task-session.ts`) |
-| `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, live per-project running counts (`running-task-tracker.ts`), assets |
+| `server/` | HTTP server, workspace registry (+ restart recovery of crashed sessions), runtime state hub, live per-project running counts (`running-task-tracker.ts`) and live session summaries for the cross-project stream (`live-session-summaries.ts`), assets |
 | `trpc/` | tRPC routers (`app-router`, `runtime-api`, `workspace-api`, `projects-api`, `hooks-api`, `time-tracking-api`, `usage-api`) |
 | `terminal/` | PTY sessions, terminal state mirror, websocket bridge, restart settlement of session summaries, the shell-session task ids (`shell-session-task-id.ts`) |
 | `cline-sdk/` | native Cline integration behind local boundary modules |
@@ -356,8 +356,8 @@ Key invariants:
   override it only for one call, and only because the user said so; the contract states the
   project's actual policy so the agent can tell the user what a link will do. `maxTasksPerCall`
   bounds auto-started work only.
-- **The widget's status is pushed, not polled.** The runtime stream is workspace-scoped, so the
-  origin's browser never receives the target project's frames: `handoff.watchTasks` registers the
+- **The widget's status is pushed, not polled.** Board state and chat deltas are workspace-scoped, so
+  the origin's browser never receives the target project's board: `handoff.watchTasks` registers the
   origin's targets once, `handoff.getTaskStatuses` seeds the store on mount/focus, and the hub emits
   one deduped global `handoff_tasks_updated` frame from `flushTaskSessionSummaries` and
   `broadcastRuntimeWorkspaceStateUpdated`. `stores/handoff-task-status-store.ts` is what the
@@ -1384,6 +1384,34 @@ none of the above                        -> Send, disabled
 - All three labels share one fixed pill box (`min-w-44` + `whitespace-nowrap`): Continue renders
   ~23 px wider than Send at `px-12`, and a content-sized pill jumped on every state change.
 
+### Cross-project session stream (performance-sensitive)
+
+```text
+session summary (native Cline or PTY owner)
+   -> runtime-state-hub.queueTaskSessionSummaryBroadcast   (the one funnel)
+        ├─ running-task-tracker.note        per-project running count (sidebar spinners)
+        ├─ live-session-summaries.note      latest summary per task per project (replay source)
+        └─ 150 ms batch -> task_sessions_updated { workspaceId, summaries } -> EVERY client
+connect
+   -> snapshot (open workspace) + one task_sessions_updated per tracked workspace
+web-ui useRuntimeStateStream -> runtime-state-stream-reducer
+   ├─ sessionsByWorkspaceId[workspaceId]   every project (one shared slice per project)
+   └─ workspaceState.sessions              the open project only
+   -> utils/cross-project-attention -> components/attention-indicator (top bar)
+```
+
+- Session frames are tiny and workspace-tagged, so they are delivered to every client; the board
+  snapshot, workspace state and chat deltas stay scoped to the subscribed workspace because they are
+  the heavy frames. `src/server/live-session-summaries.ts` is the replay source — seeded from each
+  owner's `listSummaries()` and fed by the same funnel — so a (re)connecting client sees every
+  project's stopped turn without asking any project for anything.
+- The reducer leaves another project's slice identical when a different project's frame arrives, and a
+  requested workspace change clears `workspaceState` but never `sessionsByWorkspaceId`: keeping the
+  other projects is the point.
+- The attention list is a pure read of that map — a waiting turn guard, a failed turn, an armed queued
+  message. Card titles resolve only for the open project (its board is loaded); the row still names
+  the project, and opening it parks a card selection until the target board hydrates.
+
 ### Chat streaming (performance-sensitive)
 
 ```text
@@ -2099,3 +2127,15 @@ Web tests live next to source as `*.test.ts(x)`.
 - Web UI: `components/shared/turn-guard-section.tsx` (Settings → Turn guard),
   `hooks/use-pending-guard.ts` + `components/turn-guard-dialog.tsx` (mounted once in `App`, confirms
   then sends the ordinary Continue prompt), `runtime/turn-guard-query.ts`.
+
+### Cross-project attention (the top-bar bell)
+
+- `utils/cross-project-attention.ts` — pure: one item per task that is waiting on the user (a
+  `pendingGuard`, a `failed` turn, an armed `queuedTurnAt`), ranked guard → failed → queued and
+  newest-first within a kind. Synthetic sessions (the home agent chat and shell terminals) are
+  excluded, and a card title resolves only for the open project because that is the only board the
+  browser has.
+- `components/attention-indicator.tsx` — the bell and its popover list, rendered by `top-bar.tsx`
+  from `App`'s derived `attentionItems`; it renders nothing when nothing needs the user. Opening an
+  item is a project switch plus a parked card selection (`pendingAttentionTarget`), applied once the
+  target board has hydrated — the jump is what reveals the card.

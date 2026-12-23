@@ -10,6 +10,7 @@ import type {
 	RuntimeProjectSummary,
 	RuntimeStateStreamMessage,
 	RuntimeStateStreamTaskReadyForReviewMessage,
+	RuntimeTaskSessionSummary,
 	RuntimeWorkspaceMetadata,
 	RuntimeWorkspaceStateResponse,
 } from "@/runtime/types";
@@ -33,6 +34,8 @@ export interface UseRuntimeStateStreamResult {
 	projects: RuntimeProjectSummary[];
 	workspaceState: RuntimeWorkspaceStateResponse | null;
 	workspaceMetadata: RuntimeWorkspaceMetadata | null;
+	/** Session summaries of every project, keyed by workspace id (see the reducer's field docs). */
+	sessionsByWorkspaceId: Record<string, Record<string, RuntimeTaskSessionSummary>>;
 	latestTaskReadyForReview: RuntimeStateStreamTaskReadyForReviewMessage | null;
 	latestMcpAuthStatuses: RuntimeClineMcpServerAuthStatus[] | null;
 	clineSessionContextVersion: number;
@@ -164,10 +167,15 @@ export function useRuntimeStateStream(requestedWorkspaceId: string | null): UseR
 						return;
 					}
 					if (payload.type === "task_sessions_updated") {
-						if (payload.workspaceId !== activeWorkspaceId) {
-							return;
-						}
-						dispatch({ type: "task_sessions_updated", summaries: payload.summaries });
+						// Cross-project by design: one socket carries every project's session frames,
+						// so a stopped turn or a waiting turn guard is visible without switching
+						// projects. The reducer keys them by workspace and only mirrors the active
+						// project into `workspaceState`.
+						dispatch({
+							type: "task_sessions_updated",
+							workspaceId: payload.workspaceId,
+							summaries: payload.summaries,
+						});
 						return;
 					}
 					if (payload.type === "task_ready_for_review") {
@@ -229,6 +237,7 @@ export function useRuntimeStateStream(requestedWorkspaceId: string | null): UseR
 		projects: state.projects,
 		workspaceState: state.workspaceState,
 		workspaceMetadata: state.workspaceMetadata,
+		sessionsByWorkspaceId: state.sessionsByWorkspaceId,
 		latestTaskReadyForReview: state.latestTaskReadyForReview,
 		latestMcpAuthStatuses: state.latestMcpAuthStatuses,
 		clineSessionContextVersion: state.clineSessionContextVersion,

@@ -30,6 +30,43 @@
 - [ ] **Keep the map honest** — run `npm run fork:map -- --check` in the pre-push story so the
       inventory cannot drift from the branch.
 
+## Shipped — a stopped turn is visible in a project you are not looking at
+
+One websocket carried one workspace's session summaries, so a turn guard that stopped a task — the
+runtime already had the question, the browser had nowhere to show it — stayed invisible until that
+project was opened. The delivery layer was the missing half; the hub already saw every summary.
+
+- [x] `src/server/live-session-summaries.ts` — the latest summary per task per project, fed by the
+      same `queueTaskSessionSummaryBroadcast` funnel that feeds the running counts and seeded from each
+      owner's `listSummaries()`, so a connecting client can be replayed every project.
+- [x] `src/server/runtime-state-hub.ts` — `task_sessions_updated` is fanned out to every client (it is
+      workspace-tagged and tiny), and a (re)connecting client receives one frame per tracked workspace
+      after the snapshot. Chat deltas, the board snapshot and workspace state stay workspace-scoped.
+      `disposeWorkspace` / `close` drop the replay source.
+- [x] `web-ui/src/runtime/runtime-state-stream-reducer.ts` — `sessionsByWorkspaceId`, one structurally
+      shared slice per project; a frame for another project never touches `workspaceState.sessions`,
+      and `requested_workspace_changed` keeps every project's slice.
+      `use-runtime-state-stream` no longer filters session frames by the active workspace, and
+      `use-project-navigation` threads the map out.
+- [x] `web-ui/src/utils/cross-project-attention.ts` — pure: one item per waiting task (a
+      `pendingGuard`, a `failed` turn, an armed `queuedTurnAt`), guard → failed → queued, newest first
+      inside a kind; synthetic sessions excluded; card titles resolve only for the open project.
+- [x] `web-ui/src/components/attention-indicator.tsx` in `top-bar.tsx` — the bell + list, rendered only
+      when something needs the user; opening an item switches project and parks the card selection
+      (`pendingAttentionTarget`) until the target board hydrates.
+- [x] Tests: `test/runtime/server/live-session-summaries.test.ts`; three real-socket cases in
+      `runtime-state-hub.test.ts` (a frame for a workspace the client did not request, the connect
+      replay, a disposed workspace is not replayed); the reducer's cross-project cases;
+      `cross-project-attention.test.ts`; `attention-indicator.test.tsx`. Mutation-checked against the
+      global fan-out, the reducer's non-active-workspace branch and the guard rule.
+
+Follow-ups:
+
+- [ ] The per-project data cache (boards, card titles) is its own card: with it, an attention row could
+      name the card in another project and a jump would not need the target board first.
+- [ ] Chat transcripts for other projects stay uncached by design; the attention feed only needs the
+      summary, so keep it that way.
+
 ## Shipped — the fork documents itself (`RKC_CUSTOMIZATIONS.md`)
 
 - [x] `RKC_CUSTOMIZATIONS.md` — feature areas with modules/entry points/defaults, prompt surfaces,

@@ -7,6 +7,16 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **A stopped turn is visible in a project you are not looking at.** Session summaries are now
+  delivered to every connected client instead of only to the browser subscribed to that project:
+  `task_sessions_updated` frames stay workspace-tagged and tiny and are fanned out globally, a
+  connecting client is replayed one frame per tracked workspace from `src/server/live-session-summaries.ts`,
+  and the web UI keys them per project (`RuntimeStateStreamStore.sessionsByWorkspaceId`, structurally
+  shared so one project's frame does not recreate another's) while the board still mirrors only the
+  open project. Chat deltas and board snapshots stay workspace-scoped — they are the heavy frames.
+  The first consumer is the top bar's attention bell: a waiting turn guard, a failed turn or an armed
+  queued message in any project, ranked and clickable, derived purely from those summaries (no fetch,
+  no polling). Clicking an item switches project and opens the card once that board has hydrated.
 - **This fork now documents itself.** `RKC_CUSTOMIZATIONS.md` is the inventory an engineer needs before
   changing anything here: every feature area with its modules, entry points and defaults; the prompt
   surfaces an agent receives and the file that owns each; the machine-local state files and what writes

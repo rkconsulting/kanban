@@ -19,6 +19,7 @@ import {
 	Wallet,
 } from "lucide-react";
 import { useState } from "react";
+import { AttentionIndicator } from "@/components/attention-indicator";
 import { OpenWorkspaceButton } from "@/components/open-workspace-button";
 import { BaseBranchDivergenceControl } from "@/components/shared/base-branch-divergence-control";
 import { BaseRefLabel } from "@/components/shared/base-ref-label";
@@ -42,6 +43,7 @@ import {
 	useTaskWorkspaceInfoValue,
 	useTaskWorkspaceSnapshotValue,
 } from "@/stores/workspace-metadata-store";
+import type { TaskAttentionItem } from "@/utils/cross-project-attention";
 import type { OpenTargetId, OpenTargetOption } from "@/utils/open-targets";
 import { formatPathForDisplay } from "@/utils/path-display";
 import { isMacPlatform } from "@/utils/platform";
@@ -346,6 +348,8 @@ export function TopBar({
 	onOpenProjectLinks,
 	usageOverview,
 	onOpenUsage,
+	attentionItems,
+	onOpenAttentionItem,
 	showDebugButton,
 	onOpenDebugDialog,
 	shortcuts,
@@ -390,6 +394,9 @@ export function TopBar({
 	/** Machine-wide spend/throughput; shown as the always-on pill beside the chrome controls. */
 	usageOverview?: RuntimeUsageOverviewResponse | null;
 	onOpenUsage?: () => void;
+	/** Cross-project attention (waiting guards, failed turns); hidden when nothing needs the user. */
+	attentionItems?: TaskAttentionItem[];
+	onOpenAttentionItem?: (item: TaskAttentionItem) => void;
 	showDebugButton?: boolean;
 	onOpenDebugDialog?: () => void;
 	shortcuts?: RuntimeProjectShortcut[];
@@ -762,6 +769,14 @@ export function TopBar({
 								className={cn("ml-0.5", isMobile && MOBILE_TOUCH_TARGET)}
 							/>
 						</Tooltip>
+					) : null}
+
+					{/* Attention: cross-project, so it stays visible whatever project is open. It renders
+					    nothing at all when no project has a stopped turn waiting. */}
+					{attentionItems && attentionItems.length > 0 && onOpenAttentionItem ? (
+						<div className="ml-0.5 shrink-0">
+							<AttentionIndicator items={attentionItems} onOpenItem={onOpenAttentionItem} />
+						</div>
 					) : null}
 
 					{/* Spend: machine-wide, so it stays visible whatever project is open. When the pill is

@@ -1,7 +1,14 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
 
 import type { ClineTaskSessionService } from "../../../src/cline-sdk/cline-task-session-service";
-import type { RuntimeTaskSessionSummary } from "../../../src/core/api-contract";
+import type {
+	RuntimeStateStreamMessage,
+	RuntimeStateStreamTaskSessionsMessage,
+	RuntimeTaskSessionSummary,
+} from "../../../src/core/api-contract";
 import { resetRuntimeWarningSink, setRuntimeWarningSink } from "../../../src/core/runtime-logger";
 import { createRuntimeStateHub, type RuntimeStateHub } from "../../../src/server/runtime-state-hub";
 
@@ -112,5 +119,133 @@ describe("runtime state hub turn-end forwarding", () => {
 
 		expect(() => fake.emit(createSummary({ state: "running" }))).not.toThrow();
 		expect(warnings.join("\n")).toContain("auto-review exploded");
+	});
+});
+
+interface TestConnection {
+	messages: RuntimeStateStreamMessage[];
+	close: () => Promise<void>;
+}
+
+/**
+ * A real socket through the hub's own upgrade path: the cross-project delivery is the whole point
+ * of these tests, so a fake client set would prove nothing about what a browser receives.
+ */
+async function connectClient(openHub: RuntimeStateHub, requestedWorkspaceId: string | null): Promise<TestConnection> {
+	const server = createServer();
+	server.on("upgrade", (request, socket, head) => {
+		openHub.handleUpgrade(request, socket, head, { requestedWorkspaceId });
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const port = (server.address() as AddressInfo).port;
+	const client = new WebSocket(`ws://127.0.0.1:${port}/api/runtime/ws`);
+	const messages: RuntimeStateStreamMessage[] = [];
+	client.on("message", (data) => {
+		messages.push(JSON.parse(String(data)) as RuntimeStateStreamMessage);
+	});
+	await new Promise<void>((resolve, reject) => {
+		client.once("open", () => resolve());
+		client.once("error", reject);
+	});
+	return {
+		messages,
+		close: async () => {
+			client.terminate();
+			server.closeAllConnections();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		},
+	};
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+	const startedAt = Date.now();
+	while (!predicate()) {
+		if (Date.now() - startedAt > timeoutMs) {
+			throw new Error("timed out waiting for the stream frame");
+		}
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+}
+
+function sessionFramesFor(
+	messages: RuntimeStateStreamMessage[],
+	workspaceId: string,
+): RuntimeStateStreamTaskSessionsMessage[] {
+	return messages.filter(
+		(message): message is RuntimeStateStreamTaskSessionsMessage =>
+			message.type === "task_sessions_updated" && message.workspaceId === workspaceId,
+	);
+}
+
+describe("runtime state hub cross-project session frames", () => {
+	let hub: RuntimeStateHub | null = null;
+
+	afterEach(async () => {
+		await hub?.close();
+		hub = null;
+	});
+
+	it("delivers a session frame for a workspace the client did not request", async () => {
+		const boundHub = createHub();
+		hub = boundHub;
+		const connection = await connectClient(boundHub, "workspace-1");
+		try {
+			await waitFor(() => connection.messages.some((message) => message.type === "snapshot"));
+			const fake = createFakeService();
+			boundHub.trackClineTaskSessionService("workspace-2", "/tmp/other-repo", fake.service);
+
+			fake.emit(
+				createSummary({
+					taskId: "task-2",
+					state: "idle",
+					pendingGuard: { kind: "spend", limitUsd: 4, spentUsd: 4.25, at: 99 },
+				}),
+			);
+
+			await waitFor(() => sessionFramesFor(connection.messages, "workspace-2").length > 0);
+			const [frame] = sessionFramesFor(connection.messages, "workspace-2");
+			expect(frame?.summaries.map((summary) => summary.taskId)).toEqual(["task-2"]);
+			expect(frame?.summaries[0]?.pendingGuard).toMatchObject({ kind: "spend", spentUsd: 4.25 });
+		} finally {
+			await connection.close();
+		}
+	});
+
+	it("replays every tracked project's summaries when a client connects", async () => {
+		const boundHub = createHub();
+		hub = boundHub;
+		const alreadyKnownSummaries = [createSummary({ taskId: "task-9", state: "failed" })];
+		const fake = {
+			listSummaries: () => alreadyKnownSummaries,
+			onSummary: () => () => {},
+			onMessage: () => () => {},
+		} as unknown as ClineTaskSessionService;
+		boundHub.trackClineTaskSessionService("workspace-2", "/tmp/other-repo", fake);
+
+		const connection = await connectClient(boundHub, "workspace-1");
+		try {
+			await waitFor(() => sessionFramesFor(connection.messages, "workspace-2").length > 0);
+			const [frame] = sessionFramesFor(connection.messages, "workspace-2");
+			expect(frame?.summaries.map((summary) => summary.taskId)).toEqual(["task-9"]);
+		} finally {
+			await connection.close();
+		}
+	});
+
+	it("stops replaying a workspace after it is disposed", async () => {
+		const boundHub = createHub();
+		hub = boundHub;
+		const fake = createFakeService();
+		boundHub.trackClineTaskSessionService("workspace-2", "/tmp/other-repo", fake.service);
+		fake.emit(createSummary({ taskId: "task-2", state: "failed" }));
+		boundHub.disposeWorkspace("workspace-2");
+
+		const connection = await connectClient(boundHub, "workspace-1");
+		try {
+			await waitFor(() => connection.messages.some((message) => message.type === "snapshot"));
+			expect(sessionFramesFor(connection.messages, "workspace-2")).toEqual([]);
+		} finally {
+			await connection.close();
+		}
 	});
 });
