@@ -278,6 +278,42 @@ describe("ClineAgentChatPanel", () => {
 		expect(container.textContent).not.toContain("Cline chat");
 	});
 
+	it("offers a queue button while the agent runs, without freezing the composer", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("running")}
+					onSendMessage={async () => ({ ok: true })}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		const queueButton = getActionRowButton(container, "Queue");
+		expect(queueButton.getAttribute("aria-pressed")).toBe("false");
+		// Arming a queue is a mode, not a lock: the box and Send stay exactly as they were.
+		expect(container.querySelector("textarea")?.disabled).toBe(false);
+	});
+
+	it("shows Unqueue once the runtime has the message armed", async () => {
+		await act(async () => {
+			renderPanel(
+				root,
+				<ClineAgentChatPanel
+					taskId="task-1"
+					summary={createSummary("running", null, { queuedTurnAt: 1_700_000_000_000 })}
+					onSendMessage={async () => ({ ok: true })}
+				/>,
+			);
+			await Promise.resolve();
+		});
+
+		expect(getActionRowButton(container, "Unqueue").getAttribute("aria-pressed")).toBe("true");
+		expect(container.querySelector("textarea")?.disabled).toBe(false);
+	});
+
 	it("renders no footer band at all when nothing is running", async () => {
 		await act(async () => {
 			renderPanel(

@@ -62,6 +62,11 @@ export interface ClineMessageRepository {
 	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
 	/** The user's per-task "don't nudge this card again" switch. */
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
+	/**
+	 * Stamps (or clears) when the composer's queued turn was armed. The message itself lives in
+	 * `src/queued-turn/queued-turn-store.ts`; the summary carries the marker every surface renders.
+	 */
+	setQueuedTurnAt(taskId: string, armedAt: number | null): RuntimeTaskSessionSummary | null;
 	/** The last land Kanban observed, so the card's checks survive a summary rebuild. */
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null;
 	/** The review of the last landed commit. */
@@ -277,6 +282,19 @@ export class InMemoryClineMessageRepository implements ClineMessageRepository {
 			return entry.summary;
 		}
 		return updateSummary(entry, buildAutoContinueSuppressionPatch(disabled));
+	}
+
+	setQueuedTurnAt(taskId: string, armedAt: number | null): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		// No write and no broadcast when nothing changed: the composer re-pushes the arm on every
+		// (debounced) edit, and most of those pushes keep the same birth time.
+		if ((entry.summary.queuedTurnAt ?? null) === armedAt) {
+			return entry.summary;
+		}
+		return updateSummary(entry, { queuedTurnAt: armedAt });
 	}
 
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null {

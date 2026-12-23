@@ -103,6 +103,7 @@ import type {
 	RuntimeProjectRemoveRequest,
 	RuntimeProjectRemoveResponse,
 	RuntimeProjectsResponse,
+	RuntimeQueuedTurnSetRequest,
 	RuntimeRunUpdateResponse,
 	RuntimeShellSessionStartRequest,
 	RuntimeShellSessionStartResponse,
@@ -272,6 +273,7 @@ import {
 	runtimeProjectRemoveRequestSchema,
 	runtimeProjectRemoveResponseSchema,
 	runtimeProjectsResponseSchema,
+	runtimeQueuedTurnSetRequestSchema,
 	runtimeRunUpdateResponseSchema,
 	runtimeShellSessionStartRequestSchema,
 	runtimeShellSessionStartResponseSchema,
@@ -378,6 +380,7 @@ export interface RuntimeTrpcContext {
 			input: RuntimeAutoContinueNudgeAckRequest,
 		) => Promise<boolean>;
 		/** Turns auto-continue off (or back on) for one task; the flag rides the session summary. */
+		setQueuedTurn: (scope: RuntimeTrpcWorkspaceScope | null, input: RuntimeQueuedTurnSetRequest) => Promise<boolean>;
 		setTaskAutoContinueDisabled: (
 			scope: RuntimeTrpcWorkspaceScope | null,
 			input: RuntimeTaskAutoContinueSuppressionRequest,
@@ -793,6 +796,12 @@ export const runtimeAppRouter = t.router({
 			.output(z.boolean())
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.runtimeApi.acknowledgeAutoContinueNudge(ctx.workspaceScope, input);
+			}),
+		setQueuedTurn: workspaceProcedure
+			.input(runtimeQueuedTurnSetRequestSchema)
+			.output(z.boolean())
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.runtimeApi.setQueuedTurn(ctx.workspaceScope, input);
 			}),
 		setTaskAutoContinueDisabled: workspaceProcedure
 			.input(runtimeTaskAutoContinueSuppressionRequestSchema)

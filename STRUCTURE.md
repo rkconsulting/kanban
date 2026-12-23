@@ -36,6 +36,7 @@ kanban/
 | `time-tracking/` | per-task time records (focused user time, before-task time, manual positions, generated reports), the machine-wide settings/prompt defaults (en/de), the pure totals + between-turn-reading maths, and the invoice-format report renderer |
 | `usage/` | the machine-wide spend ledger: hourly buckets per provider/model/project (`~/.cline/kanban/usage/<YYYY-MM>.json`), the recorder that turns one completed request into a bucket and flushes it under a lock, the pure bucket/trend maths and the overview builder behind `usage.getOverview` |
 | `auto-continue/` | task status protocol (prompt block + marker parsers), the pure auto-continue decision, the conservative decision-request detector, the runtime evaluate handler that records every decision, the Jev decision judge over OpenRouter's or TypeSafe's Decisions API, and the project-level diagnostics aggregate |
+| `queued-turn/` | the composer's queued turn: its shape/normalisation and which settled state is a turn end (`queued-turn.ts`), plus the in-memory per-task arms the session service dispatches (`queued-turn-store.ts`). Deliberately not persisted — a stale auto-send after a restart is the one outcome it must not produce |
 
 ### Native Cline boundary (`src/cline-sdk/`)
 
@@ -1289,6 +1290,42 @@ Key invariants:
   never cover a button. In the composer the pill is a **readout, not an action**: it closes the left
   group (after the context and tok/s meters) as `size="compact"`, and a centred separator divides
   that group from the controls, so the spend figure never reads as the price of pressing Send.
+
+### Queued composer turn ("Queue")
+
+"Queue" is a second way to deliver the composer's message: instead of sending now, the runtime sends
+it the moment this task's turn ends, whichever project, card, tab or window the browser is on. It
+never freezes the composer — the box stays editable, Send still sends now, and every edit is pushed
+to the runtime's copy.
+
+```text
+composer  Queue / Unqueue  (ghost, left of Send/Stop)
+   -> hooks/use-queued-turn        mirrors summary.queuedTurnAt, pushes the draft while armed
+        -> runtime.setQueuedTurn   { taskId, queuedTurn: { text, mode, images } | null }
+             -> queued-turn-store  the arm itself (in memory, per task)
+             -> summary.queuedTurnAt   the marker every surface renders
+turn ends
+   -> cline-task-session-service.emitSummary  (one funnel for every summary change)
+        -> scheduleQueuedTurnDispatch     deferred out of the settling event
+             awaiting_review | failed -> sendTaskSessionInput(queued text)  = a normal user turn
+             idle | interrupted       -> drop the arm (a Pause / a dead session is an end too)
+             running                  -> wait
+useAutoContinue  -> skips a turn whose summary carries queuedTurnAt (the runtime resumes it instead)
+```
+
+Key invariants:
+
+- The arm is **runtime state**, not composer state: it has to fire when the card, the project or the
+  whole tab is gone, which is exactly what a browser-side dispatch cannot do.
+- The message is **never persisted**; only `queuedTurnAt` is. A restart drops the arm, because a
+  queued message exists for the turn it was armed during.
+- One arm fires **once**. It is consumed by the dispatch, by any input the session takes
+  (`sendTaskSessionInput`), and by a deliberate end (`stopTaskSession`, `abortTaskSession`, a Pause,
+  `/clear`, a summary rebuild).
+- The dispatch is deferred out of the event that settled the turn and re-checks the state, because a
+  newer turn or a stop can land in between.
+- `useAutoContinue` must skip an armed turn: the queued message resumes it, so a nudge would start a
+  second turn on top.
 
 ### Composer action button
 

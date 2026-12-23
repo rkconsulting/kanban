@@ -18,6 +18,7 @@ import { createInMemoryClineTaskSessionService } from "../../../src/cline-sdk/cl
 import { createClineWatcherRegistry } from "../../../src/cline-sdk/cline-watcher-registry";
 import type { ClineSdkPendingPrompt, ClineSdkPromptDelivery } from "../../../src/cline-sdk/sdk-runtime-boundary";
 import type { RuntimeTaskImage, RuntimeTaskLandResponse, RuntimeTaskSessionMode } from "../../../src/core/api-contract";
+import { resetQueuedTurnStore } from "../../../src/queued-turn/queued-turn-store";
 
 const originalArgv = [...process.argv];
 const originalExecArgv = [...process.execArgv];
@@ -3542,6 +3543,137 @@ describe("InMemoryClineTaskSessionService", () => {
 			// A fresh conversation starts with one prong; forks of the old one would be empty branches.
 			expect(cleared?.prongs).toHaveLength(1);
 			expect(cleared?.activeProngId).toBe(cleared?.prongs?.[0]?.id);
+		});
+	});
+	/**
+	 * The queued turn is a runtime fact: the browser only marks it, and the runtime sends the
+	 * composer's message the moment the turn ends. Every one of these cases is a rule the feature
+	 * exists for, so they are pinned here rather than in a component test.
+	 */
+	describe("queued turn", () => {
+		beforeEach(() => {
+			resetQueuedTurnStore();
+		});
+
+		async function startedService(): Promise<TaskSessionServiceHarness> {
+			const harness = createTrackedService();
+			await harness.service.startTaskSession({
+				taskId: "task-1",
+				cwd: "/tmp/worktree",
+				prompt: "Investigate startup",
+			});
+			return harness;
+		}
+
+		it("marks the arm on the summary while the turn is still running", async () => {
+			const { service } = await startedService();
+
+			const summary = service.setTaskQueuedTurn("task-1", { text: "Next: check the logs", mode: "act" });
+
+			expect(summary?.queuedTurnAt).toBeTypeOf("number");
+			expect(service.getSummary("task-1")?.queuedTurnAt).toBeTypeOf("number");
+			// Nothing is sent until the turn ends.
+			expect(service.listMessages("task-1").map((message) => message.content)).toEqual(["Investigate startup"]);
+		});
+
+		it("sends the queued message as a user turn the moment the turn ends", async () => {
+			const { service, runtime } = await startedService();
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			service.setTaskQueuedTurn("task-1", { text: "Next: check the logs", mode: "act" });
+
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "completed", text: "Turn one done" });
+
+			await vi.waitFor(() => {
+				// The fake runtime setup marks the prompt it resolves, which is how the assertion can
+				// tell the queued text from anything else the service dispatched.
+				expect(runtime.sendTaskSessionInputMock.mock.calls[0]?.slice(0, 3)).toEqual([
+					"task-1",
+					"resolved:Next: check the logs",
+					"act",
+				]);
+			});
+			expect(service.listMessages("task-1").map((message) => message.role)).toContain("user");
+			expect(service.getSummary("task-1")?.queuedTurnAt ?? null).toBeNull();
+		});
+
+		it("drops an empty arm at the boundary instead of sending nothing", async () => {
+			const { service, runtime } = await startedService();
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			service.setTaskQueuedTurn("task-1", { text: "   " });
+
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "completed", text: "Turn one done" });
+
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.queuedTurnAt ?? null).toBeNull();
+			});
+			expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
+		});
+
+		it("never fires after a pause, because the user took the turn back", async () => {
+			const { service, runtime } = await startedService();
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			service.setTaskQueuedTurn("task-1", { text: "Next: check the logs" });
+
+			await service.cancelTaskTurn("task-1");
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.state).toBe("idle");
+			});
+			expect(service.getSummary("task-1")?.queuedTurnAt ?? null).toBeNull();
+			expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
+		});
+
+		it("drops the arm when the turn ends without a turn end (an abort Kanban did not ask for)", async () => {
+			const { service, runtime } = await startedService();
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			service.setTaskQueuedTurn("task-1", { text: "Next: check the logs" });
+
+			// No `cancelTaskTurn`, so the arm survives the state change and only the boundary rule
+			// can stop it from firing.
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "aborted" });
+
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.state).toBe("idle");
+			});
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.queuedTurnAt ?? null).toBeNull();
+			});
+			expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
+		});
+
+		it("consumes the arm when the user sends the message themselves", async () => {
+			const { service, runtime } = await startedService();
+			await waitForTaskSessionId(runtime, "task-1");
+			service.setTaskQueuedTurn("task-1", { text: "Next: check the logs" });
+
+			await service.sendTaskSessionInput("task-1", "Actually, check the config first");
+			runtime.sendTaskSessionInputMock.mockClear();
+			const sessionId = runtime.getTaskSessionId("task-1") ?? "";
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "completed", text: "Turn one done" });
+
+			await vi.waitFor(() => {
+				expect(service.getSummary("task-1")?.state).toBe("awaiting_review");
+			});
+			expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
+			expect(service.getSummary("task-1")?.queuedTurnAt ?? null).toBeNull();
+		});
+
+		it("clears the arm when the session is stopped", async () => {
+			const { service, runtime } = await startedService();
+			await waitForTaskSessionId(runtime, "task-1");
+			service.setTaskQueuedTurn("task-1", { text: "Next: check the logs" });
+
+			await service.stopTaskSession("task-1");
+
+			expect(service.getSummary("task-1")?.queuedTurnAt ?? null).toBeNull();
+			expect(runtime.sendTaskSessionInputMock).not.toHaveBeenCalled();
+		});
+
+		it("refuses to arm a task that has no session to fire it in", () => {
+			const { service } = createTrackedService();
+
+			expect(service.setTaskQueuedTurn("task-1", { text: "Next" })).toBeNull();
 		});
 	});
 });

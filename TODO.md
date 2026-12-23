@@ -1,5 +1,32 @@
 # TODO
 
+## Shipped — queued composer turn ("auto-send this when the turn ends")
+
+The composer can hold one message for the end of the agent's turn. It is a **runtime** arm, so it
+fires whichever project/card/tab the browser is on, and it suppresses auto-continue for that turn
+because the queued message is the resume.
+
+- [x] `src/queued-turn/queued-turn.ts` — the shape, normalisation, and the one rule that decides a
+      turn end (`awaiting_review` | `failed`); `idle`/`interrupted` are ends too but drop the arm.
+- [x] `src/queued-turn/queued-turn-store.ts` — in-memory arms per task, never persisted, with a test
+      seam; a stale auto-send after a restart is the outcome the design forbids.
+- [x] `RuntimeTaskSessionSummary.queuedTurnAt` + `runtimeQueuedTurnSetRequestSchema`; the message
+      itself stays out of `sessions.json` on purpose.
+- [x] `cline-task-session-service` — `setTaskQueuedTurn`, the deferred dispatch noticed in
+      `emitSummary` (the one funnel every summary change passes), the state re-read after the defer,
+      and the consumption points (`sendTaskSessionInput`, `stopTaskSession`, `abortTaskSession`,
+      `cancelTaskTurn`, `clearTaskSession`, a summary rebuild).
+- [x] `runtime.setQueuedTurn` (workspace procedure; a PTY task has no transcript to delay a turn
+      in and reports `false`, which the composer toasts).
+- [x] Web UI — `runtime/queued-turn-query.ts`, `hooks/use-queued-turn.ts` (optimistic mirror of the
+      summary, 250 ms debounced push while armed, flush on unmount, disarm on every send path), and
+      the `ghost` Queue/Unqueue button left of Send/Stop in `cline-chat-composer.tsx`.
+- [x] `useAutoContinue` records the turn as handled when `queuedTurnAt` is set, so a queued turn is
+      never nudged — and stays handled after the marker clears.
+- [x] Tests — 8 service cases (arm, fire, empty arm, pause, foreign abort, manual send, stop, no
+      session), the auto-continue gate, and the composer/panel button pair. The boundary rule was
+      mutation-checked: adding `idle` to it fails the foreign-abort case.
+
 ## Shipped — conversation prongs: fork, switch and prune a task's transcript
 
 A task's chat was one line. Going back to an earlier instruction meant `/clear` (losing everything)

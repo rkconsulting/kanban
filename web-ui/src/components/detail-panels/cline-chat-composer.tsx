@@ -1,4 +1,4 @@
-import { ArrowBigUp, Command, Pause, Play, SendHorizontal } from "lucide-react";
+import { ArrowBigUp, Command, ListEnd, ListX, Pause, Play, SendHorizontal } from "lucide-react";
 import {
 	type ClipboardEvent,
 	type DragEvent,
@@ -69,6 +69,11 @@ export function ClineChatComposer({
 	canSend,
 	canCancel,
 	canContinue = false,
+	/** The runtime will auto-send this composer's message when the agent's turn ends. */
+	isQueued = false,
+	/** The agent owns the turn, so there is a turn end to queue behind. */
+	canQueue = false,
+	onToggleQueue,
 	onSend,
 	onCancel,
 	onContinue,
@@ -105,6 +110,14 @@ export function ClineChatComposer({
 	canCancel: boolean;
 	/** The last turn was interrupted and there is a transcript to continue; `onContinue` sends it. */
 	canContinue?: boolean;
+	/**
+	 * Queue mode: `isQueued` is what the runtime says (it sends the message when the turn ends),
+	 * `canQueue` whether there is a turn to queue behind, and `onToggleQueue` flips it. Deliberately
+	 * separate from `canSubmit`: arming never freezes the composer, and Send still sends now.
+	 */
+	isQueued?: boolean;
+	canQueue?: boolean;
+	onToggleQueue?: () => void;
 	onSend: () => void | Promise<void>;
 	onCancel: () => void;
 	onContinue?: () => void | Promise<void>;
@@ -677,6 +690,34 @@ export function ClineChatComposer({
 						isSavingNudgeToggle={autoContinueSuppression.isSaving}
 						nudgeToggleError={autoContinueSuppression.error}
 					/>
+					{/*
+						Queue is secondary to Send/Stop on purpose: `ghost` next to the solid primary,
+						and it never changes the primary's own job. The message is the composer, so
+						arming freezes nothing — the box stays editable and Send still sends now.
+					*/}
+					{onToggleQueue && (canQueue || isQueued) ? (
+						<Tooltip
+							side="top"
+							content={
+								isQueued
+									? "Stop auto-sending this message. It stays in the composer."
+									: "Auto-send this message when the agent finishes this turn (auto-continue is skipped for it)."
+							}
+						>
+							<Button
+								variant="ghost"
+								size="sm"
+								className="h-7 whitespace-nowrap"
+								aria-pressed={isQueued}
+								aria-label={isQueued ? "Unqueue message" : "Queue message"}
+								disabled={!isQueued && !canQueue}
+								onClick={onToggleQueue}
+								icon={isQueued ? <ListX size={14} /> : <ListEnd size={14} />}
+							>
+								{isQueued ? "Unqueue" : "Queue"}
+							</Button>
+						</Tooltip>
+					) : null}
 					{/*
 						One fixed box for all three labels. Continue measures ~23 px wider than Send
 						at `px-12`, so a content-sized pill jumped every time the state changed;

@@ -872,6 +872,15 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	/** Which prong's transcript the board is showing. Optional so older summaries stay valid. */
 	activeProngId: z.string().nullable().optional(),
 	/**
+	 * When the composer's queued turn was armed (see `src/queued-turn/queued-turn.ts`). The message
+	 * itself is runtime memory, never persisted: the runtime sends it the moment this task's turn
+	 * ends, and a stale auto-send after a restart is the one outcome this must not produce. One
+	 * field is enough for every surface, because "armed" is all a composer needs to render; the
+	 * browser re-reads `null` when the arm is consumed or dropped. Optional so previously persisted
+	 * summaries stay valid.
+	 */
+	queuedTurnAt: z.number().nullable().optional(),
+	/**
 	 * The agent's last `GIT_STATUS:` report: is this task's work committed / pushed? Recorded
 	 * runtime-side at turn end from the final message so every surface reads one field instead of
 	 * re-parsing the transcript. Optional so previously persisted summaries stay valid, and null
@@ -2333,6 +2342,26 @@ export const runtimeTaskGuardConfirmResponseSchema = z.object({
 	error: z.string().optional(),
 });
 export type RuntimeTaskGuardConfirmResponse = z.infer<typeof runtimeTaskGuardConfirmResponseSchema>;
+
+/**
+ * Arms, refreshes or disarms a task's queued turn.
+ *
+ * The composer re-sends this while the user keeps editing (debounced), so the runtime always holds
+ * the current message even when the card, the project or the whole tab is no longer open. `null`
+ * disarms. An empty text with no images is a valid arm — the user may still type — and the runtime
+ * simply drops it at the turn boundary instead of sending nothing.
+ */
+export const runtimeQueuedTurnSetRequestSchema = z.object({
+	taskId: z.string().min(1),
+	queuedTurn: z
+		.object({
+			text: z.string(),
+			mode: runtimeTaskSessionModeSchema.nullable().optional(),
+			images: z.array(runtimeTaskImageSchema).nullable().optional(),
+		})
+		.nullable(),
+});
+export type RuntimeQueuedTurnSetRequest = z.infer<typeof runtimeQueuedTurnSetRequestSchema>;
 
 export const runtimeTaskSessionStartRequestSchema = z.object({
 	taskId: z.string(),

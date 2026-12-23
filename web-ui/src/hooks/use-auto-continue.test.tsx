@@ -158,6 +158,22 @@ describe("useAutoContinue", () => {
 		expect(evaluate).not.toHaveBeenCalled();
 	});
 
+	it("does not nudge the turn a queued composer message resumes", async () => {
+		const evaluate = vi.fn(async () => CONTINUE);
+		const sendPrompt = vi.fn(async () => true);
+
+		// The runtime sends the user's queued message at this boundary, so a nudge would start a
+		// second turn on top of it.
+		await renderFinishedTurn({
+			session: createSession({ queuedTurnAt: 1_700_000_000_000 }),
+			evaluate,
+			sendPrompt,
+		});
+
+		expect(evaluate).not.toHaveBeenCalled();
+		expect(sendPrompt).not.toHaveBeenCalled();
+	});
+
 	it("does nothing while the feature is disabled", async () => {
 		const evaluate = vi.fn(async () => CONTINUE);
 		const sendPrompt = vi.fn(async () => true);

@@ -331,6 +331,15 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 		},
 		// One task, not the feature. The flag lives on the session summary, so it survives a reload,
 		// a restart and a second browser — and `evaluateAutoContinue` reads it back as a stop gate.
+		setQueuedTurn: async (workspaceScope, input) => {
+			if (!workspaceScope) {
+				return false;
+			}
+			const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
+			// A queued turn only exists for a native Cline session: a PTY agent has no chat
+			// transcript to delay a turn in, so it reports "no session" and the composer says so.
+			return Boolean(clineTaskSessionService.setTaskQueuedTurn(input.taskId, input.queuedTurn));
+		},
 		setTaskAutoContinueDisabled: async (workspaceScope, input) => {
 			if (!workspaceScope) {
 				return false;

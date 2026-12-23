@@ -171,6 +171,25 @@ Misc. tribal knowledge
 - The composer's action pill is one fixed box (`min-w-44` + `whitespace-nowrap`): Continue renders
   ~23 px wider than Send at `px-12` (170 px vs 147 px in Chrome), so a content-sized pill jumped on
   every state change. Do not give the labels their own widths.
+- **Queue is a runtime arm, not composer state.** "Queue" (the `ghost` button left of Send/Stop)
+  makes the *runtime* send the composer's message the moment this task's turn ends — so it fires
+  with another card selected, another project open or the tab closed, which a browser-side dispatch
+  cannot do. `runtime.setQueuedTurn` pushes `{ text, mode, images }` (re-sent as the user keeps
+  editing, 250 ms debounce), `queued-turn-store.ts` holds the arm in memory, and
+  `summary.queuedTurnAt` is the only persisted trace — a restart drops the arm on purpose. The
+  whole design rests on three rules. (1) **Nothing is frozen**: the box stays editable, Send still
+  sends now, and the primary button keeps its own three jobs. (2) **The dispatch is noticed in
+  `emitSummary`**, the one funnel every summary change passes through, and deferred by a
+  `setTimeout(0)` out of the event that settled the turn; `awaiting_review`/`failed` send,
+  `idle`/`interrupted` drop the arm (a Pause, an SDK abort and a dead session are ends too), and a
+  re-read of the state after the defer drops a turn that moved. (3) **`useAutoContinue` must skip a
+  turn whose summary carries `queuedTurnAt`** — the queued message resumes that turn, so a nudge
+  would start a second one; the turn key is recorded so clearing the marker later cannot re-open
+  it. One arm fires once: it is consumed by the dispatch, by any input the session takes
+  (`sendTaskSessionInput`), and by a deliberate end (`stopTaskSession`, `abortTaskSession`, Pause,
+  `/clear`, a summary rebuild). Never move the send back into the panel "to keep it simple" — that
+  is exactly the bug (auto-continue, review auto-actions, autosync) that leaves every automatic
+  action working only for the project that happens to be open.
 - **A sent message moves into the transcript in the same tick as the click.** A cold thread's
   `sendTaskChatMessage` waits on `workspace.ensureWorktree` + SDK host start, so the transcript is
   the thing that has to react first: `useClineChatSession` appends an optimistic user bubble

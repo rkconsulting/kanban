@@ -28,6 +28,13 @@ import { resolveSessionMemoryInjection } from "../memory/session-memory-injectio
 import { resolveHomeAgentAppendSystemPrompt } from "../prompts/append-system-prompt";
 import { buildPlanModePrompt } from "../prompts/plan-mode-prompt";
 import { buildTaskWorktreeContract } from "../prompts/task-worktree-contract";
+import {
+	isQueuedTurnBoundary,
+	isQueuedTurnEmpty,
+	normalizeQueuedTurn,
+	type QueuedTurnInput,
+} from "../queued-turn/queued-turn";
+import { armQueuedTurn, clearQueuedTurn, readQueuedTurn, takeQueuedTurn } from "../queued-turn/queued-turn-store";
 import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
 import { readTaskTimeRecord, saveTaskTimeReport } from "../time-tracking/time-tracking-store";
 import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
@@ -311,6 +318,14 @@ export interface ClineTaskSessionService {
 	markAutoContinueDelivery(taskId: string, update: AutoContinueDeliveryUpdate): RuntimeTaskSessionSummary | null;
 	/** The user's per-task "don't nudge this card again" switch. */
 	setAutoContinueDisabled(taskId: string, disabled: boolean): RuntimeTaskSessionSummary | null;
+	/**
+	 * Arms (or refreshes), or with `null` disarms, the composer's queued turn for this task.
+	 *
+	 * The runtime holds the message itself, because it sends it the moment this task's turn ends —
+	 * whichever project, card or tab the browser is showing. `null` when the task has no live
+	 * session for the runtime to record it on.
+	 */
+	setTaskQueuedTurn(taskId: string, queuedTurn: QueuedTurnInput | null): RuntimeTaskSessionSummary | null;
 	/** Records the last land Kanban observed for this task. */
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null;
 	/**
@@ -421,6 +436,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	private readonly compactionByTaskId = new Map<string, KanbanClineCompactionConfig>();
 	/** Tasks already given their one compaction-and-retry for the current failure. */
 	private readonly overflowRecoveredTaskIds = new Set<string>();
+	/** Tasks whose queued turn has a dispatch scheduled, so a burst of settles fires it once. */
+	private readonly queuedTurnDispatchTaskIds = new Set<string>();
 	private readonly sessionRuntime: ClineSessionRuntime;
 	private readonly messageRepository: ClineMessageRepository;
 	private readonly watcherRegistry: ClineWatcherRegistry;
@@ -1655,6 +1672,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 		this.clearPendingTurnCancel(taskId);
 		// A stopped session is a deliberate end: nothing may be re-sent onto it.
+		this.clearTaskQueuedTurn(taskId);
 		this.clearSteerReceipts(taskId);
 		this.clearInterruptedToolCallState(taskId);
 		// The question the guard asked outlives the session (it is on the summary), but a fresh
@@ -1682,6 +1700,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 		this.clearPendingTurnCancel(taskId);
 		// An abort reports the session as gone, so there is nothing to deliver a dropped steer onto.
+		this.clearTaskQueuedTurn(taskId);
 		this.clearSteerReceipts(taskId);
 		this.clearInterruptedToolCallState(taskId);
 		this.guardStopTaskIds.delete(taskId);
@@ -1708,6 +1727,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		// session. The marker stays until it is consumed; recording the turn-end count lets a
 		// reply typed in the meantime know whether that event already arrived.
 		this.markTurnCancelPending(taskId, this.turnSettleTracker.turnEndCount(taskId));
+		// A pause is the user taking the turn back, so the queued message must not fire after it.
+		this.clearTaskQueuedTurn(taskId);
 		await this.sessionRuntime.abortTaskSession(taskId).catch(() => null);
 		clearActiveTurnState(entry);
 		const summary = updateSummary(entry, {
@@ -1923,6 +1944,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 				throw new Error(describeGuardBlocked(blocked));
 			}
 		}
+		// Any input the session actually takes consumes a pending auto-send: the arm belongs to the
+		// message in the composer, and it has now been superseded by this one.
+		this.clearTaskQueuedTurn(taskId);
 		if (!this.sessionRuntime.getTaskSessionId(taskId)) {
 			// A start scheduled moments ago (a card just restored from Done, a fresh kickoff) may
 			// still be binding its session. Wait for it so a quick reply continues on that session
@@ -2373,6 +2397,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.clearPendingTurnCancel(taskId);
 		this.clearSteerReceipts(taskId);
 		this.clearInterruptedToolCallState(taskId);
+		this.clearTaskQueuedTurn(taskId);
 		this.planOnlyTurnTaskIds.delete(taskId);
 		this.turnSettleTracker.abandon(taskId);
 		this.providerIdByTaskId.delete(taskId);
@@ -2433,6 +2458,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const persistedCwd = typeof snapshot.record.cwd === "string" ? snapshot.record.cwd.trim() : "";
 		const persistedWorkspaceRoot =
 			typeof snapshot.record.workspaceRoot === "string" ? snapshot.record.workspaceRoot.trim() : "";
+		// A rebuilt summary starts a new conversation, so an arm that pointed at the old turn is
+		// dropped rather than left to fire at the end of some later one.
+		this.clearTaskQueuedTurn(taskId);
 		const reboundState = existingEntry?.summary.state === "failed" ? "failed" : "awaiting_review";
 		const reboundReviewReason = existingEntry?.summary.state === "failed" ? "error" : "attention";
 		const entry = createTaskEntryFromPersistedSession(taskId, snapshot.messages, {
@@ -2526,6 +2554,111 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		}
 		this.emitSummary(summary);
 		return summary;
+	}
+
+	setTaskQueuedTurn(taskId: string, queuedTurn: QueuedTurnInput | null): RuntimeTaskSessionSummary | null {
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		if (!entry) {
+			return null;
+		}
+		if (!queuedTurn) {
+			clearQueuedTurn(taskId);
+			const cleared = this.messageRepository.setQueuedTurnAt(taskId, null);
+			if (cleared) {
+				this.emitSummary(cleared);
+			}
+			return cleared;
+		}
+		// The birth time survives every refresh, so the marker only moves when the arm does.
+		const armedAt = readQueuedTurn(taskId)?.armedAt ?? now();
+		armQueuedTurn(taskId, normalizeQueuedTurn(queuedTurn, armedAt));
+		const summary = this.messageRepository.setQueuedTurnAt(taskId, armedAt);
+		if (summary) {
+			this.emitSummary(summary);
+		}
+		return summary;
+	}
+
+	/** Drops the arm and its marker. Idempotent, and silent when there was nothing armed. */
+	private clearTaskQueuedTurn(taskId: string): void {
+		const wasArmed =
+			readQueuedTurn(taskId) !== null || (this.messageRepository.getSummary(taskId)?.queuedTurnAt ?? null) !== null;
+		clearQueuedTurn(taskId);
+		if (!wasArmed) {
+			return;
+		}
+		const summary = this.messageRepository.setQueuedTurnAt(taskId, null);
+		if (summary) {
+			this.emitSummary(summary);
+		}
+	}
+
+	/**
+	 * The pending arm and the turn it belongs to, resolved once the summary says the turn is over.
+	 *
+	 * Deferred out of the event that settled the turn (see `scheduleQueuedTurnDispatch`) and
+	 * re-read afterwards, because both can move in between: a newer turn may have started, or the
+	 * session may have been stopped. Either way the arm is consumed — a queued message fires once.
+	 */
+	private async dispatchQueuedTurn(taskId: string): Promise<void> {
+		const entry = this.messageRepository.getTaskEntry(taskId);
+		if (!entry) {
+			clearQueuedTurn(taskId);
+			return;
+		}
+		const turn = takeQueuedTurn(taskId);
+		if (!turn) {
+			return;
+		}
+		if (!isQueuedTurnBoundary(entry.summary.state) || isQueuedTurnEmpty(turn)) {
+			// The turn moved on, or the composer was empty when the boundary arrived. Nothing is
+			// sent and nothing reaches the transcript; the marker goes with the arm.
+			this.clearTaskQueuedTurn(taskId);
+			return;
+		}
+		// A user message, recorded as one: the queue delays a turn, it does not author one.
+		const sent = await this.sendTaskSessionInput(
+			taskId,
+			turn.text,
+			turn.mode ?? undefined,
+			turn.images.length > 0 ? turn.images : undefined,
+		);
+		if (!sent) {
+			this.clearTaskQueuedTurn(taskId);
+			this.noteTaskSessionWarning(
+				taskId,
+				"The queued message could not be sent when this turn ended. It is still in the composer.",
+			);
+		}
+	}
+
+	/**
+	 * Every summary change passes through `emitSummary`, so the queued turn's boundary is noticed
+	 * here rather than in each of the settle paths (an agent `done`, a land, a provider failure).
+	 */
+	private scheduleQueuedTurnDispatch(summary: RuntimeTaskSessionSummary): void {
+		if (!summary.queuedTurnAt) {
+			return;
+		}
+		// A live turn is what the arm is waiting for, so there is nothing to decide yet.
+		if (summary.state === "running") {
+			return;
+		}
+		if (!isQueuedTurnBoundary(summary.state)) {
+			// Settled, but not at a turn end: the agent aborted by itself or the session died. That
+			// is a deliberate end too, so the arm is dropped rather than left to fire at the end of
+			// some later turn the user never armed it for.
+			this.clearTaskQueuedTurn(summary.taskId);
+			return;
+		}
+		if (this.queuedTurnDispatchTaskIds.has(summary.taskId)) {
+			return;
+		}
+		this.queuedTurnDispatchTaskIds.add(summary.taskId);
+		setTimeout(() => {
+			this.queuedTurnDispatchTaskIds.delete(summary.taskId);
+			void this.dispatchQueuedTurn(summary.taskId);
+		}, 0);
 	}
 
 	setLastLand(taskId: string, land: RuntimeTaskLastLand): RuntimeTaskSessionSummary | null {
@@ -2669,6 +2802,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 	private emitSummary(summary: RuntimeTaskSessionSummary): void {
 		this.messageRepository.emitSummary(summary);
+		// The single funnel every summary change passes through, so the queued turn notices the end
+		// of its turn here instead of in each settle path (an agent `done`, a land, a failure).
+		this.scheduleQueuedTurnDispatch(summary);
 	}
 
 	private emitMessage(taskId: string, message: ClineTaskMessage): void {

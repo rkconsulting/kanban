@@ -7,6 +7,14 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **Queue a composer message for the end of the agent's turn.** A secondary *Queue* button beside
+  Send/Stop arms the task: the runtime sends what is in the composer the moment this turn ends —
+  with another card selected, another project open or the tab closed — and auto-continue skips that
+  turn, so a queued message resumes the task instead of racing a nudge. The composer is never
+  frozen: keep editing, keep attaching, and Send still sends now; the copy the runtime holds is
+  refreshed as you type. The arm lives on the runtime (`summary.queuedTurnAt` is the only persisted
+  trace, the message never is), so a restart drops it rather than firing a stale message, and a
+  Pause, an SDK abort, `/clear` or a session stop drops it too.
 - **Turn guard: a stop-and-ask before an agent spends past its allowance, or keeps circling.** Two
   triggers share one confirmation dialog. *Spend* stops the turn when the task's total spend (the
   same figure the cost pill shows) reaches the next multiple of a configurable step — default on, $4

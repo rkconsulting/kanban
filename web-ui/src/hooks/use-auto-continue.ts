@@ -37,6 +37,11 @@ export interface AutoContinueSessionLike {
 	autoContinueCount?: number;
 	/** The user switched nudges off for this task from the composer's badge. */
 	autoContinueDisabled?: boolean | null;
+	/**
+	 * The composer's queued turn is armed: the runtime sends that message at this very boundary, so
+	 * a nudge would race it. Set by the runtime, read from the summary like every other marker.
+	 */
+	queuedTurnAt?: number | null;
 	/** Last decision the runtime recorded, so a non-nudge can say why. */
 	lastAutoContinueDecision?: { action: string; reason: string } | null;
 	/**
@@ -162,6 +167,11 @@ export function useAutoContinue({
 			return;
 		}
 		lastTurnKeyByTaskIdRef.current[taskId] = key;
+		if (session.queuedTurnAt) {
+			// The user's own queued message resumes this turn, so the turn is handled. Recording the
+			// key keeps it handled even after the runtime clears the marker on dispatch.
+			return;
+		}
 		inFlightTaskIdsRef.current.add(taskId);
 
 		try {

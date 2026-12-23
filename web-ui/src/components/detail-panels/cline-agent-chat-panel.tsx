@@ -31,6 +31,7 @@ import { Link } from "@/components/ui/link";
 import { useClineChatPanelController } from "@/hooks/use-cline-chat-panel-controller";
 import type { ClineChatActionResult, ForkClineChatMessageOptions } from "@/hooks/use-cline-chat-runtime-actions";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
+import { useQueuedTurn } from "@/hooks/use-queued-turn";
 import { useRuntimeSettingsClineController } from "@/hooks/use-runtime-settings-cline-controller";
 import type {
 	RuntimeClineReasoningEffort,
@@ -208,6 +209,18 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			return persistedMode ?? summary?.mode ?? defaultMode;
 		});
 		const [draftImages, setDraftImages] = useState<TaskImage[]>([]);
+		// "Queue": the runtime auto-sends this composer when the turn ends, whichever project or
+		// card the browser is showing. It never freezes the composer, so every edit keeps being
+		// pushed to the runtime's copy while armed.
+		const { isQueued, canQueue, toggleQueuedTurn, disarmQueuedTurn } = useQueuedTurn({
+			workspaceId,
+			taskId,
+			summary,
+			draft,
+			mode,
+			images: draftImages,
+			canArm: summary?.state === "running",
+		});
 		const clineSettings = useRuntimeSettingsClineController({
 			open: true,
 			workspaceId,
@@ -394,14 +407,19 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 		// system note.
 		const handleContinueTurn = useCallback((): void => {
 			if (continuePrompt) {
+				// Sending the composer's message by any route consumes the arm.
+				disarmQueuedTurn();
 				void handleSendComposerText(continuePrompt);
 			}
-		}, [continuePrompt, handleSendComposerText]);
+		}, [continuePrompt, disarmQueuedTurn, handleSendComposerText]);
 
 		// Action-row prompts always act: writing memory or rules must not inherit a plan-mode composer.
 		const handleSendActionPrompt = useCallback(
-			async (prompt: string): Promise<boolean> => await persistModelSettingsThenSend(prompt, "act"),
-			[persistModelSettingsThenSend],
+			async (prompt: string): Promise<boolean> => {
+				disarmQueuedTurn();
+				return await persistModelSettingsThenSend(prompt, "act");
+			},
+			[disarmQueuedTurn, persistModelSettingsThenSend],
 		);
 		// Without a chat transport the prompt buttons stay visible but disabled.
 		const sendActionPrompt = onSendMessage ? handleSendActionPrompt : undefined;
@@ -419,6 +437,8 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			if (isSavingModel) {
 				return;
 			}
+			// Sending now is the arm's whole purpose served early: the arm is consumed either way.
+			disarmQueuedTurn();
 			if (clineSettings.hasUnsavedChanges) {
 				const saved = await persistClineModelSettings();
 				if (!saved) {
@@ -437,6 +457,7 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 			}
 		}, [
 			clineSettings.hasUnsavedChanges,
+			disarmQueuedTurn,
 			draftImages,
 			handleSendDraft,
 			isSavingModel,
@@ -476,6 +497,9 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 						canSend={canSend}
 						canCancel={canCancel}
 						canContinue={continuePrompt !== null}
+						isQueued={isQueued}
+						canQueue={canQueue}
+						onToggleQueue={toggleQueuedTurn}
 						onSend={handleComposerSend}
 						onCancel={handleCancelTurn}
 						onContinue={handleContinueTurn}
