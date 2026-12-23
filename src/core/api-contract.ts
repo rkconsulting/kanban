@@ -3203,3 +3203,104 @@ export const runtimeHookIngestResponseSchema = z.object({
 	error: z.string().optional(),
 });
 export type RuntimeHookIngestResponse = z.infer<typeof runtimeHookIngestResponseSchema>;
+
+/**
+ * Where a credential is redeemed. `env` reads `process.env`, `keychain` the OS secret store,
+ * `bitwarden` the Bitwarden Secrets Manager CLI and `onepassword` the 1Password CLI.
+ */
+export const runtimeSecretProviderIdSchema = z.enum(["env", "keychain", "bitwarden", "onepassword"]);
+export type RuntimeSecretProviderId = z.infer<typeof runtimeSecretProviderIdSchema>;
+
+/**
+ * One logical secret's source. `ref` is provider-specific: an environment variable name, a
+ * `service:account` keychain pair, a Bitwarden secret UUID or an `op://vault/item/field` path.
+ */
+export const runtimeSecretBindingSchema = z.object({
+	provider: runtimeSecretProviderIdSchema,
+	ref: z.string().min(1),
+});
+export type RuntimeSecretBinding = z.infer<typeof runtimeSecretBindingSchema>;
+
+/** Whether a provider can be used right now, and why not. Never carries credential material. */
+export const runtimeSecretProviderStatusSchema = z.object({
+	id: runtimeSecretProviderIdSchema,
+	label: z.string(),
+	available: z.boolean(),
+	detail: z.string().nullable(),
+});
+export type RuntimeSecretProviderStatus = z.infer<typeof runtimeSecretProviderStatusSchema>;
+
+/**
+ * A logical secret as the settings UI needs it. There is deliberately no `value` field: the
+ * browser learns whether a secret resolves and from where, never what it is.
+ */
+export const runtimeSecretDefinitionSchema = z.object({
+	name: z.string(),
+	label: z.string(),
+	description: z.string(),
+	/** Environment variable consulted when no binding is set. */
+	envVar: z.string().nullable(),
+	binding: runtimeSecretBindingSchema.nullable(),
+	configured: z.boolean(),
+	source: z.enum(["binding", "env", "none"]),
+});
+export type RuntimeSecretDefinition = z.infer<typeof runtimeSecretDefinitionSchema>;
+
+export const runtimeSecretsSettingsSchema = z.object({
+	schemaVersion: z.number().int(),
+	defaultProvider: runtimeSecretProviderIdSchema,
+	providers: z.array(runtimeSecretProviderStatusSchema),
+	secrets: z.array(runtimeSecretDefinitionSchema),
+});
+export type RuntimeSecretsSettings = z.infer<typeof runtimeSecretsSettingsSchema>;
+
+export const runtimeSecretsSaveRequestSchema = z.object({
+	defaultProvider: runtimeSecretProviderIdSchema.optional(),
+	/** `null` removes a binding, so the env fallback applies again. */
+	bindings: z.record(z.string(), runtimeSecretBindingSchema.nullable()).optional(),
+});
+export type RuntimeSecretsSaveRequest = z.infer<typeof runtimeSecretsSaveRequestSchema>;
+
+export const runtimeSecretTestRequestSchema = z.object({
+	name: z.string().min(1),
+});
+export type RuntimeSecretTestRequest = z.infer<typeof runtimeSecretTestRequestSchema>;
+
+/** The outcome of redeeming one secret now. `detail` is already redacted. */
+export const runtimeSecretTestResponseSchema = z.object({
+	ok: z.boolean(),
+	reason: z.string().nullable(),
+	detail: z.string().nullable(),
+	latencyMs: z.number().int().nonnegative().nullable(),
+});
+export type RuntimeSecretTestResponse = z.infer<typeof runtimeSecretTestResponseSchema>;
+
+/** Secrets a provider can offer for the binding picker. Names and references only. */
+export const runtimeSecretOptionsResponseSchema = z.object({
+	provider: runtimeSecretProviderIdSchema,
+	options: z.array(z.object({ key: z.string(), ref: z.string() })),
+	error: z.string().nullable(),
+});
+export type RuntimeSecretOptionsResponse = z.infer<typeof runtimeSecretOptionsResponseSchema>;
+
+/**
+ * A per-task grant. `envVar` is the variable name the value is injected under in that task's
+ * session; it defaults to the secret's own environment-name derivation.
+ */
+export const runtimeTaskSecretGrantSchema = z.object({
+	name: z.string().min(1),
+	envVar: z.string().nullable(),
+});
+export type RuntimeTaskSecretGrant = z.infer<typeof runtimeTaskSecretGrantSchema>;
+
+export const runtimeTaskSecretGrantsSchema = z.object({
+	taskId: z.string(),
+	grants: z.array(runtimeTaskSecretGrantSchema),
+});
+export type RuntimeTaskSecretGrants = z.infer<typeof runtimeTaskSecretGrantsSchema>;
+
+export const runtimeTaskSecretGrantsSaveRequestSchema = z.object({
+	taskId: z.string().min(1),
+	grants: z.array(runtimeTaskSecretGrantSchema),
+});
+export type RuntimeTaskSecretGrantsSaveRequest = z.infer<typeof runtimeTaskSecretGrantsSaveRequestSchema>;

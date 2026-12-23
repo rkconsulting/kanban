@@ -19,6 +19,15 @@ This `docs/` folder should stand on its own for normal onboarding. Active plans 
 
 When adding new engineering docs, prefer putting stable explanations here and linking them from this index.
 
+## Fork guides
+
+- [`fork/secrets-bitwarden.md`](./fork/secrets-bitwarden.md) — how credentials are stored (bindings,
+  never values), Bitwarden Secrets Manager setup with a machine account, the provider reference, and
+  troubleshooting.
+- [`fork/sandbox-runbook.md`](./fork/sandbox-runbook.md) — confining Kanban and its agents: threat
+  model, what the shipped secret scoping already enforces, host sandboxing, and an honest assessment
+  of containerising it.
+
 ## Upstream limitations
 
 Places where Kanban is constrained by the Cline SDK or the AI SDK provider layer, with what Kanban

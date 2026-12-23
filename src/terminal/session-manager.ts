@@ -16,6 +16,7 @@ import type {
 	RuntimeTaskSessionSummary,
 	RuntimeTaskTurnCheckpoint,
 } from "../core/api-contract";
+import { buildTaskSessionEnvironment } from "../security/secrets/session-secret-env";
 import {
 	type AgentAdapterLaunchInput,
 	type AgentOutputTransitionDetector,
@@ -199,16 +200,28 @@ function formatShellSpawnFailure(binary: string, error: unknown): string {
 	return `Failed to launch "${binary}": ${message}`;
 }
 
-function buildTerminalEnvironment(
-	...sources: Array<Record<string, string | undefined> | undefined>
-): Record<string, string | undefined> {
+/** Terminal identity every PTY session needs, agent or shell. */
+function withTerminalEnvironment(env: Record<string, string | undefined>): Record<string, string | undefined> {
 	return {
-		...process.env,
-		...Object.assign({}, ...sources),
+		...env,
 		COLORTERM: "truecolor",
 		TERM: "xterm-256color",
 		TERM_PROGRAM: "kanban",
 	};
+}
+
+/**
+ * An explicit shell terminal: the user typing in their own shell, so the environment is inherited
+ * unchanged. Agent sessions go through `buildTaskSessionEnvironment` instead, which withholds the
+ * runtime's own credentials and adds only what the task was granted.
+ */
+function buildTerminalEnvironment(
+	...sources: Array<Record<string, string | undefined> | undefined>
+): Record<string, string | undefined> {
+	return withTerminalEnvironment({
+		...process.env,
+		...Object.assign({}, ...sources),
+	});
 }
 
 function hasCodexInteractivePrompt(text: string): boolean {
@@ -368,7 +381,9 @@ export class TerminalSessionManager implements TerminalSessionService {
 			workspacePath: request.workspacePath,
 		});
 
-		const env = buildTerminalEnvironment(request.env, launch.env);
+		// An agent session never inherits the runtime's own credentials, and only receives the
+		// secrets this task was explicitly granted.
+		const env = withTerminalEnvironment(await buildTaskSessionEnvironment(request.taskId, [request.env, launch.env]));
 
 		// Adapters can wrap the configured agent binary when they need extra runtime wiring
 		// (for example, Codex uses a wrapper script to watch session logs for hook transitions).

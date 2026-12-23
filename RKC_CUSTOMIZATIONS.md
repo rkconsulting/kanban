@@ -14,37 +14,38 @@ or diff sizes, so ordinary work does not make it stale.
 
 Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another ref.
 
-- **Added by the fork:** 531 files, 4 of them not committed yet.
+- **Added by the fork:** 553 files.
 - **Upstream files the fork touches:** 148 (3 renamed, 4 deleted).
 
 ### Added by the fork
 
 | Area | Files |
 | --- | --- |
-| `test/runtime` | 114 |
-| `web-ui/src/components` | 107 |
-| `web-ui/src/hooks` | 44 |
+| `test/runtime` | 118 |
+| `web-ui/src/components` | 108 |
+| `web-ui/src/hooks` | 45 |
 | `src/workspace` | 42 |
 | `src/memory` | 32 |
 | `src/cline-sdk` | 28 |
 | `web-ui/src/utils` | 24 |
 | `src/auto-continue` | 17 |
+| `web-ui/src/runtime` | 15 |
 | `web-ui/src/stores` | 15 |
-| `web-ui/src/runtime` | 14 |
+| `src/security` | 12 |
 | `src/commands` | 11 |
 | `src/core` | 9 |
 | `src/time-tracking` | 7 |
 | `src/usage` | 6 |
 | `(repo root)` | 5 |
+| `docs` | 5 |
 | `src/config` | 5 |
 | `src/state` | 5 |
 | `src/auto-actions` | 4 |
 | `src/prompts` | 4 |
+| `src/trpc` | 4 |
 | `src/turn-guard` | 4 |
 | `web-ui/src/agent-actions` | 4 |
-| `docs` | 3 |
 | `src/server` | 3 |
-| `src/trpc` | 3 |
 | `src/projects` | 2 |
 | `src/queued-turn` | 2 |
 | `src/terminal` | 2 |
@@ -171,6 +172,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | Sidebar + board | live per-project running counts, dismissible support cards, alphabetical project order, lazily mounted card sections | `src/server/running-task-tracker.ts`, `src/core/running-task-session.ts`, `web-ui/src/components/project-navigation-panel.tsx` | sidebar + header | counts are stamped runtime-side onto the global `projects_updated` frame |
 | Workspace state size | settled session summaries are persisted projected, dead entries are pruned, card images live in a content-addressed store instead of `board.json` | `src/state/session-summary-projection.ts`, `session-prune.ts`, `card-image-store.ts`, `card-image-migration.ts`, `src/core/task-image.ts` | `maintainWorkspaceState` / `runWorkspaceStateMaintenance` at registry startup; `GET /api/card-images/<ref>` | settled prose bounded to 160 chars; dead entries pruned after 14 days (`KANBAN_SESSION_PRUNE_RETENTION_DAYS`); store at `~/.cline/kanban/card-images` (`KANBAN_CARD_IMAGE_STORE_DIR`) |
 | Provider failures | unwraps the provider's real message instead of echoing the wrapper, and never writes it as assistant prose | `src/cline-sdk/cline-provider-error.ts`, `cline-provider-failure-message.ts` | chat error row; `summary.warningMessage` | detail bounded to 2 000 characters |
+| Secrets | logical secret names resolved through an external store (Bitwarden Secrets Manager, OS keychain, 1Password, env); agent sessions scoped; credentials redacted from logs | `src/security/secrets/` (12 modules), `src/trpc/secrets-api.ts`, `web-ui/src/components/shared/secrets-section.tsx` | Settings → Secrets; `secrets.*`; `resolveSecret` / `readCachedSecret` for call sites | bindings only in `secrets.json` (0600); binding → env fallback; cache 5 min values / 30 s misses; deny list on agent sessions, `KANBAN_SESSION_ENV_KEEP_SECRETS=1` to disable |
 | CLI additions | `task land\|status\|start\|handoff\|link`, `project create`, `workspace links\|link\|checkouts`, `memory` | `src/commands/memory*.ts`, `project.ts`, `workspace*.ts`, `task-handoff.ts`, `task.ts` | `kanban …` | `man/kanban.1` documents upstream commands only |
 
 ## Prompt surfaces
@@ -213,6 +215,8 @@ files carries a `schemaVersion`; a shape change has to keep reading older files.
 | `~/.cline/kanban/task-land-results/` | last land result per task (`--status`) | `src/workspace/task-land-result-store.ts` |
 | `~/.cline/kanban/card-images/<sha256>.<ext>` | card image bytes, content-addressed and machine-wide (a board stores only the key) | `src/state/card-image-store.ts` |
 | `~/.cline/kanban/reconcile-worktrees/`, `task-handoffs/` | divergence reconcile scratch space; cross-project edges | `src/workspace/base-branch-reconcile-worktree.ts`, `task-handoffs.ts` |
+| `~/.cline/kanban/secrets.json` | credential **bindings** only (provider + reference, mode `0600`, `schemaVersion`) | `src/security/secrets/secret-settings.ts` |
+| `~/.cline/kanban/task-secret-grants/<task>.json` | which secrets one task's agent may redeem | `src/security/secrets/task-secret-grants.ts` |
 
 ## Security posture
 
@@ -221,11 +225,19 @@ How the fork is reachable and what it can do — read before widening any surfac
 - **The passcode gate is remote-mode only.** `src/server/runtime-server.ts` protects `/api/*` when
   `isRemoteMode && isPasscodeEnabled()`; in local mode the HTTP API is unauthenticated, so anything the
   runtime can do is reachable by any local process — including a shell inside a task worktree.
-- **The agent sandbox is instruction, not enforcement.** The perimeter in
-  `src/prompts/task-worktree-contract.ts` is a rule the agent is asked to follow; no OS or process
-  boundary backs it. The fork widened what that rule protects: 53 of the router's 110 procedures are
-  fork additions, and they cover land/push, branch reconcile, project creation, `.clinerules` writes
-  and worktree deletion.
+- **The agent's filesystem perimeter is instruction, not enforcement; its credential perimeter is
+  enforced.** The worktree perimeter in `src/prompts/task-worktree-contract.ts` is a rule the agent is
+  asked to follow — no OS or process boundary backs it (`docs/fork/sandbox-runbook.md` is the plan for
+  that). What *is* enforced is what the process can read: an agent session is built without Kanban's
+  own credentials and with only the task's granted secrets (`src/security/secrets/session-secret-env.ts`).
+  The fork widened what the file rule protects: 53 of the router's 110 procedures are fork additions,
+  covering land/push, branch reconcile, project creation, `.clinerules` writes and worktree deletion.
+- **Credentials are bindings, not values.** `settings.json`-style files never hold a key: the one
+  secret-bearing surface the fork still accepts is `auto-continue.json`'s legacy
+  `openRouterApiKey` / `typeSafeApiKey`, kept for installs that predate bindings. Redaction runs over
+  every log payload (`secret-redaction.ts` inside `cline-log-serializer.ts`), so a provider error body
+  cannot print a key. The runtime holds exactly one vault credential of its own — the `bws` access
+  token — and it is on the session deny list.
 - **`--user-approved` records intent, it does not verify it.** `kanban workspace link` and
   `kanban workspace checkouts grant` accept the flag from any caller.
 - **Tools run inside the runtime with real consequences.** `task_land` commits, integrates, pushes and

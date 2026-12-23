@@ -5,6 +5,8 @@
 // `"error":{}`. The SDK hands Kanban the only copy of the provider payload that still
 // has a body, so that value has to survive serialization instead of collapsing.
 
+import { redactSecretsIn } from "../security/secrets/secret-redaction";
+
 const MAX_DEPTH = 4;
 
 const ERROR_FIELDS = ["name", "message", "code", "statusCode", "responseBody", "data", "cause"] as const;
@@ -23,6 +25,11 @@ export function toLoggableValue(value: unknown, seen: WeakSet<object> = new Weak
 		return null;
 	}
 	if (typeof value !== "object") {
+		if (typeof value === "string") {
+			// Credential shapes and every value the resolver has read are scrubbed here, at the one
+			// seam all log payloads pass through, rather than at each call site.
+			return redactSecretsIn(value);
+		}
 		return typeof value === "function" || typeof value === "symbol" ? String(value) : value;
 	}
 	if (depth >= MAX_DEPTH) {

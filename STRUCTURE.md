@@ -2106,6 +2106,10 @@ Key invariants:
   Both features share that one file through `config/project-config.ts`, which merges a writer's
   own keys instead of replacing the document.
 - Granted checkouts per task: `~/.cline/kanban/task-linked-checkouts/<task>.json` (local, never git).
+- Credential bindings: `~/.cline/kanban/secrets.json` (local, mode `0600`, override
+  `KANBAN_SECRETS_SETTINGS_PATH`). Bindings only — a provider id and a reference, never a value.
+- Granted secrets per task: `~/.cline/kanban/task-secret-grants/<task>.json` (local, never git,
+  written from the UI only; override `KANBAN_TASK_SECRET_GRANTS_DIR`).
 - Usage ledger: `~/.cline/kanban/usage/<YYYY-MM>.json` (local, never git), one file per month,
   hourly buckets per kind/provider/model/project.
 - `task_land` (`src/cline-sdk/task-land-tool.ts`) is the Cline-session path to a landing: the
@@ -2264,3 +2268,39 @@ Web tests live next to source as `*.test.ts(x)`.
   from `App`'s derived `attentionItems`; it renders nothing when nothing needs the user. Opening an
   item is a project switch plus a parked card selection (`pendingAttentionTarget`), applied once the
   target board has hydrated — the jump is what reveals the card.
+
+## Secrets (external credential bindings)
+
+`src/security/secrets/` — Kanban stores **bindings**, never values. A logical name
+(`openrouter.apiKey`) maps to `{ provider, ref }`; the value is redeemed at use.
+
+- `secret-names.ts` — `KNOWN_SECRETS` (name, label, description, env fallback, preferred provider)
+  and `deriveEnvVarName` (`openrouter.apiKey` → `OPENROUTER_API_KEY`). Adding a secret is a row here.
+- `secret-provider.ts` — the interface (`isAvailable`, `read`, optional `list`) plus
+  `SecretResolutionError` with reasons `unavailable | not_found | denied | timeout | invalid_response`.
+- `secret-command.ts` — the single spawn seam: `execFile`, no shell, bounded output, timeout, and a
+  `spawnError` so "not installed" is distinguishable from "refused".
+- `env-secret-provider.ts`, `keychain-secret-provider.ts` (macOS `security` / Linux `secret-tool`,
+  ref `service:account`), `bitwarden-secret-provider.ts` (`bws secret get|list`, token via the child
+  env, never argv), `onepassword-secret-provider.ts` (`op read`, service-account token).
+- `secret-resolver.ts` — the only consumer API: `resolveSecret` / `requireSecret` /
+  `readCachedSecret` (sync, for the auto-continue key path) / `primeSecrets` / `testSecret` /
+  `describeSecretSettings` / `listSecretOptions`. Order is **binding → the definition's env var**;
+  values cache 5 min, misses 30 s. `configureSecretProviders` replaces the set (tests).
+- `secret-settings.ts` — `~/.cline/kanban/secrets.json` (`schemaVersion`, `defaultProvider`,
+  `bindings`), mode `0600`, locked write, corrupt file → defaults, `null` removes a binding, names
+  validated on write so a binding that cannot be read back is refused.
+- `task-secret-grants.ts` — `~/.cline/kanban/task-secret-grants/<task>.json`, `{ name, envVar|null }`.
+- `session-secret-env.ts` — `SESSION_ENV_DENY_LIST` and `buildAgentSessionEnvironment`; a task session
+  is `buildTaskSessionEnvironment` (deny list + grants), an explicit shell terminal keeps
+  `process.env`. `KANBAN_SESSION_ENV_KEEP_SECRETS=1` is the escape hatch.
+- `secret-redaction.ts` — shape patterns plus every value the resolver has read; wired into
+  `cline-sdk/cline-log-serializer.ts`, so a provider body or a `bws` failure cannot print a key.
+- tRPC (`src/trpc/secrets-api.ts` + `app-router.ts`, machine-wide): `secrets.getSettings`,
+  `saveSettings`, `test`, `listOptions`, `getTaskGrants`, `saveTaskGrants`. Saving invalidates and
+  re-primes the resolver, so a sync consumer sees a new binding immediately.
+- Runtime wiring: `runtime-server.ts` builds `createSecretsApi()` into the tRPC context and primes
+  the known secrets once at startup (non-blocking — a vault outage must not stop boot).
+- Web UI: `runtime/secrets-query.ts`, `hooks/use-secrets.ts`, `components/shared/secrets-section.tsx`
+  (Settings → Secrets: provider availability, one row per secret with provider + ref + Test).
+- Setup and troubleshooting: `docs/fork/secrets-bitwarden.md`. Confinement: `docs/fork/sandbox-runbook.md`.

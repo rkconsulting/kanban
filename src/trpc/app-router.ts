@@ -105,6 +105,12 @@ import type {
 	RuntimeProjectsResponse,
 	RuntimeQueuedTurnSetRequest,
 	RuntimeRunUpdateResponse,
+	RuntimeSecretOptionsResponse,
+	RuntimeSecretProviderId,
+	RuntimeSecretsSaveRequest,
+	RuntimeSecretsSettings,
+	RuntimeSecretTestRequest,
+	RuntimeSecretTestResponse,
 	RuntimeShellSessionStartRequest,
 	RuntimeShellSessionStartResponse,
 	RuntimeSlashCommandsResponse,
@@ -133,6 +139,8 @@ import type {
 	RuntimeTaskLandResponse,
 	RuntimeTaskLandStatusRequest,
 	RuntimeTaskLandStatusResponse,
+	RuntimeTaskSecretGrants,
+	RuntimeTaskSecretGrantsSaveRequest,
 	RuntimeTaskSessionInputRequest,
 	RuntimeTaskSessionInputResponse,
 	RuntimeTaskSessionLivenessRequest,
@@ -275,6 +283,12 @@ import {
 	runtimeProjectsResponseSchema,
 	runtimeQueuedTurnSetRequestSchema,
 	runtimeRunUpdateResponseSchema,
+	runtimeSecretOptionsResponseSchema,
+	runtimeSecretProviderIdSchema,
+	runtimeSecretsSaveRequestSchema,
+	runtimeSecretsSettingsSchema,
+	runtimeSecretTestRequestSchema,
+	runtimeSecretTestResponseSchema,
 	runtimeShellSessionStartRequestSchema,
 	runtimeShellSessionStartResponseSchema,
 	runtimeSlashCommandsResponseSchema,
@@ -303,6 +317,8 @@ import {
 	runtimeTaskLandResponseSchema,
 	runtimeTaskLandStatusRequestSchema,
 	runtimeTaskLandStatusResponseSchema,
+	runtimeTaskSecretGrantsSaveRequestSchema,
+	runtimeTaskSecretGrantsSchema,
 	runtimeTaskSessionInputRequestSchema,
 	runtimeTaskSessionInputResponseSchema,
 	runtimeTaskSessionLivenessRequestSchema,
@@ -648,6 +664,19 @@ export interface RuntimeTrpcContext {
 	 */
 	usageApi: {
 		getOverview: (input: RuntimeUsageOverviewRequest) => Promise<RuntimeUsageOverviewResponse>;
+	};
+	/**
+	 * Machine-wide credential bindings (`~/.cline/kanban/secrets.json`), also not workspace-scoped:
+	 * which store holds a key is a property of this install. Value-free by design — `test` returns a
+	 * verdict, never a secret.
+	 */
+	secretsApi: {
+		getSettings: () => Promise<RuntimeSecretsSettings>;
+		saveSettings: (input: RuntimeSecretsSaveRequest) => Promise<RuntimeSecretsSettings>;
+		test: (input: RuntimeSecretTestRequest) => Promise<RuntimeSecretTestResponse>;
+		listOptions: (provider: RuntimeSecretProviderId) => Promise<RuntimeSecretOptionsResponse>;
+		getTaskGrants: (taskId: string) => Promise<RuntimeTaskSecretGrants>;
+		saveTaskGrants: (input: RuntimeTaskSecretGrantsSaveRequest) => Promise<RuntimeTaskSecretGrants>;
 	};
 	memoryApi: {
 		getProjectMemory: (scope: RuntimeTrpcWorkspaceScope) => Promise<RuntimeProjectMemoryResponse>;
@@ -1302,6 +1331,43 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeUsageOverviewResponseSchema)
 			.query(async ({ ctx, input }) => {
 				return await ctx.usageApi.getOverview(input);
+			}),
+	}),
+	// Where credentials live, machine-wide. No procedure here returns a secret value; `test` answers
+	// whether one resolves now, and `listOptions` offers provider names to bind to.
+	secrets: t.router({
+		getSettings: t.procedure.output(runtimeSecretsSettingsSchema).query(async ({ ctx }) => {
+			return await ctx.secretsApi.getSettings();
+		}),
+		saveSettings: t.procedure
+			.input(runtimeSecretsSaveRequestSchema)
+			.output(runtimeSecretsSettingsSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.secretsApi.saveSettings(input);
+			}),
+		test: t.procedure
+			.input(runtimeSecretTestRequestSchema)
+			.output(runtimeSecretTestResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.secretsApi.test(input);
+			}),
+		listOptions: t.procedure
+			.input(z.object({ provider: runtimeSecretProviderIdSchema }))
+			.output(runtimeSecretOptionsResponseSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.secretsApi.listOptions(input.provider);
+			}),
+		getTaskGrants: t.procedure
+			.input(z.object({ taskId: z.string().min(1) }))
+			.output(runtimeTaskSecretGrantsSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.secretsApi.getTaskGrants(input.taskId);
+			}),
+		saveTaskGrants: t.procedure
+			.input(runtimeTaskSecretGrantsSaveRequestSchema)
+			.output(runtimeTaskSecretGrantsSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.secretsApi.saveTaskGrants(input);
 			}),
 	}),
 	memory: t.router({

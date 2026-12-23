@@ -46,6 +46,8 @@ import {
 	validatePasscode,
 	validateSession,
 } from "../security/passcode-manager";
+import { KNOWN_SECRETS } from "../security/secrets/secret-names";
+import { primeSecrets } from "../security/secrets/secret-resolver";
 import { readCardImageFile } from "../state/card-image-store";
 import { loadWorkspaceContextById } from "../state/workspace-state";
 import type { TerminalSessionManager } from "../terminal/session-manager";
@@ -55,6 +57,7 @@ import { createHooksApi } from "../trpc/hooks-api";
 import { createMemoryApi } from "../trpc/memory-api";
 import { createProjectsApi } from "../trpc/projects-api";
 import { createRuntimeApi } from "../trpc/runtime-api";
+import { createSecretsApi } from "../trpc/secrets-api";
 import { createTimeTrackingApi } from "../trpc/time-tracking-api";
 import { createUsageApi } from "../trpc/usage-api";
 import { createWorkspaceApi } from "../trpc/workspace-api";
@@ -370,8 +373,13 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			memoryApi: createMemoryApi(),
 			timeTrackingApi: createTimeTrackingApi({ getScopedClineTaskSessionService }),
 			usageApi: createUsageApi({ recorder: usageRecorder }),
+			secretsApi: createSecretsApi(),
 		};
 	};
+
+	// Warm the resolver cache so sync call sites (auto-continue key resolution) see bindings from the
+	// first turn. A failure is the settings page's business — startup must not depend on the vault.
+	void primeSecrets(KNOWN_SECRETS.map((definition) => definition.name));
 
 	const trpcHttpHandler = createHTTPHandler({
 		basePath: "/api/trpc/",

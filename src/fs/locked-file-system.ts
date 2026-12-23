@@ -49,6 +49,12 @@ interface NormalizedLockRequest {
 export interface AtomicTextWriteOptions {
 	lock?: LockRequest | null;
 	executable?: boolean;
+	/**
+	 * Explicit permission bits, e.g. `0o600` for a file that holds credential bindings. Applied on
+	 * every successful write, including the unchanged-content path, so tightening a file's mode does
+	 * not require changing its content.
+	 */
+	mode?: number;
 }
 
 /**
@@ -77,6 +83,20 @@ function createLockOptions(request: LockRequest, lockfilePath: string): LockOpti
 		lockfilePath,
 		onCompromised,
 	};
+}
+
+/**
+ * Apply the caller's permission bits. `executable` wins over `mode` because it is the older option
+ * and a file cannot be both a settings blob and a script.
+ */
+async function applyFileMode(path: string, options: AtomicTextWriteOptions): Promise<void> {
+	if (options.executable) {
+		await chmod(path, 0o755);
+		return;
+	}
+	if (options.mode !== undefined) {
+		await chmod(path, options.mode);
+	}
 }
 
 async function readFileIfExists(path: string): Promise<string | null> {
@@ -151,18 +171,14 @@ export class LockedFileSystem {
 		const writeOperation = async () => {
 			const existingContent = await readFileIfExists(path);
 			if (existingContent === content) {
-				if (options.executable) {
-					await chmod(path, 0o755);
-				}
+				await applyFileMode(path, options);
 				return;
 			}
 			await mkdir(dirname(path), { recursive: true });
 			const tempPath = `${path}.tmp.${process.pid}.${Date.now()}.${randomUUID()}`;
 			await writeFile(tempPath, content, "utf8");
 			await rename(tempPath, path);
-			if (options.executable) {
-				await chmod(path, 0o755);
-			}
+			await applyFileMode(path, options);
 		};
 		if (lockRequest) {
 			await this.withLock(lockRequest, writeOperation);

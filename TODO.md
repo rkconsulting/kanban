@@ -33,6 +33,33 @@
       `kanban.project-state-cache-limit` are the knob today (default 5, clamped 1–20) but have no UI
       affordance; add the number input next to the tokens/sec switch.
 
+## Next — secrets & sandbox (follow-ups to the Bitwarden layer)
+
+Shipped: `src/security/secrets/` (bindings in `~/.cline/kanban/secrets.json`, Bitwarden Secrets
+Manager via `bws`, keychain/1Password/env providers, log redaction, per-task grants, agent-session
+env scoping), Settings → Secrets, and two guides (`docs/fork/secrets-bitwarden.md`,
+`docs/fork/sandbox-runbook.md`). Deliberately left for later:
+
+- [ ] **Per-task grant UI** — the store (`task-secret-grants.ts`) and the tRPC procedures exist, but
+      the detail band has no control yet. Follow `linked-checkouts-section.tsx`: its own `shrink-0`
+      sibling above `ColumnContextPanel`, never on the card (cards stay O(1)).
+- [ ] **`kanban secret` CLI** — `list` / `test` for setup verification, and a `run -- <cmd>` broker
+      that injects a task's granted secrets for one command (task id derived from the worktree path,
+      like `workspace checkouts`). That is the shape that keeps a long-lived value out of the
+      transcript; it must go through the runtime's internal-token API, not read the vault directly.
+- [ ] **MCP `env`/`headers` placeholders** — `cline_mcp_settings.json` still holds tokens in plaintext.
+      Resolve `{{secret:name}}` at launch from the resolver, so the MCP service stops being the largest
+      remaining plaintext surface.
+- [ ] **Zoho Sprints client secret** — when that workstream starts, wire it through
+      `zoho.clientSecret` from day one instead of adding a plaintext field.
+- [ ] **Sandbox layer 3 (server)** — the compose shape in `docs/fork/sandbox-runbook.md`: one
+      container, named volumes, no docker socket, `BWS_ACCESS_TOKEN` the only secret. Needs a decision
+      on where projects live (volume vs read-only bind mount), not new code.
+- [ ] **Sandbox layer 2 (laptop)** — evaluate `sandbox-runtime` (Seatbelt/bubblewrap) around the agent
+      binary; the profile it needs is listed in the runbook.
+- [ ] **Rotate `auto-continue.json` keys** — the settings file still accepts plaintext
+      `openRouterApiKey` / `typeSafeApiKey` for backwards compatibility. Once every install has a
+      binding, drop the fields and migrate a present value into a binding on load.
 ## Shipped — going back to a task no longer re-reads its transcript
 
 The live chat store is a delta buffer: `chat-message-store.ts` drops a task's messages the moment no

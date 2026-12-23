@@ -15,6 +15,8 @@ import {
 	runtimeAutoContinueDecisionsProviderSchema,
 } from "../core/api-contract";
 import { lockedFileSystem } from "../fs/locked-file-system";
+import { OPENROUTER_API_KEY_SECRET, TYPESAFE_API_KEY_SECRET } from "../security/secrets/secret-names";
+import { readCachedSecret } from "../security/secrets/secret-resolver";
 import { DEFAULT_AUTO_CONTINUE_NUDGE_BUDGET } from "./decide-auto-continue";
 import { normalizeDecisionsModel } from "./decisions-provider";
 import { DEFAULT_FINISHED_PROBABILITY_THRESHOLD } from "./jev-auto-continue-judge";
@@ -128,14 +130,27 @@ function readEnvKey(name: string): string | null {
 	return normalizeApiKey(process.env[name]);
 }
 
-/** A dedicated OpenRouter key: the settings file first, then `OPENROUTER_API_KEY`. */
+/**
+ * A dedicated OpenRouter key, in priority order: a secret binding (`openrouter.apiKey`, resolved by
+ * the secret layer and read from its cache), then this settings file's own field, then the
+ * environment. The order preserves every existing install: a file field configured today keeps
+ * winning until the user creates a binding.
+ */
 export function resolveAutoContinueOpenRouterKey(settings: AutoContinueSettings): string | null {
-	return normalizeApiKey(settings.openRouterApiKey) ?? readEnvKey("OPENROUTER_API_KEY");
+	return (
+		readCachedSecret(OPENROUTER_API_KEY_SECRET) ??
+		normalizeApiKey(settings.openRouterApiKey) ??
+		readEnvKey("OPENROUTER_API_KEY")
+	);
 }
 
-/** A TypeSafe key: the settings file first, then `TYPESAFE_API_KEY`. */
+/** A TypeSafe key, with the same binding → settings → environment order. */
 export function resolveAutoContinueTypeSafeKey(settings: AutoContinueSettings): string | null {
-	return normalizeApiKey(settings.typeSafeApiKey) ?? readEnvKey("TYPESAFE_API_KEY");
+	return (
+		readCachedSecret(TYPESAFE_API_KEY_SECRET) ??
+		normalizeApiKey(settings.typeSafeApiKey) ??
+		readEnvKey("TYPESAFE_API_KEY")
+	);
 }
 
 /**

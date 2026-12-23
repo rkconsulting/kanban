@@ -33,6 +33,34 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
   boards written by older builds, in a startup maintenance pass
   (`src/state/workspace-state.ts` → `runWorkspaceStateMaintenance`), which bumps the revision only
   when a file actually changed so a connected browser re-reads it.
+- **Credentials now come from an external secret manager, and Kanban stores bindings instead of
+  values.** `src/security/secrets/` maps a logical name (`openrouter.apiKey`) to `{ provider, ref }`
+  in `~/.cline/kanban/secrets.json` (mode `0600`), resolved on use through a provider seam —
+  **Bitwarden Secrets Manager** (`bws`, machine account + access token), the OS keychain, 1Password,
+  or a plain environment variable — with the environment variable named by each secret's definition
+  as the fallback. Resolution order is binding → settings field → `process.env`, so every existing
+  install keeps working and an unreachable vault can never stop startup. Values cache for five
+  minutes (misses for thirty seconds) because `bws` is a process per read; the access token travels
+  in the child's environment, never in argv. Settings → Secrets shows provider availability and one
+  row per secret with a **Test** that reports a verdict, never a value. Setup and troubleshooting:
+  `docs/fork/secrets-bitwarden.md`.
+- **An agent session no longer inherits the runtime's credentials.** Every PTY task session used to
+  receive the whole of `process.env`, so `env` inside a task worktree printed the app's provider keys
+  and its vault token. Agent sessions are now built by `buildTaskSessionEnvironment`, which removes a
+  named deny list (`OPENROUTER_API_KEY`, `TYPESAFE_API_KEY`, `CLINE_API_KEY`, `OCA_API_KEY`,
+  `BWS_ACCESS_TOKEN`, `BW_*`, `OP_SERVICE_ACCOUNT_TOKEN`, `KANBAN_INTERNAL_AUTH_TOKEN`) and adds only
+  the secrets granted to that task (`~/.cline/kanban/task-secret-grants/<task>.json`, written from the
+  UI — no CLI verb and no agent can create one). An explicit shell terminal is unchanged, and
+  `KANBAN_SESSION_ENV_KEEP_SECRETS=1` restores the old behaviour for an install that needs it.
+- **Credential material is scrubbed before it can reach a log line or an error message.**
+  `secret-redaction.ts` catches `Bearer …`, `sk-…`, `ghp_…`, `xoxb-…` and `api_key=…` by shape, plus
+  every value the resolver has actually read, and it is wired into `cline-log-serializer` — the one
+  seam all log payloads pass through — so a provider error body or a failing `bws` call can no longer
+  print a key into `kanban.log`.
+- `docs/fork/sandbox-runbook.md` — the confinement runbook: threat model, what the shipped secret
+  scoping already fixes, the host-sandbox option (Seatbelt / bubblewrap / `sandbox-runtime`), an
+  honest assessment of containerising Kanban (what makes it insecure, a compose shape, egress
+  filtering), and the verification checklist.
 - **Switching back to a project you already opened is instant.** The web UI keeps one client-side
   state entry per project (`web-ui/src/stores/project-state-store.ts`: board, session summaries,
   revision, git info and path) instead of replacing a single board and re-reading it. A cached project

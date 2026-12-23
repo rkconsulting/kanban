@@ -237,6 +237,7 @@ const SETTINGS_SECTION_ORDER: ReadonlyArray<{ label: string; id: string }> = [
 	{ label: "General", id: "general" },
 	{ label: "Cline", id: "cline" },
 	{ label: "Context", id: "context" },
+	{ label: "Secrets", id: "secrets" },
 	{ label: "Action Prompts", id: "action-prompts" },
 	{ label: "Auto-continue", id: "auto-continue" },
 	{ label: "Turn guard", id: "turn-guard" },

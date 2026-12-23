@@ -18,6 +18,7 @@ import {
 	ExternalLink,
 	FolderOpen,
 	Gauge,
+	KeyRound,
 	Palette,
 	Plus,
 	RefreshCw,
@@ -55,6 +56,7 @@ import {
 	type RuntimeShortcutIconOption,
 	type RuntimeShortcutPickerIconId,
 } from "@/components/shared/runtime-shortcut-icons";
+import { SecretsSection } from "@/components/shared/secrets-section";
 import { TimeTrackingSection } from "@/components/shared/time-tracking-section";
 import { TurnGuardSection } from "@/components/shared/turn-guard-section";
 import { TranscriptCacheBudgetField } from "@/components/transcript-cache-budget-field";
@@ -172,6 +174,7 @@ type SettingsNavId =
 	| "general"
 	| "cline"
 	| "context"
+	| "secrets"
 	| "action-prompts"
 	| "auto-continue"
 	| "turn-guard"
@@ -190,6 +193,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 	{ id: "general", label: "General", icon: <SlidersHorizontal size={16} /> },
 	{ id: "cline", label: "Cline", icon: <Bot size={16} />, clineOnly: true },
 	{ id: "context", label: "Context", icon: <Gauge size={16} />, clineOnly: true },
+	{ id: "secrets", label: "Secrets", icon: <KeyRound size={16} /> },
 	{ id: "action-prompts", label: "Action Prompts", icon: <Wand2 size={16} /> },
 	{ id: "auto-continue", label: "Auto-continue", icon: <RefreshCw size={16} /> },
 	{ id: "turn-guard", label: "Turn guard", icon: <ShieldAlert size={16} /> },
@@ -1130,6 +1134,12 @@ export function RuntimeSettingsDialog({
 							</div>
 						</>
 					) : null}
+
+					{/* ---- Secrets ---- */}
+					<SettingsSectionHeader id="secrets" title="Secrets" icon={<KeyRound size={16} />} />
+					<div className="rounded-lg border border-border bg-surface-0 px-4 py-3 mb-4">
+						<SecretsSection />
+					</div>
 
 					{/* ---- Action Prompts ---- */}
 					<SettingsSectionHeader id="action-prompts" title="Action Prompts" icon={<Wand2 size={16} />} />
