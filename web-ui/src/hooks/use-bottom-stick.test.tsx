@@ -19,6 +19,7 @@ function EdgesHarness(): ReactElement {
 		<>
 			<div data-testid="scroller" ref={stick.scrollerRef} />
 			<span data-testid="edges">{`${String(stick.atTop)}:${String(stick.atBottom)}`}</span>
+			<span data-testid="more">{`${String(stick.hasMoreAbove)}:${String(stick.hasMoreBelow)}`}</span>
 		</>
 	);
 }
@@ -163,6 +164,59 @@ describe("useBottomStick", () => {
 			metrics.scrollTo(0);
 		});
 		expect(readEdges()).toBe("true:false");
+	});
+
+	it("reports hidden content at a tighter epsilon than the stick threshold", async () => {
+		await act(async () => {
+			root.render(<EdgesHarness />);
+			await Promise.resolve();
+		});
+		const metrics = mockScrollMetrics(getScroller(), { scrollHeight: 1200, clientHeight: 400, scrollTop: 800 });
+		const readEdges = () => container.querySelector('[data-testid="edges"]')?.textContent;
+		const readMore = () => container.querySelector('[data-testid="more"]')?.textContent;
+
+		// 20px of content hidden above still counts as "at the top" for the jump control (48px
+		// slop), but there *is* content past the edge, which is what the fade answers.
+		await act(async () => {
+			metrics.scrollTo(20);
+		});
+		expect(readEdges()).toBe("true:false");
+		expect(readMore()).toBe("true:true");
+
+		await act(async () => {
+			metrics.scrollTo(0);
+		});
+		expect(readMore()).toBe("false:true");
+
+		await act(async () => {
+			metrics.scrollTo(800);
+		});
+		expect(readMore()).toBe("true:false");
+	});
+
+	it("reports no hidden content when the transcript fits its viewport", async () => {
+		await act(async () => {
+			root.render(<EdgesHarness />);
+			await Promise.resolve();
+		});
+		const metrics = mockScrollMetrics(getScroller(), { scrollHeight: 400, clientHeight: 400, scrollTop: 0 });
+		const readMore = () => container.querySelector('[data-testid="more"]')?.textContent;
+
+		await act(async () => {
+			metrics.scrollTo(0);
+		});
+		expect(readMore()).toBe("false:false");
+	});
+
+	it("re-reads the edges without unpinning when content settles with no scroll event", async () => {
+		const stick = await renderStick();
+		mockScrollMetrics(getScroller(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+
+		// An asynchronous scroll request (react-virtuoso's `scrollTo`) leaves the old position in
+		// place for a moment; deriving the pin from that would stop a transcript that is following.
+		act(() => stick.refreshEdges());
+
+		expect(stick.isPinned()).toBe(true);
 	});
 
 	it("re-pins on demand after a deliberate jump", async () => {

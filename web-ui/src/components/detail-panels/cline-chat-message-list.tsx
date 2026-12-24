@@ -5,6 +5,7 @@ import { type ReactElement, type ReactNode, useCallback, useLayoutEffect, useRef
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 
 import { ClineChatMessageItem } from "@/components/detail-panels/cline-chat-message-item";
+import { TranscriptEdgeFades } from "@/components/detail-panels/cline-transcript-edge-fades";
 import { ClineTranscriptLoading } from "@/components/detail-panels/cline-transcript-loading";
 import { TranscriptScrollButtons } from "@/components/detail-panels/cline-transcript-scroll-buttons";
 import { BOTTOM_STICK_THRESHOLD_PX, type BottomStick, useBottomStick } from "@/hooks/use-bottom-stick";
@@ -45,7 +46,7 @@ function useStickToNewestContent(
 	scrollToBottom: () => void,
 ): BottomStick {
 	const stick = useBottomStick();
-	const { isPinned, pin } = stick;
+	const { isPinned, pin, refreshEdges } = stick;
 	const newestRole = messages.at(-1)?.role;
 
 	useLayoutEffect(() => {
@@ -58,13 +59,17 @@ function useStickToNewestContent(
 			return;
 		}
 		scrollToBottom();
+		// A virtualized list settles and grows its content without emitting a scroll event, so the
+		// edge fades are re-measured here rather than waiting for a scroll that never comes.
+		refreshEdges();
 		const frame = requestAnimationFrame(() => {
 			if (isPinned()) {
 				scrollToBottom();
+				refreshEdges();
 			}
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [isPinned, messages, newestRole, pin, scrollKey, scrollToBottom]);
+	}, [isPinned, messages, newestRole, pin, refreshEdges, scrollKey, scrollToBottom]);
 
 	return stick;
 }
@@ -86,7 +91,11 @@ function ScrollableMessageList(props: ClineChatMessageListProps): ReactElement {
 		}
 		container.scrollTop = 0;
 	}, []);
-	const { scrollerRef, pin, atTop, atBottom } = useStickToNewestContent(messages, scrollKey, scrollToBottom);
+	const { scrollerRef, pin, atTop, atBottom, hasMoreAbove, hasMoreBelow } = useStickToNewestContent(
+		messages,
+		scrollKey,
+		scrollToBottom,
+	);
 	const attachScroller = useCallback(
 		(node: HTMLDivElement | null) => {
 			containerRef.current = node;
@@ -113,6 +122,7 @@ function ScrollableMessageList(props: ClineChatMessageListProps): ReactElement {
 							<ClineChatMessageItem key={message.id} message={message} {...toRowProps(props)} />
 						))}
 					</div>
+					<TranscriptEdgeFades showTop={hasMoreAbove} showBottom={hasMoreBelow} />
 					<TranscriptScrollButtons
 						showTop={!atTop}
 						showBottom={!atBottom}
@@ -141,7 +151,11 @@ function VirtualizedMessageList(props: ClineChatMessageListProps): ReactElement 
 	const scrollToTop = useCallback(() => {
 		virtuosoRef.current?.scrollTo({ top: 0 });
 	}, []);
-	const { scrollerRef, pin, atTop, atBottom } = useStickToNewestContent(messages, scrollKey, scrollToBottom);
+	const { scrollerRef, pin, atTop, atBottom, hasMoreAbove, hasMoreBelow } = useStickToNewestContent(
+		messages,
+		scrollKey,
+		scrollToBottom,
+	);
 	const handleScrollToBottom = useCallback(() => {
 		pin();
 		scrollToBottom();
@@ -176,6 +190,7 @@ function VirtualizedMessageList(props: ClineChatMessageListProps): ReactElement 
 							</div>
 						)}
 					/>
+					<TranscriptEdgeFades showTop={hasMoreAbove} showBottom={hasMoreBelow} />
 					<TranscriptScrollButtons
 						showTop={!atTop}
 						showBottom={!atBottom}

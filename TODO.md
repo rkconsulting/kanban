@@ -2938,3 +2938,32 @@ moved.
   (`use-board-interactions`). Only auto-review's own move is runtime-side; a background project's
   landed card therefore goes straight to Done when auto-review is on, and otherwise reports
   `awaiting_review` until its board is opened.
+
+## Shipped — transcript edge fades
+
+- [x] `hooks/use-bottom-stick.ts` — `hasMoreAbove` / `hasMoreBelow` share the existing scroll
+      listener but read a 2 px `EDGE_EPSILON_PX`, because the 48 px stick threshold would hide the
+      fade while a line was still hidden. `refreshEdges()` re-reads the edges only: it runs right
+      after an asynchronous `scrollTo`, and re-deriving the pin there would read the old position and
+      silently stop a transcript that was following.
+- [x] `detail-panels/cline-transcript-edge-fades.tsx` (new) — 28 px gradient strips in the
+      scroller's wrapper, `pointer-events-none`, `aria-hidden`, rendered before the jump controls so
+      the changes toggle (`z-30`) and the `top-11` button keep their chrome. A gradient rather than a
+      `mask-image` on the scroller, which would clip the scroller's own scrollbar.
+- [x] The colour is `--transcript-edge-fade` (default `surface-0`); `project-navigation-panel.tsx`
+      sets it to `surface-1` for the sidebar agent panel, whose transcript sits on that surface.
+- [x] `detail-panels/cline-chat-message-list.tsx` — both branches render the fades and re-measure
+      them on every content change, because a virtualized list grows and settles without a scroll
+      event.
+- [x] Tests: the epsilon split (`atTop` true while `hasMoreAbove` is also true), a transcript
+      shorter than its viewport, `refreshEdges` leaving the pin alone, one fade per hidden edge, and
+      none while the loading placeholder is up. Checked in Chrome: 28 px strips, `surface-0` /
+      `surface-1` ramps resolve, click-through, and the toggle wins `elementFromPoint`.
+
+### Follow-ups
+
+- The fade height/strength (`h-7`, solid-at-edge to transparent) is one class pair and has not been
+  tuned against a very dense transcript; shorten it to `h-6` if it ever reads as heavy.
+- Horizontal edges stay out of scope: wide markdown tables scroll inside their own container
+  (`cline-markdown-content.tsx`), so the transcript's own x-axis never overflows.
+

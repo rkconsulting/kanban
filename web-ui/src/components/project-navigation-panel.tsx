@@ -432,7 +432,8 @@ export function ProjectNavigationPanel({
 			) : (
 				<div className="flex flex-1 min-h-0 flex-col">
 					{selectedAgentId && selectedAgentId !== "cline" ? <TerminalAgentHints /> : null}
-					<div className="flex flex-1 min-h-0 overflow-hidden bg-surface-1 px-2 pb-2 pt-1">
+					{/* The transcript's edge fades match the surface they sit on; this panel is `surface-1`. */}
+					<div className="flex flex-1 min-h-0 overflow-hidden bg-surface-1 px-2 pb-2 pt-1 [--transcript-edge-fade:var(--color-surface-1)]">
 						{agentSectionContent ?? (
 							<div className="flex w-full items-center justify-center rounded-md border border-border bg-surface-2 px-3 text-center text-sm text-text-secondary">
 								Select a project to use the agent.

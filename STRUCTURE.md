@@ -1623,7 +1623,7 @@ Key invariants:
 - `web-ui/vitest.setup.ts` resets the store before every test. The cache is process-wide memory, so
   without it one test's transcript would answer the next test's load.
 
-### Chat transcript controls (copy, jump to top/bottom)
+### Chat transcript controls (copy, jump to top/bottom, edge fades)
 
 ```text
 components/ui/button.tsx   variant "floating"  raised chrome for a control over content
@@ -1631,6 +1631,9 @@ components/ui/button.tsx   variant "floating"  raised chrome for a control over 
    -> detail-panels/cline-transcript-scroll-buttons.tsx
         "Scroll to top"     (right-2 top-11)   reserves the changes toggle's slot
         "Scroll to bottom"  (right-2 bottom-2)
+
+detail-panels/cline-transcript-edge-fades.tsx   28 px gradient strips over the scroller's
+                                                top/bottom edge, only while content is hidden there
 
 components/ui/copy-button.tsx   one icon-only button, Copy -> Check for 1.6 s
    -> utils/clipboard.ts        navigator.clipboard.writeText, else a hidden textarea
@@ -1657,6 +1660,20 @@ Key invariants:
   (the same scroll listener that drives the pin), so a short transcript offers neither, and only
   the way back that is actually needed is offered. Jumping down re-pins, so following resumes;
   jumping up needs nothing — the resulting scroll event unpins.
+- The **edge fades** (`cline-transcript-edge-fades.tsx`) are 28 px gradient strips in that same
+  wrapper, `pointer-events-none` and `aria-hidden`, rendered before the jump controls so a control
+  over content keeps its chrome (the changes toggle wins at `z-30`; the top strip ends above the
+  jump button's `top-11`). They answer "is anything hidden past this edge", so they read
+  `useBottomStick`'s `hasMoreAbove` / `hasMoreBelow`, not `atTop` / `atBottom`: the stick tolerates
+  48 px of slop, and a fade keyed on that would vanish while a line was still hidden, so those flags
+  use a 2 px epsilon. A gradient rather than a `mask-image` on the scroller, because a mask also
+  clips the scroller's own scrollbar and react-virtuoso owns that element's inline styles. The colour
+  is `--transcript-edge-fade`, defaulting to `surface-0`; the sidebar agent panel sits on `surface-1`
+  and sets the variable so its fade matches its own background.
+- Both fades are re-measured through `refreshEdges()` on every content change, because a virtualized
+  list settles and grows without emitting a scroll event. That refresh reads the edges **only**: it
+  runs right after an asynchronous scroll request, so re-deriving the pin there would read the old
+  position and stop a transcript that is still following.
 - `CopyButton` and the jump controls label themselves with a native `title`/`aria-label`, not
   `ui/tooltip`, so they render in virtualized rows and in tests that mount the component without a
   provider (same reasoning as `base-ref-label`).

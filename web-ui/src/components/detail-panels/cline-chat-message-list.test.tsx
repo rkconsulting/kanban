@@ -140,6 +140,9 @@ describe("ClineChatMessageList (virtualized)", () => {
 		expect(container.textContent).toContain("Fetching this task's conversation history");
 		expect(container.querySelector('[data-testid="virtuoso-scroller"]')).toBeNull();
 		expect(container.querySelector('button[aria-label="Scroll to top"]')).toBeNull();
+		// Nothing is scrolled while the placeholder is up, so it gets no edge fades either.
+		expect(container.querySelector('[data-testid="transcript-edge-fade-top"]')).toBeNull();
+		expect(container.querySelector('[data-testid="transcript-edge-fade-bottom"]')).toBeNull();
 	});
 
 	it("offers jump-to-top and jump-to-bottom controls once scrolled away from an edge", async () => {
@@ -186,6 +189,56 @@ describe("ClineChatMessageList (virtualized)", () => {
 		});
 		expect(container.querySelector('button[aria-label="Scroll to top"]')).toBeNull();
 		expect(container.querySelector('button[aria-label="Scroll to bottom"]')).not.toBeNull();
+	});
+
+	it("fades each transcript edge only while content is hidden past it", async () => {
+		await renderList(MESSAGES);
+		const scroller = getScroller();
+		const fadeTop = () => container.querySelector('[data-testid="transcript-edge-fade-top"]');
+		const fadeBottom = () => container.querySelector('[data-testid="transcript-edge-fade-bottom"]');
+		const scrollTo = async (scrollTop: number, geometry: { scrollHeight: number; viewportHeight: number }) => {
+			mockScrollGeometry(scroller, { ...geometry, scrollTop });
+			await act(async () => {
+				scroller.dispatchEvent(new Event("scroll"));
+			});
+		};
+
+		// A transcript that fits its viewport hides nothing at either edge.
+		await scrollTo(0, { scrollHeight: 400, viewportHeight: 400 });
+		expect(fadeTop()).toBeNull();
+		expect(fadeBottom()).toBeNull();
+
+		// Scrolled into the middle: both edges hide content.
+		await scrollTo(300, { scrollHeight: 1000, viewportHeight: 400 });
+		const top = fadeTop();
+		expect(top).not.toBeNull();
+		expect(fadeBottom()).not.toBeNull();
+		// Outside the scroller (an overlay inside it would scroll away with the content it fades),
+		// click-through and hidden from assistive tech.
+		expect(scroller.contains(top)).toBe(false);
+		expect(top?.className).toContain("pointer-events-none");
+		expect(top?.getAttribute("aria-hidden")).toBe("true");
+
+		// At either end only the opposite edge still hides content.
+		await scrollTo(0, { scrollHeight: 1000, viewportHeight: 400 });
+		expect(fadeTop()).toBeNull();
+		expect(fadeBottom()).not.toBeNull();
+
+		await scrollTo(600, { scrollHeight: 1000, viewportHeight: 400 });
+		expect(fadeTop()).not.toBeNull();
+		expect(fadeBottom()).toBeNull();
+	});
+
+	it("re-measures the fades when content arrives without a scroll event", async () => {
+		await renderList(MESSAGES);
+		// The virtualized list grows and settles its content without emitting a scroll event, so the
+		// readout has to follow the content too.
+		mockScrollGeometry(getScroller(), { scrollHeight: 1000, viewportHeight: 400, scrollTop: 0 });
+
+		await renderList([...MESSAGES, { id: "msg-3", role: "assistant", content: "Third reply", createdAt: 3 }]);
+
+		expect(container.querySelector('[data-testid="transcript-edge-fade-bottom"]')).not.toBeNull();
+		expect(container.querySelector('[data-testid="transcript-edge-fade-top"]')).toBeNull();
 	});
 
 	it("jumps the plain fallback scroller to either end", async () => {
