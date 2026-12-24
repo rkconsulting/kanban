@@ -145,6 +145,42 @@ only a revision difference can invalidate it.
       re-hydrates; the LRU evicts the least recently used and keeps the active one; two projects'
       boards and sessions never mix. The three guards were mutation-checked.
 
+## Shipped — a finalized time report can be published to Zoho Sprints
+
+Time tracking produced an invoice-style report that had nowhere to go. It now has one target: a task's
+report is logged as an item log hour in Zoho Sprints, with the project/item mapping, the connection and
+the evidence kept machine-local. Runtime side only — the Settings and dialog surface is the next step.
+
+- [x] `src/time-tracking/zoho-sprints/` — `host` (one data-centre value → accounts + API hosts),
+      `auth` (grant-code exchange, refresh, `/oauth/user/info`; a refresh never re-issues the refresh
+      token, so it is carried forward), `client` (the eleven endpoints we use, form-encoded writes,
+      `action` and `index`/`range` parameters), `decode` + `records` (the `*JObj`/`*_prop` envelope and
+      `log_prop`, keyed on shape so an undocumented listing still reads), `settings` (+ tokens, lock,
+      `chmod 600`), `mappings` (workspace → Zoho project, task → item), `runtime` (one token ladder), and
+      `publish-plan` (pure) / `publish` (perform + receipt).
+- [x] `RuntimeTaskTimeReport.totalHours` — the billable figure the report claims, stored so a timesheet
+      export logs the same number instead of re-parsing the prose; `RuntimeTaskTimeRecord.published`
+      keeps the last five receipts, so a restored card still knows its hours were logged.
+- [x] Idempotency without an id: the note carries `[kanban:<taskId>]`, a re-publish reads the project's
+      log hours back, deletes its own entries and adds one; an unprovable case refuses
+      (`ambiguous_existing`) rather than double-billing.
+- [x] `zohoSprints` tRPC router — connection (`getConnection`/`saveConnection`/`getAuthorizeUrl`/`connect`),
+      `publish` (workspace-scoped, every refusal a named outcome), pickers (`listTeams`/`listProjects`/
+      `listUsers`/`listSprints`/`listItems`) and the mapping (`getMapping`/`saveProjectMapping`/
+      `saveTaskItem`).
+- [x] `docs/zoho-sprints-api.md` — hosts, scopes, endpoints, the seven silent-failure traps, the record
+      envelopes, and the curl probes for a live account (with the four values only a real call can settle).
+- [x] Tests: hosts/formatting/envelope/plan (21), auth (9), client request building (9),
+      settings+mapping stores (12), publish end-to-end with a fetch double (7). Three guards
+      mutation-checked: form encoding, the double-billing refusal, and the receipt write.
+
+Not done, deliberately: no Zoho Desk yet (the same seam, its own phase), no Zoho-side item creation, no
+approval or billing-status changes, and no automatic publish — writing billable hours is always a click.
+
+Next for this workstream: the Settings → Time tracking card (data centre, client id/secret, authorize URL,
+code paste, team/user pickers), the publish block in `task-time-dialog` (item picker, preview, result), and a
+`kanban zoho` CLI for the same probes.
+
 ## Shipped — a stopped turn is visible in a project you are not looking at
 
 One websocket carried one workspace's session summaries, so a turn guard that stopped a task — the

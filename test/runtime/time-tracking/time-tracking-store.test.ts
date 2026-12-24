@@ -64,6 +64,7 @@ describe("time tracking store", () => {
 			language: "de",
 			source: "agent",
 			markdown: "Aufgabe: eins",
+			totalHours: 1,
 			trackedMs: 3600_000,
 		});
 		const record = await saveTaskTimeReport("/repo/one", "task-a", {
@@ -72,6 +73,7 @@ describe("time tracking store", () => {
 			language: "de",
 			source: "agent",
 			markdown: "Aufgabe: zwei",
+			totalHours: 2,
 			trackedMs: 7200_000,
 		});
 		expect(record.finalizedAt).toBe(2000);

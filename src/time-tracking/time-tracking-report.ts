@@ -82,6 +82,9 @@ export function buildTimeTrackingReport(input: BuildTimeReportInput): RuntimeTas
 		language: input.language,
 		source: input.source,
 		markdown: renderTimeTrackingReportMarkdown(input.sections, input.language),
+		// The billable figure, kept so a timesheet export can log the same number the report claims
+		// without re-parsing the prose.
+		totalHours: input.sections.totalHours,
 		trackedMs: input.trackedMs,
 	};
 }

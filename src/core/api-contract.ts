@@ -997,10 +997,37 @@ export const runtimeTaskTimeReportSchema = z.object({
 	/** `agent` is the finalizing turn's tool call; `oneshot` is the provider fallback. */
 	source: z.enum(["agent", "oneshot"]),
 	markdown: z.string(),
+	/**
+	 * The entry's billable total, exactly as the agent rounded it (the half-hour rule). It is what an
+	 * external timesheet is given, and it is not derivable from `markdown` — hence stored.
+	 * Null only for a report written before this field existed.
+	 */
+	totalHours: z.number().nonnegative().nullable().default(null),
 	/** Tracked total the report was generated against, for the "tracked vs reported" note. */
 	trackedMs: z.number().int().nonnegative().nullable(),
 });
 export type RuntimeTaskTimeReport = z.infer<typeof runtimeTaskTimeReportSchema>;
+
+/**
+ * A finalized report that was pushed to an external time-tracking system.
+ *
+ * Kept on the task's own record (not on the session summary) because it describes the billing
+ * entry, not the conversation: a `/clear` or a restored card must still know that this task's
+ * hours were already logged somewhere, or the next publish duplicates them.
+ */
+export const runtimeTaskTimePublishSchema = z.object({
+	/** Which system the entry went to. One value today; the field exists so a second can be added. */
+	target: z.literal("zoho-sprints"),
+	at: z.number(),
+	/** Hours the report claimed, i.e. what was actually logged. */
+	hours: z.number().nonnegative(),
+	itemId: z.string().nullable(),
+	itemName: z.string().nullable(),
+	/** Zoho's own ids for the created entries; empty when the write reported no ids. */
+	logIds: z.array(z.string()),
+	error: z.string().nullable(),
+});
+export type RuntimeTaskTimePublish = z.infer<typeof runtimeTaskTimePublishSchema>;
 
 /** The durable per-task time record. Kept out of `sessions.json` on purpose (see `agentTimeMs`). */
 export const runtimeTaskTimeRecordSchema = z.object({
@@ -1011,6 +1038,8 @@ export const runtimeTaskTimeRecordSchema = z.object({
 	beforeTaskMs: z.number().int().nonnegative(),
 	manual: z.array(runtimeTaskTimeManualEntrySchema),
 	reports: z.array(runtimeTaskTimeReportSchema),
+	/** Every publish of a report to an external system, newest last. */
+	published: z.array(runtimeTaskTimePublishSchema).default([]),
 	finalizedAt: z.number().nullable(),
 	updatedAt: z.number(),
 });
@@ -1117,6 +1146,163 @@ export const runtimeTimeTrackingSettingsSaveRequestSchema = z.object({
 	summaryPrompt: z.object({ en: z.string().optional(), de: z.string().optional() }).optional(),
 });
 export type RuntimeTimeTrackingSettingsSaveRequest = z.infer<typeof runtimeTimeTrackingSettingsSaveRequestSchema>;
+
+/** Zoho data centres. The accounts host and the Sprints API host move together. */
+export const zohoDataCenterSchema = z.enum(["com", "eu", "in", "jp", "au", "ca", "sa", "cn"]);
+export type ZohoDataCenter = z.infer<typeof zohoDataCenterSchema>;
+
+/**
+ * The Zoho Sprints connection as the browser may see it: never a client secret, never a token.
+ * `connected` only says a refresh token is stored; whether it still works is answered by a call.
+ */
+export const zohoSprintsConnectionSchema = z.object({
+	dataCenter: zohoDataCenterSchema,
+	clientId: z.string().nullable(),
+	hasClientSecret: z.boolean(),
+	connected: z.boolean(),
+	/** Account that granted the tokens (`/oauth/user/info`), for the settings readout. */
+	accountEmail: z.string().nullable(),
+	/** The Sprints user every log entry is attributed to. */
+	userId: z.string().nullable(),
+	userName: z.string().nullable(),
+	teamId: z.string().nullable(),
+	teamName: z.string().nullable(),
+	accessExpiresAt: z.number().nullable(),
+});
+export type ZohoSprintsConnection = z.infer<typeof zohoSprintsConnectionSchema>;
+
+export const zohoSprintsConnectionSaveRequestSchema = z.object({
+	dataCenter: zohoDataCenterSchema.optional(),
+	clientId: z.string().optional(),
+	clientSecret: z.string().optional(),
+	teamId: z.string().nullable().optional(),
+	teamName: z.string().nullable().optional(),
+	userId: z.string().nullable().optional(),
+	userName: z.string().nullable().optional(),
+});
+export type ZohoSprintsConnectionSaveRequest = z.infer<typeof zohoSprintsConnectionSaveRequestSchema>;
+
+/**
+ * Zoho's grant code, pasted back by the user. Kanban is not reachable from the internet, so the
+ * authorization URL's redirect cannot be caught locally; the code in the address bar is the answer.
+ */
+export const zohoSprintsConnectRequestSchema = z.object({ grantCode: z.string().min(8) });
+export type ZohoSprintsConnectRequest = z.infer<typeof zohoSprintsConnectRequestSchema>;
+
+/**
+ * The URL the user opens to approve access. Built from the stored client id, so the client id has to
+ * be saved first; `error` says why no URL could be built instead of handing out a broken one.
+ */
+export const zohoSprintsAuthorizeUrlSchema = z.object({
+	url: z.string().nullable(),
+	error: z.string().nullable(),
+});
+export type ZohoSprintsAuthorizeUrl = z.infer<typeof zohoSprintsAuthorizeUrlSchema>;
+
+export const zohoSprintsConnectResponseSchema = z.object({
+	ok: z.boolean(),
+	connection: zohoSprintsConnectionSchema,
+	error: z.string().nullable(),
+});
+export type ZohoSprintsConnectResponse = z.infer<typeof zohoSprintsConnectResponseSchema>;
+
+/** One row of a picker list (team, project, sprint, member, item). */
+export const zohoOptionSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	/** Secondary text: an item number, a sprint name, an email. */
+	detail: z.string().nullable(),
+});
+export type ZohoOption = z.infer<typeof zohoOptionSchema>;
+
+export const zohoOptionListSchema = z.object({ options: z.array(zohoOptionSchema) });
+export type ZohoOptionList = z.infer<typeof zohoOptionListSchema>;
+
+export const zohoOptionListRequestSchema = z.object({
+	/** Narrows an item listing; the client-side search box. */
+	search: z.string().optional(),
+	/** Listing an older sprint than the mapped one. */
+	sprintId: z.string().optional(),
+});
+export type ZohoOptionListRequest = z.infer<typeof zohoOptionListRequestSchema>;
+
+/**
+ * How one Kanban project maps onto Zoho Sprints: the project the hours land in, and — per task —
+ * the item they are logged against. Machine-local, keyed by workspace id: it describes this
+ * install's Zoho account rather than the repository, and a dirty `.kanban/config.json` blocks
+ * base-branch fast-forwards.
+ */
+export const zohoSprintsMappingSchema = z.object({
+	projectId: z.string().nullable(),
+	projectName: z.string().nullable(),
+	/** The Zoho item this task's hours belong to. */
+	itemId: z.string().nullable(),
+	itemName: z.string().nullable(),
+	itemNo: z.string().nullable(),
+	/** The sprint (or backlog) the item lives in; Zoho addresses items through it. */
+	sprintId: z.string().nullable(),
+});
+export type ZohoSprintsMapping = z.infer<typeof zohoSprintsMappingSchema>;
+
+export const zohoSprintsProjectMappingRequestSchema = z.object({
+	projectId: z.string().nullable(),
+	projectName: z.string().nullable().optional(),
+});
+export type ZohoSprintsProjectMappingRequest = z.infer<typeof zohoSprintsProjectMappingRequestSchema>;
+
+export const zohoSprintsTaskItemRequestSchema = z.object({
+	taskId: z.string().min(1),
+	itemId: z.string().nullable(),
+	itemName: z.string().nullable().optional(),
+	itemNo: z.string().nullable().optional(),
+	sprintId: z.string().nullable().optional(),
+});
+export type ZohoSprintsTaskItemRequest = z.infer<typeof zohoSprintsTaskItemRequestSchema>;
+
+/**
+ * Publishing a finalized report. Every failure is a named outcome, never a thrown string: the
+ * caller has to be able to say "this team is rate limited" differently from "choose an item first".
+ */
+export const zohoPublishOutcomeSchema = z.enum([
+	"published",
+	"replaced",
+	"preview",
+	"not_connected",
+	"no_mapping",
+	"not_finalized",
+	"nothing_to_log",
+	"ambiguous_existing",
+	"rate_limited",
+	"auth_failed",
+	"api_error",
+]);
+export type ZohoPublishOutcome = z.infer<typeof zohoPublishOutcomeSchema>;
+
+export const runtimeZohoPublishRequestSchema = z.object({
+	taskId: z.string().min(1),
+	/** Zoho's billable flag; the stored default applies when omitted. */
+	billable: z.boolean().optional(),
+	/** Report what would be logged without writing anything. */
+	dryRun: z.boolean().optional(),
+});
+export type RuntimeZohoPublishRequest = z.infer<typeof runtimeZohoPublishRequestSchema>;
+
+export const runtimeZohoPublishResponseSchema = z.object({
+	ok: z.boolean(),
+	outcome: zohoPublishOutcomeSchema,
+	/** Hours from the report, i.e. what was (or would be) logged. */
+	hours: z.number().nonnegative().nullable(),
+	/** The exact `duration` string sent to Zoho — the one value format the docs never show. */
+	durationLabel: z.string().nullable(),
+	entryCount: z.number().int().nonnegative(),
+	removedLogIds: z.array(z.string()),
+	logIds: z.array(z.string()),
+	itemId: z.string().nullable(),
+	itemName: z.string().nullable(),
+	at: z.number().nullable(),
+	error: z.string().nullable(),
+});
+export type RuntimeZohoPublishResponse = z.infer<typeof runtimeZohoPublishResponseSchema>;
 
 /**
  * How fast one scope generated output, aggregated over every measured request in it.

@@ -204,7 +204,9 @@ files carries a `schemaVersion`; a shape change has to keep reading older files.
 | `~/.cline/kanban/auto-continue.json` | auto-continue settings + keys | `src/auto-continue/auto-continue-settings.ts` |
 | `~/.cline/kanban/turn-guard.json` | turn-guard spend step and repeat threshold | `src/turn-guard/turn-guard-settings.ts` |
 | `~/.cline/kanban/usage/<YYYY-MM>.json` | per-request spend, tokens and rate ledger (one file per month) | `src/usage/usage-store.ts` |
-| `~/.cline/kanban/time-tracking.json`, `time-tracking/<project>-<hash>.json` | settings; per-project records and reports | `src/time-tracking/` |
+| `~/.cline/kanban/time-tracking.json`, `time-tracking/<project>-<hash>.json` | settings; per-project records, reports and publish receipts | `src/time-tracking/` |
+| `~/.cline/kanban/zoho-sprints.json` | Zoho OAuth client id/secret, tokens, team and Sprints user (chmod 600) | `src/time-tracking/zoho-sprints/zoho-sprints-settings.ts` |
+| `~/.cline/kanban/zoho-sprints-mappings.json` | Kanban project → Zoho project, task → Zoho item | `src/time-tracking/zoho-sprints/zoho-sprints-mappings.ts` |
 | `~/.cline/kanban/global-memory.md`, `global-memory.json`, `global-memory-state.json` | machine notes; settings; consolidation watermarks | `src/memory/global-memory-*` |
 | `~/.cline/kanban/memory-defaults.json`, `archive-policy.json` | global prompt defaults; archive retention | `src/memory/project-memory-settings.ts`, `project-memory-archive-policy.ts` |
 | `~/.cline/kanban/workspaces/<id>/archive/*.jsonl`, `archive-state.json` | raw history (a pass never deletes its input) and per-task read watermarks | `src/memory/project-memory-archive*` |

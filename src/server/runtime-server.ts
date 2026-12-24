@@ -61,6 +61,8 @@ import { createSecretsApi } from "../trpc/secrets-api";
 import { createTimeTrackingApi } from "../trpc/time-tracking-api";
 import { createUsageApi } from "../trpc/usage-api";
 import { createWorkspaceApi } from "../trpc/workspace-api";
+import { createZohoSprintsApi } from "../trpc/zoho-sprints-api";
+import { createZohoSprintsCatalogApi } from "../trpc/zoho-sprints-catalog-api";
 import { createUsageRecorder } from "../usage/usage-recorder";
 import { getWebUiDir, normalizeRequestPath, readAsset } from "./assets";
 import { handleHttpRequest, handleSocketUpgrade } from "./middleware";
@@ -372,6 +374,8 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			}),
 			memoryApi: createMemoryApi(),
 			timeTrackingApi: createTimeTrackingApi({ getScopedClineTaskSessionService }),
+			zohoSprintsApi: createZohoSprintsApi(),
+			zohoSprintsCatalogApi: createZohoSprintsCatalogApi(),
 			usageApi: createUsageApi({ recorder: usageRecorder }),
 			secretsApi: createSecretsApi(),
 		};

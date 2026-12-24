@@ -72,6 +72,21 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
   project's live session frames at read time, so no streamed patch costs a store write — while
   `workspace.getState` is a first-visit fallback and the conflict refetch, not a switch step, and the
   local board is persisted only while the project on screen is the one the runtime stream points at.
+- **A finalized time report can be published into Zoho Sprints.**
+  `src/time-tracking/zoho-sprints/` is a hand-written client (Zoho publishes no OpenAPI document and no
+  timesheet SDK) plus the pure logic that decides what may be logged: the report's own `totalHours`, the
+  mapped project/item/user, and a `[kanban:<taskId>]` marker that makes a re-publish replace its
+  predecessor instead of double-billing — and refuse (`ambiguous_existing`) when it cannot prove which
+  entry is ours. Six Zoho behaviours are encoded with the reason: form-encoded-only writes (a JSON body
+  succeeds and is ignored), mandatory `action` parameters, `index`/`range` on the user listings, `+` in a
+  form value, 30 requests/minute (`7421` → `rate_limited`), and a write that returns no id. The connection
+  (client id/secret, tokens, team, Sprints user) lives in `~/.cline/kanban/zoho-sprints.json` under a lock
+  and `chmod 600`, the project/item mapping in `zoho-sprints-mappings.json`; a refresh does not re-issue
+  the refresh token, so it is carried forward. `zohoSprints` tRPC procedures cover the connection, the
+  pickers, the mapping and `publish`; `RuntimeTaskTimeReport.totalHours` and
+  `RuntimeTaskTimeRecord.published` are the two contract additions. Reference and live-account probes:
+  `docs/zoho-sprints-api.md`. Runtime change: `npm run build` + a `kanban` restart.
+
 - **A stopped turn is visible in a project you are not looking at.** Session summaries are now
   delivered to every connected client instead of only to the browser subscribed to that project:
   `task_sessions_updated` frames stay workspace-tagged and tiny and are fanned out globally, a

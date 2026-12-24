@@ -12,6 +12,7 @@ import { z } from "zod";
 import type {
 	RuntimeTaskTimeManualEntry,
 	RuntimeTaskTimeManualInput,
+	RuntimeTaskTimePublish,
 	RuntimeTaskTimeRecord,
 	RuntimeTaskTimeReport,
 } from "../core/api-contract";
@@ -41,6 +42,7 @@ export function createEmptyTaskTimeRecord(taskId: string, at: number = Date.now(
 		beforeTaskMs: 0,
 		manual: [],
 		reports: [],
+		published: [],
 		finalizedAt: null,
 		updatedAt: at,
 	};
@@ -156,6 +158,23 @@ export async function saveTaskTimeReport(
 		reports: [...current.reports, report].slice(-5),
 		finalizedAt: report.generatedAt,
 		updatedAt: report.generatedAt,
+	}));
+}
+
+/**
+ * Records that a report went to an external system. Bounded on purpose: the list is a receipt for
+ * "these hours are already logged somewhere", not an audit log — the newest few are enough, and a
+ * task record must not grow without limit.
+ */
+export async function saveTaskTimePublish(
+	repoPath: string,
+	taskId: string,
+	publish: RuntimeTaskTimePublish,
+): Promise<RuntimeTaskTimeRecord> {
+	return await mutateTaskTimeRecord(repoPath, taskId, (current) => ({
+		...current,
+		published: [...current.published, publish].slice(-5),
+		updatedAt: publish.at,
 	}));
 }
 

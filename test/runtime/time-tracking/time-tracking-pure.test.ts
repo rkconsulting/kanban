@@ -12,6 +12,7 @@ function record(overrides: Partial<RuntimeTaskTimeRecord> = {}): RuntimeTaskTime
 		beforeTaskMs: 0,
 		manual: [],
 		reports: [],
+		published: [],
 		finalizedAt: null,
 		updatedAt: 0,
 		...overrides,

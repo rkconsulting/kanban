@@ -28,6 +28,12 @@ When adding new engineering docs, prefer putting stable explanations here and li
   model, what the shipped secret scoping already enforces, host sandboxing, and an honest assessment
   of containerising it.
 
+## Integrations
+
+- [`zoho-sprints-api.md`](./zoho-sprints-api.md) — publishing a task's finalized time report into
+  Zoho Sprints: hosts and data centres, the grant-code OAuth flow, the exact endpoints, the traps that
+  fail silently, and the curl probes for a live account.
+
 ## Upstream limitations
 
 Places where Kanban is constrained by the Cline SDK or the AI SDK provider layer, with what Kanban

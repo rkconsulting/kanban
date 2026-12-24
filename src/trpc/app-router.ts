@@ -174,6 +174,18 @@ import type {
 	RuntimeWorktreeDeleteResponse,
 	RuntimeWorktreeEnsureRequest,
 	RuntimeWorktreeEnsureResponse,
+	RuntimeZohoPublishRequest,
+	RuntimeZohoPublishResponse,
+	ZohoOptionList,
+	ZohoOptionListRequest,
+	ZohoSprintsAuthorizeUrl,
+	ZohoSprintsConnection,
+	ZohoSprintsConnectionSaveRequest,
+	ZohoSprintsConnectRequest,
+	ZohoSprintsConnectResponse,
+	ZohoSprintsMapping,
+	ZohoSprintsProjectMappingRequest,
+	ZohoSprintsTaskItemRequest,
 } from "../core/api-contract";
 import {
 	runtimeArchiveCompactResponseSchema,
@@ -354,6 +366,18 @@ import {
 	runtimeWorktreeDeleteResponseSchema,
 	runtimeWorktreeEnsureRequestSchema,
 	runtimeWorktreeEnsureResponseSchema,
+	runtimeZohoPublishRequestSchema,
+	runtimeZohoPublishResponseSchema,
+	zohoOptionListRequestSchema,
+	zohoOptionListSchema,
+	zohoSprintsAuthorizeUrlSchema,
+	zohoSprintsConnectionSaveRequestSchema,
+	zohoSprintsConnectionSchema,
+	zohoSprintsConnectRequestSchema,
+	zohoSprintsConnectResponseSchema,
+	zohoSprintsMappingSchema,
+	zohoSprintsProjectMappingRequestSchema,
+	zohoSprintsTaskItemRequestSchema,
 } from "../core/api-contract";
 import { readHandoffTaskStatuses, watchHandoffTargets } from "../state/task-handoff-tracking";
 
@@ -657,6 +681,37 @@ export interface RuntimeTrpcContext {
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskTimeFinalizeRequest,
 		) => Promise<{ prompt: string | null; reason: string | null }>;
+	};
+	/**
+	 * Publishing a finalized time report into Zoho Sprints. The connection is machine-wide; only the
+	 * publish is workspace-scoped, because the mapping and the task record are.
+	 */
+	zohoSprintsApi: {
+		getConnection: () => Promise<ZohoSprintsConnection>;
+		saveConnection: (input: ZohoSprintsConnectionSaveRequest) => Promise<ZohoSprintsConnection>;
+		getAuthorizeUrl: () => Promise<ZohoSprintsAuthorizeUrl>;
+		connect: (input: ZohoSprintsConnectRequest) => Promise<ZohoSprintsConnectResponse>;
+		publish: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeZohoPublishRequest,
+		) => Promise<RuntimeZohoPublishResponse>;
+	};
+	/** Picker data and the project/item mapping that the publish needs. */
+	zohoSprintsCatalogApi: {
+		listTeams: () => Promise<ZohoOptionList>;
+		listProjects: () => Promise<ZohoOptionList>;
+		listUsers: (scope: RuntimeTrpcWorkspaceScope) => Promise<ZohoOptionList>;
+		listSprints: (scope: RuntimeTrpcWorkspaceScope) => Promise<ZohoOptionList>;
+		listItems: (scope: RuntimeTrpcWorkspaceScope, input: ZohoOptionListRequest) => Promise<ZohoOptionList>;
+		getMapping: (scope: RuntimeTrpcWorkspaceScope, taskId: string | null) => Promise<ZohoSprintsMapping>;
+		saveProjectMapping: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: ZohoSprintsProjectMappingRequest,
+		) => Promise<ZohoSprintsMapping>;
+		saveTaskItem: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: ZohoSprintsTaskItemRequest,
+		) => Promise<ZohoSprintsMapping>;
 	};
 	/**
 	 * Machine-wide spend and throughput from the usage ledger. Deliberately not workspace-scoped:
@@ -1321,6 +1376,72 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeTimeTrackingSettingsSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.timeTrackingApi.saveSettings(input);
+			}),
+	}),
+	// Where a finalized time report goes. Machine-wide connection (one Zoho account per install) and a
+	// per-project mapping; publishing writes into that account's timesheet, so it is always explicit.
+	zohoSprints: t.router({
+		getConnection: t.procedure.output(zohoSprintsConnectionSchema).query(async ({ ctx }) => {
+			return await ctx.zohoSprintsApi.getConnection();
+		}),
+		saveConnection: t.procedure
+			.input(zohoSprintsConnectionSaveRequestSchema)
+			.output(zohoSprintsConnectionSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.zohoSprintsApi.saveConnection(input);
+			}),
+		getAuthorizeUrl: t.procedure.output(zohoSprintsAuthorizeUrlSchema).query(async ({ ctx }) => {
+			return await ctx.zohoSprintsApi.getAuthorizeUrl();
+		}),
+		connect: t.procedure
+			.input(zohoSprintsConnectRequestSchema)
+			.output(zohoSprintsConnectResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.zohoSprintsApi.connect(input);
+			}),
+		// Every refusal is an outcome (`no_mapping`, `rate_limited`, …) rather than a thrown error, so
+		// the dialog can say what to fix instead of showing a red box.
+		publish: workspaceProcedure
+			.input(runtimeZohoPublishRequestSchema)
+			.output(runtimeZohoPublishResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.zohoSprintsApi.publish(ctx.workspaceScope, input);
+			}),
+		listTeams: t.procedure.output(zohoOptionListSchema).query(async ({ ctx }) => {
+			return await ctx.zohoSprintsCatalogApi.listTeams();
+		}),
+		listProjects: t.procedure.output(zohoOptionListSchema).query(async ({ ctx }) => {
+			return await ctx.zohoSprintsCatalogApi.listProjects();
+		}),
+		listUsers: workspaceProcedure.output(zohoOptionListSchema).query(async ({ ctx }) => {
+			return await ctx.zohoSprintsCatalogApi.listUsers(ctx.workspaceScope);
+		}),
+		listSprints: workspaceProcedure.output(zohoOptionListSchema).query(async ({ ctx }) => {
+			return await ctx.zohoSprintsCatalogApi.listSprints(ctx.workspaceScope);
+		}),
+		listItems: workspaceProcedure
+			.input(zohoOptionListRequestSchema)
+			.output(zohoOptionListSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.zohoSprintsCatalogApi.listItems(ctx.workspaceScope, input);
+			}),
+		getMapping: workspaceProcedure
+			.input(z.object({ taskId: z.string().min(1).nullable() }))
+			.output(zohoSprintsMappingSchema)
+			.query(async ({ ctx, input }) => {
+				return await ctx.zohoSprintsCatalogApi.getMapping(ctx.workspaceScope, input.taskId);
+			}),
+		saveProjectMapping: workspaceProcedure
+			.input(zohoSprintsProjectMappingRequestSchema)
+			.output(zohoSprintsMappingSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.zohoSprintsCatalogApi.saveProjectMapping(ctx.workspaceScope, input);
+			}),
+		saveTaskItem: workspaceProcedure
+			.input(zohoSprintsTaskItemRequestSchema)
+			.output(zohoSprintsMappingSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.zohoSprintsCatalogApi.saveTaskItem(ctx.workspaceScope, input);
 			}),
 	}),
 	// Machine-wide spend and throughput from the usage ledger. Not workspace-scoped, like the
