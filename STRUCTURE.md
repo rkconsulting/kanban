@@ -1256,17 +1256,20 @@ Key invariants:
 
 ### Default base ref for new tasks
 
-`components/shared/default-base-ref-section.tsx` is the detail sidebar's band above the card list: a
-`BranchSelectDropdown` for **project** state, not card state. It answers "what should the new-task
-dialog preselect?", which is the one job a ref has that no card can answer.
+The new-task dialog's "Worktree base ref" picker owns both jobs: the ref this task starts from, and
+— through the **"Set as default"** checkbox beside it (on by default) — the **project** default that
+preselects every later task. There is no separate default picker.
 
 ```text
 runtime config `defaultBaseRef`   (~/.cline/kanban/projects/<id>/config.json, machine-local)
   -> App (useDefaultTaskBaseRef)  one owner: value + save + refresh
   -> useTaskBranchOptions         the stored ref when the repo still has that branch,
                                   else the checkout's current branch
-  -> new-task dialog / inline     preselected branch for the NEXT task
-  -> detail sidebar band          the picker + "New tasks start from this branch."
+  -> new-task dialog              preselects `defaultTaskBranchRef`
+       BranchSelectDropdown       onBranchRefChange -> handleNewTaskBranchRefChange
+       "Set as default" box       checked -> setNewTaskBranchRef + setDefaultBaseRef(value)
+                                  unchecked -> one-off, nothing stored
+       DefaultBaseRefWarning      names a stored default the repo no longer has
 ```
 
 Key invariants:
@@ -1274,17 +1277,20 @@ Key invariants:
 - It is machine-local project config, written through `runtime.saveConfig` →
   `updateRuntimeConfig(workspacePath, …)`. It must **never** be written into the committed
   `<repo>/.kanban/config.json`: a dirty file in the user's checkout blocks base-branch fast-forwards.
-- The card's own landing ref stays on the card and the top bar. The sidebar deliberately does not
-  repeat it — that duplication is what this control replaced.
+- The card's own landing ref stays on the card and the top bar; the dialog's picker is where a new
+  task's ref — and, with the box checked, the default — is chosen.
 - A branch can be deleted or renamed upstream, so a stored default can outlive it. The runtime drops a
   value git would refuse (`normalizeDefaultBaseRef`), `useTaskBranchOptions` refuses to preselect a ref
-  the repository no longer has, and the band names the missing branch and the fallback in use. Never
-  hand `git worktree add` a ref that is not in `git.branches`.
-- A branch picked for one task is one-off. Only this picker changes the default;
-  `use-task-editor` resets its selection to the default each time the composer opens, so a one-off
-  never leaks into the next task.
-- The band is `shrink-0` chrome; `ColumnContextPanel` below it keeps owning the shrinking and
-  scrolling.
+  the repository no longer has, and `components/shared/default-base-ref-warning.tsx` (rendered under
+  the dialog's picker) names the missing branch and the fallback in use. Never hand
+  `git worktree add` a ref that is not in `git.branches`.
+- The box is remembered in `localStorage` (`LocalStorageKey.TaskSetAsDefaultBaseRef`, default `true`)
+  and defaults to checked, so the usual flow ("pick a branch, create the task") also sets the
+  default. Unchecking it makes the pick one-off; checking it saves the currently picked branch.
+  `App` wraps the two callbacks (`handleNewTaskBranchRefChange`,
+  `handleNewTaskSetAsDefaultBaseRefChange`) — the dialog itself never saves.
+- `use-task-editor` resets the selection to the default each time the composer opens, so an
+  unchecked one-off never leaks into the next task.
 
 ### Project sidebar
 
@@ -1868,6 +1874,9 @@ overlay click / Escape / header X / Cancel
 
 Key invariants:
 
+- **Entry points:** the top bar's plus button (left of the back arrow, rendered only while a project
+  is open and not mid-switch), the Backlog column's "Create task" button, the detail sidebar's copy
+  and the `c` hotkey all call the same `useTaskEditor.handleOpenCreateTask`.
 - The signature is prompt + attached image ids + the multi-row `taskPrompts`; row edits stay
   local to `taskPrompts` until "Back to single prompt", so they have to be covered.
 - A new task passes the **empty** signature as its pristine state, so anything present when the
@@ -1882,6 +1891,8 @@ Key invariants:
   (`components/task-skill-picker.tsx`) renders `No skill` plus the project's and the machine's skills
   with their descriptions, marks a card's skill as `(missing)` when it no longer exists, and offers
   `Manage skills` -> `SkillsDialog` (list + editor + delete + `Copy into this project`).
+- The dialog's base-ref picker also carries the project default ("Set as default", see "Default
+  base ref for new tasks").
 
 ### Task prompt box
 
@@ -1890,10 +1901,12 @@ editor, and it owns the textarea's height: `resize: none`, a `minHeight` / `maxH
 to both the auto-resize clamp and the inline style, and previews for `@file` mentions and dropped
 images.
 
-- The dialog is `!max-w-3xl` and passes its own taller box (`152` / `290`): three extra line boxes
-  above the widened dialog's bounds, with the max raised too so the growth range is unchanged. The
-  prefix is required: the width goes through `cn`, a plain join, so an unprefixed utility only wins
-  by stylesheet order.
+- The dialog is `!max-w-3xl` and passes its own taller box: **ten full lines** at rest
+  (`219` = the box's `p-3` 24 px + 10 × ~19.5 px line boxes at its 13 px text), with the max raised
+  by the same delta (`357`) so the 138 px growth range is unchanged. The constants are derived in
+  `task-create-dialog.tsx` (`DIALOG_PROMPT_*`), so changing the line count moves both bounds
+  together. The width prefix is required: it goes through `cn`, a plain join, so an unprefixed
+  utility only wins by stylesheet order.
 - The backlog inline editor passes nothing and keeps the `80` / `200` defaults — its column is
   ~360 px, so a global bump would inflate the card instead of the dialog.
 

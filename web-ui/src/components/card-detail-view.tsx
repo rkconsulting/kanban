@@ -4,14 +4,12 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import type { TaskKnowledgePromptTemplates } from "@/agent-actions/task-knowledge-prompts";
-import type { BranchSelectOption } from "@/components/branch-select-dropdown";
 import { AgentTerminalPanel } from "@/components/detail-panels/agent-terminal-panel";
 import { ChangesPane } from "@/components/detail-panels/changes-pane";
 import { ClineAgentChatPanel, type ClineAgentChatPanelHandle } from "@/components/detail-panels/cline-agent-chat-panel";
 import { ColumnContextPanel } from "@/components/detail-panels/column-context-panel";
 import type { DiffLineComment } from "@/components/detail-panels/diff-viewer-panel";
 import { FileTreePanel } from "@/components/detail-panels/file-tree-panel";
-import { DefaultBaseRefSection } from "@/components/shared/default-base-ref-section";
 import { LinkedCheckoutsSection } from "@/components/shared/linked-checkouts-section";
 import { TaskTimeSection } from "@/components/shared/task-time-section";
 import { Button } from "@/components/ui/button";
@@ -123,8 +121,6 @@ function BottomTerminalSection({
 }
 
 type MobileTab = "chat" | "diff" | "files";
-
-const EMPTY_BRANCH_OPTIONS: readonly BranchSelectOption[] = [];
 
 const MOBILE_TABS: { id: MobileTab; label: string; icon: React.ReactElement }[] = [
 	{ id: "chat", label: "Chat", icon: <MessageSquare size={14} /> },
@@ -240,26 +236,12 @@ export function CardDetailView({
 	isDocumentVisible = true,
 	onClineSettingsSaved,
 	onTaskClineSettingsChanged,
-	branchOptions = EMPTY_BRANCH_OPTIONS,
-	defaultBaseRef = "",
-	missingDefaultBaseRef = "",
-	isDefaultBaseRefSaving = false,
-	onDefaultBaseRefChange,
 }: {
 	selection: CardSelection;
 	currentProjectId: string | null;
 	workspacePath?: string | null;
 	selectedAgentId?: RuntimeAgentId | null;
 	runtimeConfig?: RuntimeConfigResponse | null;
-	/** Branch options for the sidebar's default-base-ref picker; none hides the band. */
-	branchOptions?: readonly BranchSelectOption[];
-	/** Ref new tasks start from: the project default, else the checkout's current branch. */
-	defaultBaseRef?: string;
-	/** The stored default when the repository no longer has that branch. */
-	missingDefaultBaseRef?: string;
-	isDefaultBaseRefSaving?: boolean;
-	/** Saves the project default; without it the picker renders disabled. */
-	onDefaultBaseRefChange?: (baseRef: string) => void;
 	sessionSummary: RuntimeTaskSessionSummary | null;
 	taskSessions: Record<string, RuntimeTaskSessionSummary>;
 	onSessionSummary: (summary: RuntimeTaskSessionSummary) => void;
@@ -759,13 +741,6 @@ export function CardDetailView({
 			{!isDiffExpanded ? (
 				<>
 					<div className="flex min-h-0 min-w-0 flex-col" style={{ width: taskCardsPanelPercent }}>
-						<DefaultBaseRefSection
-							branchOptions={branchOptions}
-							defaultBaseRef={defaultBaseRef}
-							missingDefaultBaseRef={missingDefaultBaseRef}
-							isSaving={isDefaultBaseRefSaving}
-							onDefaultBaseRefChange={onDefaultBaseRefChange}
-						/>
 						<TaskTimeSection
 							taskId={selection.card.id}
 							workspaceId={currentProjectId}

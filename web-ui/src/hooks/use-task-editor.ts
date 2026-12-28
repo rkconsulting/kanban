@@ -6,6 +6,7 @@ import {
 	normalizeStoredTaskAutoReviewMode,
 	TASK_AUTO_REVIEW_ENABLED_STORAGE_KEY,
 	TASK_AUTO_REVIEW_MODE_STORAGE_KEY,
+	TASK_SET_AS_DEFAULT_BASE_REF_STORAGE_KEY,
 	TASK_START_IN_PLAN_MODE_STORAGE_KEY,
 } from "@/hooks/app-utils";
 import type { RuntimeAgentId, RuntimeTaskClineSettings } from "@/runtime/types";
@@ -54,6 +55,9 @@ export interface UseTaskEditorResult {
 	isNewTaskStartInPlanModeDisabled: boolean;
 	newTaskBranchRef: string;
 	setNewTaskBranchRef: Dispatch<SetStateAction<string>>;
+	/** Whether the dialog's picked base ref becomes the project default for new tasks. */
+	newTaskSetAsDefaultBaseRef: boolean;
+	setNewTaskSetAsDefaultBaseRef: Dispatch<SetStateAction<boolean>>;
 	newTaskAgentId: RuntimeAgentId | undefined;
 	setNewTaskAgentId: Dispatch<SetStateAction<RuntimeAgentId | undefined>>;
 	newTaskClineSettings: RuntimeTaskClineSettings | undefined;
@@ -131,6 +135,12 @@ export function useTaskEditor({
 	);
 	const isNewTaskStartInPlanModeDisabled = false;
 	const [newTaskBranchRef, setNewTaskBranchRef] = useState("");
+	// The project default is the dialog's base ref unless the user opts out for one task, so it
+	// starts on and is remembered like the other dialog toggles.
+	const [newTaskSetAsDefaultBaseRef, setNewTaskSetAsDefaultBaseRef] = useBooleanLocalStorageValue(
+		TASK_SET_AS_DEFAULT_BASE_REF_STORAGE_KEY,
+		true,
+	);
 	const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
 	const [isEditTaskDialogOpen, setIsEditTaskDialogOpen] = useState(false);
 	const [editTaskPrompt, setEditTaskPrompt] = useState("");
@@ -153,8 +163,9 @@ export function useTaskEditor({
 	const [editTaskSkillName, setEditTaskSkillName] = useState<string | null>(null);
 
 	// `defaultTaskBranchRef` is the single source of the preselect: the project's stored default when
-	// it still exists, else the checkout's current branch. A branch picked for one task is one-off and
-	// never feeds back here — the default is only changed in the detail sidebar's picker.
+	// it still exists, else the checkout's current branch. A branch picked for one task stays one-off
+	// unless the dialog's "Set as default" box is checked — that box, not this reset, owns the
+	// project default.
 	useEffect(() => {
 		const isCurrentValid = createTaskBranchOptions.some((option) => option.value === newTaskBranchRef);
 		if (isCurrentValid) {
@@ -570,6 +581,8 @@ export function useTaskEditor({
 		isNewTaskStartInPlanModeDisabled,
 		newTaskBranchRef,
 		setNewTaskBranchRef,
+		newTaskSetAsDefaultBaseRef,
+		setNewTaskSetAsDefaultBaseRef,
 		newTaskAgentId,
 		setNewTaskAgentId,
 		newTaskClineSettings,

@@ -5,6 +5,8 @@ import type { BoardData, TaskAutoReviewMode } from "@/types";
 export const TASK_START_IN_PLAN_MODE_STORAGE_KEY = LocalStorageKey.TaskStartInPlanMode;
 export const TASK_AUTO_REVIEW_ENABLED_STORAGE_KEY = LocalStorageKey.TaskAutoReviewEnabled;
 export const TASK_AUTO_REVIEW_MODE_STORAGE_KEY = LocalStorageKey.TaskAutoReviewMode;
+/** The new-task dialog's "Set as default" checkbox: on unless turned off. */
+export const TASK_SET_AS_DEFAULT_BASE_REF_STORAGE_KEY = LocalStorageKey.TaskSetAsDefaultBaseRef;
 const DETAIL_TASK_QUERY_PARAM = "task";
 
 export function normalizeStoredTaskAutoReviewMode(value: string): TaskAutoReviewMode | null {

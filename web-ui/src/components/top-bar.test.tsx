@@ -245,6 +245,57 @@ describe("TopBar script shortcut onboarding", () => {
 		expect(onOpenSettings).toHaveBeenCalledTimes(1);
 	});
 
+	it("offers the new-task dialog from the top-left plus button, before the back arrow", async () => {
+		const onCreateTask = vi.fn();
+		const onBack = vi.fn();
+
+		await act(async () => {
+			root.render(
+				<TopBar
+					openTargetOptions={[]}
+					selectedOpenTargetId="vscode"
+					onSelectOpenTarget={() => {}}
+					onOpenWorkspace={() => {}}
+					canOpenWorkspace={false}
+					isOpeningWorkspace={false}
+					onCreateTask={onCreateTask}
+					onBack={onBack}
+				/>,
+			);
+		});
+
+		const buttons = Array.from(container.querySelectorAll("button"));
+		const plus = container.querySelector<HTMLButtonElement>('button[aria-label="Create task"]');
+		const back = container.querySelector<HTMLButtonElement>('button[aria-label="Back to board"]');
+		expect(plus).toBeInstanceOf(HTMLButtonElement);
+		expect(back).toBeInstanceOf(HTMLButtonElement);
+		expect(buttons.indexOf(plus as HTMLButtonElement)).toBeLessThan(buttons.indexOf(back as HTMLButtonElement));
+
+		await act(async () => {
+			plus?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+			plus?.click();
+		});
+
+		expect(onCreateTask).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides the new-task plus button when no project is open", async () => {
+		await act(async () => {
+			root.render(
+				<TopBar
+					openTargetOptions={[]}
+					selectedOpenTargetId="vscode"
+					onSelectOpenTarget={() => {}}
+					onOpenWorkspace={() => {}}
+					canOpenWorkspace={false}
+					isOpeningWorkspace={false}
+				/>,
+			);
+		});
+
+		expect(container.querySelector('button[aria-label="Create task"]')).toBeNull();
+	});
+
 	it("names the open task's worktree base ref next to its detached ref", async () => {
 		mockWorkspaceMetadata.taskInfo = {
 			taskId: "task-1",

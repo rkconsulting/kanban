@@ -323,6 +323,7 @@ function TopBarGitStatusSection({
 
 export function TopBar({
 	onToggleSidebar,
+	onCreateTask,
 	onBack,
 	workspacePath,
 	isWorkspacePathLoading = false,
@@ -367,6 +368,8 @@ export function TopBar({
 	hideProjectDependentActions = false,
 }: {
 	onToggleSidebar?: () => void;
+	/** Opens the new-task dialog; the same handler the board's "Create task" button uses. */
+	onCreateTask?: () => void;
 	onBack?: () => void;
 	workspacePath?: string;
 	isWorkspacePathLoading?: boolean;
@@ -466,12 +469,12 @@ export function TopBar({
 			<nav
 				className="kb-top-bar flex flex-nowrap items-center h-10 min-h-[40px] min-w-0 bg-surface-1"
 				style={{
-					paddingLeft: onBack ? 6 : 12,
+					paddingLeft: onBack || onCreateTask ? 6 : 12,
 					paddingRight: 8,
 					borderBottom: "1px solid var(--color-divider)",
 				}}
 			>
-				{/* ---- Left side: hamburger/back, path, hints, git ---- */}
+				{/* ---- Left side: hamburger/new task/back, path, hints, git ---- */}
 				<div className="flex flex-nowrap items-center h-10 flex-1 min-w-0 overflow-hidden gap-1.5">
 					{isMobile && onToggleSidebar ? (
 						<Button
@@ -481,6 +484,17 @@ export function TopBar({
 							onClick={onToggleSidebar}
 							aria-label="Toggle sidebar"
 							className={cn("shrink-0", MOBILE_TOUCH_TARGET)}
+						/>
+					) : null}
+					{onCreateTask ? (
+						<Button
+							variant="ghost"
+							size="sm"
+							icon={<Plus size={16} />}
+							onClick={onCreateTask}
+							aria-label="Create task"
+							title="Create task (c)"
+							className={cn("shrink-0", isMobile && MOBILE_TOUCH_TARGET)}
 						/>
 					) : null}
 					{onBack ? (

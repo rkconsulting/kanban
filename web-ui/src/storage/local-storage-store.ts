@@ -2,6 +2,7 @@ export enum LocalStorageKey {
 	TaskStartInPlanMode = "kanban.task-start-in-plan-mode",
 	TaskAutoReviewEnabled = "kanban.task-auto-review-enabled",
 	TaskAutoReviewMode = "kanban.task-auto-review-mode",
+	TaskSetAsDefaultBaseRef = "kanban.task-set-as-default-base-ref",
 	AgentTipsDismissed = "kanban.agent-tips-dismissed",
 	BetaNoticeDismissed = "kanban.beta-notice-dismissed",
 	ShortcutsCardDismissed = "kanban.shortcuts-card-dismissed",

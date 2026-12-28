@@ -23,6 +23,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 import type { BranchSelectOption } from "@/components/branch-select-dropdown";
 import { BranchSelectDropdown } from "@/components/branch-select-dropdown";
 import { DiscardTaskDraftDialog } from "@/components/discard-task-draft-dialog";
+import { DefaultBaseRefWarning } from "@/components/shared/default-base-ref-warning";
 import { TaskAgentModelPicker, useTaskAgentModelPicker } from "@/components/task-agent-model-picker";
 import { TaskPromptComposer } from "@/components/task-prompt-composer";
 import { TaskSkillPicker } from "@/components/task-skill-picker";
@@ -48,12 +49,16 @@ const AUTO_REVIEW_MODE_OPTIONS: Array<{ value: TaskAutoReviewMode; label: string
 
 /**
  * The dialog is wider than the backlog card it shares `TaskPromptComposer` with, so its prompt box
- * gets more room than the default 80/200: three extra line boxes (~19.5 px each at the box's 13 px
- * text) above the widened dialog's 92/230. Both bounds rise together, so the box keeps its growth
- * range above the taller resting height.
+ * is sized to show ten full lines at rest: the box's own `p-3` (24 px) plus ten ~19.5 px line
+ * boxes at its 13 px text. The max rises by the same delta, so the box keeps its growth range
+ * above the taller resting height.
  */
-const DIALOG_PROMPT_MIN_HEIGHT = 152;
-const DIALOG_PROMPT_MAX_HEIGHT = 290;
+const DIALOG_PROMPT_LINE_HEIGHT = 19.5;
+const DIALOG_PROMPT_BOX_PADDING = 24;
+const DIALOG_PROMPT_VISIBLE_LINES = 10;
+const DIALOG_PROMPT_GROWTH_RANGE = 290 - 152;
+const DIALOG_PROMPT_MIN_HEIGHT = DIALOG_PROMPT_BOX_PADDING + DIALOG_PROMPT_VISIBLE_LINES * DIALOG_PROMPT_LINE_HEIGHT;
+const DIALOG_PROMPT_MAX_HEIGHT = DIALOG_PROMPT_MIN_HEIGHT + DIALOG_PROMPT_GROWTH_RANGE;
 
 type TaskCreateStartAction = "start" | "start_and_open";
 
@@ -153,6 +158,11 @@ export function TaskCreateDialog({
 	branchRef,
 	branchOptions,
 	onBranchRefChange,
+	setAsDefaultBaseRef = true,
+	onSetAsDefaultBaseRefChange,
+	isDefaultBaseRefSaving = false,
+	missingDefaultBaseRef = "",
+	defaultBaseRef = "",
 	agentId,
 	onAgentIdChange,
 	clineSettings,
@@ -195,6 +205,14 @@ export function TaskCreateDialog({
 	branchRef: string;
 	branchOptions: BranchSelectOption[];
 	onBranchRefChange: (value: string) => void;
+	/** "Set as default": the picked base ref becomes the project default for new tasks. */
+	setAsDefaultBaseRef?: boolean;
+	onSetAsDefaultBaseRefChange?: (value: boolean) => void;
+	isDefaultBaseRefSaving?: boolean;
+	/** The stored default when the repository no longer has that branch, else "". */
+	missingDefaultBaseRef?: string;
+	/** The ref new tasks fall back to while the stored default is missing. */
+	defaultBaseRef?: string;
 	agentId?: RuntimeAgentId | undefined;
 	onAgentIdChange?: (value: RuntimeAgentId | undefined) => void;
 	clineSettings?: RuntimeTaskClineSettings | undefined;
@@ -241,6 +259,7 @@ export function TaskCreateDialog({
 	const startInPlanModeId = useId();
 	const autoReviewEnabledId = useId();
 	const createMoreId = useId();
+	const setAsDefaultBaseRefId = useId();
 	const isEdit = variant === "edit";
 	const [primaryStartAction, setPrimaryStartAction] = useRawLocalStorageValue<TaskCreateStartAction>(
 		LocalStorageKey.TaskCreatePrimaryStartAction,
@@ -674,6 +693,32 @@ export function TaskCreateDialog({
 								fill
 								size="sm"
 								emptyText="No branches detected"
+							/>
+							{onSetAsDefaultBaseRefChange ? (
+								<label
+									htmlFor={setAsDefaultBaseRefId}
+									className="mt-1.5 flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
+								>
+									<RadixCheckbox.Root
+										id={setAsDefaultBaseRefId}
+										checked={setAsDefaultBaseRef}
+										onCheckedChange={(checked) => onSetAsDefaultBaseRefChange(checked === true)}
+										disabled={isDefaultBaseRefSaving}
+										className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-sm border border-border-bright bg-surface-3 data-[state=checked]:bg-accent data-[state=checked]:border-accent disabled:cursor-default disabled:opacity-40"
+									>
+										<RadixCheckbox.Indicator>
+											<Check size={10} className="text-white" />
+										</RadixCheckbox.Indicator>
+									</RadixCheckbox.Root>
+									Set as default
+								</label>
+							) : null}
+							{onSetAsDefaultBaseRefChange && setAsDefaultBaseRef ? (
+								<p className="mt-1 text-[11px] text-text-secondary">New tasks start from this branch.</p>
+							) : null}
+							<DefaultBaseRefWarning
+								missingDefaultBaseRef={missingDefaultBaseRef}
+								defaultBaseRef={defaultBaseRef}
 							/>
 						</div>
 

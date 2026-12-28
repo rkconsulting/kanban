@@ -1660,10 +1660,13 @@ Future improvements:
 - A rebuild still parks the agent's own spend in `carriedCostUsd` rather than a per-model breakdown,
   so the composer's cost pill shows the total but the per-turn split restarts.
 
-## Shipped — the detail sidebar sets the default base ref for new tasks
+## Shipped — the new-task dialog owns the default base ref, and the top bar has its own new-task button
 
-The detail sidebar's read-only "Worktree base ref" band duplicated the top bar and every card. It is
-now the control that decides what the new-task dialog preselects, persisted per project.
+The project default base ref is no longer a band in the detail sidebar: it lives on the new-task
+dialog's "Worktree base ref" picker as a default-on **"Set as default"** box (localStorage-backed),
+so the pick that creates a task can also remember the branch. The top bar gained a **plus button**
+left of the back arrow that opens the same dialog the Backlog column's "Create task" button does,
+and the dialog's prompt box now shows ten full lines.
 
 Phase 1 — runtime
 - [x] `src/core/api-contract.ts` — `defaultBaseRef` on the config response + save request
@@ -1678,18 +1681,24 @@ Phase 2 — web-ui
 - [x] `hooks/use-task-branch-options.ts` — configured default wins; a ref the repo no longer has is
       reported as `missingDefaultBaseRef` and never preselected
 - [x] `hooks/use-default-task-base-ref.ts` — read/save/refresh + failure toast
-- [x] `components/shared/default-base-ref-section.tsx` — the dropdown band
-- [x] `components/card-detail-view.tsx` — dropped `TaskBaseRefSection`, mounts the new section
-- [x] `App.tsx` — threads it; `hooks/use-task-editor.ts` — dropped the volatile "last created" memory
+- [x] `components/shared/default-base-ref-warning.tsx` — the missing-branch notice under the dialog's
+      base-ref picker
+- [x] `components/task-create-dialog.tsx` — the "Set as default" box on the base-ref picker, and the
+      ten-line prompt box (`219` / `357`, derived from `DIALOG_PROMPT_*`)
+- [x] `components/card-detail-view.tsx` — the sidebar band is gone
+- [x] `components/top-bar.tsx` — the plus button, left of the back arrow (`onCreateTask`)
+- [x] `App.tsx` — threads the default-base-ref callbacks into the dialog and `onCreateTask` into the
+      top bar; `hooks/use-task-editor.ts` — `newTaskSetAsDefaultBaseRef` (localStorage, default on)
 
 Phase 3 — tests, docs, validation
 - [x] `test/runtime/config/runtime-config.test.ts` (round-trip, `refs/heads/` strip, cleared on null,
       refused invalid ref)
-- [x] `use-task-branch-options.test.tsx`, `default-base-ref-section.test.tsx` (6), `card-detail-view`
-      band tests rewritten
-- [x] `STRUCTURE.md` ("Default base ref for new tasks"), `AGENTS.md`, project memory
-- [x] `npm run typecheck`, `npm run lint`, `npm run test:fast` (1055), web-ui typecheck + vitest (708),
-      `biome check` on the touched files
+- [x] `use-task-branch-options.test.tsx`, `default-base-ref-warning.test.tsx`,
+      `task-create-dialog.test.tsx` (set-as-default box, missing-branch warning, 219/357 prompt box),
+      `top-bar.test.tsx` (plus button before the back arrow), `card-detail-view.test.tsx`
+- [x] `STRUCTURE.md` ("Default base ref for new tasks", "New task dialog", "Task prompt box"),
+      `AGENTS.md`, project memory
+- [x] web-ui typecheck + vitest, `biome check` on the touched files
 
 Future improvements:
 - Offer a one-click "repair" for a stored default whose branch was deleted, instead of only naming it

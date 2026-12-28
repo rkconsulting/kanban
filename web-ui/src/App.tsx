@@ -449,6 +449,8 @@ export default function App(): ReactElement {
 		isNewTaskStartInPlanModeDisabled,
 		newTaskBranchRef,
 		setNewTaskBranchRef,
+		newTaskSetAsDefaultBaseRef,
+		setNewTaskSetAsDefaultBaseRef,
 		newTaskAgentId,
 		setNewTaskAgentId,
 		newTaskClineSettings,
@@ -502,6 +504,27 @@ export default function App(): ReactElement {
 		setSelectedTaskId,
 		queueTaskStartAfterEdit,
 	});
+
+	// The new-task dialog's base ref is one-off unless its "Set as default" box is checked, in which
+	// case the pick is also stored as the project default for future tasks.
+	const handleNewTaskBranchRefChange = useCallback(
+		(value: string) => {
+			setNewTaskBranchRef(value);
+			if (newTaskSetAsDefaultBaseRef) {
+				void setDefaultBaseRef(value);
+			}
+		},
+		[newTaskSetAsDefaultBaseRef, setDefaultBaseRef, setNewTaskBranchRef],
+	);
+	const handleNewTaskSetAsDefaultBaseRefChange = useCallback(
+		(value: boolean) => {
+			setNewTaskSetAsDefaultBaseRef(value);
+			if (value && newTaskBranchRef) {
+				void setDefaultBaseRef(newTaskBranchRef);
+			}
+		},
+		[newTaskBranchRef, setDefaultBaseRef, setNewTaskSetAsDefaultBaseRef],
+	);
 
 	useEffect(() => {
 		taskEditorResetRef.current = resetTaskEditorState;
@@ -1051,6 +1074,11 @@ export default function App(): ReactElement {
 				<div className="flex flex-col flex-1 min-w-0 overflow-hidden">
 					<TopBar
 						onToggleSidebar={!selectedCard ? handleToggleSidebar : undefined}
+						onCreateTask={
+							hasNoProjects || !currentProjectId || shouldHideProjectDependentTopBarActions
+								? undefined
+								: handleOpenCreateTask
+						}
 						onBack={selectedCard ? handleBack : undefined}
 						workspacePath={navbarWorkspacePath}
 						isWorkspacePathLoading={shouldShowProjectLoadingState}
@@ -1243,13 +1271,6 @@ export default function App(): ReactElement {
 									selection={selectedCard}
 									currentProjectId={currentProjectId}
 									workspacePath={workspacePath}
-									branchOptions={createTaskBranchOptions}
-									defaultBaseRef={defaultTaskBranchRef}
-									missingDefaultBaseRef={missingDefaultBaseRef}
-									isDefaultBaseRefSaving={isDefaultBaseRefSaving}
-									onDefaultBaseRefChange={(baseRef) => {
-										void setDefaultBaseRef(baseRef);
-									}}
 									selectedAgentId={runtimeProjectConfig?.selectedAgentId ?? null}
 									runtimeConfig={runtimeProjectConfig ?? null}
 									sessionSummary={detailSession}
@@ -1401,7 +1422,12 @@ export default function App(): ReactElement {
 					workspaceId={currentProjectId}
 					branchRef={newTaskBranchRef}
 					branchOptions={createTaskBranchOptions}
-					onBranchRefChange={setNewTaskBranchRef}
+					onBranchRefChange={handleNewTaskBranchRefChange}
+					setAsDefaultBaseRef={newTaskSetAsDefaultBaseRef}
+					onSetAsDefaultBaseRefChange={handleNewTaskSetAsDefaultBaseRefChange}
+					isDefaultBaseRefSaving={isDefaultBaseRefSaving}
+					missingDefaultBaseRef={missingDefaultBaseRef}
+					defaultBaseRef={defaultTaskBranchRef}
 					agentId={newTaskAgentId}
 					onAgentIdChange={setNewTaskAgentId}
 					clineSettings={newTaskClineSettings}

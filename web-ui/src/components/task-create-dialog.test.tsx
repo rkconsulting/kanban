@@ -68,6 +68,19 @@ function findButton(text: string): HTMLButtonElement | undefined {
 	return Array.from(document.querySelectorAll("button")).find((button) => button.textContent?.includes(text));
 }
 
+/** A labelled checkbox: Radix renders the box as a button the label points at with `htmlFor`. */
+function findCheckboxByLabel(text: string): HTMLButtonElement | undefined {
+	const label = Array.from(document.querySelectorAll("label")).find(
+		(candidate) => candidate.textContent?.trim() === text,
+	);
+	const controlId = label?.getAttribute("for");
+	if (!controlId) {
+		return undefined;
+	}
+	const control = document.getElementById(controlId);
+	return control instanceof HTMLButtonElement ? control : undefined;
+}
+
 /** The header `X` is the only icon-only button in the task dialog with no aria-label. */
 function findHeaderCloseButton(): HTMLButtonElement | undefined {
 	const dialog = queryTaskDialog();
@@ -249,14 +262,52 @@ describe("TaskCreateDialog draft guard", () => {
 		expect(queryDiscardDialog()).toBeNull();
 	});
 
-	it("gives the wider dialog three extra lines of prompt typing room", async () => {
+	it("gives the wider dialog ten full lines of prompt typing room", async () => {
 		await act(async () => {
 			root.render(renderDialog());
 		});
 
 		const textarea = queryTaskDialog()?.querySelector<HTMLTextAreaElement>("textarea");
-		expect(textarea?.style.minHeight).toBe("152px");
-		expect(textarea?.style.maxHeight).toBe("290px");
+		// 10 lines × 19.5 px + the box's own `p-3` (24 px); the max keeps the old 138 px growth range.
+		expect(textarea?.style.minHeight).toBe("219px");
+		expect(textarea?.style.maxHeight).toBe("357px");
+	});
+
+	it("offers the project default beside the base ref, on by default", async () => {
+		const onSetAsDefaultBaseRefChange = vi.fn();
+		await act(async () => {
+			root.render(renderDialog({ onSetAsDefaultBaseRefChange }));
+		});
+
+		const checkbox = findCheckboxByLabel("Set as default");
+		expect(checkbox).toBeInstanceOf(HTMLButtonElement);
+		expect(checkbox?.getAttribute("aria-checked")).toBe("true");
+		expect(queryTaskDialog()?.textContent).toContain("New tasks start from this branch.");
+
+		await act(async () => {
+			checkbox?.click();
+		});
+		expect(onSetAsDefaultBaseRefChange).toHaveBeenCalledWith(false);
+	});
+
+	it("hides the set-as-default box when the project default cannot be saved", async () => {
+		await act(async () => {
+			root.render(renderDialog());
+		});
+
+		expect(findCheckboxByLabel("Set as default")).toBeUndefined();
+		expect(queryTaskDialog()?.textContent).not.toContain("New tasks start from this branch.");
+	});
+
+	it("names a stored default the repository no longer has", async () => {
+		await act(async () => {
+			root.render(renderDialog({ missingDefaultBaseRef: "feature/deleted-upstream", defaultBaseRef: "main" }));
+		});
+
+		const warning = queryTaskDialog()?.querySelector(".text-status-orange");
+		expect(warning).toBeInstanceOf(HTMLElement);
+		expect(warning?.textContent).toContain("feature/deleted-upstream");
+		expect(warning?.textContent).toContain("main");
 	});
 
 	it("only guards the edit dialog once its prompt actually changed", async () => {
