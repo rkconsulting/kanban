@@ -1479,6 +1479,18 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			this.planOnlyTurnTaskIds.delete(request.taskId);
 		}
 
+		// A cold start is a turn too. The guard gate used to live only in `sendTaskSessionInput`, so
+		// the first message after a restart (or after the workspace's service was recreated) walked
+		// straight past an unanswered question: it dispatched, and the stale `pendingGuard` it
+		// carried then suppressed both guard triggers for that whole turn. Refusing here is the same
+		// refusal a send gets, and it leaves the question on the summary for the composer to answer.
+		if (!request.resumeFromTrash && (normalizedPrompt.length > 0 || hasRequestImages)) {
+			const blocked = this.resolveBlockedGuard(entry.summary);
+			if (blocked) {
+				this.refuseTurnForGuard(entry, blocked);
+			}
+		}
+
 		if (!request.resumeFromTrash && (normalizedPrompt.length > 0 || hasRequestImages)) {
 			const message = createMessage(request.taskId, "user", normalizedPrompt, request.images);
 			entry.messages.push(message);
@@ -1486,6 +1498,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			const runningSummary = updateSummary(entry, {
 				state: "running",
 				reviewReason: null,
+				// A turn that has started has answered the question; a `pendingGuard` left beside
+				// `running` would switch the spend and repeat triggers off for that turn.
+				pendingGuard: null,
 				lastOutputAt: now(),
 				lastHookAt: now(),
 				latestHookActivity: {
@@ -1863,6 +1878,33 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		return { kind: "spend", limitUsd: check.limitUsd, spentUsd: check.spentUsd, at: now() };
 	}
 
+	/**
+	 * Refuses a turn because a guard question is unanswered, and says so on the card.
+	 *
+	 * One refusal for both dispatch seams: a send that is refused and a cold start that is refused
+	 * must leave the same thing behind — the question on the summary (so the composer row can offer
+	 * the confirmation), the line the card shows, and an error the caller reports. Nothing is
+	 * dispatched, so no request is paid for. A summary that was about to read `running` (a launch
+	 * turn is created in that state) settles to `idle`; every other state is left as it stands, so a
+	 * card waiting for review keeps its review line.
+	 */
+	private refuseTurnForGuard(entry: ClineTaskSessionEntry, blocked: RuntimeTaskGuardPending): never {
+		const message = describeGuardBlocked(blocked);
+		this.emitSummary(
+			updateSummary(entry, {
+				...(entry.summary.state === "running" ? { state: "idle" as const, reviewReason: null } : {}),
+				pendingGuard: blocked,
+				lastHookAt: now(),
+				...guardActivityPatch(
+					message,
+					blocked.kind === "repeat" ? blocked.toolName : null,
+					blocked.kind === "repeat" ? blocked.detail : null,
+				),
+			}),
+		);
+		throw new Error(message);
+	}
+
 	confirmTaskGuard(taskId: string): RuntimeTaskGuardConfirmResponse {
 		const entry = this.messageRepository.getTaskEntry(taskId);
 		if (!entry) {
@@ -1947,14 +1989,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		if (entry.summary.state !== "running") {
 			const blocked = this.resolveBlockedGuard(entry.summary);
 			if (blocked) {
-				this.emitSummary(
-					updateSummary(entry, {
-						pendingGuard: blocked,
-						lastHookAt: now(),
-						...guardActivityPatch(describeGuardBlocked(blocked), null, null),
-					}),
-				);
-				throw new Error(describeGuardBlocked(blocked));
+				this.refuseTurnForGuard(entry, blocked);
 			}
 		}
 		// Any input the session actually takes consumes a pending auto-send: the arm belongs to the
@@ -2005,6 +2040,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					updateSummary(entry, {
 						state: "running",
 						mode: effectiveMode,
+						// A live turn has no unanswered question: see `markTaskSessionRunning`.
+						pendingGuard: null,
 						lastOutputAt: now(),
 					}),
 				);
@@ -2084,6 +2121,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			state: "running",
 			mode: effectiveMode,
 			reviewReason: null,
+			// A turn is live now, so no guard question can still be waiting on this task.
+			pendingGuard: null,
 			lastOutputAt: now(),
 		});
 		this.emitSummary(summary);

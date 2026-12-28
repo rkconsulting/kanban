@@ -127,7 +127,11 @@ function extractReadFileSummaries(input: unknown): string[] {
 	return Array.from(new Set(summaries));
 }
 
-function parseToolInput(input: unknown): unknown {
+/**
+ * The tool input as a value: the SDK sometimes hands it over as a JSON string. Exported because the
+ * turn guard's repeat trigger compares the parsed input, not the display summary derived from it.
+ */
+export function parseToolInput(input: unknown): unknown {
 	if (typeof input !== "string") {
 		return input;
 	}

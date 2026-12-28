@@ -10,8 +10,10 @@ import type {
 import {
 	createToolCallSignature,
 	detectRepeatedToolCall,
+	isWaitToolCall,
 	pushToolCallSignature,
 	type RepeatedToolCall,
+	repeatSignatureWindow,
 } from "../turn-guard/turn-guard-repeat";
 import type { UsageSample } from "../usage/usage-buckets";
 import {
@@ -54,7 +56,7 @@ import {
 	updateToolCallProgress,
 } from "./cline-session-state";
 import { isSerializedToolCallText, shouldWriteAssistantText } from "./cline-text-noise";
-import { formatClineToolCallLabel, getClineToolCallDisplay } from "./cline-tool-call-display";
+import { formatClineToolCallLabel, getClineToolCallDisplay, parseToolInput } from "./cline-tool-call-display";
 import { beginTurnTimingPatch, settleTurnTimingPatch } from "./cline-turn-timing";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
 import {
@@ -622,23 +624,48 @@ export function extractClineSessionId(event: unknown): string | null {
  * Feeds one started tool call to the repeat trigger of the turn guard.
  *
  * The signal is the call, not the prose: a stuck model re-issues the same tool with the same input
- * (or alternates between two of them), while a healthy long task keeps changing what it calls. The
- * window is cleared once it fires, so a stop that is already under way cannot report the same loop
- * again on the next call.
+ * (or alternates between two of them), while a healthy long task keeps changing what it calls. Two
+ * rules live in `turn-guard-repeat.ts` and are honoured here:
+ *
+ *   * the comparison is the **whole call** (a hash of the full input), never the truncated display
+ *     summary the card shows — that text is passed along as the label only, so five different edits
+ *     of one file are five different calls;
+ *   * a call that is only **waiting** (`run_commands` with a `sleep`) never enters the window at
+ *     all — polling a background process is not a loop.
+ *
+ * The window is cleared once it fires, so a stop that is already under way cannot report the same
+ * loop again on the next call.
  */
 function trackToolCallForRepeatGuard(
 	input: ApplyClineSessionEventInput,
-	display: { toolName: string | null; inputSummary: string | null },
+	call: {
+		toolName: string | null;
+		toolInput: unknown;
+		display: { toolName: string | null; inputSummary: string | null };
+	},
 ): void {
 	const settings = input.repeatGuard?.();
 	if (!settings?.enabled) {
 		return;
 	}
-	const signature = createToolCallSignature(display.toolName, display.inputSummary);
+	const parsedInput = parseToolInput(call.toolInput);
+	if (isWaitToolCall(call.toolName, parsedInput)) {
+		return;
+	}
+	const signature = createToolCallSignature({
+		toolName: call.toolName,
+		toolInput: parsedInput,
+		displayToolName: call.display.toolName,
+		detail: call.display.inputSummary,
+	});
 	if (!signature) {
 		return;
 	}
-	input.entry.recentToolSignatures = pushToolCallSignature(input.entry.recentToolSignatures ?? [], signature);
+	input.entry.recentToolSignatures = pushToolCallSignature(
+		input.entry.recentToolSignatures ?? [],
+		signature,
+		repeatSignatureWindow(settings.threshold),
+	);
 	const repeated = detectRepeatedToolCall(input.entry.recentToolSignatures, settings.threshold);
 	if (!repeated) {
 		return;
@@ -1121,7 +1148,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		emitSummary(input, summaryPatch);
 		// After the activity line, so a guard stop this call triggers is the line the card ends up
 		// showing ("the agent repeated …") instead of being overwritten by "Using …".
-		trackToolCallForRepeatGuard(input, toolDisplay);
+		trackToolCallForRepeatGuard(input, { toolName, toolInput, display: toolDisplay });
 		return;
 	}
 

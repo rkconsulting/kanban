@@ -19,7 +19,14 @@ import { z } from "zod";
 import { lockedFileSystem } from "../fs/locked-file-system";
 
 export const DEFAULT_TURN_GUARD_SPEND_EVERY_USD = 4;
-export const DEFAULT_TURN_GUARD_REPEAT_THRESHOLD = 5;
+/**
+ * How many identical calls (same tool, same *complete* input) inside the window count as "stuck".
+ *
+ * Five was too eager once the identity became the whole call: a competent agent legitimately edits
+ * one file several times, re-reads it after each edit, and re-runs the same test command. The window
+ * is derived from this figure (`repeatSignatureWindow`), so a two-call alternation still trips.
+ */
+export const DEFAULT_TURN_GUARD_REPEAT_THRESHOLD = 10;
 
 /** The smallest allowance that can be expressed; a zero threshold would trip on every request. */
 export const MIN_TURN_GUARD_SPEND_USD = 0.01;

@@ -29,6 +29,8 @@ function applyEvent(input: {
 	providerErrorDetail?: string | null;
 	providerId?: string | null;
 	modelId?: string | null;
+	repeatGuard?: () => { enabled: boolean; threshold: number };
+	onRepeatDetected?: (repeat: unknown) => void;
 	onRequestUsage?: (sample: unknown) => void;
 }) {
 	const taskId = input.taskId ?? "task-1";
@@ -50,6 +52,10 @@ function applyEvent(input: {
 		providerErrorDetail: input.providerErrorDetail ?? null,
 		providerId: input.providerId ?? null,
 		modelId: input.modelId ?? null,
+		...(input.repeatGuard ? { repeatGuard: input.repeatGuard } : {}),
+		onRepeatDetected: (repeat) => {
+			input.onRepeatDetected?.(repeat);
+		},
 		onRequestUsage: (sample) => {
 			usageSamples.push(sample);
 			input.onRequestUsage?.(sample);

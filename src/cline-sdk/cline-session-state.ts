@@ -2,6 +2,7 @@
 // This module owns the in-memory summary and message shape plus the low-level
 // mutations shared by the event adapter and the message repository.
 import type { RuntimeTaskChatToolProgress, RuntimeTaskImage, RuntimeTaskSessionSummary } from "../core/api-contract";
+import type { RepeatSignature } from "../turn-guard/turn-guard-repeat";
 import type { GenerationWindow } from "./cline-generation-rate";
 
 const CLINE_USER_ATTENTION_TOOL_NAMES = new Set(["ask_followup_question", "plan_mode_respond"]);
@@ -59,11 +60,12 @@ export interface ClineTaskSessionEntry {
 	 */
 	generationWindow?: GenerationWindow;
 	/**
-	 * The signature of each recent tool call of the current turn (`toolName::inputSummary`), for the
-	 * repeat trigger of the turn guard. Adapter-owned and turn-scoped: a loop only ever exists inside
-	 * one turn, and a turn that restarts must not inherit the previous turn's calls.
+	 * The signature of each recent tool call of the current turn (tool name + a hash of the whole
+	 * input), for the repeat trigger of the turn guard. Adapter-owned and turn-scoped: a loop only
+	 * ever exists inside one turn, and a turn that restarts must not inherit the previous turn's
+	 * calls.
 	 */
-	recentToolSignatures?: string[];
+	recentToolSignatures?: RepeatSignature[];
 }
 
 export interface ClineTaskMessage {

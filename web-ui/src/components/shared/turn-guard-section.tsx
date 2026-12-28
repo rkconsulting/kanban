@@ -93,9 +93,9 @@ export function TurnGuardSection(): React.ReactElement {
 				<span>this task spends</span>
 			</label>
 			<p className="text-text-secondary text-[13px] m-0">
-				The guard stops the turn at the next step ($4, $8, $12 …) and asks you to confirm before more money is
-				spent. A request&apos;s cost is only known once it completes, so one request can cross a step by its own
-				cost. Tasks whose provider reports no cost are never stopped.
+				The guard stops the turn at the next multiple of this amount (once per step) and asks you to confirm before
+				more money is spent. A request&apos;s cost is only known once it completes, so one request can cross a step
+				by its own cost. Tasks whose provider reports no cost are never stopped.
 			</p>
 
 			<ToggleRow
@@ -119,9 +119,10 @@ export function TurnGuardSection(): React.ReactElement {
 				<span>identical tool calls</span>
 			</label>
 			<p className="text-text-secondary text-[13px] m-0">
-				A stuck agent re-issues the same tool with the same input (or alternates between two of them) while its
-				reasoning repeats. The count is per turn and per call, so a long task that keeps doing different things is
-				never stopped. Confirming lets the same call repeat that many times again.
+				A stuck agent re-issues the same tool with the same <em>complete</em> input (or alternates between two of
+				them) while its reasoning repeats. Two calls are the same only when the whole call matches — five different
+				edits of one file are five different calls — and a call that is only waiting (<code>sleep</code>) is never
+				counted. The count is per turn, and confirming lets the same call repeat that many times again.
 			</p>
 
 			<div className="flex items-center justify-between">

@@ -66,6 +66,7 @@ import { useTaskSessions } from "@/hooks/use-task-sessions";
 import { useTaskStartActions } from "@/hooks/use-task-start-actions";
 import { useTaskViewTracking } from "@/hooks/use-task-view-tracking";
 import { useTerminalPanels } from "@/hooks/use-terminal-panels";
+import { useTurnGuardConfirm } from "@/hooks/use-turn-guard-confirm";
 import { useUsageOverview } from "@/hooks/use-usage-overview";
 import { useWorkspaceSync } from "@/hooks/use-workspace-sync";
 import { LayoutCustomizationsProvider } from "@/resize/layout-customizations";
@@ -255,14 +256,6 @@ export default function App(): ReactElement {
 		prepareWaitForConnection: prepareWaitForTerminalConnectionReady,
 	} = useTerminalConnectionReady();
 	const readyForReviewNotificationsEnabled = runtimeProjectConfig?.readyForReviewNotificationsEnabled ?? true;
-	// The turn guard's question is answered from anywhere in the app: a stopped turn is a stopped
-	// turn whether the user is looking at the card, the board or another panel.
-	const pendingGuard = usePendingGuard({ workspaceId: currentProjectId, sessions });
-	const pendingGuardTaskId = pendingGuard.pending?.taskId ?? null;
-	const pendingGuardTaskTitle = useMemo(
-		() => (pendingGuardTaskId ? (findCardSelection(board, pendingGuardTaskId)?.card.title ?? null) : null),
-		[board, pendingGuardTaskId],
-	);
 	const shortcuts = runtimeProjectConfig?.shortcuts ?? [];
 	const selectedShortcutLabel = useMemo(() => {
 		if (shortcuts.length === 0) {
@@ -305,6 +298,21 @@ export default function App(): ReactElement {
 			setIsGitHistoryOpen(false);
 		},
 	});
+	// The turn guard's question is answered from anywhere in the app: a stopped turn is a stopped
+	// turn whether the user is looking at the card, the board or another panel. The dialog only
+	// *auto-opens* — the card's own row above the composer asks the same question, so dismissing the
+	// dialog never leaves a task locked (see `usePendingGuard`).
+	const pendingGuard = usePendingGuard({
+		workspaceId: currentProjectId,
+		sessions,
+		selectedTaskId,
+	});
+	const turnGuardConfirm = useTurnGuardConfirm(currentProjectId);
+	const pendingGuardTaskId = pendingGuard.pending?.taskId ?? null;
+	const pendingGuardTaskTitle = useMemo(
+		() => (pendingGuardTaskId ? (findCardSelection(board, pendingGuardTaskId)?.card.title ?? null) : null),
+		[board, pendingGuardTaskId],
+	);
 
 	// Cross-project attention: a waiting turn guard, a failed turn or an armed queued message in any
 	// project the runtime is streaming — not only the open one. Derived from the session summaries
@@ -1461,9 +1469,14 @@ export default function App(): ReactElement {
 				<TurnGuardDialog
 					pending={pendingGuard.pending?.guard ?? null}
 					taskTitle={pendingGuardTaskTitle}
-					isConfirming={pendingGuard.isConfirming}
+					isConfirming={
+						pendingGuard.pending !== null && turnGuardConfirm.confirmingTaskId === pendingGuard.pending.taskId
+					}
 					onConfirm={() => {
-						void pendingGuard.confirm();
+						const taskId = pendingGuard.pending?.taskId;
+						if (taskId) {
+							void turnGuardConfirm.confirm(taskId);
+						}
 					}}
 					onDismiss={pendingGuard.dismiss}
 				/>

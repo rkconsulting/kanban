@@ -1,16 +1,17 @@
 // Watches the active workspace's session summaries for a turn guard that is waiting for an answer.
 //
 // The pending state lives on the runtime's summary, so there is nothing to poll and nothing to keep
-// in this hook: a guard stop arrives as the next `task_sessions_updated` frame. "Stop here" is a
-// dismissal of *this* question (keyed by its `at`), never of the feature — the next send or Continue
-// asks again, which is what makes a dismissed dialog recoverable.
-import { useCallback, useMemo, useState } from "react";
+// in this hook: a guard stop arrives as the next `task_sessions_updated` frame. This hook decides
+// only *which* question the dialog auto-opens for; the answer itself lives in
+// `use-turn-guard-confirm`, because the card's own confirmation row asks it too.
+//
+// "Stop here" is a dismissal of *this* question (keyed by its `at`), never of the feature. It
+// silences the auto-open dialog until the user comes back to the card — selecting the guarded task
+// again re-asks — and the row above the composer is always there in the meantime, so a dismissed
+// dialog can never leave the task looking locked with no way to confirm.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { showAppToast } from "@/components/app-toaster";
-import { confirmTaskGuard, sendTaskMessage } from "@/runtime/turn-guard-query";
 import type { RuntimeTaskGuardPending, RuntimeTaskSessionSummary } from "@/runtime/types";
-import { formatCostUsdDetailed } from "@/utils/format-usage";
-import { INTERRUPTED_TURN_CONTINUE_PROMPT } from "@/utils/task-session-continue";
 
 export interface PendingGuardEntry {
 	taskId: string;
@@ -19,8 +20,6 @@ export interface PendingGuardEntry {
 
 export interface UsePendingGuardResult {
 	pending: PendingGuardEntry | null;
-	isConfirming: boolean;
-	confirm: () => Promise<void>;
 	dismiss: () => void;
 }
 
@@ -42,16 +41,29 @@ function findPendingGuard(sessions: Record<string, RuntimeTaskSessionSummary>): 
 export function usePendingGuard(input: {
 	workspaceId: string | null;
 	sessions: Record<string, RuntimeTaskSessionSummary>;
+	/** The card on screen: switching cards (or projects) re-opens the dialog for a guarded one. */
+	selectedTaskId: string | null;
 }): UsePendingGuardResult {
-	const { workspaceId, sessions } = input;
-	const [isConfirming, setIsConfirming] = useState(false);
+	const { selectedTaskId, sessions } = input;
 	const [dismissed, setDismissed] = useState<{ taskId: string; at: number } | null>(null);
 
+	// A dismissal belongs to the moment it was made: it silences the dialog for this question while
+	// the user stays where they are. Changing the selected card clears it, so coming back to the
+	// guarded card (from another card or another project) asks again — the composer row answers the
+	// question in the meantime.
+	const previousSelectedTaskIdRef = useRef(selectedTaskId);
+	useEffect(() => {
+		if (previousSelectedTaskIdRef.current === selectedTaskId) {
+			return;
+		}
+		previousSelectedTaskIdRef.current = selectedTaskId;
+		setDismissed(null);
+	}, [selectedTaskId]);
+
 	const candidate = useMemo(() => findPendingGuard(sessions), [sessions]);
-	const pending =
-		candidate && !(dismissed && dismissed.taskId === candidate.taskId && dismissed.at === candidate.guard.at)
-			? candidate
-			: null;
+	const dismissedNow =
+		dismissed !== null && dismissed.taskId === candidate?.taskId && dismissed.at === candidate?.guard.at;
+	const pending = candidate && !dismissedNow ? candidate : null;
 
 	const dismiss = useCallback(() => {
 		if (!candidate) {
@@ -60,41 +72,5 @@ export function usePendingGuard(input: {
 		setDismissed({ taskId: candidate.taskId, at: candidate.guard.at });
 	}, [candidate]);
 
-	const confirm = useCallback(async () => {
-		const current = candidate;
-		if (!current || isConfirming) {
-			return;
-		}
-		setIsConfirming(true);
-		try {
-			const result = await confirmTaskGuard(workspaceId, current.taskId);
-			if (!result.ok) {
-				showAppToast({
-					intent: "danger",
-					message: result.error ?? "The task has no pending confirmation.",
-					timeout: 7000,
-				});
-				return;
-			}
-			showAppToast({
-				intent: "success",
-				message:
-					result.grantedLimitUsd !== null
-						? `Approved spending up to ${formatCostUsdDetailed(result.grantedLimitUsd)}. Resuming…`
-						: "Approved. Resuming…",
-			});
-			const sent = await sendTaskMessage(workspaceId, current.taskId, INTERRUPTED_TURN_CONTINUE_PROMPT);
-			if (!sent.ok) {
-				showAppToast({
-					intent: "danger",
-					message: sent.error ?? "The guard allowed more work, but the task could not be resumed.",
-					timeout: 7000,
-				});
-			}
-		} finally {
-			setIsConfirming(false);
-		}
-	}, [candidate, isConfirming, workspaceId]);
-
-	return { pending, isConfirming, confirm, dismiss };
+	return { pending, dismiss };
 }

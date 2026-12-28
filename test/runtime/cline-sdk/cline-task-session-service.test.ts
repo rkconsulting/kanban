@@ -599,6 +599,48 @@ describe("InMemoryClineTaskSessionService", () => {
 		});
 	});
 
+	it("refuses a cold start while the guard question is unanswered", async () => {
+		await withGuardSettings({ spendEveryUsd: 4 }, async () => {
+			const { service, runtime } = createTrackedService();
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			runtime.emitAgentEvent(sessionId, { type: "usage", cost: 4.25 });
+
+			// A launch turn is gated exactly like a send: a restart (or a recreated workspace service)
+			// used to walk straight past the question and dispatch a turn with it still pending.
+			await expect(
+				service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "keep going" }),
+			).rejects.toThrow(/allowance/);
+
+			const summary = service.getSummary("task-1");
+			expect(summary?.pendingGuard).toMatchObject({ kind: "spend" });
+			expect(summary?.state).toBe("idle");
+			// Nothing was dispatched, so the refused prompt never reached the transcript and no
+			// second session was started.
+			expect(service.listMessages("task-1").some((message) => message.content === "keep going")).toBe(false);
+			expect(runtime.startTaskSessionMock).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	it("starts the turn, with no question left over, once the guard has been confirmed", async () => {
+		await withGuardSettings({ spendEveryUsd: 4 }, async () => {
+			const { service, runtime } = createTrackedService();
+			await service.startTaskSession({ taskId: "task-1", cwd: "/tmp/worktree", prompt: "Investigate startup" });
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			runtime.emitAgentEvent(sessionId, { type: "usage", cost: 4.25 });
+
+			expect(service.confirmTaskGuard("task-1").ok).toBe(true);
+			const started = await service.startTaskSession({
+				taskId: "task-1",
+				cwd: "/tmp/worktree",
+				prompt: "keep going",
+			});
+
+			expect(started.state).toBe("running");
+			expect(started.pendingGuard).toBeNull();
+		});
+	});
+
 	it("stops a turn that repeats the same tool call", async () => {
 		await withGuardSettings({ repeatThreshold: 3 }, async () => {
 			const { service, runtime } = createTrackedService();

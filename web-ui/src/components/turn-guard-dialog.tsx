@@ -1,14 +1,18 @@
 // The one confirmation dialog for both turn guard triggers.
 //
 // The runtime has already stopped the turn by the time this opens, so the dialog is not a "do you
-// want to keep working?" question about a running agent — it is the only way money may be spent
-// again (or the same step may repeat). Its figures come from the summary, not from a second
-// calculation: `spentUsd` is exactly the task total the cost pill shows.
+// want to keep working?" question about a running agent — it is how money may be spent again (or the
+// same step may repeat). Its figures come from the summary, not from a second calculation:
+// `spentUsd` is exactly the task total the cost pill shows.
+//
+// The dialog auto-opens; it is not the only way to answer. The row above the composer asks the same
+// question whenever the guarded card is on screen, which is what keeps "Stop here" (or Escape) from
+// leaving the task locked with nothing to click.
 
+import { TurnGuardSentence } from "@/components/shared/turn-guard-sentence";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import type { RuntimeTaskGuardPending } from "@/runtime/types";
-import { formatCostUsdDetailed } from "@/utils/format-usage";
 
 export interface TurnGuardDialogProps {
 	/** Absent means the dialog is closed. */
@@ -31,8 +35,8 @@ export function TurnGuardDialog({
 		<Dialog
 			open={pending !== null}
 			onOpenChange={(open) => {
-				// Overlay click and Escape mean "not now": the pending state stays on the summary, so
-				// the next send or Continue asks the same question again.
+				// Overlay click and Escape mean "not now": the question stays on the summary, the row
+				// above the composer keeps offering it, and coming back to the card asks again.
 				if (!open) {
 					onDismiss();
 				}
@@ -41,10 +45,14 @@ export function TurnGuardDialog({
 			<DialogHeader title="Turn guard" />
 			<DialogBody className="grid gap-3">
 				{taskTitle ? <p className="text-text-primary text-sm font-medium m-0">{taskTitle}</p> : null}
-				{pending ? <TurnGuardBody pending={pending} /> : null}
+				{pending ? (
+					<p className="text-text-primary text-[13px] m-0">
+						<TurnGuardSentence pending={pending} />
+					</p>
+				) : null}
 				<p className="text-text-secondary text-[13px] m-0">
 					The agent&apos;s turn is stopped, so nothing more is spent until you answer. Confirming resumes it where
-					it stopped; stopping leaves the task idle and you can continue it later from the composer.
+					it stopped. Stopping here leaves the question waiting above the composer; the next message asks again.
 				</p>
 			</DialogBody>
 			<DialogFooter>
@@ -56,23 +64,5 @@ export function TurnGuardDialog({
 				</Button>
 			</DialogFooter>
 		</Dialog>
-	);
-}
-
-function TurnGuardBody({ pending }: { pending: RuntimeTaskGuardPending }): React.ReactElement {
-	if (pending.kind === "spend") {
-		return (
-			<p className="text-text-primary text-[13px] m-0">
-				This task has spent <strong>{formatCostUsdDetailed(pending.spentUsd)}</strong> and reached its{" "}
-				<strong>{formatCostUsdDetailed(pending.limitUsd)}</strong> allowance. Allow the next step of spending?
-			</p>
-		);
-	}
-	const what = pending.toolName ? `${pending.toolName} (${pending.detail})` : pending.detail;
-	return (
-		<p className="text-text-primary text-[13px] m-0">
-			The agent has repeated the same step <strong>{pending.repeats} times</strong>:{" "}
-			<span className="font-mono">{what}</span>. Allow it to keep going?
-		</p>
 	);
 }

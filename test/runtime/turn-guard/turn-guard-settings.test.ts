@@ -22,12 +22,12 @@ describe("turn guard settings", () => {
 		await rm(directory, { recursive: true, force: true });
 	});
 
-	it("defaults to on for both triggers, at $4 and five repeats", () => {
+	it("defaults to on for both triggers, at $4 and ten repeats", () => {
 		expect(loadTurnGuardSettings(path)).toEqual({
 			spendGuardEnabled: true,
 			spendEveryUsd: 4,
 			repeatGuardEnabled: true,
-			repeatThreshold: 5,
+			repeatThreshold: 10,
 		});
 	});
 

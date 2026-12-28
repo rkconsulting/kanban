@@ -2957,6 +2957,30 @@ transcript content".
       `cornerReserveClass`); guard Kanban's own auxiliary calls (memory/auto-review); a per-task
       "raise limit" control in the composer.
 
+## Shipped: turn guard — the whole call, waiting, and a way back to the confirm
+
+- [x] `src/turn-guard/turn-guard-repeat.ts` — a call's identity is the **whole call** (`toolName` +
+      sha256 of the canonical key-sorted input), not the truncated display summary that made five
+      edits of one file (`editor` → `command path`) and five heredocs (`run_commands` → first line)
+      look like one repeated step. `isWaitToolCall` exempts a `run_commands` poll (`sleep`) from the
+      window; `repeatSignatureWindow(threshold)` derives the window (`max(12, 2 × threshold)`).
+- [x] `turn-guard-settings.ts` — `repeatThreshold` default 5 → 10; Settings copy explains what
+      "identical" now means and that waiting calls are never counted.
+- [x] Runtime — one gate, `refuseTurnForGuard`, on **both** dispatch seams: `sendTaskSessionInput`
+      and the launch turn in `startTaskSession` (a cold start used to dispatch past a pending guard,
+      and the stale `pendingGuard` then disabled both triggers for that turn). Any started turn
+      clears `pendingGuard`.
+- [x] Web UI — `hooks/use-turn-guard-confirm.ts` (the one confirmation action),
+      `components/detail-panels/turn-guard-pending-row.tsx` + `components/shared/turn-guard-sentence.tsx`
+      (the same question and answer above the composer for the selected card; it replaces the red
+      error row while a guard is pending), `use-pending-guard.ts` clears its dismissal when the
+      selected card changes. `turn-guard-message.ts` names the affordance in every sentence.
+- [x] Tests — signature identity (whole input, key order, label-only differences, heredocs), wait
+      exemption, derived window, threshold default, cold-start refusal + confirm-then-start, adapter
+      repeat-guard cases, the row, the dialog, the hook's dismissal reset, the panel's row.
+- [ ] Follow-ups: a per-task "raise limit" control in the composer (the row asks the question now,
+      but the step is still machine-wide); a Settings toggle for the wait exemption.
+
 ## Shipped — turn-end reactions for every project, not just the open one
 
 Auto-review (fire the card's configured git action, then move the card on) and the base-branch

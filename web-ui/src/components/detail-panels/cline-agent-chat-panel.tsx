@@ -27,12 +27,14 @@ import {
 	getClineReasoningEnabledModelIds,
 } from "@/components/detail-panels/cline-model-picker-options";
 import { TaskActionRow } from "@/components/detail-panels/task-action-row";
+import { TurnGuardPendingRow } from "@/components/detail-panels/turn-guard-pending-row";
 import { Link } from "@/components/ui/link";
 import { useClineChatPanelController } from "@/hooks/use-cline-chat-panel-controller";
 import type { ClineChatActionResult, ForkClineChatMessageOptions } from "@/hooks/use-cline-chat-runtime-actions";
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 import { useQueuedTurn } from "@/hooks/use-queued-turn";
 import { useRuntimeSettingsClineController } from "@/hooks/use-runtime-settings-cline-controller";
+import { useTurnGuardConfirm } from "@/hooks/use-turn-guard-confirm";
 import type {
 	RuntimeClineReasoningEffort,
 	RuntimeConfigResponse,
@@ -193,6 +195,9 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 		const modeByTaskIdRef = useRef<Map<string, RuntimeTaskSessionMode>>(new Map());
 		const [composerError, setComposerError] = useState<string | null>(null);
 		const [isSavingModel, setIsSavingModel] = useState(false);
+		// The guard question for this card is answered here as well as in the app-level dialog, so the
+		// answer never depends on the dialog still being open.
+		const turnGuardConfirm = useTurnGuardConfirm(workspaceId);
 		const isCreditLimitNoticeVisible = summary?.latestHookActivity?.notificationType === "credit_limit";
 		// The footer band exists only when it has something to say, and owns no vertical padding:
 		// the composer block below supplies the gap, so a line and a composer are never double-padded.
@@ -271,7 +276,11 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 		const isAgentTurnInProgress = summary?.state === "running";
 		const promptActionsDisabled = isAgentTurnInProgress || isSavingModel;
 
-		const panelError = composerError ?? error;
+		// A pending turn guard replaces the red error row: a refused send used to leave the same
+		// sentence there with no button on it, and the row above the composer states it once and
+		// offers the confirmation. The transport error comes back as soon as the guard is answered.
+		const pendingGuard = summary?.pendingGuard ?? null;
+		const panelError = composerError ?? (pendingGuard ? null : error);
 		const attachmentWarningMessage =
 			draftImages.length > 0 && selectedModel?.supportsVision === false
 				? "The selected Cline model may not accept image input. Choose a vision-capable model to use these images."
@@ -480,6 +489,15 @@ export const ClineAgentChatPanel = React.forwardRef<ClineAgentChatPanelHandle, C
 					onRequestPrune={messageActions.onRequestPrune}
 					footer={panelFooter}
 				/>
+				{pendingGuard ? (
+					<TurnGuardPendingRow
+						pending={pendingGuard}
+						isConfirming={turnGuardConfirm.confirmingTaskId === taskId}
+						onConfirm={() => {
+							void turnGuardConfirm.confirm(taskId);
+						}}
+					/>
+				) : null}
 				{panelError ? (
 					<div className="border-t border-status-red/30 bg-status-red/10 px-2 py-2">
 						<ClineChatErrorRow message={panelError} tone="error" />
