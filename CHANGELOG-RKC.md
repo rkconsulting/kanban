@@ -5,6 +5,19 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ## Unreleased
 
+### Changed
+
+- **Time reports are generated, not finalized.** The report-generating turn is gone: `Generate
+  report` runs one out-of-band completion (the configured Cline provider) and writes the report
+  into the dialog, with a spinner in the report box while it runs and nothing in the transcript.
+  The call is booked in the usage ledger as `auxiliary` (provider, model, tokens, cost, measured
+  window), so report spend counts toward the cost and speed stats. A report is never final: it can
+  be edited and saved, regenerated at any time, and the dialog flags it stale when the tracked
+  total moved since it was generated. The report language defaults to the global setting
+  (Settings -> Time tracking) with a per-report override in the dialog. The sidebar band shows a
+  green check after `Report` instead of the word "finalized", and a Done card's detail carries
+  `Restore task` plus `Generate time tracking report` (which never restores the card).
+
 ### Added
 
 - **Time tracking now measures what it promises, and estimates the rest.** Agent time runs from the

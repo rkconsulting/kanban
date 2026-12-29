@@ -152,7 +152,7 @@ export function TimeTrackingSection(): React.ReactElement {
 
 			<div className="flex flex-wrap items-end gap-3">
 				<label className="flex flex-col gap-1 text-[11px] text-text-tertiary">
-					Report language
+					Default report language
 					<select
 						className="h-7 rounded-sm border border-border bg-surface-2 px-1.5 text-[12px] text-text-primary"
 						value={draft.language}

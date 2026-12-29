@@ -58,7 +58,8 @@ export function createEmptyTaskTimeRecord(taskId: string, at: number = Date.now(
 		manual: [],
 		reports: [],
 		published: [],
-		finalizedAt: null,
+		reportGeneratingSince: null,
+		reportError: null,
 		updatedAt: at,
 	};
 }
@@ -227,7 +228,7 @@ export async function saveTaskManualEntries(
 	}));
 }
 
-/** Appends a generated report and marks the task finalized. */
+/** Appends a generated report; the newest one is what the dialog shows. */
 export async function saveTaskTimeReport(
 	repoPath: string,
 	taskId: string,
@@ -236,9 +237,46 @@ export async function saveTaskTimeReport(
 	return await mutateTaskTimeRecord(repoPath, taskId, (current) => ({
 		...current,
 		reports: [...current.reports, report].slice(-5),
-		finalizedAt: report.generatedAt,
+		reportGeneratingSince: null,
+		reportError: null,
 		updatedAt: report.generatedAt,
 	}));
+}
+
+/** Marks a report generation as running (`since`) or finished (`null`), and records a failure. */
+export async function setTaskReportGenerating(
+	repoPath: string,
+	taskId: string,
+	since: number | null,
+	error: string | null = null,
+): Promise<RuntimeTaskTimeRecord> {
+	return await mutateTaskTimeRecord(repoPath, taskId, (current) => ({
+		...current,
+		reportGeneratingSince: since,
+		reportError: error,
+		updatedAt: since ?? Date.now(),
+	}));
+}
+
+/** Replaces the text of the current report with a manual edit. Returns the new record. */
+export async function saveTaskTimeReportText(
+	repoPath: string,
+	taskId: string,
+	markdown: string,
+): Promise<RuntimeTaskTimeRecord> {
+	const at = Date.now();
+	return await mutateTaskTimeRecord(repoPath, taskId, (current) => {
+		const latest = current.reports[current.reports.length - 1];
+		if (!latest) {
+			return current;
+		}
+		const edited: RuntimeTaskTimeReport = { ...latest, markdown, editedAt: at };
+		return {
+			...current,
+			reports: [...current.reports.slice(0, -1), edited],
+			updatedAt: at,
+		};
+	});
 }
 
 /**

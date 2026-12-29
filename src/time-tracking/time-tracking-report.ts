@@ -86,5 +86,6 @@ export function buildTimeTrackingReport(input: BuildTimeReportInput): RuntimeTas
 		// without re-parsing the prose.
 		totalHours: input.sections.totalHours,
 		trackedMs: input.trackedMs,
+		editedAt: null,
 	};
 }

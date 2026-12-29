@@ -39,7 +39,6 @@ import { createSkillCreateTool } from "./skill-create-tool";
 import { createTaskHandoffTool } from "./task-handoff-tool";
 import { createTaskLandTool } from "./task-land-tool";
 import { createTaskToolHooks } from "./task-tool-hooks";
-import { createTimeTrackingReportTool, type TimeTrackingReportToolInput } from "./time-tracking-tool";
 
 export { CLINE_MODEL_CATALOG_DEFAULTS } from "./sdk-provider-boundary";
 
@@ -118,8 +117,6 @@ export interface StartClineSessionRuntimeRequest {
 	onTaskLandResult?: (result: RuntimeTaskLandResponse) => void;
 	/** Called once per landed commit with its review. */
 	onTaskLandReview?: (review: RuntimeTaskReview) => void;
-	/** Called once per finalized time report the tool writes. */
-	onTimeReport?: (input: TimeTrackingReportToolInput) => Promise<void> | void;
 }
 
 export interface StartClineSessionRuntimeResult {
@@ -240,9 +237,6 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 			baseRef: request.baseRef,
 			onTaskLandResult: request.onTaskLandResult,
 			onTaskLandReview: request.onTaskLandReview,
-			// Same reasoning as the land tool: the time-tracking tool is rebuilt per start, so a
-			// restart must keep its writer or the finalize turn would report success into nothing.
-			onTimeReport: request.onTimeReport,
 		});
 		this.bindTaskSession(request.taskId, requestedSessionId);
 
@@ -278,16 +272,6 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 						},
 					})
 				: null;
-		// The finalize turn answers with structured sections through this tool. Kanban executes the
-		// write, so a report is either recorded whole or reported back as a failure the agent can fix.
-		const timeReportTool =
-			!isHomeAgentSessionId(request.taskId) && request.workspacePath?.trim() && request.onTimeReport
-				? createTimeTrackingReportTool({
-						onReport: async (input) => {
-							await request.onTimeReport?.(input);
-						},
-					})
-				: null;
 		// Filing a follow-up in another project is a tool call, not a shell command: it creates
 		// the task through the same guards as the CLI, starts it when the project's policy says
 		// so, and returns one link per task for the transcript widget.
@@ -305,12 +289,11 @@ export class InMemoryClineSessionRuntime implements ClineSessionRuntime {
 		const extraTools = [
 			...(mcpToolBundle?.tools ?? []),
 			...(landTool ? [landTool] : []),
-			...(timeReportTool ? [timeReportTool] : []),
 			...(handoffTool ? [handoffTool] : []),
 			...(skillTool ? [skillTool] : []),
 		];
 		const hasExtraTools = extraTools.length > 0;
-		const hasCompletingTools = Boolean(landTool || timeReportTool);
+		const hasCompletingTools = Boolean(landTool);
 
 		// A turn cut off mid-tool leaves a `tool_use` with no `tool_result`, which the AI SDK refuses
 		// to build a request from. The stored session cannot be rewritten, so every copy Kanban hands

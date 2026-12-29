@@ -65,7 +65,6 @@ import {
 	type TaskLandCompletion,
 } from "./task-land-completion";
 import { isTaskLandToolFailureNotice, readTaskLandInputRejection, TASK_LAND_TOOL_NAME } from "./task-land-tool-input";
-import { readTimeTrackingReportCompletion } from "./time-tracking-completion";
 
 const AUTO_COMPACTION_MESSAGE = "Compacting conversation to stay within the model's context limit…";
 
@@ -937,8 +936,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		// Every other completing tool's payload (a time report, a *failed* landing) and a serialized
 		// tool call are not prose either: the widget or the loop already tells that story, and a copy
 		// here would read as if the agent had said it.
-		const finalText =
-			readTimeTrackingReportCompletion(rawFinalText) || !shouldWriteAssistantText(rawFinalText) ? "" : rawFinalText;
+		const finalText = !shouldWriteAssistantText(rawFinalText) ? "" : rawFinalText;
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
 			if (message) {
@@ -983,8 +981,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		}
 		// Same as `run-finished`: a completed tool's payload and a serialized tool call are not the
 		// agent's words.
-		const finalText =
-			readTimeTrackingReportCompletion(doneText) || !shouldWriteAssistantText(doneText) ? "" : doneText;
+		const finalText = !shouldWriteAssistantText(doneText) ? "" : doneText;
 		if (finalText) {
 			const message = setOrCreateAssistantMessage(entry, taskId, finalText);
 			if (message) {

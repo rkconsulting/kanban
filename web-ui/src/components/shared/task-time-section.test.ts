@@ -21,7 +21,9 @@ function response(overrides: Partial<RuntimeTaskTimeResponse> = {}): RuntimeTask
 		estimatedMs: 0,
 		doneAt: null,
 		report: null,
-		finalizedAt: null,
+		reportGenerating: false,
+		reportError: null,
+		reportStale: false,
 		...overrides,
 	};
 }

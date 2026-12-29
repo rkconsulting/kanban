@@ -11,7 +11,7 @@
 //
 // The two buckets overlap on purpose: watching the agent work counts on both clocks, so they are
 // never summed into one figure. The report the agent writes is where hours become billable.
-import { Clock3, FileText } from "lucide-react";
+import { Check, Clock3, FileText } from "lucide-react";
 import { type ReactElement, useState } from "react";
 
 import { TaskTimeDialog } from "@/components/task-time-dialog";
@@ -85,19 +85,19 @@ export function TaskTimeSection({ taskId, workspaceId, enabled }: TaskTimeSectio
 						<Pill size="compact">A: {formatDuration(agentMs)}</Pill>
 					</span>
 				)}
-				<div className="flex shrink-0 items-center gap-2">
-					{data?.finalizedAt ? (
-						<span
-							className="text-[11px] text-status-green"
-							title="A time report has been finalized for this task"
-						>
-							finalized
-						</span>
-					) : null}
-					<Button size="sm" variant="ghost" icon={<FileText size={12} />} onClick={() => setIsReportOpen(true)}>
-						Report
-					</Button>
-				</div>
+				<Button size="sm" variant="ghost" icon={<FileText size={12} />} onClick={() => setIsReportOpen(true)}>
+					Report
+				</Button>
+				{/* A generated report gets a quiet green check after the button, not a word beside it. */}
+				{data?.report ? (
+					<span
+						className="shrink-0 text-status-green"
+						title="A time report has been generated for this task"
+						data-testid="task-time-report-check"
+					>
+						<Check size={12} />
+					</span>
+				) : null}
 			</div>
 			<TaskTimeDialog open={isReportOpen} onOpenChange={setIsReportOpen} taskId={taskId} workspaceId={workspaceId} />
 		</section>

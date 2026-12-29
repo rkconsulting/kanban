@@ -19,7 +19,8 @@ function record(overrides: Partial<RuntimeTaskTimeRecord> = {}): RuntimeTaskTime
 		manual: [],
 		reports: [],
 		published: [],
-		finalizedAt: null,
+		reportGeneratingSince: null,
+		reportError: null,
 		updatedAt: 0,
 		...overrides,
 	};
@@ -45,6 +46,33 @@ describe("task time totals", () => {
 		expect(totals.betweenTurn?.meanMs).toBe(33_000);
 		// The pre-/post-task estimates are reported apart, never added to the measured total.
 		expect(totals.estimatedMs).toBe(90_000);
+	});
+
+	it("flags a report stale once the measured total moved past its snapshot", () => {
+		const report = {
+			id: "r1",
+			generatedAt: 1,
+			language: "en" as const,
+			source: "agent" as const,
+			markdown: "Task: x",
+			totalHours: 1,
+			trackedMs: 7000,
+			editedAt: null,
+		};
+		const base = {
+			taskId: "task-a",
+			enabled: true,
+			record: record({
+				timeFocussedMs: 2000,
+				manual: [{ id: "m", kind: "testing" as const, label: null, ms: 4000, at: 0 }],
+			}),
+			betweenTurn: null,
+			report,
+		};
+		const fresh = resolveTaskTimeTotals({ ...base, agentTimeMs: 1000 });
+		expect(fresh.reportStale).toBe(false);
+		const moved = resolveTaskTimeTotals({ ...base, agentTimeMs: 2000 });
+		expect(moved.reportStale).toBe(true);
 	});
 
 	it("treats a missing agent figure as zero and ignores negative manual time", () => {

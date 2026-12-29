@@ -66,7 +66,7 @@ export function readLastLandNextSteps(messages: readonly FinalizeTranscriptMessa
 	return null;
 }
 
-export interface TimeTrackingFinalizePromptInput {
+export interface TimeTrackingReportPromptInput {
 	template: string;
 	language: RuntimeTimeTrackingLanguage;
 	style: string;
@@ -80,7 +80,7 @@ export interface TimeTrackingFinalizePromptInput {
 	landNextSteps: string | null;
 }
 
-export function createTimeTrackingFinalizePrompt(input: TimeTrackingFinalizePromptInput): string {
+export function createTimeTrackingReportPrompt(input: TimeTrackingReportPromptInput): string {
 	const totals = input.totals;
 	const estimatedParts = [
 		totals.inferredBetweenMs > 0

@@ -10,8 +10,10 @@ import { ClineAgentChatPanel, type ClineAgentChatPanelHandle } from "@/component
 import { ColumnContextPanel } from "@/components/detail-panels/column-context-panel";
 import type { DiffLineComment } from "@/components/detail-panels/diff-viewer-panel";
 import { FileTreePanel } from "@/components/detail-panels/file-tree-panel";
+import { DoneCardActions } from "@/components/shared/done-card-actions";
 import { LinkedCheckoutsSection } from "@/components/shared/linked-checkouts-section";
 import { TaskTimeSection } from "@/components/shared/task-time-section";
+import { TaskTimeDialog } from "@/components/task-time-dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import type { ClineChatActionResult, ForkClineChatMessageOptions } from "@/hooks/use-cline-chat-runtime-actions";
@@ -316,6 +318,8 @@ export function CardDetailView({
 }): React.ReactElement {
 	const isMobile = useIsMobile();
 	const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
+	// The Done card's "Generate time tracking report" button: opens the dialog and generates at once.
+	const [isDoneReportOpen, setIsDoneReportOpen] = useState(false);
 	const terminalThemeColors = useTerminalThemeColors();
 	const [selectedPath, setSelectedPath] = useState<string | null>(null);
 	const [diffComments, setDiffComments] = useState<Map<string, DiffLineComment>>(new Map());
@@ -746,6 +750,21 @@ export function CardDetailView({
 			{!isDiffExpanded ? (
 				<>
 					<div className="flex min-h-0 min-w-0 flex-col" style={{ width: taskCardsPanelPercent }}>
+						{selection.column.id === "trash" ? (
+							<DoneCardActions
+								onRestore={onRestoreTaskFromTrash ? () => onRestoreTaskFromTrash(selection.card.id) : undefined}
+								onGenerateReport={() => setIsDoneReportOpen(true)}
+							/>
+						) : null}
+						{selection.column.id === "trash" ? (
+							<TaskTimeDialog
+								open={isDoneReportOpen}
+								onOpenChange={setIsDoneReportOpen}
+								taskId={selection.card.id}
+								workspaceId={currentProjectId}
+								autoGenerate
+							/>
+						) : null}
 						<TaskTimeSection
 							taskId={selection.card.id}
 							workspaceId={currentProjectId}

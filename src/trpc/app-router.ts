@@ -154,8 +154,10 @@ import type {
 	RuntimeTaskSessionStartResponse,
 	RuntimeTaskSessionStopRequest,
 	RuntimeTaskSessionStopResponse,
-	RuntimeTaskTimeFinalizeRequest,
+	RuntimeTaskTimeGenerateRequest,
+	RuntimeTaskTimeGenerateResponse,
 	RuntimeTaskTimeResponse,
+	RuntimeTaskTimeSaveReportRequest,
 	RuntimeTaskTimeViewRequest,
 	RuntimeTaskTimeViewResponse,
 	RuntimeTaskWorkspaceInfoRequest,
@@ -349,10 +351,11 @@ import {
 	runtimeTaskSessionStartResponseSchema,
 	runtimeTaskSessionStopRequestSchema,
 	runtimeTaskSessionStopResponseSchema,
-	runtimeTaskTimeFinalizeRequestSchema,
-	runtimeTaskTimeFinalizeResponseSchema,
+	runtimeTaskTimeGenerateRequestSchema,
+	runtimeTaskTimeGenerateResponseSchema,
 	runtimeTaskTimeGetRequestSchema,
 	runtimeTaskTimeResponseSchema,
+	runtimeTaskTimeSaveReportRequestSchema,
 	runtimeTaskTimeViewRequestSchema,
 	runtimeTaskTimeViewResponseSchema,
 	runtimeTaskWorkspaceInfoRequestSchema,
@@ -682,10 +685,14 @@ export interface RuntimeTrpcContext {
 		) => Promise<RuntimeTaskTimeViewResponse>;
 		getSettings: () => Promise<RuntimeTimeTrackingSettings>;
 		saveSettings: (input: RuntimeTimeTrackingSettingsSaveRequest) => Promise<RuntimeTimeTrackingSettings>;
-		prepareFinalize: (
+		generateReport: (
 			scope: RuntimeTrpcWorkspaceScope,
-			input: RuntimeTaskTimeFinalizeRequest,
-		) => Promise<{ prompt: string | null; reason: string | null }>;
+			input: RuntimeTaskTimeGenerateRequest,
+		) => Promise<RuntimeTaskTimeGenerateResponse>;
+		saveReport: (
+			scope: RuntimeTrpcWorkspaceScope,
+			input: RuntimeTaskTimeSaveReportRequest,
+		) => Promise<RuntimeTaskTimeResponse>;
 	};
 	/**
 	 * Publishing a finalized time report into Zoho Sprints. The connection is machine-wide; only the
@@ -1351,29 +1358,17 @@ export const runtimeAppRouter = t.router({
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.timeTrackingApi.recordTaskView(ctx.workspaceScope, input);
 			}),
-		finalize: workspaceProcedure
-			.input(runtimeTaskTimeFinalizeRequestSchema)
-			.output(runtimeTaskTimeFinalizeResponseSchema)
+		generateReport: workspaceProcedure
+			.input(runtimeTaskTimeGenerateRequestSchema)
+			.output(runtimeTaskTimeGenerateResponseSchema)
 			.mutation(async ({ ctx, input }) => {
-				const prepared = await ctx.timeTrackingApi.prepareFinalize(ctx.workspaceScope, input);
-				if (!prepared.prompt) {
-					return { ok: false, dispatched: false, reason: prepared.reason ?? "disabled" };
-				}
-				// A real turn on the task's own session: the agent writes the report through the
-				// `time_tracking_report` tool, so Kanban owns the record and the settlement.
-				const sent = await ctx.runtimeApi.sendTaskChatMessage(ctx.workspaceScope, {
-					taskId: input.taskId,
-					text: prepared.prompt,
-				});
-				if (!sent.ok) {
-					return {
-						ok: false,
-						dispatched: false,
-						reason: "send_failed",
-						...(sent.error ? { error: sent.error } : {}),
-					};
-				}
-				return { ok: true, dispatched: true, reason: null };
+				return await ctx.timeTrackingApi.generateReport(ctx.workspaceScope, input);
+			}),
+		saveReport: workspaceProcedure
+			.input(runtimeTaskTimeSaveReportRequestSchema)
+			.output(runtimeTaskTimeResponseSchema)
+			.mutation(async ({ ctx, input }) => {
+				return await ctx.timeTrackingApi.saveReport(ctx.workspaceScope, input);
 			}),
 		// Settings are machine-wide (one file for this install), like the memory prompts.
 		getSettings: t.procedure.output(runtimeTimeTrackingSettingsSchema).query(async ({ ctx }) => {
@@ -1386,7 +1381,7 @@ export const runtimeAppRouter = t.router({
 				return await ctx.timeTrackingApi.saveSettings(input);
 			}),
 	}),
-	// Where a finalized time report goes. Machine-wide connection (one Zoho account per install) and a
+	// Where a generated time report goes. Machine-wide connection (one Zoho account per install) and a
 	// per-project mapping; publishing writes into that account's timesheet, so it is always explicit.
 	zohoSprints: t.router({
 		getConnection: t.procedure.output(zohoSprintsConnectionSchema).query(async ({ ctx }) => {

@@ -9,21 +9,26 @@ import { existsSync } from "node:fs";
 import type { ClineTaskSessionService } from "../cline-sdk/cline-task-session-service";
 import type {
 	RuntimeTaskFocusSession,
-	RuntimeTaskTimeFinalizeRequest,
+	RuntimeTaskTimeGenerateRequest,
+	RuntimeTaskTimeGenerateResponse,
 	RuntimeTaskTimeRecord,
 	RuntimeTaskTimeResponse,
+	RuntimeTaskTimeSaveReportRequest,
 	RuntimeTaskTimeViewResponse,
 	RuntimeTimeTrackingSettings,
 	RuntimeTimeTrackingSettingsSaveRequest,
 } from "../core/api-contract";
 import { loadWorkspaceState } from "../state/workspace-state";
-import {
-	createTimeTrackingFinalizePrompt,
-	formatTrackedDuration,
-	readLastLandNextSteps,
-} from "../time-tracking/time-tracking-finalize-prompt";
 import { createConfiguredFocusGapJudge } from "../time-tracking/time-tracking-focus-gap-judge";
 import { focusGapKey, resolveFocusGaps } from "../time-tracking/time-tracking-focus-gaps";
+import { isReportGenerating } from "../time-tracking/time-tracking-report-generation";
+import {
+	createTimeTrackingReportPrompt,
+	formatTrackedDuration,
+	readLastLandNextSteps,
+} from "../time-tracking/time-tracking-report-prompt";
+import type { ReportGenerationModel } from "../time-tracking/time-tracking-report-runner";
+import { runTimeReportGeneration } from "../time-tracking/time-tracking-report-runner";
 import { loadTimeTrackingSettings, saveTimeTrackingSettings } from "../time-tracking/time-tracking-settings";
 import { resolveBetweenTurnReading } from "../time-tracking/time-tracking-spans";
 import {
@@ -33,8 +38,11 @@ import {
 	resolveLatestTaskTimeReport,
 	saveTaskFocusGapVerdict,
 	saveTaskManualEntries,
+	saveTaskTimeReportText,
+	setTaskReportGenerating,
 } from "../time-tracking/time-tracking-store";
 import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
+import type { UsageSample } from "../usage/usage-buckets";
 import { runGit } from "../workspace/git-utils";
 import { getTaskWorktreePath } from "../workspace/task-worktree";
 
@@ -63,17 +71,23 @@ export interface TimeTrackingApi {
 	): Promise<RuntimeTaskTimeViewResponse>;
 	getSettings(): Promise<RuntimeTimeTrackingSettings>;
 	saveSettings(input: RuntimeTimeTrackingSettingsSaveRequest): Promise<RuntimeTimeTrackingSettings>;
-	/** Saves the manual positions and returns the finalize prompt, or the reason to skip. */
-	prepareFinalize(
+	/** Starts an out-of-band report generation; the dialog polls `getTaskTime` for the result. */
+	generateReport(
 		scope: TimeTrackingScope,
-		input: RuntimeTaskTimeFinalizeRequest,
-	): Promise<{ prompt: string | null; reason: string | null }>;
+		input: RuntimeTaskTimeGenerateRequest,
+	): Promise<RuntimeTaskTimeGenerateResponse>;
+	/** Replaces the text of the task's current report with a manual edit. */
+	saveReport(scope: TimeTrackingScope, input: RuntimeTaskTimeSaveReportRequest): Promise<RuntimeTaskTimeResponse>;
 }
 
 export interface TimeTrackingApiDeps {
 	getScopedClineTaskSessionService: (scope: TimeTrackingScope) => Promise<ClineTaskSessionService>;
 	/** The shared OpenRouter key, so the gap judge can reuse the auto-continue provider settings. */
 	getSharedOpenRouterApiKey?: () => string | null;
+	/** The model a report is generated with (the configured Cline provider); null = none configured. */
+	resolveReportModel?: () => Promise<ReportGenerationModel | null>;
+	/** Books the generation in the usage ledger as `auxiliary` (cost + speed stats). */
+	recordUsage?: (sample: UsageSample) => void;
 }
 
 interface PendingFocus {
@@ -224,6 +238,43 @@ export function createTimeTrackingApi(deps: TimeTrackingApiDeps): TimeTrackingAp
 		}
 	}
 
+	/** The user prompt one generation reads: tracked totals, commits, land next steps, manual. */
+	async function buildReportPrompt(
+		scope: TimeTrackingScope,
+		taskId: string,
+		language: RuntimeTimeTrackingSettings["language"],
+		totals: RuntimeTaskTimeResponse,
+	): Promise<string> {
+		const settings = loadTimeTrackingSettings();
+		const located = await readTaskCard(scope, taskId);
+		const context = await buildCommitContext(scope, taskId);
+		const messages = await deps
+			.getScopedClineTaskSessionService(scope)
+			.then((service) => service.loadTaskSessionMessages(taskId))
+			.catch(() => []);
+		return createTimeTrackingReportPrompt({
+			template: settings.summaryPrompt[language],
+			language,
+			style: settings.style,
+			format: settings.format,
+			taskTitle: located?.card.title ?? taskId,
+			taskPrompt: located?.card.prompt ?? "(not recorded)",
+			commits: context.commits,
+			files: context.files,
+			totals,
+			betweenTurnMean: totals.betweenTurn
+				? `${formatTrackedDuration(totals.betweenTurn.meanMs)} mean over ${totals.betweenTurn.samples} gaps (${formatTrackedDuration(totals.betweenTurn.totalMs)} total)`
+				: "(no completed turn pair yet)",
+			landNextSteps: readLastLandNextSteps(
+				messages.map((message) => ({
+					role: message.role,
+					content: message.content,
+					meta: message.meta ?? null,
+				})),
+			),
+		});
+	}
+
 	return {
 		async getTaskTime(scope, taskId) {
 			return await buildResponse(scope, taskId);
@@ -271,44 +322,43 @@ export function createTimeTrackingApi(deps: TimeTrackingApiDeps): TimeTrackingAp
 			return await saveTimeTrackingSettings(input);
 		},
 
-		async prepareFinalize(scope, input) {
+		async generateReport(scope, input) {
 			const settings = loadTimeTrackingSettings();
 			if (!settings.enabled) {
-				return { prompt: null, reason: "disabled" };
+				return { ok: false, generating: false, reason: "disabled" };
+			}
+			const model = await (deps.resolveReportModel?.().catch(() => null) ?? Promise.resolve(null));
+			if (!model) {
+				return { ok: false, generating: false, reason: "no_model" };
+			}
+			const existing = await readTaskTimeRecord(scope.workspacePath, input.taskId);
+			if (isReportGenerating(existing.reportGeneratingSince)) {
+				return { ok: true, generating: true, reason: "already_generating" };
 			}
 			if (input.manual) {
 				await saveTaskManualEntries(scope.workspacePath, input.taskId, input.manual);
 			}
 			const language = input.language ?? settings.language;
 			const totals = await buildResponse(scope, input.taskId);
-			const located = await readTaskCard(scope, input.taskId);
-			const context = await buildCommitContext(scope, input.taskId);
-			const messages = await deps
-				.getScopedClineTaskSessionService(scope)
-				.then((service) => service.loadTaskSessionMessages(input.taskId))
-				.catch(() => []);
-			const prompt = createTimeTrackingFinalizePrompt({
-				template: settings.summaryPrompt[language],
+			const prompt = await buildReportPrompt(scope, input.taskId, language, totals);
+			await setTaskReportGenerating(scope.workspacePath, input.taskId, Date.now());
+			// Out of band on purpose: no session, no turn, nothing in the transcript. The dialog polls
+			// `getTaskTime` while `reportGenerating` is true and shows the text when it lands.
+			void runTimeReportGeneration({
+				repoPath: scope.workspacePath,
+				taskId: input.taskId,
+				prompt,
 				language,
-				style: settings.style,
-				format: settings.format,
-				taskTitle: located?.card.title ?? input.taskId,
-				taskPrompt: located?.card.prompt ?? "(not recorded)",
-				commits: context.commits,
-				files: context.files,
-				totals,
-				betweenTurnMean: totals.betweenTurn
-					? `${formatTrackedDuration(totals.betweenTurn.meanMs)} mean over ${totals.betweenTurn.samples} gaps (${formatTrackedDuration(totals.betweenTurn.totalMs)} total)`
-					: "(no completed turn pair yet)",
-				landNextSteps: readLastLandNextSteps(
-					messages.map((message) => ({
-						role: message.role,
-						content: message.content,
-						meta: message.meta ?? null,
-					})),
-				),
-			});
-			return { prompt, reason: null };
+				trackedMs: totals.totalMs,
+				model,
+				recordUsage: deps.recordUsage,
+			}).catch(() => undefined);
+			return { ok: true, generating: true, reason: null };
+		},
+
+		async saveReport(scope, input) {
+			await saveTaskTimeReportText(scope.workspacePath, input.taskId, input.markdown);
+			return await buildResponse(scope, input.taskId);
 		},
 	};
 }

@@ -10,6 +10,7 @@ import type {
 	RuntimeTaskTimeResponse,
 } from "../core/api-contract";
 import { resolveFocusGaps, sumInferredGaps } from "./time-tracking-focus-gaps";
+import { isReportGenerating } from "./time-tracking-report-generation";
 
 export function sumManualTimeMs(manual: readonly RuntimeTaskTimeManualEntry[]): number {
 	return manual.reduce((sum, entry) => sum + Math.max(0, entry.ms), 0);
@@ -36,6 +37,7 @@ export function resolveTaskTimeTotals(input: TaskTimeTotalsInput): RuntimeTaskTi
 	const inferred = sumInferredGaps(resolveFocusGaps(input.record.focusSessions), input.record.focusGapVerdicts);
 	const estimatedPreMs = input.record.estimatedPreMs;
 	const estimatedPostMs = input.record.estimatedPostMs;
+	const totalMs = agentTimeMs + input.record.timeFocussedMs + manualMs;
 	return {
 		taskId: input.taskId,
 		enabled: input.enabled,
@@ -49,10 +51,14 @@ export function resolveTaskTimeTotals(input: TaskTimeTotalsInput): RuntimeTaskTi
 		manual: input.record.manual,
 		manualMs,
 		betweenTurn: input.betweenTurn,
-		totalMs: agentTimeMs + input.record.timeFocussedMs + manualMs,
+		totalMs,
 		estimatedMs: inferred.totalMs + (estimatedPreMs ?? 0) + (estimatedPostMs ?? 0),
 		doneAt: input.record.doneAt,
 		report: input.report,
-		finalizedAt: input.record.finalizedAt,
+		reportGenerating: isReportGenerating(input.record.reportGeneratingSince),
+		reportError: input.record.reportError ?? null,
+		// A report is stale when the measured total moved since it was generated. The report's
+		// `trackedMs` is the snapshot it was written against.
+		reportStale: input.report !== null && input.report.trackedMs !== null && input.report.trackedMs !== totalMs,
 	};
 }

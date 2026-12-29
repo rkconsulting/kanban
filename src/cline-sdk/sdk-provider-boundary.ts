@@ -768,12 +768,30 @@ export interface SdkOneShotCompletionInput {
 	abortSignal?: AbortSignal;
 }
 
+/** What one background completion cost and how fast it ran. */
+export interface SdkOneShotUsage {
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	costUsd: number | null;
+	/** First text chunk → last text chunk, so the speed stats can count it like any request. */
+	windowMs: number | null;
+}
+
+export interface SdkOneShotCompletionResult {
+	text: string;
+	usage: SdkOneShotUsage;
+}
+
 /**
  * Runs a single non-tool, non-streaming-to-caller completion through the SDK's
- * provider handler. Used by background passes (memory consolidation/compaction)
- * that want a plain text result without booting a full agent session.
+ * provider handler. Used by background passes (memory consolidation/compaction, the
+ * time-tracking report) that want a plain text result without booting a full agent session.
  */
-export async function runSdkOneShotCompletion(input: SdkOneShotCompletionInput): Promise<string> {
+export async function runSdkOneShotCompletionWithUsage(
+	input: SdkOneShotCompletionInput,
+): Promise<SdkOneShotCompletionResult> {
 	const baseConfig = providerManager.getProviderConfig(input.providerId);
 	if (!baseConfig) {
 		throw new Error(`No SDK provider configuration is available for "${input.providerId}".`);
@@ -791,10 +809,41 @@ export async function runSdkOneShotCompletion(input: SdkOneShotCompletionInput):
 	const handler = await ClineCore.Llms.createHandlerAsync(config);
 	const stream = handler.createMessage(input.systemPrompt, [{ role: "user", content: input.userPrompt }]);
 	let text = "";
+	const usage: SdkOneShotUsage = {
+		inputTokens: 0,
+		outputTokens: 0,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+		costUsd: null,
+		windowMs: null,
+	};
+	let firstTextAt: number | null = null;
+	let lastTextAt: number | null = null;
 	for await (const chunk of stream) {
 		if (chunk.type === "text" && typeof chunk.text === "string") {
 			text += chunk.text;
+			const at = Date.now();
+			firstTextAt ??= at;
+			lastTextAt = at;
+			continue;
+		}
+		if (chunk.type === "usage") {
+			// The prompt size is reported as a total, the completion as its own count.
+			usage.inputTokens = Math.max(usage.inputTokens, chunk.inputTokens);
+			usage.outputTokens += chunk.outputTokens;
+			usage.cacheReadTokens += chunk.cacheReadTokens ?? 0;
+			usage.cacheWriteTokens += chunk.cacheWriteTokens ?? 0;
+			if (typeof chunk.totalCost === "number" && Number.isFinite(chunk.totalCost)) {
+				usage.costUsd = chunk.totalCost;
+			}
 		}
 	}
-	return text.trim();
+	if (firstTextAt !== null && lastTextAt !== null && lastTextAt > firstTextAt) {
+		usage.windowMs = lastTextAt - firstTextAt;
+	}
+	return { text: text.trim(), usage };
+}
+
+export async function runSdkOneShotCompletion(input: SdkOneShotCompletionInput): Promise<string> {
+	return (await runSdkOneShotCompletionWithUsage(input)).text;
 }

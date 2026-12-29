@@ -32,6 +32,7 @@ function report(totalHours: number | null = 1.5): RuntimeTaskTimeReport {
 		source: "agent",
 		markdown: "Task: Fix refund\nProblem: broken",
 		totalHours,
+		editedAt: null,
 		trackedMs: 5_400_000,
 	};
 }

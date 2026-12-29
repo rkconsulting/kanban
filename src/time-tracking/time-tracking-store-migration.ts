@@ -14,6 +14,8 @@ function migrateLegacyTaskRecord(raw: unknown): unknown {
 	const legacyDialog = typeof record.beforeTaskMs === "number" ? record.beforeTaskMs : 0;
 	delete record.userMs;
 	delete record.beforeTaskMs;
+	// The report is never "final": only that one marker said otherwise, and nothing replaced it.
+	delete record.finalizedAt;
 	if (legacyFocused > 0 || legacyDialog > 0) {
 		record.timeFocussedMs = Number(record.timeFocussedMs ?? 0) + legacyFocused + legacyDialog;
 	}

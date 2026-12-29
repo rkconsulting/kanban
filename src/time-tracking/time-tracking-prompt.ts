@@ -22,7 +22,7 @@ export const TIME_TRACKING_PROMPT_TOKENS = [
 
 export const DEFAULT_TIME_TRACKING_PROMPT_EN = `You are writing one invoice-style time-tracking report line for a single task.
 
-Call the \`time_tracking_report\` tool exactly once with the sections below. Do not write the report in prose and do not finish the turn with a summary — the tool call IS the deliverable.
+The entry is generated for you from the notes below: you describe the content, Kanban renders the invoice layout.
 
 Language: {{language}}. {{style}}
 Output conventions: {{format}}
@@ -58,7 +58,7 @@ Rules:
 
 export const DEFAULT_TIME_TRACKING_PROMPT_DE = `Du schreibst eine rechnungsartige Zeiterfassungs-Position für eine einzelne Aufgabe.
 
-Rufe das Tool \`time_tracking_report\` genau einmal mit den unten genannten Abschnitten auf. Schreibe den Report nicht als Prosa und beende den Turn nicht mit einer Zusammenfassung — der Tool-Aufruf IST das Ergebnis.
+Der Eintrag wird aus den folgenden Angaben für dich erzeugt: du beschreibst den Inhalt, Kanban rendert das Rechnungs-Layout.
 
 Sprache: {{language}}. {{style}}
 Ausgabe-Konventionen: {{format}}

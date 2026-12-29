@@ -2162,25 +2162,33 @@ Key invariants:
   `MIN_INFERRED_GAP_MS` (2 min) .. `MAX_INFERRED_GAP_MS` (4 h); `time-tracking-focus-gap-judge.ts`
   optionally asks the shared Decisions provider one `noul` per closed gap and may only reject one
   (verdicts in `focusGapVerdicts`, asked once, `judgeFocusGaps` opt-in). `estimatedPreMs` /
-  `estimatedPostMs` / `estimatedReason` come from the `time_tracking_report` tool's optional
-  `preTask` / `postTask` arguments, grounded in the land's `nextSteps` (read from the last
-  `task_land` message by `time-tracking-finalize-prompt.ts`); the card reaching Done stamps
+  `estimatedPostMs` / `estimatedReason` come from the generation's optional `preTask` / `postTask`
+  fields, grounded in the land's `nextSteps` (read from the last
+  `task_land` message by `time-tracking-report-prompt.ts`); the card reaching Done stamps
   `doneAt` once.
 - **Records are machine-local**: `~/.cline/kanban/time-tracking/<project>-<hash>.json`
   (`KANBAN_TIME_TRACKING_STORE_DIR` overrides the directory), one file per project, `{ tasks }`,
   written under `lockedFileSystem`. A record holds `agentTimeMs`, `timeFocussedMs`, `focusSessions`,
   `focusGapVerdicts`, the estimates, `doneAt`, up to 20 manual positions (30-minute steps) and the
-  last five reports; `finalizedAt` is mirrored onto the summary as `timeReportFinalizedAt`. Legacy
-  fields (`userMs`, `beforeTaskMs`) are migrated on load into `timeFocussedMs`
+  last five reports; `reportGeneratingSince` / `reportError` describe a running or failed generation. Legacy
+  fields (`userMs`, `beforeTaskMs`) migrate on load into `timeFocussedMs`, and `finalizedAt` is dropped
   (`time-tracking-store-migration.ts`).
-- **Finalizing is on demand and is an agent turn**: `timeTracking.finalize` saves the manual
-  positions and sends one prompt through `runtime.sendTaskChatMessage`; the agent answers with
-  the `time_tracking_report` tool (`src/cline-sdk/time-tracking-tool.ts`), which Kanban executes
-  and writes. The tool declares `lifecycle.completesRun`, and the shared `createTaskToolHooks()`
-  (`task-tool-hooks.ts`) re-marks a failed payload as `isError` so only a failure keeps the turn.
-  Kanban renders the markdown itself (`time-tracking-report.ts`): the model supplies content and
-  hours, the layout, decimal separator, "ss" spelling and half-hour rule stay deterministic.
-  `readTimeTrackingReportCompletion` keeps the tool's JSON out of the transcript.
+- **A report is generated out of band, never as a turn**: `timeTracking.generateReport` starts a
+  one-shot completion (`time-tracking-report-runner.ts` → `runSdkOneShotCompletionWithUsage`, the
+  configured Cline provider) with the prompt built by `time-tracking-report-prompt.ts`; the reply
+  is parsed by `time-tracking-report-generation.ts` (JSON contract + `REPORT_GENERATION_SYSTEM_PROMPT`),
+  rendered by `buildTimeTrackingReport`, saved, and the pre-/post-task estimates recorded. There is
+  no session, no transcript entry and no card move, so it also works for a Done card. The record
+  carries `reportGeneratingSince` / `reportError` while it runs and the dialog polls `getTaskTime`
+  (`useTaskTime`, 1.5 s) to show it in its report box. The call is booked in the usage ledger as
+  `kind: "auxiliary"` with provider/model/tokens/cost and the measured generation window.
+- **A report is never "final"**: `saveReport` edits the text (`saveTaskTimeReportText`, `editedAt`),
+  the primary button is `Generate report` and replaces the report (the newest of the last five is
+  what the dialog shows), and `reportStale` compares the report's `trackedMs` snapshot with the
+  current measured total. The sidebar band shows a green check after `Report` when a report exists.
+  The report language defaults to the global `language` setting; the dialog's picker overrides it
+  for one report only. A Done card's detail renders `DoneCardActions` (Restore task, then Generate
+  time tracking report → the dialog with `autoGenerate`).
 - **The buckets overlap on purpose**: watching the agent work counts on both clocks, so the readout
   and the report keep agent / focused / manual apart, and `totalMs` is that measured sum. The
   inferred between-session time, the pre-/post-task estimates and the between-turn reading span are

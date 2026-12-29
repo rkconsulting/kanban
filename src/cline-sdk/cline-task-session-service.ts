@@ -35,14 +35,7 @@ import {
 } from "../queued-turn/queued-turn";
 import { armQueuedTurn, clearQueuedTurn, readQueuedTurn, takeQueuedTurn } from "../queued-turn/queued-turn-store";
 import { resolveSessionContextInjection } from "../skills/session-context-injection";
-import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
-import {
-	readTaskTimeRecord,
-	recordTaskAgentTime,
-	recordTaskTimeEstimate,
-	saveTaskTimeReport,
-} from "../time-tracking/time-tracking-store";
-import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
+import { recordTaskAgentTime } from "../time-tracking/time-tracking-store";
 import { describeGuardBlocked, describeGuardGranted, describeGuardPending } from "../turn-guard/turn-guard-message";
 import { loadTurnGuardSettings, type TurnGuardSettings } from "../turn-guard/turn-guard-settings";
 import { nextSpendGuardStep, resolveSpendGuardCheck, resolveSpendGuardStep } from "../turn-guard/turn-guard-spend";
@@ -136,7 +129,6 @@ import {
 	withProngSession,
 } from "./task-prongs";
 import { readPersistedSessionCostUsd, resolveCarriedSpendPatch } from "./task-spend-carry";
-import { TIME_TRACKING_REPORT_TOOL_NAME, type TimeTrackingReportToolInput } from "./time-tracking-tool";
 
 export type { ClineTaskMessage } from "./cline-session-state";
 
@@ -1628,14 +1620,6 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 					onTaskLandReview: (review) => {
 						this.setLastAutoReview(request.taskId, review);
 					},
-					onTimeReport: async (input) => {
-						await this.recordTaskTimeReport(
-							request.taskId,
-							request.workspacePath,
-							entry.summary.agentTimeMs ?? 0,
-							input,
-						);
-					},
 				});
 				// The session that now holds this prong's history. A prong is a conversation, not a
 				// session: reopening it later replays exactly this history into yet another session,
@@ -2751,58 +2735,6 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * A landing that still needs the agent (`conflicted`, `failed`) hands the turn back and only
 	 * records the observation, exactly as the completing-tool contract requires.
 	 */
-	/**
-	 * Writes the finalized time report the `time_tracking_report` tool produced and marks the task
-	 * finalized on its summary. Throws when the record cannot be written, which the tool returns to
-	 * the agent as a failure it can retry.
-	 */
-	private async recordTaskTimeReport(
-		taskId: string,
-		repoPath: string | undefined,
-		agentTimeMs: number,
-		input: TimeTrackingReportToolInput,
-	): Promise<void> {
-		const root = repoPath?.trim();
-		if (!root) {
-			throw new Error("Time tracking needs the task's repository path.");
-		}
-		const record = await readTaskTimeRecord(root, taskId);
-		const totals = resolveTaskTimeTotals({
-			taskId,
-			enabled: true,
-			agentTimeMs,
-			record,
-			betweenTurn: null,
-			report: null,
-		});
-		const report = buildTimeTrackingReport({
-			sections: input.sections,
-			language: input.language,
-			source: "agent",
-			trackedMs: totals.totalMs,
-		});
-		await saveTaskTimeReport(root, taskId, report);
-		// The agent's pre-/post-task estimates ride with the report it just wrote.
-		await recordTaskTimeEstimate(root, taskId, input.estimates);
-		const entry = this.messageRepository.getTaskEntry(taskId);
-		if (entry) {
-			this.emitSummary(
-				updateSummary(entry, {
-					timeReportFinalizedAt: report.generatedAt,
-					latestHookActivity: {
-						activityText: "Time report finalized",
-						toolName: TIME_TRACKING_REPORT_TOOL_NAME,
-						toolInputSummary: null,
-						finalMessage: "Time report finalized",
-						hookEventName: "time_report_finalized",
-						notificationType: null,
-						source: "cline-sdk",
-					},
-				}),
-			);
-		}
-	}
-
 	recordTaskLandOutcome(taskId: string, result: RuntimeTaskLandResponse): RuntimeTaskSessionSummary | null {
 		const recorded = this.setLastLand(taskId, toLastLand(result));
 		const entry = this.messageRepository.getTaskEntry(taskId);

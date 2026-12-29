@@ -56,11 +56,13 @@ function record(): RuntimeTaskTimeRecord {
 				source: "agent",
 				markdown: "Task: Fix refund\nProblem: broken",
 				totalHours: 1.5,
+				editedAt: null,
 				trackedMs: 5_400_000,
 			},
 		],
 		published: [],
-		finalizedAt: NOW,
+		reportGeneratingSince: null,
+		reportError: null,
 		updatedAt: NOW,
 	};
 }

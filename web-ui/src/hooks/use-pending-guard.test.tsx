@@ -38,7 +38,6 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		previousTurnCheckpoint: null,
 		agentTimeMs: 0,
 		turnStartedAt: null,
-		timeReportFinalizedAt: null,
 		...overrides,
 	} as RuntimeTaskSessionSummary;
 }

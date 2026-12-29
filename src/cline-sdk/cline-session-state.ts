@@ -140,7 +140,6 @@ export function createDefaultSummary(taskId: string): RuntimeTaskSessionSummary 
 		previousTurnCheckpoint: null,
 		agentTimeMs: 0,
 		turnStartedAt: null,
-		timeReportFinalizedAt: null,
 	};
 }
 

@@ -377,6 +377,22 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 			timeTrackingApi: createTimeTrackingApi({
 				getScopedClineTaskSessionService,
 				getSharedOpenRouterApiKey: () => autoContinueProviderService.getSharedOpenRouterApiKey(),
+				// A report is generated out of band with the configured Cline provider; a missing
+				// provider reports `no_model` instead of failing the request.
+				resolveReportModel: async () => {
+					try {
+						const resolved = await autoContinueProviderService.resolveLaunchConfig();
+						return {
+							providerId: resolved.providerId,
+							modelId: resolved.modelId ?? "",
+							apiKey: resolved.apiKey,
+							baseUrl: resolved.baseUrl,
+						};
+					} catch {
+						return null;
+					}
+				},
+				recordUsage: (sample) => usageRecorder.record(sample),
 			}),
 			zohoSprintsApi: createZohoSprintsApi(),
 			zohoSprintsCatalogApi: createZohoSprintsCatalogApi(),

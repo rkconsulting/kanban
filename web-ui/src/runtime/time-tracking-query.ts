@@ -1,9 +1,10 @@
 // Browser-side query helpers for task time tracking.
 import { getRuntimeTrpcClient } from "@/runtime/trpc-client";
 import type {
-	RuntimeTaskTimeFinalizeRequest,
-	RuntimeTaskTimeFinalizeResponse,
+	RuntimeTaskTimeGenerateRequest,
+	RuntimeTaskTimeGenerateResponse,
 	RuntimeTaskTimeResponse,
+	RuntimeTaskTimeSaveReportRequest,
 	RuntimeTaskTimeViewResponse,
 	RuntimeTimeTrackingSettings,
 	RuntimeTimeTrackingSettingsSaveRequest,
@@ -27,11 +28,20 @@ export async function recordTaskViewTime(
 	return await getRuntimeTrpcClient(workspaceId).timeTracking.recordView.mutate(input);
 }
 
-export async function finalizeTaskTime(
+/** Starts an out-of-band report generation; the dialog polls `fetchTaskTime` for the result. */
+export async function generateTaskTimeReport(
 	workspaceId: string | null,
-	input: RuntimeTaskTimeFinalizeRequest,
-): Promise<RuntimeTaskTimeFinalizeResponse> {
-	return await getRuntimeTrpcClient(workspaceId).timeTracking.finalize.mutate(input);
+	input: RuntimeTaskTimeGenerateRequest,
+): Promise<RuntimeTaskTimeGenerateResponse> {
+	return await getRuntimeTrpcClient(workspaceId).timeTracking.generateReport.mutate(input);
+}
+
+/** Replaces the text of the current report with a manual edit. */
+export async function saveTaskTimeReportText(
+	workspaceId: string | null,
+	input: RuntimeTaskTimeSaveReportRequest,
+): Promise<RuntimeTaskTimeResponse> {
+	return await getRuntimeTrpcClient(workspaceId).timeTracking.saveReport.mutate(input);
 }
 
 export async function fetchTimeTrackingSettings(): Promise<RuntimeTimeTrackingSettings> {

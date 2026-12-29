@@ -60,6 +60,28 @@ env scoping), Settings → Secrets, and two guides (`docs/fork/secrets-bitwarden
 - [ ] **Rotate `auto-continue.json` keys** — the settings file still accepts plaintext
       `openRouterApiKey` / `typeSafeApiKey` for backwards compatibility. Once every install has a
       binding, drop the fields and migrate a present value into a binding on load.
+## Shipped — time reports are generated, editable, and never final
+
+The report used to be written by a real agent turn, so it appeared in the transcript and could only
+be produced once per "finalize". It is now a generated document you can edit, regenerate and
+replace.
+
+- [x] Out-of-band generation: `timeTracking.generateReport` → `time-tracking-report-runner.ts`
+(`runSdkOneShotCompletionWithUsage`), JSON contract in `time-tracking-report-generation.ts`,
+validated + rendered by Kanban; `reportGeneratingSince`/`reportError` on the record and a 1.5 s poll
+in `useTaskTime` drive the dialog's spinner; nothing reaches the transcript. The usage sample is
+recorded as `auxiliary` with provider/model/tokens/cost and the generation window.
+- [x] No "finalize": `generateReport` / `saveReport` (editable text, `editedAt`), `reportStale` vs the
+report's `trackedMs` snapshot, primary button "Generate report", language picker (default from
+Settings → Time tracking, one-off override). The `time_tracking_report` tool and its completion
+hooks were removed.
+- [x] Sidebar band: green check after `Report`; Done card detail: `DoneCardActions` (Restore task,
+Generate time tracking report with `autoGenerate`).
+- [ ] **Next — Sync to Sprints UI**: the server side (connection, catalog, publish, mapping) exists,
+the browser has no picker yet. Needs a project + item picker (backlog/open items), remembering the
+mapping, and auto-creating an item — which needs the `ZohoSprints.items.CREATE` scope and an
+endpoint that is not in `docs/zoho-sprints-api.md` yet, plus global item-default settings.
+
 ## Shipped — time tracking measures what it promises, and estimates the rest
 
 Agent time reads `0m` for a whole task, focused time missed the hours spent with the viewer open

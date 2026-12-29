@@ -94,7 +94,6 @@ function createSummary(overrides: Partial<RuntimeTaskSessionSummary> = {}): Runt
 		},
 		agentTimeMs: 600_000,
 		turnStartedAt: null,
-		timeReportFinalizedAt: 1_700_000_870_000,
 		...overrides,
 	};
 }

@@ -55,7 +55,6 @@ export function resolveCarriedSummaryPatch(
 		// Agent time is the task's, not the session's: a rebuild must not reset hours already
 		// worked. `turnStartedAt` is deliberately NOT carried — a replaced session has no turn.
 		agentTimeMs: previousSummary.agentTimeMs ?? 0,
-		timeReportFinalizedAt: previousSummary.timeReportFinalizedAt ?? null,
 		// The approved spend step belongs to the task's spend, so it travels with it. An unanswered
 		// guard question travels too: the turn is already stopped, and a rebuild must not look like
 		// the user said yes.

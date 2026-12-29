@@ -120,7 +120,7 @@ describe("time tracking store", () => {
 						manual: [],
 						reports: [],
 						published: [],
-						finalizedAt: null,
+						reportGeneratingSince: null,
 						updatedAt: 0,
 					},
 				},
@@ -139,7 +139,7 @@ describe("time tracking store", () => {
 		expect(record.manual[1]?.label).toBe("Hand-over");
 	});
 
-	it("keeps the newest report and marks the record finalized", async () => {
+	it("keeps the newest report and clears the generating marker", async () => {
 		await saveTaskTimeReport("/repo/one", "task-a", {
 			id: "r1",
 			generatedAt: 1000,
@@ -148,6 +148,7 @@ describe("time tracking store", () => {
 			markdown: "Aufgabe: eins",
 			totalHours: 1,
 			trackedMs: 3600_000,
+			editedAt: null,
 		});
 		const record = await saveTaskTimeReport("/repo/one", "task-a", {
 			id: "r2",
@@ -157,8 +158,9 @@ describe("time tracking store", () => {
 			markdown: "Aufgabe: zwei",
 			totalHours: 2,
 			trackedMs: 7200_000,
+			editedAt: null,
 		});
-		expect(record.finalizedAt).toBe(2000);
+		expect(record.reportGeneratingSince).toBeNull();
 		expect(resolveLatestTaskTimeReport(record)?.id).toBe("r2");
 	});
 

@@ -944,14 +944,12 @@ export const runtimeTaskSessionSummarySchema = z.object({
 	 * runtime cannot book the downtime as agent work.
 	 */
 	turnStartedAt: z.number().nullable().optional(),
-	/** When this task's time-tracking report was last finalized (on demand). */
-	timeReportFinalizedAt: z.number().nullable().optional(),
 });
 export type RuntimeTaskSessionSummary = z.infer<typeof runtimeTaskSessionSummarySchema>;
 
 /**
  * One manually entered time position (deployment, testing, a support call). Added when the user
- * finalizes a task's time tracking, and woven into the report by the finalizing agent turn.
+ * is added to a task's time tracking, and woven into the report by the generating call.
  */
 export const runtimeTaskTimeManualKindSchema = z.enum(["deployment", "testing", "support", "documentation", "other"]);
 export type RuntimeTaskTimeManualKind = z.infer<typeof runtimeTaskTimeManualKindSchema>;
@@ -968,7 +966,7 @@ export const runtimeTaskTimeManualEntrySchema = z.object({
 export type RuntimeTaskTimeManualEntry = z.infer<typeof runtimeTaskTimeManualEntrySchema>;
 
 /**
- * The finalizing agent's structured report. The model supplies content and hours; Kanban renders
+ * The generated report's structured sections. The model supplies content and hours; Kanban renders
  * the invoice-style markdown itself, so the format cannot drift with the model's mood.
  */
 export const runtimeTaskTimeReportLineSchema = z.object({
@@ -1009,6 +1007,8 @@ export const runtimeTaskTimeReportSchema = z.object({
 	totalHours: z.number().nonnegative().nullable().default(null),
 	/** Tracked total the report was generated against, for the "tracked vs reported" note. */
 	trackedMs: z.number().int().nonnegative().nullable(),
+	/** When the user last edited the text; `null` while the generated text stands. */
+	editedAt: z.number().nullable().default(null),
 });
 export type RuntimeTaskTimeReport = z.infer<typeof runtimeTaskTimeReportSchema>;
 
@@ -1077,7 +1077,10 @@ export const runtimeTaskTimeRecordSchema = z.object({
 	reports: z.array(runtimeTaskTimeReportSchema).default([]),
 	/** Every publish of a report to an external system, newest last. */
 	published: z.array(runtimeTaskTimePublishSchema).default([]),
-	finalizedAt: z.number().nullable().default(null),
+	/** Set while a report is being generated, cleared when it lands or fails. */
+	reportGeneratingSince: z.number().nullable().default(null),
+	/** Why the last generation failed; cleared when the next one starts. */
+	reportError: z.string().nullable().default(null),
 	updatedAt: z.number(),
 });
 export type RuntimeTaskTimeRecord = z.infer<typeof runtimeTaskTimeRecordSchema>;
@@ -1114,7 +1117,15 @@ export const runtimeTaskTimeResponseSchema = z.object({
 	/** When the card first reached Done, if it has. */
 	doneAt: z.number().nullable(),
 	report: runtimeTaskTimeReportSchema.nullable(),
-	finalizedAt: z.number().nullable(),
+	/** True while a report is being generated; the dialog shows a spinner and polls. */
+	reportGenerating: z.boolean(),
+	/** Why the last generation failed, if it did. */
+	reportError: z.string().nullable(),
+	/**
+	 * True when the tracked total moved since the report was generated (a stale report). A report
+	 * is never final: it can be edited, regenerated or replaced at any time.
+	 */
+	reportStale: z.boolean(),
 });
 export type RuntimeTaskTimeResponse = z.infer<typeof runtimeTaskTimeResponseSchema>;
 
@@ -1144,23 +1155,32 @@ export type RuntimeTaskTimeViewResponse = z.infer<typeof runtimeTaskTimeViewResp
 export const runtimeTaskTimeManualInputSchema = runtimeTaskTimeManualEntrySchema.partial({ id: true, at: true });
 export type RuntimeTaskTimeManualInput = z.infer<typeof runtimeTaskTimeManualInputSchema>;
 
-export const runtimeTaskTimeFinalizeRequestSchema = z.object({
+/** Ask for a report; generated out of band, never as a turn on the task's session. */
+export const runtimeTaskTimeGenerateRequestSchema = z.object({
 	taskId: z.string().min(1),
-	/** Positions added for this finalization; replaces the record's list. */
-	manual: z.array(runtimeTaskTimeManualInputSchema).max(20).optional(),
+	/** Overrides the global default language for this one report; the setting is untouched. */
 	language: z.enum(["en", "de"]).optional(),
+	/** Positions to save before generating (replaces the record's list, like the dialog shows). */
+	manual: z.array(runtimeTaskTimeManualInputSchema).max(20).optional(),
 });
-export type RuntimeTaskTimeFinalizeRequest = z.infer<typeof runtimeTaskTimeFinalizeRequestSchema>;
+export type RuntimeTaskTimeGenerateRequest = z.infer<typeof runtimeTaskTimeGenerateRequestSchema>;
 
-export const runtimeTaskTimeFinalizeResponseSchema = z.object({
+export const runtimeTaskTimeGenerateResponseSchema = z.object({
 	ok: z.boolean(),
-	/** True when a turn was dispatched onto the task's session. */
-	dispatched: z.boolean(),
-	/** Why nothing was dispatched (`disabled`, `no_session`, `agent_busy`, …). */
+	/** True when a generation is running (a second click joins it instead of starting another). */
+	generating: z.boolean(),
+	/** Why nothing was generated (`disabled`, `no_model`, `already_generating`, …). */
 	reason: z.string().nullable(),
 	error: z.string().optional(),
 });
-export type RuntimeTaskTimeFinalizeResponse = z.infer<typeof runtimeTaskTimeFinalizeResponseSchema>;
+export type RuntimeTaskTimeGenerateResponse = z.infer<typeof runtimeTaskTimeGenerateResponseSchema>;
+
+/** Replace the text of the task's current report (a manual edit; regenerating replaces it too). */
+export const runtimeTaskTimeSaveReportRequestSchema = z.object({
+	taskId: z.string().min(1),
+	markdown: z.string().min(1),
+});
+export type RuntimeTaskTimeSaveReportRequest = z.infer<typeof runtimeTaskTimeSaveReportRequestSchema>;
 
 export const runtimeTimeTrackingLanguageSchema = z.enum(["en", "de"]);
 export type RuntimeTimeTrackingLanguage = z.infer<typeof runtimeTimeTrackingLanguageSchema>;
