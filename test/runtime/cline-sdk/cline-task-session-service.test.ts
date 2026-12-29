@@ -34,6 +34,14 @@ vi.mock("../../../src/workspace/turn-checkpoints.js", () => ({
 	deleteTaskTurnCheckpointRef: turnCheckpointMocks.deleteTaskTurnCheckpointRef,
 }));
 
+const timeTrackingMocks = vi.hoisted(() => ({
+	recordTaskAgentTime: vi.fn(async (_repoPath: string, _taskId: string, _deltaMs: number) => 0),
+}));
+
+vi.mock("../../../src/time-tracking/time-tracking-store.js", () => ({
+	recordTaskAgentTime: timeTrackingMocks.recordTaskAgentTime,
+}));
+
 /** The `continue` record the runtime writes when it actually nudges a task. */
 function createNudgeRecord(costUsd: number): AutoContinueRecord {
 	return { action: "continue", reason: "status_partial", source: "heuristic", costUsd, error: null };
@@ -3716,6 +3724,35 @@ describe("InMemoryClineTaskSessionService", () => {
 			const { service } = createTrackedService();
 
 			expect(service.setTaskQueuedTurn("task-1", { text: "Next" })).toBeNull();
+		});
+	});
+
+	describe("agent time booking", () => {
+		it("books settled agent time against the repository, not the task worktree", async () => {
+			// `summary.workspacePath` is the task worktree; booking against it minted a per-task
+			// time-tracking record that `getTaskTime` never reads back.
+			const { service, runtime } = createTrackedService();
+			timeTrackingMocks.recordTaskAgentTime.mockClear();
+			await service.startTaskSession({
+				taskId: "task-1",
+				cwd: "/tmp/worktree",
+				workspacePath: "/tmp/repo",
+				prompt: "Investigate",
+			});
+			const sessionId = await waitForTaskSessionId(runtime, "task-1");
+			runtime.emitAgentEvent(sessionId, { type: "iteration_start" });
+			await new Promise((resolve) => {
+				setTimeout(resolve, 5);
+			});
+			runtime.emitAgentEvent(sessionId, { type: "done", reason: "completed", text: "done" });
+
+			await vi.waitFor(() => {
+				expect(timeTrackingMocks.recordTaskAgentTime).toHaveBeenCalled();
+			});
+			expect(timeTrackingMocks.recordTaskAgentTime).toHaveBeenCalledWith("/tmp/repo", "task-1", expect.any(Number));
+			expect(
+				timeTrackingMocks.recordTaskAgentTime.mock.calls.some(([repoPath]) => repoPath === "/tmp/worktree"),
+			).toBe(false);
 		});
 	});
 });

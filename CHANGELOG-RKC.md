@@ -5,6 +5,31 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ## Unreleased
 
+### Fixed
+
+- **A resumed task can no longer lose its spend.** A card that had landed, generated a time report and
+  was then resumed showed $0.19 although it had cost $1.49. Three things compounded. `sessions.json`
+  is written by the browser and only when the *board* changed, so a turn that ended while the browser
+  was closed never reached it — the stored summary was the card's state at 00:05:15 while the session
+  kept working until 00:27 (118 requests, $1.04) — and the next restart hydrated that copy.
+  `resolveCarriedSpendPatch` then preferred the (stale) summary over the SDK's persisted session
+  total instead of keeping the larger figure, so the resume carried $0.19 where the SDK recorded
+  $1.22. And `workspace.saveState` / `buildWorkspaceStateSnapshot` overlaid the terminal manager's
+  startup-hydrated summaries over the payload, writing that startup copy back over every Cline
+  task's summary on each browser save. The carry now keeps `max(carried + usage, metadata.totalCost)`
+  (never a sum); the overlay is newest-wins and live-wins
+  (`src/core/session-summary-overlay.ts`); and opening a card's transcript — which already reads the
+  persisted session — repairs the hydrated summary from it
+  (`terminalManager.reconcileTaskSpendFromPersistedTotal`), so a card that hydrated stale heals
+  itself. The usage ledger was never affected, which is how the gap was visible: it and the SDK's
+  per-message costs agree on the full $1.4877.
+- **Agent time is booked against the repository, not the task worktree.** `noteAgentTimeDelta` passed
+  `summary.workspacePath` (the worktree) into `recordTaskAgentTime`, and the time-tracking store keys
+  one record per repository path — so the durable agent-time mirror landed in a per-task file
+  (`time-tracking/casabot-meetbot-7074483352.json`, 569,355 ms for ffb74) that `getTaskTime` never
+  reads (the repository's record showed 0). The service remembers the repository from the session
+  start and resolves a worktree-only summary through `resolveOwningRepositoryPath`.
+
 ### Changed
 
 - **Time reports are generated, not finalized.** The report-generating turn is gone: `Generate

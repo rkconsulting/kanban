@@ -14,27 +14,27 @@ or diff sizes, so ordinary work does not make it stale.
 
 Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another ref.
 
-- **Added by the fork:** 610 files, 2 of them not committed yet.
+- **Added by the fork:** 621 files.
 - **Upstream files the fork touches:** 153 (3 renamed, 4 deleted).
 
 ### Added by the fork
 
 | Area | Files |
 | --- | --- |
-| `test/runtime` | 130 |
-| `web-ui/src/components` | 117 |
+| `test/runtime` | 133 |
+| `web-ui/src/components` | 121 |
 | `web-ui/src/hooks` | 48 |
 | `src/workspace` | 42 |
-| `src/memory` | 32 |
-| `src/cline-sdk` | 31 |
-| `web-ui/src/utils` | 24 |
-| `src/time-tracking` | 21 |
+| `src/memory` | 34 |
+| `src/cline-sdk` | 29 |
+| `web-ui/src/utils` | 25 |
+| `src/time-tracking` | 23 |
 | `src/auto-continue` | 17 |
 | `web-ui/src/runtime` | 15 |
 | `web-ui/src/stores` | 15 |
 | `src/commands` | 12 |
 | `src/security` | 12 |
-| `src/core` | 9 |
+| `src/core` | 10 |
 | `src/trpc` | 7 |
 | `docs` | 6 |
 | `src/skills` | 6 |

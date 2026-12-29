@@ -8,6 +8,7 @@ import {
 	buildAutoContinueSummaryPatch,
 	buildAutoContinueSuppressionPatch,
 } from "../auto-continue/auto-continue-record";
+import { resolvePersistedSpendReconciliationPatch } from "../cline-sdk/task-spend-carry";
 import type {
 	RuntimeTaskHookActivity,
 	RuntimeTaskImage,
@@ -941,6 +942,35 @@ export class TerminalSessionManager implements TerminalSessionService {
 			}
 			this.emitSummary(summary);
 		}
+		return cloneSummary(summary);
+	}
+
+	/**
+	 * Raises a summary's spend to the total the SDK recorded for the task's persisted session.
+	 *
+	 * A restart hydrates this manager from `sessions.json`, and the browser is what writes that file,
+	 * so a turn that ended while the browser was closed leaves the hydrated copy behind — which is
+	 * exactly what happened to a card that landed and was then resumed. The transcript read is where
+	 * the SDK's record is read anyway, so the repaired figure comes from there. Returns the summary
+	 * unchanged when it already accounts for at least that much, so the repair is idempotent.
+	 */
+	reconcileTaskSpendFromPersistedTotal(
+		taskId: string,
+		persistedCostUsd: number | null,
+	): RuntimeTaskSessionSummary | null {
+		const entry = this.entries.get(taskId);
+		if (!entry) {
+			return null;
+		}
+		const patch = resolvePersistedSpendReconciliationPatch(entry.summary, persistedCostUsd);
+		if (Object.keys(patch).length === 0) {
+			return cloneSummary(entry.summary);
+		}
+		const summary = updateSummary(entry, patch);
+		for (const listener of entry.listeners.values()) {
+			listener.onState?.(cloneSummary(summary));
+		}
+		this.emitSummary(summary);
 		return cloneSummary(summary);
 	}
 

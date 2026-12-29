@@ -3,6 +3,8 @@ import type { ClinePersistedTaskSessionSnapshot } from "../../../src/cline-sdk/c
 import {
 	readPersistedSessionCostUsd,
 	resolveCarriedSpendPatch,
+	resolvePersistedSpendReconciliationPatch,
+	resolveSummarySpendUsd,
 	toKnownCostUsd,
 } from "../../../src/cline-sdk/task-spend-carry";
 import type { RuntimeTaskSessionSummary } from "../../../src/core/api-contract";
@@ -70,10 +72,24 @@ describe("task spend carry", () => {
 		expect(patch.carriedCostUsd).toBe(3.75);
 	});
 
-	it("prefers a live summary over the persisted cost", () => {
-		const patch = resolveCarriedSpendPatch(createSummary({ usage: createUsage(0.2) }), 9);
+	it("takes the persisted cost when the summary is behind it", () => {
+		// The summary is a browser-persisted copy that a restart hydrates behind by whole turns; the
+		// SDK's persisted total covers the whole conversation, so the cheaper figure is the wrong one.
+		const patch = resolveCarriedSpendPatch(createSummary({ usage: createUsage(0.189611488) }), 1.2238464);
 
-		expect(patch.carriedCostUsd).toBe(0.2);
+		expect(patch.carriedCostUsd).toBe(1.2238464);
+	});
+
+	it("keeps the summary when it is ahead of the persisted cost", () => {
+		const patch = resolveCarriedSpendPatch(createSummary({ usage: createUsage(9) }), 0.2);
+
+		expect(patch.carriedCostUsd).toBe(9);
+	});
+
+	it("compares the whole summary total, not just its run usage", () => {
+		const patch = resolveCarriedSpendPatch(createSummary({ carriedCostUsd: 2, usage: createUsage(0.5) }), 2.4);
+
+		expect(patch.carriedCostUsd).toBe(2.5);
 	});
 
 	it("stays null when the task was never priced", () => {
@@ -99,5 +115,42 @@ describe("task spend carry", () => {
 		expect(toKnownCostUsd(-1)).toBeNull();
 		expect(toKnownCostUsd(undefined)).toBeNull();
 		expect(toKnownCostUsd(0)).toBe(0);
+	});
+});
+
+describe("persisted spend reconciliation", () => {
+	it("sums the summary's own carried and usage figures", () => {
+		expect(resolveSummarySpendUsd(createSummary({ carriedCostUsd: 1.5, usage: createUsage(0.42) }))).toBeCloseTo(
+			1.92,
+			6,
+		);
+		expect(resolveSummarySpendUsd(createSummary({ usage: createUsage(null) }))).toBeNull();
+	});
+
+	it("raises a summary a stale restart hydrated, keeping the run's own usage", () => {
+		// ffb74's real numbers: the card hydrated at $0.19 while the SDK recorded $1.4876.
+		const summary = createSummary({ usage: createUsage(0.189611488) });
+		const patch = resolvePersistedSpendReconciliationPatch(summary, 1.487633128);
+
+		expect(patch.carriedCostUsd).toBeCloseTo(1.29802164, 6);
+		expect(summary.usage?.totalCostUsd).toBe(0.189611488);
+		expect(resolveSummarySpendUsd({ ...summary, ...patch })).toBeCloseTo(1.487633128, 6);
+	});
+
+	it("is idempotent: an already-correct summary is left alone", () => {
+		const summary = createSummary({ carriedCostUsd: 1.29802164, usage: createUsage(0.189611488) });
+
+		expect(resolvePersistedSpendReconciliationPatch(summary, 1.487633128)).toEqual({});
+	});
+
+	it("never lowers a summary that is ahead of the persisted total", () => {
+		const summary = createSummary({ usage: createUsage(3) });
+
+		expect(resolvePersistedSpendReconciliationPatch(summary, 1.5)).toEqual({});
+	});
+
+	it("does nothing without a summary or a priced session", () => {
+		expect(resolvePersistedSpendReconciliationPatch(null, 1.5)).toEqual({});
+		expect(resolvePersistedSpendReconciliationPatch(createSummary({ usage: createUsage(0.1) }), null)).toEqual({});
 	});
 });

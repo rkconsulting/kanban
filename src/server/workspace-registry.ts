@@ -6,6 +6,7 @@ import type {
 	RuntimeProjectTaskCounts,
 	RuntimeWorkspaceStateResponse,
 } from "../core/api-contract";
+import { overlayLiveSessionSummaries } from "../core/session-summary-overlay";
 import {
 	listWorkspaceIndexEntries,
 	loadWorkspaceBoardById,
@@ -370,9 +371,9 @@ export async function createWorkspaceRegistry(deps: CreateWorkspaceRegistryDepen
 		// snapshot's revision in step with the files a client is about to save against.
 		const terminalManager = await ensureTerminalManagerForWorkspace(workspaceId, workspacePath);
 		const response = await loadWorkspaceState(workspacePath);
-		for (const summary of terminalManager.listSummaries()) {
-			response.sessions[summary.taskId] = summary;
-		}
+		// The manager's entries were hydrated from that same record at startup, so they may be older
+		// than what a session has reported since; only a running session overrides it.
+		overlayLiveSessionSummaries(response.sessions, terminalManager);
 		return response;
 	};
 

@@ -1782,7 +1782,43 @@ describe("createRuntimeApi startTaskSession", () => {
 
 		expect(response.ok).toBe(true);
 		expect(response.messages).toEqual([persistedMessage]);
-		expect(clineTaskSessionService.loadTaskSessionMessages).toHaveBeenCalledWith("task-1");
+		expect(clineTaskSessionService.loadTaskSessionMessages).toHaveBeenCalledWith("task-1", expect.any(Function));
+	});
+
+	it("repairs a hydrated summary that is behind the SDK's persisted spend", async () => {
+		// ffb74's shape: the restart hydrated $0.19 from `sessions.json`, the SDK recorded $1.4876.
+		const persistedMessage = {
+			id: "message-persisted-1",
+			role: "assistant" as const,
+			content: "Recovered from SDK artifacts",
+			createdAt: Date.now(),
+		};
+		const clineTaskSessionService = createClineTaskSessionServiceMock();
+		clineTaskSessionService.getSummary.mockReturnValue(null);
+		clineTaskSessionService.loadTaskSessionMessages.mockImplementation(async (...args: unknown[]) => {
+			const onPersistedSpendUsd = args[1] as ((costUsd: number | null) => void) | undefined;
+			onPersistedSpendUsd?.(1.487633128);
+			return [persistedMessage];
+		});
+		const terminalManager = { reconcileTaskSpendFromPersistedTotal: vi.fn() };
+
+		const api = createTestRuntimeApi({
+			getActiveWorkspaceId: vi.fn(() => "workspace-1"),
+			loadScopedRuntimeConfig: vi.fn(async () => createRuntimeConfigState()),
+			setActiveRuntimeConfig: vi.fn(),
+			getScopedTerminalManager: vi.fn(async () => terminalManager as never),
+			getScopedClineTaskSessionService: vi.fn(async () => clineTaskSessionService as never),
+			resolveInteractiveShellCommand: vi.fn(),
+			runCommand: vi.fn(),
+		});
+
+		const response = await api.getTaskChatMessages(
+			{ workspaceId: "workspace-1", workspacePath: "/tmp/repo" },
+			{ taskId: "ffb74" },
+		);
+
+		expect(response.ok).toBe(true);
+		expect(terminalManager.reconcileTaskSpendFromPersistedTotal).toHaveBeenCalledWith("ffb74", 1.487633128);
 	});
 
 	it("reloads a chat session through the Cline task session service", async () => {

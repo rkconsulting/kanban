@@ -60,6 +60,38 @@ env scoping), Settings → Secrets, and two guides (`docs/fork/secrets-bitwarden
 - [ ] **Rotate `auto-continue.json` keys** — the settings file still accepts plaintext
       `openRouterApiKey` / `typeSafeApiKey` for backwards compatibility. Once every install has a
       binding, drop the fields and migrate a present value into a binding on load.
+## Shipped — a resumed task keeps its spend, and the summary stops being written back to its startup copy
+
+A card landed, a report was generated, the app restarted, and the card's cost fell from ~$1.49 to
+$0.19. Three defects stacked up; all three are fixed, and an already-stale card heals when it is
+opened.
+
+- [x] **`resolveCarriedSpendPatch` takes the larger figure** (`src/cline-sdk/task-spend-carry.ts`):
+  `carriedCostUsd = max(carried + usage, persisted metadata.totalCost)` — the summary is a
+  browser-written copy that a restart hydrates behind by whole turns, and the SDK's total covers the
+  whole conversation. `resolvePersistedSpendReconciliationPatch` is the same rule for an existing
+  summary (raise `carriedCostUsd` by the difference, idempotent).
+- [x] **`sessions.json` is no longer overwritten with the startup copy.**
+  `overlayLiveSessionSummaries` (`src/core/session-summary-overlay.ts`) is newest-wins (live-wins)
+  and replaces the blind overlay in `workspace.saveState` and
+  `buildWorkspaceStateSnapshot` — the terminal manager had hydrated every Cline summary at startup
+  and wrote it back over the newer ones on each save.
+- [x] **Opening a card repairs its spend.** `loadTaskSessionMessages(taskId, onPersistedSpendUsd)`
+  reports the spend of the persisted session it just read, and `runtime.getTaskChatMessages` hands it
+  to `terminalManager.reconcileTaskSpendFromPersistedTotal`.
+- [x] **Agent time is booked against the repository, not the worktree** — `bookAgentTime` uses
+  `repoPathByTaskId` (from the session start) or `resolveOwningRepositoryPath`, so the durable mirror
+  lands in the record `getTaskTime` reads. The worktree-keyed files already minted
+  (`casabot-meetbot-7074483352.json` for ffb74: 569,355 ms) are left in place — the hash cannot tell
+  a worktree from a real project.
+- [x] Tests: `task-spend-carry.test.ts` (max rule + reconciliation), `session-summary-overlay.test.ts`,
+  `workspace-api-save-state.test.ts`, `runtime-api.test.ts` (card-open repair),
+  `session-manager.test.ts` (reconcile emits), `cline-task-session-service.test.ts` (agent-time repo
+  path); 182 runtime files / 1763 tests, 58 integration tests, typecheck and biome clean.
+- [ ] **Next — server-owned session state**: summaries are still persisted only by the browser (and
+  only when the board changes), which is the root cause behind this class of loss. See the discussion
+  in the task that shipped this fix.
+
 ## Shipped — time reports are generated, editable, and never final
 
 The report used to be written by a real agent turn, so it appeared in the transcript and could only

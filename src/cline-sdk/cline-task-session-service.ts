@@ -40,6 +40,7 @@ import { describeGuardBlocked, describeGuardGranted, describeGuardPending } from
 import { loadTurnGuardSettings, type TurnGuardSettings } from "../turn-guard/turn-guard-settings";
 import { nextSpendGuardStep, resolveSpendGuardCheck, resolveSpendGuardStep } from "../turn-guard/turn-guard-spend";
 import type { UsageSample } from "../usage/usage-buckets";
+import { isTaskWorktreePath, resolveOwningRepositoryPath } from "../workspace/kanban-worktree-roots";
 import { resolveLinkedCheckoutGrants } from "../workspace/linked-checkouts";
 import { loadLinkedProjectHandoffSettingsForRepo, loadLinkedProjectLinks } from "../workspace/linked-project-links";
 import { readTaskLandResult } from "../workspace/task-land-result-store";
@@ -307,7 +308,20 @@ export interface ClineTaskSessionService {
 	listSummaries(): RuntimeTaskSessionSummary[];
 	listMessages(taskId: string): ClineTaskMessage[];
 	listSlashCommands(workspacePath: string): Promise<ClineSdkSlashCommand[]>;
-	loadTaskSessionMessages(taskId: string): Promise<ClineTaskMessage[]>;
+	/**
+	 * Reads the task's transcript, from memory when a session is live and from the persisted SDK
+	 * session otherwise.
+	 *
+	 * `onPersistedSpendUsd` is called with the spend the SDK recorded for that persisted session when
+	 * the transcript had to be read from it. That is the only durable copy of what a task has cost
+	 * (`sessions.json` is written by the browser), so the transcript read is where a summary a stale
+	 * restart hydrated can be repaired from — the hydrated copy lives in the terminal manager, which
+	 * is why the caller applies the figure rather than this service.
+	 */
+	loadTaskSessionMessages(
+		taskId: string,
+		onPersistedSpendUsd?: (persistedCostUsd: number | null) => void,
+	): Promise<ClineTaskMessage[]>;
 	applyTurnCheckpoint(taskId: string, checkpoint: RuntimeTaskTurnCheckpoint): RuntimeTaskSessionSummary | null;
 	/** Records one auto-continue decision (a nudge or a deliberate stop) against the task summary. */
 	recordAutoContinueDecision(taskId: string, record: AutoContinueRecord): RuntimeTaskSessionSummary | null;
@@ -505,6 +519,14 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * rule auto-continue follows).
 	 */
 	private readonly recordedAgentTimeByTaskId = new Map<string, number>();
+	/**
+	 * The repository (main checkout) each task's session was started in.
+	 *
+	 * A summary's own `workspacePath` is the task worktree, and the time-tracking store keeps one
+	 * record per repository path — so booking against the worktree would mint a per-task record that
+	 * nothing ever reads back. Only a summary that outlived this runtime lacks this.
+	 */
+	private readonly repoPathByTaskId = new Map<string, string>();
 
 	constructor(options: CreateInMemoryClineTaskSessionServiceOptions = {}) {
 		const createSessionRuntime = options.createSessionRuntime ?? createInMemoryClineSessionRuntime;
@@ -1362,6 +1384,12 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 
 		const providerId = request.providerId?.trim().toLowerCase() || SDK_DEFAULT_PROVIDER_ID;
 		this.providerIdByTaskId.set(request.taskId, providerId);
+		// The repository (not the worktree) is what the time-tracking store keys its record by, so
+		// remember it while the start request still carries it.
+		const repoPath = request.workspacePath?.trim() ?? "";
+		if (repoPath.length > 0 && !isHomeAgentSessionId(request.taskId)) {
+			this.repoPathByTaskId.set(request.taskId, repoPath);
+		}
 		// A new session's failures are not described by the previous session's payload.
 		this.providerErrorDetailByTaskId.delete(request.taskId);
 		const modelId = request.modelId?.trim() || SDK_DEFAULT_MODEL_ID;
@@ -2566,9 +2594,16 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		return listClineSdkWorkflowSlashCommands(runtimeSetup.userInstructionService);
 	}
 
-	async loadTaskSessionMessages(taskId: string): Promise<ClineTaskMessage[]> {
+	async loadTaskSessionMessages(
+		taskId: string,
+		onPersistedSpendUsd?: (persistedCostUsd: number | null) => void,
+	): Promise<ClineTaskMessage[]> {
 		return await this.messageRepository.hydrateTaskMessages(taskId, async () => {
-			return await this.sessionRuntime.readPersistedTaskSession(taskId);
+			const snapshot = await this.sessionRuntime.readPersistedTaskSession(taskId);
+			if (snapshot) {
+				onPersistedSpendUsd?.(readPersistedSessionCostUsd(snapshot));
+			}
+			return snapshot;
 		});
 	}
 
@@ -2830,11 +2865,48 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			return;
 		}
 		this.recordedAgentTimeByTaskId.set(summary.taskId, total);
-		const workspacePath = summary.workspacePath?.trim() ?? "";
-		if (workspacePath.length === 0 || isHomeAgentSessionId(summary.taskId)) {
+		if (isHomeAgentSessionId(summary.taskId)) {
 			return;
 		}
-		void recordTaskAgentTime(workspacePath, summary.taskId, total - previous).catch(() => {
+		this.bookAgentTime(summary.taskId, summary.workspacePath, total - previous);
+	}
+
+	/**
+	 * Books settled agent time against the task's *repository* record.
+	 *
+	 * The summary's own `workspacePath` is the task worktree, and the store keys one record per
+	 * repository path: booking against the worktree minted a per-task file that `getTaskTime` never
+	 * reads, so the hours were durable only on paper. The repository comes from the session start; a
+	 * summary that outlived this runtime only carries the worktree, which resolves to its owner once.
+	 */
+	private bookAgentTime(taskId: string, workspacePath: string | null, deltaMs: number): void {
+		const path = workspacePath?.trim() ?? "";
+		const knownRepoPath = this.repoPathByTaskId.get(taskId);
+		if (knownRepoPath) {
+			this.recordAgentTime(knownRepoPath, taskId, deltaMs);
+			return;
+		}
+		if (path.length === 0) {
+			return;
+		}
+		if (!isTaskWorktreePath(path)) {
+			this.repoPathByTaskId.set(taskId, path);
+			this.recordAgentTime(path, taskId, deltaMs);
+			return;
+		}
+		void resolveOwningRepositoryPath(path)
+			.then((repoPath) => {
+				if (!repoPath) {
+					return;
+				}
+				this.repoPathByTaskId.set(taskId, repoPath);
+				this.recordAgentTime(repoPath, taskId, deltaMs);
+			})
+			.catch(() => undefined);
+	}
+
+	private recordAgentTime(repoPath: string, taskId: string, deltaMs: number): void {
+		void recordTaskAgentTime(repoPath, taskId, deltaMs).catch(() => {
 			// Best effort: the summary keeps the total either way.
 		});
 	}

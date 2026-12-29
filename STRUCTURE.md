@@ -94,7 +94,8 @@ to import `@clinebot/*` directly. Everything else talks to:
   streamed chunks it saw (the SDK reports token counts without any duration), plus the
   time-weighted task average that request contributes to
 - `cline-task-session-service.ts` — task-oriented facade used by `runtime-api.ts`
-- `task-spend-carry.ts` — keeps a task's already-incurred spend when its summary is rebuilt
+- `task-spend-carry.ts` — keeps a task's already-incurred spend when its summary is rebuilt, and
+  raises a summary a stale restart hydrated to the SDK's persisted session total
 - `session-summary-carry.ts` — keeps the agent's last report, activity line, warning, context
   figures and turn checkpoints across the same rebuild
 
@@ -1423,6 +1424,19 @@ Key invariants:
 - A rebuilt summary (restore from Done, rebind after a restart, `/clear`) starts `usage` from nothing
   and carries the earlier spend as `carriedCostUsd` (`src/cline-sdk/task-spend-carry.ts`), which
   `utils/task-cost.ts` adds on top: task total = carried + session `usage` + auto-continue.
+- The carry keeps the **larger** of the summary's own total (carried + usage) and the SDK's persisted
+  session total (`metadata.totalCost`), never a sum: the summary is a browser-written copy that a
+  restart hydrates behind by whole turns, while the persisted session covers the whole conversation
+  (a session started from existing messages seeds its total from their `cost` metrics). The same rule
+  applied to a live summary is `resolvePersistedSpendReconciliationPatch`, and the repair is applied
+  where the persisted session is already read: `runtime.getTaskChatMessages` passes the total to
+  `terminalManager.reconcileTaskSpendFromPersistedTotal`, so a card that hydrated stale heals when it
+  is opened.
+- The terminal manager hydrates *every* task's summary from `sessions.json` at startup, Cline ones
+  included, so overlaying its entries is newest-wins (`src/core/session-summary-overlay.ts`): a
+  manager summary applies only when it is running that task or is newer than the copy it would
+  replace. `workspace.saveState` used to overwrite blindly, which wrote the startup copy back over
+  every Cline summary on each browser save.
 - `outputRate` is **one request's** generation speed, not a session average. The SDK reports token
   counts with no duration, so `cline-generation-rate.ts` measures the window itself — first streamed
   chunk to last, falling back to the `iteration_start` bracket only when a provider streams nothing.
@@ -2179,7 +2193,10 @@ Key invariants:
   `updatedAt`, never at "now". The settled increment is mirrored into the durable task record
   (`emitSummary` → `noteAgentTimeDelta` → `recordTaskAgentTime`, first summary per task seeds the
   baseline), because `sessions.json` is written from the browser's copy of the board state;
-  `timeTracking.getTaskTime` takes `max(record, live summary, disk)`.
+  `timeTracking.getTaskTime` takes `max(record, live summary, disk)`. The booking goes to the
+  **repository's** record (`bookAgentTime`: `repoPathByTaskId` from the session start, or
+  `resolveOwningRepositoryPath` for a worktree-only summary) — the summary's `workspacePath` is the
+  task worktree, and a worktree-keyed record is never read back.
 - **Focused time is the transcript viewer being open.** `useTaskViewTracking` (in `card-detail-view`)
   samples every 15 s and credits a tick while the tab is visible; `window.blur` does not stop it. A
   gap larger than one tick is discarded and starts a new session — that is what makes a sleeping

@@ -724,7 +724,14 @@ export function createRuntimeApi(deps: CreateRuntimeApiDependencies): RuntimeTrp
 				const body = parseTaskChatMessagesRequest(input);
 				const clineTaskSessionService = await deps.getScopedClineTaskSessionService(workspaceScope);
 				const summary = clineTaskSessionService.getSummary(body.taskId);
-				const messages = await clineTaskSessionService.loadTaskSessionMessages(body.taskId);
+				// A summary a restart hydrated from `sessions.json` can sit behind the spend the SDK
+				// recorded for the task's persisted session: the browser is what writes that file, so
+				// a turn that ended while the browser was closed is missing from it. Opening the card
+				// reads that session anyway, so the hydrated copy is repaired from it here.
+				const terminalManager = await deps.getScopedTerminalManager(workspaceScope);
+				const messages = await clineTaskSessionService.loadTaskSessionMessages(body.taskId, (persistedSpendUsd) => {
+					terminalManager.reconcileTaskSpendFromPersistedTotal(body.taskId, persistedSpendUsd);
+				});
 				if (!summary && messages.length === 0) {
 					return {
 						ok: false,

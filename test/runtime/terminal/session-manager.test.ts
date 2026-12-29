@@ -298,3 +298,64 @@ describe("TerminalSessionManager", () => {
 		expect(getSnapshotSpy).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe("TerminalSessionManager persisted spend reconciliation", () => {
+	it("raises a hydrated Cline summary to the SDK's persisted total and emits it", () => {
+		const manager = new TerminalSessionManager();
+		manager.hydrateFromRecord({
+			"task-1": createSummary({
+				taskId: "task-1",
+				agentId: "cline",
+				state: "idle",
+				usage: {
+					inputTokens: 6_115_010,
+					outputTokens: 60_012,
+					cacheReadTokens: 5_628_416,
+					cacheWriteTokens: 0,
+					totalCostUsd: 0.189611488,
+				},
+			}),
+		});
+		const emitted: RuntimeTaskSessionSummary[] = [];
+		manager.onSummary((summary) => emitted.push(summary));
+
+		const reconciled = manager.reconcileTaskSpendFromPersistedTotal("task-1", 1.487633128);
+
+		expect(reconciled?.carriedCostUsd).toBeCloseTo(1.29802164, 6);
+		expect(reconciled?.usage?.totalCostUsd).toBe(0.189611488);
+		expect(reconciled?.state).toBe("idle");
+		expect(emitted).toHaveLength(1);
+		// The summary moved on, so a browser holding the older copy has to take this one.
+		expect(emitted[0]?.updatedAt).toBeGreaterThan(1);
+	});
+
+	it("is a no-op when the summary already accounts for the persisted total", () => {
+		const manager = new TerminalSessionManager();
+		manager.hydrateFromRecord({
+			"task-1": createSummary({
+				taskId: "task-1",
+				agentId: "cline",
+				usage: {
+					inputTokens: 1,
+					outputTokens: 1,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalCostUsd: 2,
+				},
+			}),
+		});
+		const onSummary = vi.fn();
+		manager.onSummary(onSummary);
+
+		const reconciled = manager.reconcileTaskSpendFromPersistedTotal("task-1", 1.5);
+
+		expect(reconciled?.usage?.totalCostUsd).toBe(2);
+		expect(onSummary).not.toHaveBeenCalled();
+	});
+
+	it("ignores a task it holds nothing for", () => {
+		const manager = new TerminalSessionManager();
+
+		expect(manager.reconcileTaskSpendFromPersistedTotal("task-missing", 1.5)).toBeNull();
+	});
+});

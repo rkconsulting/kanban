@@ -31,6 +31,7 @@ import {
 	parseWorktreeDeleteRequest,
 	parseWorktreeEnsureRequest,
 } from "../core/api-validation";
+import { overlayLiveSessionSummaries } from "../core/session-summary-overlay";
 import {
 	invalidateGitRepositoryInfo,
 	listWorkspaceIndexEntries,
@@ -590,9 +591,10 @@ export function createWorkspaceApi(deps: CreateWorkspaceApiDependencies): Runtim
 					workspaceScope.workspaceId,
 					workspaceScope.workspacePath,
 				);
-				for (const summary of terminalManager.listSummaries()) {
-					input.sessions[summary.taskId] = summary;
-				}
+				// The manager hydrated its entries from this very file at startup; letting them
+				// overwrite the payload blindly is what wrote a stale Cline summary (cost, agent
+				// time, state) back over a newer one on every save.
+				overlayLiveSessionSummaries(input.sessions, terminalManager);
 				const response = await saveWorkspaceState(workspaceScope.workspacePath, input);
 				void deps.broadcastRuntimeWorkspaceStateUpdated(workspaceScope.workspaceId, workspaceScope.workspacePath);
 				void deps.broadcastRuntimeProjectsUpdated(workspaceScope.workspaceId);
