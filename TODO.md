@@ -1696,8 +1696,8 @@ Future improvements:
 The project default base ref is no longer a band in the detail sidebar: it lives on the new-task
 dialog's "Worktree base ref" picker as a default-on **"Set as default"** box (localStorage-backed),
 so the pick that creates a task can also remember the branch. The top bar gained a **plus button**
-left of the back arrow that opens the same dialog the Backlog column's "Create task" button does,
-and the dialog's prompt box now shows ten full lines.
+after the back arrow that opens the same dialog the Backlog column's "Create task" button does,
+and the dialog's prompt box now shows ten full lines over a two-column settings grid.
 
 Phase 1 — runtime
 - [x] `src/core/api-contract.ts` — `defaultBaseRef` on the config response + save request
@@ -1717,7 +1717,7 @@ Phase 2 — web-ui
 - [x] `components/task-create-dialog.tsx` — the "Set as default" box on the base-ref picker, and the
       ten-line prompt box (`219` / `357`, derived from `DIALOG_PROMPT_*`)
 - [x] `components/card-detail-view.tsx` — the sidebar band is gone
-- [x] `components/top-bar.tsx` — the plus button, left of the back arrow (`onCreateTask`)
+- [x] `components/top-bar.tsx` — the plus button, right after the back arrow (`onCreateTask`)
 - [x] `App.tsx` — threads the default-base-ref callbacks into the dialog and `onCreateTask` into the
       top bar; `hooks/use-task-editor.ts` — `newTaskSetAsDefaultBaseRef` (localStorage, default on)
 
@@ -1726,7 +1726,7 @@ Phase 3 — tests, docs, validation
       refused invalid ref)
 - [x] `use-task-branch-options.test.tsx`, `default-base-ref-warning.test.tsx`,
       `task-create-dialog.test.tsx` (set-as-default box, missing-branch warning, 219/357 prompt box),
-      `top-bar.test.tsx` (plus button before the back arrow), `card-detail-view.test.tsx`
+      `top-bar.test.tsx` (plus button after the back arrow), `card-detail-view.test.tsx`
 - [x] `STRUCTURE.md` ("Default base ref for new tasks", "New task dialog", "Task prompt box"),
       `AGENTS.md`, project memory
 - [x] web-ui typecheck + vitest, `biome check` on the touched files

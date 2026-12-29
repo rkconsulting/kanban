@@ -245,7 +245,7 @@ describe("TopBar script shortcut onboarding", () => {
 		expect(onOpenSettings).toHaveBeenCalledTimes(1);
 	});
 
-	it("offers the new-task dialog from the top-left plus button, before the back arrow", async () => {
+	it("offers the new-task dialog from the plus button just after the back arrow", async () => {
 		const onCreateTask = vi.fn();
 		const onBack = vi.fn();
 
@@ -269,7 +269,8 @@ describe("TopBar script shortcut onboarding", () => {
 		const back = container.querySelector<HTMLButtonElement>('button[aria-label="Back to board"]');
 		expect(plus).toBeInstanceOf(HTMLButtonElement);
 		expect(back).toBeInstanceOf(HTMLButtonElement);
-		expect(buttons.indexOf(plus as HTMLButtonElement)).toBeLessThan(buttons.indexOf(back as HTMLButtonElement));
+		// Back first, then new task: the way out sits at the edge, the plus next to it.
+		expect(buttons.indexOf(back as HTMLButtonElement)).toBeLessThan(buttons.indexOf(plus as HTMLButtonElement));
 
 		await act(async () => {
 			plus?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));

@@ -1874,9 +1874,13 @@ overlay click / Escape / header X / Cancel
 
 Key invariants:
 
-- **Entry points:** the top bar's plus button (left of the back arrow, rendered only while a project
-  is open and not mid-switch), the Backlog column's "Create task" button, the detail sidebar's copy
-  and the `c` hotkey all call the same `useTaskEditor.handleOpenCreateTask`.
+- **Entry points:** the top bar's plus button (rendered right after the back arrow — back is always
+  the outermost control — and only while a project is open and not mid-switch), the Backlog column's
+  "Create task" button, the detail sidebar's copy and the `c` hotkey all call the same
+  `useTaskEditor.handleOpenCreateTask`.
+- **Layout:** the prompt composer sits on top; the settings below it are a two-column grid (base ref
+  + its "Set as default" box and warning on the left, skill picker on the right), then one row with
+  the "Start in plan mode" and "Automatically" checkboxes side by side, then the agent/model picker.
 - The signature is prompt + attached image ids + the multi-row `taskPrompts`; row edits stay
   local to `taskPrompts` until "Back to single prompt", so they have to be covered.
 - A new task passes the **empty** signature as its pristine state, so anything present when the

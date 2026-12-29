@@ -656,101 +656,105 @@ export function TaskCreateDialog({
 						</div>
 					)}
 
-					<div className="flex flex-col gap-2.5 mt-4 pt-4 border-t border-border">
-						{onSkillSelect ? (
-							<TaskSkillPicker
-								skills={skills}
-								value={skillId}
-								selectedName={skillName}
-								onChange={onSkillSelect}
-								{...(onManageSkills ? { onManageSkills } : {})}
-							/>
-						) : null}
-						<label
-							htmlFor={startInPlanModeId}
-							className="flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
-						>
-							<RadixCheckbox.Root
-								id={startInPlanModeId}
-								checked={startInPlanMode}
-								onCheckedChange={(checked) => onStartInPlanModeChange(checked === true)}
-								disabled={startInPlanModeDisabled}
-								className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-sm border border-border-bright bg-surface-3 data-[state=checked]:bg-accent data-[state=checked]:border-accent disabled:cursor-default disabled:opacity-40"
-							>
-								<RadixCheckbox.Indicator>
-									<Check size={10} className="text-white" />
-								</RadixCheckbox.Indicator>
-							</RadixCheckbox.Root>
-							Start in plan mode
-						</label>
-
-						<div>
-							<span className="text-[11px] text-text-secondary block mb-1">Worktree base ref</span>
-							<BranchSelectDropdown
-								options={branchOptions}
-								selectedValue={branchRef}
-								onSelect={onBranchRefChange}
-								fill
-								size="sm"
-								emptyText="No branches detected"
-							/>
-							{onSetAsDefaultBaseRefChange ? (
-								<label
-									htmlFor={setAsDefaultBaseRefId}
-									className="mt-1.5 flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
-								>
-									<RadixCheckbox.Root
-										id={setAsDefaultBaseRefId}
-										checked={setAsDefaultBaseRef}
-										onCheckedChange={(checked) => onSetAsDefaultBaseRefChange(checked === true)}
-										disabled={isDefaultBaseRefSaving}
-										className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-sm border border-border-bright bg-surface-3 data-[state=checked]:bg-accent data-[state=checked]:border-accent disabled:cursor-default disabled:opacity-40"
+					<div className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
+						<div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+							<div className="min-w-0">
+								<span className="text-[11px] text-text-secondary block mb-1">Worktree base ref</span>
+								<BranchSelectDropdown
+									options={branchOptions}
+									selectedValue={branchRef}
+									onSelect={onBranchRefChange}
+									fill
+									size="sm"
+									emptyText="No branches detected"
+								/>
+								{onSetAsDefaultBaseRefChange ? (
+									<label
+										htmlFor={setAsDefaultBaseRefId}
+										className="mt-1.5 flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
 									>
-										<RadixCheckbox.Indicator>
-											<Check size={10} className="text-white" />
-										</RadixCheckbox.Indicator>
-									</RadixCheckbox.Root>
-									Set as default
-								</label>
+										<RadixCheckbox.Root
+											id={setAsDefaultBaseRefId}
+											checked={setAsDefaultBaseRef}
+											onCheckedChange={(checked) => onSetAsDefaultBaseRefChange(checked === true)}
+											disabled={isDefaultBaseRefSaving}
+											className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-sm border border-border-bright bg-surface-3 data-[state=checked]:bg-accent data-[state=checked]:border-accent disabled:cursor-default disabled:opacity-40"
+										>
+											<RadixCheckbox.Indicator>
+												<Check size={10} className="text-white" />
+											</RadixCheckbox.Indicator>
+										</RadixCheckbox.Root>
+										Set as default
+									</label>
+								) : null}
+								{onSetAsDefaultBaseRefChange && setAsDefaultBaseRef ? (
+									<p className="mt-1 text-[11px] text-text-secondary">New tasks start from this branch.</p>
+								) : null}
+								<DefaultBaseRefWarning
+									missingDefaultBaseRef={missingDefaultBaseRef}
+									defaultBaseRef={defaultBaseRef}
+								/>
+							</div>
+							{onSkillSelect ? (
+								<TaskSkillPicker
+									skills={skills}
+									value={skillId}
+									selectedName={skillName}
+									onChange={onSkillSelect}
+									{...(onManageSkills ? { onManageSkills } : {})}
+								/>
 							) : null}
-							{onSetAsDefaultBaseRefChange && setAsDefaultBaseRef ? (
-								<p className="mt-1 text-[11px] text-text-secondary">New tasks start from this branch.</p>
-							) : null}
-							<DefaultBaseRefWarning
-								missingDefaultBaseRef={missingDefaultBaseRef}
-								defaultBaseRef={defaultBaseRef}
-							/>
 						</div>
 
-						<div className="flex items-center gap-2 flex-wrap">
+						<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
 							<label
-								htmlFor={autoReviewEnabledId}
+								htmlFor={startInPlanModeId}
 								className="flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
 							>
 								<RadixCheckbox.Root
-									id={autoReviewEnabledId}
-									checked={autoReviewEnabled}
-									onCheckedChange={(checked) => onAutoReviewEnabledChange(checked === true)}
-									className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-sm border border-border-bright bg-surface-3 data-[state=checked]:bg-accent data-[state=checked]:border-accent"
+									id={startInPlanModeId}
+									checked={startInPlanMode}
+									onCheckedChange={(checked) => onStartInPlanModeChange(checked === true)}
+									disabled={startInPlanModeDisabled}
+									className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-sm border border-border-bright bg-surface-3 data-[state=checked]:bg-accent data-[state=checked]:border-accent disabled:cursor-default disabled:opacity-40"
 								>
 									<RadixCheckbox.Indicator>
 										<Check size={10} className="text-white" />
 									</RadixCheckbox.Indicator>
 								</RadixCheckbox.Root>
-								Automatically
+								Start in plan mode
 							</label>
-							<NativeSelect
-								size="sm"
-								value={autoReviewMode}
-								onChange={(e) => onAutoReviewModeChange(e.currentTarget.value as TaskAutoReviewMode)}
-								style={{ width: "16ch", maxWidth: "100%" }}
-							>
-								{AUTO_REVIEW_MODE_OPTIONS.map((option) => (
-									<option key={option.value} value={option.value}>
-										{option.label}
-									</option>
-								))}
-							</NativeSelect>
+
+							<div className="flex items-center gap-2">
+								<label
+									htmlFor={autoReviewEnabledId}
+									className="flex items-center gap-2 text-[12px] text-text-primary cursor-pointer select-none"
+								>
+									<RadixCheckbox.Root
+										id={autoReviewEnabledId}
+										checked={autoReviewEnabled}
+										onCheckedChange={(checked) => onAutoReviewEnabledChange(checked === true)}
+										className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-sm border border-border-bright bg-surface-3 data-[state=checked]:bg-accent data-[state=checked]:border-accent"
+									>
+										<RadixCheckbox.Indicator>
+											<Check size={10} className="text-white" />
+										</RadixCheckbox.Indicator>
+									</RadixCheckbox.Root>
+									Automatically
+								</label>
+								<NativeSelect
+									size="sm"
+									value={autoReviewMode}
+									onChange={(e) => onAutoReviewModeChange(e.currentTarget.value as TaskAutoReviewMode)}
+									style={{ width: "16ch", maxWidth: "100%" }}
+								>
+									{AUTO_REVIEW_MODE_OPTIONS.map((option) => (
+										<option key={option.value} value={option.value}>
+											{option.label}
+										</option>
+									))}
+								</NativeSelect>
+							</div>
 						</div>
 
 						{onAgentIdChange && onClineSettingsChange ? (

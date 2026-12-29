@@ -486,6 +486,18 @@ export function TopBar({
 							className={cn("shrink-0", MOBILE_TOUCH_TARGET)}
 						/>
 					) : null}
+					{onBack ? (
+						<div className="flex items-center shrink-0 overflow-visible">
+							<Button
+								variant="ghost"
+								size="sm"
+								icon={<ArrowLeft size={16} />}
+								onClick={onBack}
+								aria-label="Back to board"
+								className={cn("shrink-0", isMobile && MOBILE_TOUCH_TARGET)}
+							/>
+						</div>
+					) : null}
 					{onCreateTask ? (
 						<Button
 							variant="ghost"
@@ -496,18 +508,6 @@ export function TopBar({
 							title="Create task (c)"
 							className={cn("shrink-0", isMobile && MOBILE_TOUCH_TARGET)}
 						/>
-					) : null}
-					{onBack ? (
-						<div className="flex items-center shrink-0 overflow-visible">
-							<Button
-								variant="ghost"
-								size="sm"
-								icon={<ArrowLeft size={16} />}
-								onClick={onBack}
-								aria-label="Back to board"
-								className={cn("mr-1 shrink-0", isMobile && MOBILE_TOUCH_TARGET)}
-							/>
-						</div>
 					) : null}
 
 					{/* Workspace path */}
