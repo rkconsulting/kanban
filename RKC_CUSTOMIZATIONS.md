@@ -14,22 +14,22 @@ or diff sizes, so ordinary work does not make it stale.
 
 Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another ref.
 
-- **Added by the fork:** 602 files.
+- **Added by the fork:** 610 files, 2 of them not committed yet.
 - **Upstream files the fork touches:** 153 (3 renamed, 4 deleted).
 
 ### Added by the fork
 
 | Area | Files |
 | --- | --- |
-| `test/runtime` | 128 |
-| `web-ui/src/components` | 116 |
+| `test/runtime` | 130 |
+| `web-ui/src/components` | 117 |
 | `web-ui/src/hooks` | 48 |
 | `src/workspace` | 42 |
 | `src/memory` | 32 |
 | `src/cline-sdk` | 31 |
 | `web-ui/src/utils` | 24 |
+| `src/time-tracking` | 21 |
 | `src/auto-continue` | 17 |
-| `src/time-tracking` | 17 |
 | `web-ui/src/runtime` | 15 |
 | `web-ui/src/stores` | 15 |
 | `src/commands` | 12 |
@@ -48,6 +48,7 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `src/turn-guard` | 4 |
 | `src/server` | 3 |
 | `.plan` | 2 |
+| `src/fs` | 2 |
 | `src/projects` | 2 |
 | `src/queued-turn` | 2 |
 | `src/terminal` | 2 |
@@ -57,7 +58,6 @@ Base `upstream/main` (`98c73738`). Set `KANBAN_FORK_BASE` to map against another
 | `web-ui/src/storage` | 2 |
 | `.kanban` | 1 |
 | `scripts` | 1 |
-| `src/fs` | 1 |
 | `src/review` | 1 |
 | `web-ui/src/git-actions` | 1 |
 | `web-ui/src/prompts` | 1 |

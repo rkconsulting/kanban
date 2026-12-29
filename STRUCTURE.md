@@ -2019,9 +2019,17 @@ Key invariants:
   `base-branch-sync-stash.ts` (apply-by-SHA, never `pop`).
 - A compromised `proper-lockfile` lock must never crash the runtime. `src/fs/locked-file-system.ts`
   always installs a non-throwing `onCompromised` (logs via `reportRuntimeWarning`) and its release
-  loop swallows `ERELEASED`, so a sleep/stall-induced compromise self-heals instead of throwing from
-  a background timer; the base-branch-sync lock uses a 30 s stale window
-  (`BASE_BRANCH_SYNC_LOCK_STALE_MS`). `src/core/process-safety-net.ts` is the last-resort net,
+  loop reports anything but `ERELEASED`, so a sleep/stall-induced compromise self-heals instead of
+  throwing from a background timer; the base-branch-sync lock uses a 30 s stale window
+  (`BASE_BRANCH_SYNC_LOCK_STALE_MS`). `src/fs/lock-request.ts` normalises a lock request and owns the
+  lock's identity: the lockfile path is what `proper-lockfile` is asked to lock, because its
+  in-process registry is keyed by that path and three locks (base-branch sync, task land, worktree
+  setup) share the git common dir as their target — keyed by the target, a nested second lock
+  orphaned the held one (release failed with `ENOTACQUIRED`, its lock directory stranded, its
+  refresh timer throwing `Cannot read properties of undefined (reading 'updateTimeout')`).
+  `options.lockfilePath` still decides where the lock directory is created, so nothing changes on
+  disk for other processes.
+- `src/core/process-safety-net.ts` is the last-resort net,
   installed in `cli.ts`: it logs stray `uncaughtException` / `unhandledRejection` and keeps the
   process alive, escalating to a graceful shutdown only on a crash loop. An **expected** rejection is
   reported once and never counted: `core/expected-background-errors.ts` recognises the aborted

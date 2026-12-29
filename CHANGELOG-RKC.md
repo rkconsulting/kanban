@@ -176,6 +176,20 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Fixed
 
+- **The runtime no longer dies with `TypeError: Cannot read properties of undefined (reading
+  'updateTimeout')` while a task lands.** `proper-lockfile` keys its in-process lock registry by the
+  path it is asked to lock, and Kanban handed it the shared target: the base-branch sync, the task
+  land and the worktree setup each create their own lock directory in the git common dir, and a land
+  takes the sync lock while holding its own. The second lock overwrote the held one's registry entry,
+  so the held lock's release failed with `ENOTACQUIRED` — stranding `kanban-task-land.lock` on disk,
+  which made the next land retry into a stale lock — and its refresh timer then threw out of an fs
+  callback, which the process safety net could only log as `unhandled uncaughtException`. A lock is
+  now locked by its lockfile path (`src/fs/lock-request.ts` owns that identity), which is what the
+  registry keys on; `options.lockfilePath` still decides where the lock directory is created, so
+  nothing changes on disk for another Kanban process. Identical lockfile paths in one `withLocks`
+  call are acquired once, and a release that fails for any reason other than `ERELEASED` is reported
+  instead of silently swallowed. `test/runtime/locked-file-system-lock-keys.test.ts` reproduces the
+  crash with the real library.
 - **The board can no longer sit on its loading spinner forever.** The sidebar's Linked projects dialog
   is mounted for the whole session, and it seeds its draft selection from `useLinkedProjects` in an
   effect; that hook answered an unanswered (closed-dialog) query with a fresh `[]` per render, so the

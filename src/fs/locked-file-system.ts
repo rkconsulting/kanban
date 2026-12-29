@@ -1,50 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import type { LockOptions } from "proper-lockfile";
+import { dirname } from "node:path";
 import * as lockfile from "proper-lockfile";
 
 import { reportRuntimeWarning } from "../core/runtime-logger";
+import type { LockRequest } from "./lock-request";
+import {
+	dedupeLockRequests,
+	describeLockError,
+	isLockAlreadyReleasedError,
+	normalizeLockRequest,
+} from "./lock-request";
 
-const DEFAULT_LOCK_STALE_MS = 10_000;
-const DEFAULT_LOCK_RETRIES: NonNullable<LockOptions["retries"]> = {
-	retries: 200,
-	factor: 1,
-	minTimeout: 25,
-	maxTimeout: 50,
-	randomize: false,
-};
-
-interface BaseLockRequest {
-	path: string;
-	staleMs?: number;
-	retries?: LockOptions["retries"];
-	onCompromised?: LockOptions["onCompromised"];
-}
-
-export interface FileLockRequest extends BaseLockRequest {
-	type?: "file";
-	lockfilePath?: string;
-}
-
-export interface DirectoryLockRequest extends BaseLockRequest {
-	type: "directory";
-	lockfileName?: string;
-	lockfilePath?: string;
-}
-
-export type LockRequest = FileLockRequest | DirectoryLockRequest;
-
-/** True when `withLock` gave up waiting because somebody else still holds the lock. */
-export function isLockBusyError(error: unknown): boolean {
-	return typeof error === "object" && error !== null && "code" in error && error.code === "ELOCKED";
-}
-
-interface NormalizedLockRequest {
-	path: string;
-	options: LockOptions;
-	sortKey: string;
-}
+export {
+	type DirectoryLockRequest,
+	type FileLockRequest,
+	isLockBusyError,
+	type LockRequest,
+} from "./lock-request";
 
 export interface AtomicTextWriteOptions {
 	lock?: LockRequest | null;
@@ -55,34 +28,6 @@ export interface AtomicTextWriteOptions {
 	 * not require changing its content.
 	 */
 	mode?: number;
-}
-
-/**
- * A compromised lock means exclusivity was lost - the machine slept past the stale
- * window, or another process stole a stale lock. `proper-lockfile`'s default handler
- * throws from a background timer, which is an uncaught exception that crashes the whole
- * runtime. That must never happen: log it and let the in-flight operation finish. Every
- * locked operation here is idempotent or atomic (git refuses cleanly, file writes are
- * temp + rename), so completing after a compromise is safe and self-heals on the next
- * attempt. Callers that want stricter behaviour can still pass their own handler.
- */
-function defaultOnCompromised(lockfilePath: string): LockOptions["onCompromised"] {
-	return (error: Error) => {
-		const message = error instanceof Error ? error.message : String(error);
-		reportRuntimeWarning(`lock compromised on ${lockfilePath}: ${message}`);
-	};
-}
-
-function createLockOptions(request: LockRequest, lockfilePath: string): LockOptions {
-	const onCompromised =
-		typeof request.onCompromised === "function" ? request.onCompromised : defaultOnCompromised(lockfilePath);
-	return {
-		stale: request.staleMs ?? DEFAULT_LOCK_STALE_MS,
-		retries: request.retries ?? DEFAULT_LOCK_RETRIES,
-		realpath: false,
-		lockfilePath,
-		onCompromised,
-	};
 }
 
 /**
@@ -111,50 +56,37 @@ async function readFileIfExists(path: string): Promise<string | null> {
 }
 
 export class LockedFileSystem {
-	private async normalizeLockRequest(request: LockRequest): Promise<NormalizedLockRequest> {
-		if (request.type === "directory") {
-			await mkdir(request.path, { recursive: true });
-			const lockfilePath = request.lockfilePath ?? join(request.path, request.lockfileName ?? ".lock");
-			return {
-				path: request.path,
-				options: createLockOptions(request, lockfilePath),
-				sortKey: lockfilePath,
-			};
-		}
-
-		await mkdir(dirname(request.path), { recursive: true });
-		const lockfilePath = request.lockfilePath ?? `${request.path}.lock`;
-		return {
-			path: request.path,
-			options: createLockOptions(request, lockfilePath),
-			sortKey: lockfilePath,
-		};
-	}
-
 	async withLock<T>(request: LockRequest, operation: () => Promise<T>): Promise<T> {
 		return await this.withLocks([request], operation);
 	}
 
 	async withLocks<T>(requests: readonly LockRequest[], operation: () => Promise<T>): Promise<T> {
-		const normalizedRequests = await Promise.all(
-			requests.map(async (request) => await this.normalizeLockRequest(request)),
-		);
-		const orderedRequests = normalizedRequests
-			.slice()
-			.sort((left, right) => left.sortKey.localeCompare(right.sortKey));
-		const releases: Array<() => Promise<void>> = [];
+		const orderedRequests = dedupeLockRequests(
+			await Promise.all(requests.map(async (request) => await normalizeLockRequest(request))),
+		).sort((left, right) => left.lockfilePath.localeCompare(right.lockfilePath));
+		const releases: Array<{ lockfilePath: string; release: () => Promise<void> }> = [];
 		try {
 			for (const request of orderedRequests) {
-				releases.push(await lockfile.lock(request.path, request.options));
+				// Lock the lockfile path rather than the target: the two are the same directory on
+				// disk, but `proper-lockfile` keys its in-process registry by the lock *target*, and
+				// the git common dir carries the base-branch-sync, task-land and worktree-setup
+				// locks. Keyed by that shared target, a second lock overwrote a held one's registry
+				// entry - see `lock-request.ts` for what that cost.
+				const release = await lockfile.lock(request.lockfilePath, request.options);
+				releases.push({ lockfilePath: request.lockfilePath, release });
 			}
 			return await operation();
 		} finally {
-			for (const release of releases.reverse()) {
+			for (const held of releases.reverse()) {
 				try {
-					await release();
-				} catch {
-					// A compromised or already-released lock cannot be released cleanly
-					// (`ERELEASED`). Swallow it so it never masks the operation result.
+					await held.release();
+				} catch (error) {
+					// A compromised or already-released lock cannot be released cleanly (`ERELEASED`)
+					// and the compromise was already reported. Anything else means this process no
+					// longer owns the registry entry, which also strands the lock directory on disk.
+					if (!isLockAlreadyReleasedError(error)) {
+						reportRuntimeWarning(`failed to release lock ${held.lockfilePath}: ${describeLockError(error)}`);
+					}
 				}
 			}
 		}
