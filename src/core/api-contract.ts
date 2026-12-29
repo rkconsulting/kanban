@@ -1033,18 +1033,51 @@ export const runtimeTaskTimePublishSchema = z.object({
 });
 export type RuntimeTaskTimePublish = z.infer<typeof runtimeTaskTimePublishSchema>;
 
+/**
+ * One stretch of time the task's transcript viewer (or the create-task dialog) was in front of the
+ * user. Sessions are what the between-session estimate is derived from: a focus session is
+ * measured, the gap between two of them is inferred.
+ */
+export const runtimeTaskFocusSessionSchema = z.object({
+	id: z.string(),
+	startedAt: z.number(),
+	endedAt: z.number(),
+});
+export type RuntimeTaskFocusSession = z.infer<typeof runtimeTaskFocusSessionSchema>;
+
+/**
+ * A judge verdict on one inferred gap between two focus sessions. One verdict per gap, so the
+ * judge is asked once; a verdict may only reject a gap, never admit an out-of-bounds one.
+ */
+export const runtimeTaskFocusGapVerdictSchema = z.object({
+	/** `${fromSessionId}>${toSessionId}`. */
+	key: z.string(),
+	accepted: z.boolean(),
+	at: z.number(),
+});
+export type RuntimeTaskFocusGapVerdict = z.infer<typeof runtimeTaskFocusGapVerdictSchema>;
+
 /** The durable per-task time record. Kept out of `sessions.json` on purpose (see `agentTimeMs`). */
 export const runtimeTaskTimeRecordSchema = z.object({
 	taskId: z.string(),
-	/** Focused detail-view time, flushed by the client heartbeat. */
-	userMs: z.number().int().nonnegative(),
-	/** Time spent in the new-task dialog before the card was created. */
-	beforeTaskMs: z.number().int().nonnegative(),
-	manual: z.array(runtimeTaskTimeManualEntrySchema),
-	reports: z.array(runtimeTaskTimeReportSchema),
+	/** Agent time mirrored from each settled turn; the summary keeps the live total. */
+	agentTimeMs: z.number().int().nonnegative().default(0),
+	/** Measured user time: the transcript viewer in front of the user, plus the create dialog. */
+	timeFocussedMs: z.number().int().nonnegative().default(0),
+	/** Bounded history of focus sessions; the gaps between them are what gets inferred. */
+	focusSessions: z.array(runtimeTaskFocusSessionSchema).default([]),
+	focusGapVerdicts: z.array(runtimeTaskFocusGapVerdictSchema).default([]),
+	/** The agent's own estimate of the work before / after the task (null = not estimated). */
+	estimatedPreMs: z.number().int().nonnegative().nullable().default(null),
+	estimatedPostMs: z.number().int().nonnegative().nullable().default(null),
+	estimatedReason: z.string().nullable().default(null),
+	/** When the card first reached Done, the signal the post-task estimate hangs on. */
+	doneAt: z.number().nullable().default(null),
+	manual: z.array(runtimeTaskTimeManualEntrySchema).default([]),
+	reports: z.array(runtimeTaskTimeReportSchema).default([]),
 	/** Every publish of a report to an external system, newest last. */
 	published: z.array(runtimeTaskTimePublishSchema).default([]),
-	finalizedAt: z.number().nullable(),
+	finalizedAt: z.number().nullable().default(null),
 	updatedAt: z.number(),
 });
 export type RuntimeTaskTimeRecord = z.infer<typeof runtimeTaskTimeRecordSchema>;
@@ -1061,14 +1094,25 @@ export const runtimeTaskTimeResponseSchema = z.object({
 	taskId: z.string(),
 	enabled: z.boolean(),
 	agentTimeMs: z.number().int().nonnegative(),
-	userMs: z.number().int().nonnegative(),
-	beforeTaskMs: z.number().int().nonnegative(),
+	/** Measured user time: the transcript viewer in front of the user, plus the create dialog. */
+	timeFocussedMs: z.number().int().nonnegative(),
+	/** Inferred: the gaps between this task's focus sessions. Never part of `totalMs`. */
+	inferredBetweenMs: z.number().int().nonnegative(),
+	inferredBetweenGaps: z.number().int().nonnegative(),
+	/** The agent's estimate of work before / after the task (null = not estimated yet). */
+	estimatedPreMs: z.number().int().nonnegative().nullable(),
+	estimatedPostMs: z.number().int().nonnegative().nullable(),
+	estimatedReason: z.string().nullable(),
 	manual: z.array(runtimeTaskTimeManualEntrySchema),
 	manualMs: z.number().int().nonnegative(),
 	/** Null when the transcript has no completed turn pair yet. */
 	betweenTurn: runtimeTaskTimeBetweenTurnSchema.nullable(),
-	/** agent + user + before-task + manual; the buckets overlap on purpose. */
+	/** agent + focused + manual: the measured buckets (they overlap on purpose). */
 	totalMs: z.number().int().nonnegative(),
+	/** inferred + estimated: estimates only, reported apart from `totalMs`. */
+	estimatedMs: z.number().int().nonnegative(),
+	/** When the card first reached Done, if it has. */
+	doneAt: z.number().nullable(),
 	report: runtimeTaskTimeReportSchema.nullable(),
 	finalizedAt: z.number().nullable(),
 });
@@ -1081,23 +1125,21 @@ export const runtimeTaskTimeViewRequestSchema = z.object({
 	taskId: z.string().min(1),
 	/** Focused milliseconds the client measured since its last flush. */
 	deltaMs: z.number().int().nonnegative(),
-	/** Persist now (blur, unmount, page hide) instead of waiting for the coarse flush. */
+	/** Persist now (unmount, page hide) instead of waiting for the coarse flush. */
 	flush: z.boolean().optional(),
+	/** Groups the heartbeats of one viewer mount, so the runtime can derive focus sessions. */
+	sessionId: z.string().min(1).optional(),
+	/** When that session began; defaults to `now - deltaMs`. */
+	sessionStartedAt: z.number().optional(),
 });
 export type RuntimeTaskTimeViewRequest = z.infer<typeof runtimeTaskTimeViewRequestSchema>;
 
 export const runtimeTaskTimeViewResponseSchema = z.object({
 	ok: z.boolean(),
-	userMs: z.number().int().nonnegative(),
+	timeFocussedMs: z.number().int().nonnegative(),
 	error: z.string().optional(),
 });
 export type RuntimeTaskTimeViewResponse = z.infer<typeof runtimeTaskTimeViewResponseSchema>;
-
-export const runtimeTaskTimeBeforeTaskRequestSchema = z.object({
-	taskId: z.string().min(1),
-	ms: z.number().int().nonnegative(),
-});
-export type RuntimeTaskTimeBeforeTaskRequest = z.infer<typeof runtimeTaskTimeBeforeTaskRequestSchema>;
 
 export const runtimeTaskTimeManualInputSchema = runtimeTaskTimeManualEntrySchema.partial({ id: true, at: true });
 export type RuntimeTaskTimeManualInput = z.infer<typeof runtimeTaskTimeManualInputSchema>;
@@ -1132,6 +1174,10 @@ export const runtimeTimeTrackingSettingsSchema = z.object({
 	enabled: z.boolean(),
 	trackUserTime: z.boolean(),
 	measureBeforeTaskTime: z.boolean(),
+	/** Count the gaps between focus sessions as inferred user time. */
+	inferBetweenFocus: z.boolean(),
+	/** Let Jev judge a gap before it is counted (it may only reject, never admit). */
+	judgeFocusGaps: z.boolean(),
 	language: runtimeTimeTrackingLanguageSchema,
 	style: z.string(),
 	format: z.string(),
@@ -1144,6 +1190,8 @@ export const runtimeTimeTrackingSettingsSaveRequestSchema = z.object({
 	enabled: z.boolean().optional(),
 	trackUserTime: z.boolean().optional(),
 	measureBeforeTaskTime: z.boolean().optional(),
+	inferBetweenFocus: z.boolean().optional(),
+	judgeFocusGaps: z.boolean().optional(),
 	language: runtimeTimeTrackingLanguageSchema.optional(),
 	style: z.string().optional(),
 	format: z.string().optional(),

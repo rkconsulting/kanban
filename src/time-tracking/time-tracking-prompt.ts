@@ -17,6 +17,7 @@ export const TIME_TRACKING_PROMPT_TOKENS = [
 	"time_tracking",
 	"manual_positions",
 	"reading_estimate",
+	"land_next_steps",
 ] as const;
 
 export const DEFAULT_TIME_TRACKING_PROMPT_EN = `You are writing one invoice-style time-tracking report line for a single task.
@@ -43,13 +44,17 @@ Manually entered positions. These MUST appear in the report with the given durat
 Average time the user spent reading between agent turns (an estimate, for context only):
 {{reading_estimate}}
 
+What the agent said the operator might do next when it landed the work:
+{{land_next_steps}}
+
 Rules:
 - Group the work into a few purposes, not one line per commit.
 - "changes" describes the adjustments, "testing" the QA work, and "support" only coordination or hand-over that the commits actually show. A pure feature has no support line.
 - Every line carries realistic hours with one decimal. Keep the sum of the lines equal to totalHours.
 - Round totalHours to the nearest half hour (…,0 or …,5).
 - Never invent work that the commits and the request do not support. When something is unclear, describe it generally.
-- Keep the problem statement in the user's domain language and keep product names.`;
+- Keep the problem statement in the user's domain language and keep product names.
+- Also estimate the work that happened around the tracked time, as \`preTask\` and \`postTask\` (each \`{ hours, reason }\`, or omit one when there is nothing to estimate): \`preTask\` is user time before the task started (a bug report, a meeting, brainstorming), \`postTask\` is what a successful deployment needs afterwards. Ground the post-task estimate in the next steps above. Keep both small and realistic — 0.5 h steps, and use the reason line to say what the estimate covers.`;
 
 export const DEFAULT_TIME_TRACKING_PROMPT_DE = `Du schreibst eine rechnungsartige Zeiterfassungs-Position für eine einzelne Aufgabe.
 
@@ -75,13 +80,17 @@ Manuell erfasste Positionen. Diese MÜSSEN mit den angegebenen Dauern im Report 
 Durchschnittliche Lesezeit des Nutzers zwischen den Agent-Turns (Schätzung, nur als Kontext):
 {{reading_estimate}}
 
+Was der Agent beim Landen als nächste Schritte für den Betrieb genannt hat:
+{{land_next_steps}}
+
 Regeln:
 - Fasse die Arbeit zu wenigen Themen zusammen, nicht eine Zeile pro Commit.
 - "changes" beschreibt die Anpassungen, "testing" die QA-Arbeit und "support" nur Abstimmung oder Übergabe, die die Commits wirklich belegen. Ein reines Feature hat keine Support-Zeile.
 - Jede Zeile bekommt realistische Stunden mit einer Nachkommastelle. Die Summe der Zeilen muss totalHours ergeben.
 - Runde totalHours auf die nächste halbe Stunde (…,0 oder …,5).
 - Erfinde keine Arbeit, die Commits und Anfrage nicht hergeben. Wenn etwas unklar ist, formuliere allgemein.
-- Die Problembeschreibung bleibt in der Fachsprache des Nutzers, Produktnamen bleiben erhalten.`;
+- Die Problembeschreibung bleibt in der Fachsprache des Nutzers, Produktnamen bleiben erhalten.
+- Schätze zusätzlich die Arbeit rund um die erfasste Zeit, als \`preTask\` und \`postTask\` (jeweils \`{ hours, reason }\`, oder eines weglassen, wenn nichts zu schätzen ist): \`preTask\` ist Nutzerzeit vor dem Task (eine Fehlermeldung, ein Meeting, Brainstorming), \`postTask\` ist, was eine erfolgreiche Auslieferung danach braucht. Stütze die Post-Schätzung auf die oben genannten nächsten Schritte. Halte beide klein und realistisch — 0,5-h-Schritte, und die Begründung sagt, was die Schätzung abdeckt.`;
 
 export const DEFAULT_TIME_TRACKING_PROMPTS: Record<RuntimeTimeTrackingLanguage, string> = {
 	en: DEFAULT_TIME_TRACKING_PROMPT_EN,
@@ -99,6 +108,7 @@ export interface TimeTrackingPromptVars {
 	timeTracking: string;
 	manualPositions: string;
 	readingEstimate: string;
+	landNextSteps: string;
 }
 
 function applyTokens(template: string, vars: TimeTrackingPromptVars): string {
@@ -113,6 +123,7 @@ function applyTokens(template: string, vars: TimeTrackingPromptVars): string {
 		time_tracking: vars.timeTracking,
 		manual_positions: vars.manualPositions,
 		reading_estimate: vars.readingEstimate,
+		land_next_steps: vars.landNextSteps,
 	};
 	return template.replace(/\{\{(\w+)\}\}/gu, (match, token: string) => replacements[token] ?? match);
 }

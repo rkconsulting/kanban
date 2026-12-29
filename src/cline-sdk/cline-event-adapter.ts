@@ -57,7 +57,7 @@ import {
 } from "./cline-session-state";
 import { isSerializedToolCallText, shouldWriteAssistantText } from "./cline-text-noise";
 import { formatClineToolCallLabel, getClineToolCallDisplay, parseToolInput } from "./cline-tool-call-display";
-import { beginTurnTimingPatch, settleTurnTimingPatch } from "./cline-turn-timing";
+import { armTurnTimingPatch, settleTurnTimingPatch } from "./cline-turn-timing";
 import type { ClineSdkAgentEvent, ClineSdkSessionEvent } from "./sdk-runtime-boundary";
 import {
 	buildTaskLandCompletedTurnPatch,
@@ -687,6 +687,12 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		// Opens the bracket the fallback measurement uses when a provider streams nothing. Dropped
 		// afterwards: a window must never span two requests.
 		entry.generationWindow = beginGenerationIteration(now());
+		// The turn's first request to the provider arms the agent-time clock; later iterations of
+		// the same turn leave it running (see `armTurnTimingPatch`).
+		const timing = armTurnTimingPatch(entry.summary);
+		if (Object.keys(timing).length > 0) {
+			emitSummary(input, timing);
+		}
 		return;
 	}
 
@@ -1143,7 +1149,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 		} else if (!isUserAttentionTool && canReturnToRunning(entry.summary.reviewReason)) {
 			summaryPatch.state = "running";
 			summaryPatch.reviewReason = null;
-			Object.assign(summaryPatch, beginTurnTimingPatch(entry.summary));
+			Object.assign(summaryPatch, armTurnTimingPatch(entry.summary));
 		}
 		emitSummary(input, summaryPatch);
 		// After the activity line, so a guard stop this call triggers is the line the card ends up
@@ -1197,7 +1203,7 @@ export function applyClineSessionEvent(input: ApplyClineSessionEventInput): void
 			summaryPatch.state = "running";
 			summaryPatch.reviewReason = null;
 			// The user answered, so the agent is working again: re-arm the clock.
-			Object.assign(summaryPatch, beginTurnTimingPatch(entry.summary));
+			Object.assign(summaryPatch, armTurnTimingPatch(entry.summary));
 		}
 		emitSummary(input, summaryPatch);
 		return;

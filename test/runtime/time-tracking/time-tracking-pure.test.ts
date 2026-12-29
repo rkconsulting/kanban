@@ -8,8 +8,14 @@ import { resolveTaskTimeTotals, sumManualTimeMs } from "../../../src/time-tracki
 function record(overrides: Partial<RuntimeTaskTimeRecord> = {}): RuntimeTaskTimeRecord {
 	return {
 		taskId: "task-a",
-		userMs: 0,
-		beforeTaskMs: 0,
+		agentTimeMs: 0,
+		timeFocussedMs: 0,
+		focusSessions: [],
+		focusGapVerdicts: [],
+		estimatedPreMs: null,
+		estimatedPostMs: null,
+		estimatedReason: null,
+		doneAt: null,
 		manual: [],
 		reports: [],
 		published: [],
@@ -20,22 +26,25 @@ function record(overrides: Partial<RuntimeTaskTimeRecord> = {}): RuntimeTaskTime
 }
 
 describe("task time totals", () => {
-	it("sums the measured buckets and leaves the reading estimate out of the total", () => {
+	it("sums the measured buckets and leaves the estimates out of the total", () => {
 		const totals = resolveTaskTimeTotals({
 			taskId: "task-a",
 			enabled: true,
 			agentTimeMs: 1000,
 			record: record({
-				userMs: 2000,
-				beforeTaskMs: 3000,
+				timeFocussedMs: 2000,
+				estimatedPreMs: 30_000,
+				estimatedPostMs: 60_000,
 				manual: [{ id: "m", kind: "testing", label: null, ms: 4000, at: 0 }],
 			}),
 			betweenTurn: { totalMs: 99_000, meanMs: 33_000, samples: 3 },
 			report: null,
 		});
-		expect(totals.totalMs).toBe(10_000);
+		expect(totals.totalMs).toBe(7000);
 		expect(totals.manualMs).toBe(4000);
 		expect(totals.betweenTurn?.meanMs).toBe(33_000);
+		// The pre-/post-task estimates are reported apart, never added to the measured total.
+		expect(totals.estimatedMs).toBe(90_000);
 	});
 
 	it("treats a missing agent figure as zero and ignores negative manual time", () => {

@@ -374,7 +374,10 @@ export async function createRuntimeServer(deps: CreateRuntimeServerDependencies)
 				broadcastTaskReadyForReview: deps.runtimeStateHub.broadcastTaskReadyForReview,
 			}),
 			memoryApi: createMemoryApi(),
-			timeTrackingApi: createTimeTrackingApi({ getScopedClineTaskSessionService }),
+			timeTrackingApi: createTimeTrackingApi({
+				getScopedClineTaskSessionService,
+				getSharedOpenRouterApiKey: () => autoContinueProviderService.getSharedOpenRouterApiKey(),
+			}),
 			zohoSprintsApi: createZohoSprintsApi(),
 			zohoSprintsCatalogApi: createZohoSprintsCatalogApi(),
 			usageApi: createUsageApi({ recorder: usageRecorder }),

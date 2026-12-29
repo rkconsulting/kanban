@@ -36,7 +36,12 @@ import {
 import { armQueuedTurn, clearQueuedTurn, readQueuedTurn, takeQueuedTurn } from "../queued-turn/queued-turn-store";
 import { resolveSessionContextInjection } from "../skills/session-context-injection";
 import { buildTimeTrackingReport } from "../time-tracking/time-tracking-report";
-import { readTaskTimeRecord, saveTaskTimeReport } from "../time-tracking/time-tracking-store";
+import {
+	readTaskTimeRecord,
+	recordTaskAgentTime,
+	recordTaskTimeEstimate,
+	saveTaskTimeReport,
+} from "../time-tracking/time-tracking-store";
 import { resolveTaskTimeTotals } from "../time-tracking/time-tracking-totals";
 import { describeGuardBlocked, describeGuardGranted, describeGuardPending } from "../turn-guard/turn-guard-message";
 import { loadTurnGuardSettings, type TurnGuardSettings } from "../turn-guard/turn-guard-settings";
@@ -104,7 +109,7 @@ import {
 	type ClineTurnSettleTracker,
 	createClineTurnSettleTracker,
 } from "./cline-turn-settle";
-import { beginTurnTimingPatch } from "./cline-turn-timing";
+import { settleTurnTimingPatch } from "./cline-turn-timing";
 import {
 	type ClineRuntimeSetupLease,
 	type ClineWatcherRegistry,
@@ -499,6 +504,15 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	 * abort on a turn that is already unwinding.
 	 */
 	private readonly guardStopTaskIds = new Set<string>();
+	/**
+	 * The agent-time total already mirrored into the task's time-tracking record, per task.
+	 *
+	 * A settled turn books a delta on the summary; this map turns that total into the increment
+	 * the durable record still owes, so the record can never double-book a carried total. The
+	 * first summary this runtime sees seeds the baseline without booking (the same adopt-never-act
+	 * rule auto-continue follows).
+	 */
+	private readonly recordedAgentTimeByTaskId = new Map<string, number>();
 
 	constructor(options: CreateInMemoryClineTaskSessionServiceOptions = {}) {
 		const createSessionRuntime = options.createSessionRuntime ?? createInMemoryClineSessionRuntime;
@@ -676,6 +690,9 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		const errorSummary = updateSummary(entry, {
 			state: "awaiting_review",
 			reviewReason: "error",
+			// A failed turn still ran for as long as it ran: booking the clock here is what keeps
+			// the marker from billing the idle gap before the next send.
+			...settleTurnTimingPatch(entry.summary),
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			warningMessage: creditLimitError ? null : displayMessage,
@@ -1028,9 +1045,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			reviewReason: null,
 			warningMessage: null,
 			pendingGuard: null,
-			// Arms the agent-time clock. A steer onto a live turn settles the segment so far and
-			// re-arms, so no minute of a running turn is lost or counted twice.
-			...beginTurnTimingPatch(entry.summary),
+			// The agent-time clock is armed by the turn's first model request, not by the dispatch
+			// (see `armTurnTimingPatch`): a cold start is not agent work.
 			lastOutputAt: now(),
 			lastHookAt: now(),
 			latestHookActivity: {
@@ -2766,6 +2782,8 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 			trackedMs: totals.totalMs,
 		});
 		await saveTaskTimeReport(root, taskId, report);
+		// The agent's pre-/post-task estimates ride with the report it just wrote.
+		await recordTaskTimeEstimate(root, taskId, input.estimates);
 		const entry = this.messageRepository.getTaskEntry(taskId);
 		if (entry) {
 			this.emitSummary(
@@ -2839,6 +2857,7 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 		this.overflowRecoveredTaskIds.clear();
 		this.taskStartInFlight.clear();
 		this.guardStopTaskIds.clear();
+		this.recordedAgentTimeByTaskId.clear();
 		this.turnGuardSettingsCache = null;
 		for (const leasePromise of this.runtimeSetupLeaseByWorkspacePath.values()) {
 			try {
@@ -2853,10 +2872,39 @@ export class InMemoryClineTaskSessionService implements ClineTaskSessionService 
 	}
 
 	private emitSummary(summary: RuntimeTaskSessionSummary): void {
+		this.noteAgentTimeDelta(summary);
 		this.messageRepository.emitSummary(summary);
 		// The single funnel every summary change passes through, so the queued turn notices the end
 		// of its turn here instead of in each settle path (an agent `done`, a land, a failure).
 		this.scheduleQueuedTurnDispatch(summary);
+	}
+
+	/**
+	 * Mirrors each settled turn's agent time into the task's durable time-tracking record.
+	 *
+	 * The summary total is what the board reads, but `sessions.json` is written from the browser's
+	 * copy of the board state, so the summary total is not durable evidence. The record is. Only
+	 * the increment is booked, and the first summary a runtime sees for a task seeds the baseline
+	 * without booking, so a reload or a summary rebuild cannot book the same hours twice.
+	 */
+	private noteAgentTimeDelta(summary: RuntimeTaskSessionSummary): void {
+		const total = Math.max(0, Math.trunc(summary.agentTimeMs ?? 0));
+		const previous = this.recordedAgentTimeByTaskId.get(summary.taskId);
+		if (previous === undefined) {
+			this.recordedAgentTimeByTaskId.set(summary.taskId, total);
+			return;
+		}
+		if (total <= previous) {
+			return;
+		}
+		this.recordedAgentTimeByTaskId.set(summary.taskId, total);
+		const workspacePath = summary.workspacePath?.trim() ?? "";
+		if (workspacePath.length === 0 || isHomeAgentSessionId(summary.taskId)) {
+			return;
+		}
+		void recordTaskAgentTime(workspacePath, summary.taskId, total - previous).catch(() => {
+			// Best effort: the summary keeps the total either way.
+		});
 	}
 
 	private emitMessage(taskId: string, message: ClineTaskMessage): void {

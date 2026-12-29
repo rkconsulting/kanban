@@ -784,6 +784,28 @@ describe("applyClineSessionEvent", () => {
 		expect(result.entry.summary.turnStartedAt).not.toBeNull();
 	});
 
+	it("arms the agent-time clock on the turn's first model request, not on dispatch", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(100_000);
+		const entry = createEntry("task-1");
+		entry.summary.state = "running";
+		entry.summary.turnStartedAt = null;
+		const iterationStart = {
+			type: "agent_event",
+			payload: { sessionId: "session-1", event: { type: "iteration_start", iteration: 1 } },
+		};
+
+		const first = applyEvent({ entry, event: iterationStart });
+		expect(first.entry.summary.turnStartedAt).toBe(100_000);
+
+		// A second iteration of the same turn keeps the running start: one turn, one clock.
+		vi.setSystemTime(160_000);
+		const second = applyEvent({ entry: first.entry, event: iterationStart });
+		expect(second.entry.summary.turnStartedAt).toBe(100_000);
+		expect(second.entry.summary.agentTimeMs).toBe(0);
+		vi.useRealTimers();
+	});
+
 	it("keeps awaiting-review sessions in review when a stale running status event arrives", () => {
 		const entry = createEntry("task-1");
 		entry.summary.state = "awaiting_review";

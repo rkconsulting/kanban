@@ -1,20 +1,54 @@
 // The open task's tracked time, in the detail sidebar.
 //
-// Two buckets, never one number: the agent's working time and the user's focused time genuinely
-// overlap (watching the agent work counts on both clocks), so adding them would double-book the
-// same minutes. The report the agent writes is where hours become billable.
+// One row, two chips: `U:` is the user's measured focused time and `A:` the agent's working time.
+// The full breakdown (focused, inferred between turns, pre-/post-task estimates, manual) lives in
+// the chips' tooltip and in the report dialog — the band has to stay one row tall so the sidebar
+// keeps its space for the card list.
+//
+// The tooltip is a native `title`, not the Radix `Tooltip`: this component renders inside the
+// detail view, which tests mount without a `TooltipProvider`. Same reason `base-ref-label` and
+// `copy-button` do it.
+//
+// The two buckets overlap on purpose: watching the agent work counts on both clocks, so they are
+// never summed into one figure. The report the agent writes is where hours become billable.
 import { Clock3, FileText } from "lucide-react";
 import { type ReactElement, useState } from "react";
 
 import { TaskTimeDialog } from "@/components/task-time-dialog";
 import { Button } from "@/components/ui/button";
+import { Pill } from "@/components/ui/pill";
 import { useTaskTime } from "@/hooks/use-task-time";
+import type { RuntimeTaskTimeResponse } from "@/runtime/types";
 import { formatDuration } from "@/utils/format-duration";
 
 export interface TaskTimeSectionProps {
 	taskId: string;
 	workspaceId: string | null;
 	enabled: boolean;
+}
+
+/** The full breakdown the chips' tooltip shows, one `label: value` line per bucket. */
+export function buildTaskTimeBreakdown(data: RuntimeTaskTimeResponse | null): string {
+	const lines = [`Focused (viewer open): ${formatDuration(data?.timeFocussedMs ?? 0)}`];
+	const inferredMs = data?.inferredBetweenMs ?? 0;
+	if (inferredMs > 0) {
+		lines.push(`Between turns (inferred): ~${formatDuration(inferredMs)}`);
+	}
+	if (data?.estimatedPreMs != null) {
+		lines.push(`Before the task (estimated): ~${formatDuration(data.estimatedPreMs)}`);
+	}
+	if (data?.estimatedPostMs != null) {
+		lines.push(`After the task (estimated): ~${formatDuration(data.estimatedPostMs)}`);
+	}
+	if ((data?.manualMs ?? 0) > 0) {
+		lines.push(`Manual positions: ${formatDuration(data?.manualMs ?? 0)}`);
+	}
+	lines.push(`Agent working time: ${formatDuration(data?.agentTimeMs ?? 0)}`);
+	lines.push(`Measured total: ${formatDuration(data?.totalMs ?? 0)}`);
+	if ((data?.estimatedMs ?? 0) > 0) {
+		lines.push(`Estimates: ~${formatDuration(data?.estimatedMs ?? 0)}`);
+	}
+	return lines.join("\n");
 }
 
 export function TaskTimeSection({ taskId, workspaceId, enabled }: TaskTimeSectionProps): ReactElement | null {
@@ -28,51 +62,43 @@ export function TaskTimeSection({ taskId, workspaceId, enabled }: TaskTimeSectio
 		return null;
 	}
 
+	const focusedMs = data?.timeFocussedMs ?? 0;
 	const agentMs = data?.agentTimeMs ?? 0;
-	const userMs = data?.userMs ?? 0;
-	const untracked = agentMs === 0 && userMs === 0 && (data?.manualMs ?? 0) === 0;
-	const finalized = data?.finalizedAt ?? null;
 
 	return (
-		// `shrink-0`: chrome above the card list, like the linked-checkouts band.
-		<section className="shrink-0 border-b border-border bg-surface-1 px-3 py-2" data-testid="task-time-section">
-			<div className="mb-1.5 flex items-center justify-between gap-2">
+		// `shrink-0`: chrome above the card list, like the linked-checkouts band. One row only.
+		<section className="shrink-0 border-b border-border bg-surface-1 px-3 py-1.5" data-testid="task-time-section">
+			<div className="flex items-center gap-2">
 				<div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
-					<Clock3 size={12} />
+					<Clock3 size={12} className="shrink-0" />
 					<span className="truncate">Time</span>
 				</div>
-				<Button size="sm" variant="ghost" icon={<FileText size={12} />} onClick={() => setIsReportOpen(true)}>
-					Report
-				</Button>
-			</div>
-			{isLoading && !data ? (
-				<div className="text-[11px] text-text-tertiary">Loading…</div>
-			) : untracked ? (
-				<div className="text-[11px] text-text-tertiary">Not tracked yet.</div>
-			) : (
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-text-secondary">
-					<span title="Wall time the agent spent working on its turns">
-						agent <span className="text-text-primary">{formatDuration(agentMs)}</span>
+				{isLoading && !data ? (
+					<span className="text-[11px] text-text-tertiary">Loading…</span>
+				) : (
+					<span
+						className="flex items-center gap-1"
+						title={buildTaskTimeBreakdown(data)}
+						data-testid="task-time-pills"
+					>
+						<Pill size="compact">U: {formatDuration(focusedMs)}</Pill>
+						<Pill size="compact">A: {formatDuration(agentMs)}</Pill>
 					</span>
-					<span title="Time this task was open in front of you (focused, visible)">
-						you <span className="text-text-primary">{formatDuration(userMs)}</span>
-					</span>
-					{data && data.manualMs > 0 ? <span>+{formatDuration(data.manualMs)} manual</span> : null}
-					{data?.betweenTurn ? (
+				)}
+				<div className="ml-auto flex items-center gap-2">
+					{data?.finalizedAt ? (
 						<span
-							className="text-text-tertiary"
-							title="Mean time between an agent turn ending and your next message"
+							className="text-[11px] text-status-green"
+							title="A time report has been finalized for this task"
 						>
-							~{formatDuration(data.betweenTurn.meanMs)} between turns
+							finalized
 						</span>
 					) : null}
-					{finalized ? (
-						<span className="text-status-green" title="A time report has been finalized for this task">
-							report finalized
-						</span>
-					) : null}
+					<Button size="sm" variant="ghost" icon={<FileText size={12} />} onClick={() => setIsReportOpen(true)}>
+						Report
+					</Button>
 				</div>
-			)}
+			</div>
 			<TaskTimeDialog open={isReportOpen} onOpenChange={setIsReportOpen} taskId={taskId} workspaceId={workspaceId} />
 		</section>
 	);

@@ -154,7 +154,6 @@ import type {
 	RuntimeTaskSessionStartResponse,
 	RuntimeTaskSessionStopRequest,
 	RuntimeTaskSessionStopResponse,
-	RuntimeTaskTimeBeforeTaskRequest,
 	RuntimeTaskTimeFinalizeRequest,
 	RuntimeTaskTimeResponse,
 	RuntimeTaskTimeViewRequest,
@@ -350,7 +349,6 @@ import {
 	runtimeTaskSessionStartResponseSchema,
 	runtimeTaskSessionStopRequestSchema,
 	runtimeTaskSessionStopResponseSchema,
-	runtimeTaskTimeBeforeTaskRequestSchema,
 	runtimeTaskTimeFinalizeRequestSchema,
 	runtimeTaskTimeFinalizeResponseSchema,
 	runtimeTaskTimeGetRequestSchema,
@@ -681,10 +679,6 @@ export interface RuntimeTrpcContext {
 		recordTaskView: (
 			scope: RuntimeTrpcWorkspaceScope,
 			input: RuntimeTaskTimeViewRequest,
-		) => Promise<RuntimeTaskTimeViewResponse>;
-		recordBeforeTaskTime: (
-			scope: RuntimeTrpcWorkspaceScope,
-			input: RuntimeTaskTimeBeforeTaskRequest,
 		) => Promise<RuntimeTaskTimeViewResponse>;
 		getSettings: () => Promise<RuntimeTimeTrackingSettings>;
 		saveSettings: (input: RuntimeTimeTrackingSettingsSaveRequest) => Promise<RuntimeTimeTrackingSettings>;
@@ -1356,12 +1350,6 @@ export const runtimeAppRouter = t.router({
 			.output(runtimeTaskTimeViewResponseSchema)
 			.mutation(async ({ ctx, input }) => {
 				return await ctx.timeTrackingApi.recordTaskView(ctx.workspaceScope, input);
-			}),
-		recordBeforeTaskTime: workspaceProcedure
-			.input(runtimeTaskTimeBeforeTaskRequestSchema)
-			.output(runtimeTaskTimeViewResponseSchema)
-			.mutation(async ({ ctx, input }) => {
-				return await ctx.timeTrackingApi.recordBeforeTaskTime(ctx.workspaceScope, input);
 			}),
 		finalize: workspaceProcedure
 			.input(runtimeTaskTimeFinalizeRequestSchema)

@@ -6,7 +6,7 @@ import { recordTaskViewTime } from "@/runtime/time-tracking-query";
 import { useTaskViewTracking, VIEW_TRACKING_SEND_INTERVAL_MS, VIEW_TRACKING_TICK_MS } from "./use-task-view-tracking";
 
 vi.mock("@/runtime/time-tracking-query", () => ({
-	recordTaskViewTime: vi.fn(async () => ({ ok: true, userMs: 0 })),
+	recordTaskViewTime: vi.fn(async () => ({ ok: true, timeFocussedMs: 0 })),
 }));
 
 const recordTaskViewTimeMock = vi.mocked(recordTaskViewTime);
@@ -58,10 +58,14 @@ describe("useTaskViewTracking", () => {
 		for (let tick = 0; tick < 4; tick += 1) {
 			act(() => vi.advanceTimersByTime(VIEW_TRACKING_TICK_MS));
 		}
-		expect(recordTaskViewTimeMock).toHaveBeenCalledWith("ws", {
-			taskId: "task-a",
-			deltaMs: VIEW_TRACKING_SEND_INTERVAL_MS,
-		});
+		expect(recordTaskViewTimeMock).toHaveBeenCalledWith(
+			"ws",
+			expect.objectContaining({
+				taskId: "task-a",
+				deltaMs: VIEW_TRACKING_SEND_INTERVAL_MS,
+				sessionId: expect.any(String),
+			}),
+		);
 		unmount();
 	});
 
@@ -76,13 +80,14 @@ describe("useTaskViewTracking", () => {
 		unmount();
 	});
 
-	it("counts nothing while the window is defocused", () => {
+	it("keeps counting while the window is defocused but the viewer is open", () => {
+		// OS focus is not the condition: the transcript viewer is on screen, so the time counts.
 		mount("task-a");
 		vi.mocked(document.hasFocus).mockReturnValue(false);
-		for (let tick = 0; tick < 8; tick += 1) {
+		for (let tick = 0; tick < 5; tick += 1) {
 			act(() => vi.advanceTimersByTime(VIEW_TRACKING_TICK_MS));
 		}
-		expect(recordTaskViewTimeMock).not.toHaveBeenCalled();
+		expect(recordTaskViewTimeMock).toHaveBeenCalled();
 		unmount();
 	});
 
@@ -111,10 +116,13 @@ describe("useTaskViewTracking", () => {
 		act(() => vi.advanceTimersByTime(VIEW_TRACKING_TICK_MS));
 		act(() => vi.advanceTimersByTime(VIEW_TRACKING_TICK_MS));
 		unmount();
-		expect(recordTaskViewTimeMock).toHaveBeenCalledWith("ws", {
-			taskId: "task-a",
-			deltaMs: 2 * VIEW_TRACKING_TICK_MS,
-			flush: true,
-		});
+		expect(recordTaskViewTimeMock).toHaveBeenCalledWith(
+			"ws",
+			expect.objectContaining({
+				taskId: "task-a",
+				deltaMs: 2 * VIEW_TRACKING_TICK_MS,
+				flush: true,
+			}),
+		);
 	});
 });

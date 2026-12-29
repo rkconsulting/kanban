@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultSummary } from "../../../src/cline-sdk/cline-session-state";
 import {
-	beginTurnTimingPatch,
+	armTurnTimingPatch,
 	MAX_TURN_CONTRIBUTION_MS,
 	settleStaleTurnTimingPatch,
 	settleTurnTimingPatch,
@@ -29,16 +29,22 @@ describe("agent turn timing", () => {
 		expect(patch).toEqual({ turnStartedAt: null });
 	});
 
-	it("settles the segment so far when a steer re-arms the same turn", () => {
+	it("does not re-arm or settle on a later iteration of the same turn", () => {
+		// One turn = one clock: a steer or a second model request keeps the running start.
 		const current = summary({ agentTimeMs: 0, turnStartedAt: 10_000 });
-		const patch = beginTurnTimingPatch(current, 40_000);
-		expect(patch.agentTimeMs).toBe(30_000);
-		expect(patch.turnStartedAt).toBe(40_000);
+		const patch = armTurnTimingPatch(current, 40_000);
+		expect(patch).toEqual({});
 	});
 
-	it("arms a fresh turn at now", () => {
-		const patch = beginTurnTimingPatch(summary(), 5000);
+	it("arms the clock at the turn's first model request", () => {
+		const patch = armTurnTimingPatch(summary(), 5000);
 		expect(patch).toEqual({ turnStartedAt: 5000 });
+	});
+
+	it("re-arms after a parked turn was settled", () => {
+		const settled = settleTurnTimingPatch(summary({ turnStartedAt: 10_000 }), 40_000);
+		const current = summary({ ...settled });
+		expect(armTurnTimingPatch(current, 50_000)).toEqual({ turnStartedAt: 50_000 });
 	});
 
 	it("settles a stale turn at updatedAt, never at now", () => {

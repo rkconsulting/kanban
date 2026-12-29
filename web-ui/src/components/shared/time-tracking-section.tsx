@@ -14,6 +14,8 @@ interface DraftSettings {
 	enabled: boolean;
 	trackUserTime: boolean;
 	measureBeforeTaskTime: boolean;
+	inferBetweenFocus: boolean;
+	judgeFocusGaps: boolean;
 	language: "en" | "de";
 	style: string;
 	format: string;
@@ -25,6 +27,8 @@ function toDraft(settings: RuntimeTimeTrackingSettings): DraftSettings {
 		enabled: settings.enabled,
 		trackUserTime: settings.trackUserTime,
 		measureBeforeTaskTime: settings.measureBeforeTaskTime,
+		inferBetweenFocus: settings.inferBetweenFocus,
+		judgeFocusGaps: settings.judgeFocusGaps,
 		language: settings.language,
 		style: settings.style,
 		format: settings.format,
@@ -94,6 +98,8 @@ export function TimeTrackingSection(): React.ReactElement {
 				enabled: draft.enabled,
 				trackUserTime: draft.trackUserTime,
 				measureBeforeTaskTime: draft.measureBeforeTaskTime,
+				inferBetweenFocus: draft.inferBetweenFocus,
+				judgeFocusGaps: draft.judgeFocusGaps,
 				language: draft.language,
 				style: draft.style,
 				format: draft.format,
@@ -119,10 +125,22 @@ export function TimeTrackingSection(): React.ReactElement {
 					onCheckedChange={(checked) => update({ enabled: checked })}
 				/>
 				<ToggleRow
-					label="Count focused review time"
-					hint="Only while the detail view is open, the tab is visible and the window is focused."
+					label="Count focused time"
+					hint="While a task's transcript viewer is open and the tab is visible — window focus is not required."
 					checked={draft.trackUserTime}
 					onCheckedChange={(checked) => update({ trackUserTime: checked })}
+				/>
+				<ToggleRow
+					label="Infer time between visits"
+					hint="Gaps of 2 min – 4 h between two visits to the task count as an estimate, never as measured time."
+					checked={draft.inferBetweenFocus}
+					onCheckedChange={(checked) => update({ inferBetweenFocus: checked })}
+				/>
+				<ToggleRow
+					label="Let Jev judge those gaps"
+					hint="Asks the decisions provider once per gap; it may only reject a gap, never admit one."
+					checked={draft.judgeFocusGaps}
+					onCheckedChange={(checked) => update({ judgeFocusGaps: checked })}
 				/>
 				<ToggleRow
 					label="Count time in the new-task dialog"

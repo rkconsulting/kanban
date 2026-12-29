@@ -36,6 +36,31 @@ describe("time_tracking_report tool", () => {
 		expect(() => parseTimeTrackingReportToolInput({ ...validInput, changes: "nope" })).toThrow(/array/);
 	});
 
+	it("reads the optional pre-/post-task estimates, clamps them to half-hour steps and joins their reasons", () => {
+		const parsed = parseTimeTrackingReportToolInput({
+			...validInput,
+			preTask: { hours: 0.74, reason: "bug report" },
+			postTask: { hours: 99, reason: "deployment" },
+		});
+		expect(parsed.estimates.preMs).toBe(30 * 60 * 1000);
+		expect(parsed.estimates.postMs).toBe(4 * 60 * 60 * 1000);
+		expect(parsed.estimates.reason).toBe("bug report · deployment");
+	});
+
+	it("leaves both estimates unset when the model omits them", () => {
+		const parsed = parseTimeTrackingReportToolInput(validInput);
+		expect(parsed.estimates).toEqual({ preMs: null, postMs: null, reason: null });
+	});
+
+	it("refuses an estimate without a reason or with negative hours", () => {
+		expect(() => parseTimeTrackingReportToolInput({ ...validInput, preTask: { hours: 1, reason: " " } })).toThrow(
+			/reason/,
+		);
+		expect(() => parseTimeTrackingReportToolInput({ ...validInput, postTask: { hours: -1, reason: "x" } })).toThrow(
+			/hours/,
+		);
+	});
+
 	it("requires a task title and a problem statement", () => {
 		expect(() => parseTimeTrackingReportToolInput({ ...validInput, task: " " })).toThrow(/task/);
 		expect(() => parseTimeTrackingReportToolInput({ ...validInput, problem: "" })).toThrow(/problem/);

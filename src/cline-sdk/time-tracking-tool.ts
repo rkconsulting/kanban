@@ -25,6 +25,8 @@ Sections:
 - testing: the testing / QA lines, same shape. At least one line.
 - support: coordination, review or hand-over lines; empty for a pure feature.
 - totalHours: the entry's total, rounded to a half hour.
+- preTask: optional estimate of the user time before the task existed (a bug report, a meeting, brainstorming), as { hours, reason }.
+- postTask: optional estimate of what a successful deployment needs afterwards, as { hours, reason }. Ground it in the land's next steps.
 
 Every manually entered position from the prompt MUST appear with its given duration. Keep the sum of the line hours equal to totalHours, and never invent work the commits do not support.`;
 
@@ -42,6 +44,16 @@ const LINE_ARRAY_SCHEMA = {
 	},
 };
 
+const ESTIMATE_SCHEMA = {
+	type: "object",
+	properties: {
+		hours: { type: "number" },
+		reason: { type: "string" },
+	},
+	required: ["hours", "reason"],
+	additionalProperties: false,
+};
+
 export const TIME_TRACKING_REPORT_TOOL_INPUT_SCHEMA: Record<string, unknown> = {
 	type: "object",
 	properties: {
@@ -52,6 +64,8 @@ export const TIME_TRACKING_REPORT_TOOL_INPUT_SCHEMA: Record<string, unknown> = {
 		testing: { ...LINE_ARRAY_SCHEMA, minItems: 1 },
 		support: LINE_ARRAY_SCHEMA,
 		totalHours: { type: "number", description: "Total hours for the entry, rounded to a half hour." },
+		preTask: ESTIMATE_SCHEMA,
+		postTask: ESTIMATE_SCHEMA,
 	},
 	required: ["language", "task", "problem", "changes", "testing", "totalHours"],
 	additionalProperties: false,
@@ -59,10 +73,36 @@ export const TIME_TRACKING_REPORT_TOOL_INPUT_SCHEMA: Record<string, unknown> = {
 
 const MAX_TOTAL_DEVIATION_HOURS = 0.51;
 const MAX_LABEL_LENGTH = 80;
+/** An estimate is a small guess about the time around the task, never a second work package. */
+const MAX_ESTIMATE_HOURS = 4;
+
+export interface TimeTrackingReportEstimates {
+	preMs: number | null;
+	postMs: number | null;
+	reason: string | null;
+}
 
 export interface TimeTrackingReportToolInput {
 	language: RuntimeTimeTrackingLanguage;
 	sections: RuntimeTaskTimeReportSections;
+	estimates: TimeTrackingReportEstimates;
+}
+
+function readEstimateHours(raw: unknown, field: string): { ms: number | null; reason: string | null } {
+	if (raw === undefined || raw === null) {
+		return { ms: null, reason: null };
+	}
+	const record = raw as Record<string, unknown>;
+	const hours = typeof record.hours === "number" ? record.hours : Number.NaN;
+	const reason = typeof record.reason === "string" ? record.reason.trim() : "";
+	if (!Number.isFinite(hours) || hours < 0) {
+		throw new Error(`time_tracking_report: "${field}" needs a non-negative "hours".`);
+	}
+	if (!reason) {
+		throw new Error(`time_tracking_report: "${field}" needs a short "reason".`);
+	}
+	const snapped = Math.min(MAX_ESTIMATE_HOURS, Math.round(hours * 2) / 2);
+	return { ms: Math.round(snapped * 60 * 60 * 1000), reason };
 }
 
 function readLines(raw: unknown, field: string): RuntimeTaskTimeReportSections["changes"] {
@@ -127,7 +167,18 @@ export function parseTimeTrackingReportToolInput(raw: unknown): TimeTrackingRepo
 		// The rendered entry has no total line; a consistent value keeps the tool's answer honest.
 		totalHours: Math.round(lineSum * 2) / 2,
 	});
-	return { language, sections };
+	const pre = readEstimateHours(record.preTask, "preTask");
+	const post = readEstimateHours(record.postTask, "postTask");
+	const reasons = [pre.reason, post.reason].filter((reason): reason is string => Boolean(reason));
+	return {
+		language,
+		sections,
+		estimates: {
+			preMs: pre.ms,
+			postMs: post.ms,
+			reason: reasons.length > 0 ? reasons.join(" · ") : null,
+		},
+	};
 }
 
 export interface CreateTimeTrackingReportToolOptions {

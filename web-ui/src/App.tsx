@@ -64,7 +64,6 @@ import { useTaskBranchOptions } from "@/hooks/use-task-branch-options";
 import { useTaskEditor } from "@/hooks/use-task-editor";
 import { useTaskSessions } from "@/hooks/use-task-sessions";
 import { useTaskStartActions } from "@/hooks/use-task-start-actions";
-import { useTaskViewTracking } from "@/hooks/use-task-view-tracking";
 import { useTerminalPanels } from "@/hooks/use-terminal-panels";
 import { useTurnGuardConfirm } from "@/hooks/use-turn-guard-confirm";
 import { useUsageOverview } from "@/hooks/use-usage-overview";
@@ -73,7 +72,7 @@ import { LayoutCustomizationsProvider } from "@/resize/layout-customizations";
 import { ResizableBottomPane } from "@/resize/resizable-bottom-pane";
 import { useProjectNavigationLayout } from "@/resize/use-project-navigation-layout";
 import { getTaskAgentNavbarHint, isTaskAgentSetupSatisfied } from "@/runtime/native-agent";
-import { recordBeforeTaskTime } from "@/runtime/time-tracking-query";
+import { recordTaskViewTime } from "@/runtime/time-tracking-query";
 import type { RuntimeClineReasoningEffort, RuntimeTaskSessionSummary } from "@/runtime/types";
 import { useRuntimeProjectConfig } from "@/runtime/use-runtime-project-config";
 import { useTerminalConnectionReady } from "@/runtime/use-terminal-connection-ready";
@@ -372,13 +371,15 @@ export default function App(): ReactElement {
 		setSelectedTaskId,
 	]);
 
-	// Focused time on the open card: any focused detail view (terminal tab, changes pane, git
-	// actions, settings over it) counts; a background tab or a defocused window counts nothing.
-	useTaskViewTracking({ workspaceId: currentProjectId, taskId: selectedCard?.card.id ?? null, enabled: true });
 	const handleTasksCreated = useCallback(
 		(taskIds: string[], dialogOpenMs: number) => {
 			for (const taskId of taskIds) {
-				void recordBeforeTaskTime(currentProjectId, { taskId, ms: dialogOpenMs }).catch(() => undefined);
+				// The create-task dialog is measured user time too: it belongs to the task that card became.
+				void recordTaskViewTime(currentProjectId, {
+					taskId,
+					deltaMs: Math.max(0, Math.round(dialogOpenMs)),
+					flush: true,
+				}).catch(() => undefined);
 			}
 		},
 		[currentProjectId],

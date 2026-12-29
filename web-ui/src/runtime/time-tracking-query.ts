@@ -13,19 +13,18 @@ export async function fetchTaskTime(workspaceId: string | null, taskId: string):
 	return await getRuntimeTrpcClient(workspaceId).timeTracking.get.query({ taskId });
 }
 
-/** Focused-detail-view heartbeat; `flush` persists immediately (blur, unmount). */
+/** Focused-viewer heartbeat; `flush` persists immediately (unmount, hidden tab). */
 export async function recordTaskViewTime(
 	workspaceId: string | null,
-	input: { taskId: string; deltaMs: number; flush?: boolean },
+	input: {
+		taskId: string;
+		deltaMs: number;
+		flush?: boolean;
+		sessionId?: string;
+		sessionStartedAt?: number;
+	},
 ): Promise<RuntimeTaskTimeViewResponse> {
 	return await getRuntimeTrpcClient(workspaceId).timeTracking.recordView.mutate(input);
-}
-
-export async function recordBeforeTaskTime(
-	workspaceId: string | null,
-	input: { taskId: string; ms: number },
-): Promise<RuntimeTaskTimeViewResponse> {
-	return await getRuntimeTrpcClient(workspaceId).timeTracking.recordBeforeTaskTime.mutate(input);
 }
 
 export async function finalizeTaskTime(

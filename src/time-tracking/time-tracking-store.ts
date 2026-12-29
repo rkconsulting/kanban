@@ -1,15 +1,17 @@
 // The durable per-task time records for one project.
 //
 // One JSON file per repository, written under a lock, tolerant of a missing or hand-edited file.
-// User time arrives as a coarse heartbeat (the client accumulates focused time and flushes it
-// about once a minute), so the write rate is low and independent of the board size. Agent time is
-// deliberately NOT stored here — it lives on the session summary, which is what the board already
-// receives (see `agentTimeMs` in the API contract).
+// Focused time arrives as a coarse heartbeat (the client accumulates and flushes about once a
+// minute), so the write rate is low and independent of the board size. The agent's total is
+// mirrored here from the session summary at each settled turn, because `sessions.json` is written
+// from the browser's copy of the board state and is not durable evidence on its own.
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
 
 import type {
+	RuntimeTaskFocusGapVerdict,
+	RuntimeTaskFocusSession,
 	RuntimeTaskTimeManualEntry,
 	RuntimeTaskTimeManualInput,
 	RuntimeTaskTimePublish,
@@ -19,14 +21,21 @@ import type {
 import { runtimeTaskTimeRecordSchema } from "../core/api-contract";
 import { lockedFileSystem } from "../fs/locked-file-system";
 import { resolveTimeTrackingStorePath } from "./time-tracking-paths";
+import { migrateLegacyStoreFile } from "./time-tracking-store-migration";
 
 /**
  * A single client heartbeat may cover one coarse flush interval plus slack. Anything larger is a
  * suspended tab, a clock jump or a bug, and is dropped instead of booked.
  */
-export const MAX_USER_TIME_DELTA_MS = 3 * 60 * 1000;
-export const MAX_BEFORE_TASK_MS = 2 * 60 * 60 * 1000;
+export const MAX_FOCUS_TIME_DELTA_MS = 30 * 60 * 1000;
+/** Mirrors `MAX_TURN_CONTRIBUTION_MS`: a suspended machine must not become a day of agent time. */
+export const MAX_AGENT_TIME_DELTA_MS = 6 * 60 * 60 * 1000;
 export const MANUAL_TIME_STEP_MS = 30 * 60 * 1000;
+/** Only the newest sessions describe how the task went, not last month's. */
+export const MAX_FOCUS_SESSIONS = 100;
+export const MAX_FOCUS_GAP_VERDICTS = 200;
+/** An estimate the agent may give for the work before / after the task. */
+export const MAX_TIME_ESTIMATE_MS = 4 * 60 * 60 * 1000;
 
 const storeFileSchema = z.object({
 	version: z.literal(1).default(1),
@@ -38,8 +47,14 @@ export type TimeTrackingStoreFile = z.infer<typeof storeFileSchema>;
 export function createEmptyTaskTimeRecord(taskId: string, at: number = Date.now()): RuntimeTaskTimeRecord {
 	return {
 		taskId,
-		userMs: 0,
-		beforeTaskMs: 0,
+		agentTimeMs: 0,
+		timeFocussedMs: 0,
+		focusSessions: [],
+		focusGapVerdicts: [],
+		estimatedPreMs: null,
+		estimatedPostMs: null,
+		estimatedReason: null,
+		doneAt: null,
 		manual: [],
 		reports: [],
 		published: [],
@@ -56,7 +71,7 @@ export async function loadTimeTrackingStore(repoPath: string): Promise<TimeTrack
 		return { version: 1, tasks: {} };
 	}
 	try {
-		const parsed = storeFileSchema.safeParse(JSON.parse(raw));
+		const parsed = storeFileSchema.safeParse(migrateLegacyStoreFile(JSON.parse(raw)));
 		return parsed.success ? parsed.data : { version: 1, tasks: {} };
 	} catch {
 		// A corrupt store must never break a task's session or the dialog; start clean.
@@ -91,33 +106,98 @@ export async function mutateTaskTimeRecord(
 	return next;
 }
 
-/** Adds a clamped focused-time delta. Returns the record's new user total. */
-export async function recordTaskUserTime(repoPath: string, taskId: string, deltaMs: number): Promise<number> {
-	const delta = Number.isFinite(deltaMs) ? Math.trunc(deltaMs) : 0;
-	if (delta <= 0) {
-		return (await readTaskTimeRecord(repoPath, taskId)).userMs;
-	}
-	const clamped = Math.min(delta, MAX_USER_TIME_DELTA_MS);
-	const record = await mutateTaskTimeRecord(repoPath, taskId, (current) => ({
-		...current,
-		userMs: current.userMs + clamped,
-		updatedAt: Date.now(),
-	}));
-	return record.userMs;
-}
-
-export async function recordTaskBeforeTaskTime(
+/** Adds a clamped focused-time delta (and the session it belongs to). Returns the new record. */
+export async function recordTaskFocusTime(
 	repoPath: string,
 	taskId: string,
-	ms: number,
+	input: { deltaMs: number; session?: RuntimeTaskFocusSession },
 ): Promise<RuntimeTaskTimeRecord> {
-	const clamped = Number.isFinite(ms) ? Math.max(0, Math.min(Math.trunc(ms), MAX_BEFORE_TASK_MS)) : 0;
+	const delta = Number.isFinite(input.deltaMs) ? Math.trunc(input.deltaMs) : 0;
+	if (delta <= 0 && !input.session) {
+		return await readTaskTimeRecord(repoPath, taskId);
+	}
+	const clamped = Math.max(0, Math.min(delta, MAX_FOCUS_TIME_DELTA_MS));
+	const session = input.session;
 	return await mutateTaskTimeRecord(repoPath, taskId, (current) => ({
 		...current,
-		// The dialog can be reopened; the larger (first) measurement wins rather than doubling up.
-		beforeTaskMs: Math.max(current.beforeTaskMs, clamped),
+		timeFocussedMs: current.timeFocussedMs + clamped,
+		focusSessions: session ? upsertFocusSession(current.focusSessions, session) : current.focusSessions,
 		updatedAt: Date.now(),
 	}));
+}
+
+/** Appends a session, or extends the one with the same id (one viewer mount = one session). */
+function upsertFocusSession(
+	sessions: readonly RuntimeTaskFocusSession[],
+	session: RuntimeTaskFocusSession,
+): RuntimeTaskFocusSession[] {
+	const next = sessions.some((entry) => entry.id === session.id)
+		? sessions.map((entry) =>
+				entry.id === session.id ? { ...entry, startedAt: session.startedAt, endedAt: session.endedAt } : entry,
+			)
+		: [...sessions, session];
+	return next.slice(-MAX_FOCUS_SESSIONS);
+}
+
+/** Adds a settled turn's agent time, mirrored from the session summary. */
+export async function recordTaskAgentTime(repoPath: string, taskId: string, deltaMs: number): Promise<number> {
+	const delta = Number.isFinite(deltaMs) ? Math.trunc(deltaMs) : 0;
+	if (delta <= 0) {
+		return (await readTaskTimeRecord(repoPath, taskId)).agentTimeMs;
+	}
+	const clamped = Math.min(delta, MAX_AGENT_TIME_DELTA_MS);
+	const record = await mutateTaskTimeRecord(repoPath, taskId, (current) => ({
+		...current,
+		agentTimeMs: current.agentTimeMs + clamped,
+		updatedAt: Date.now(),
+	}));
+	return record.agentTimeMs;
+}
+
+/** Remembers the judge's answer for one gap, so the same gap is never asked about twice. */
+export async function saveTaskFocusGapVerdict(
+	repoPath: string,
+	taskId: string,
+	verdict: RuntimeTaskFocusGapVerdict,
+): Promise<RuntimeTaskTimeRecord> {
+	return await mutateTaskTimeRecord(repoPath, taskId, (current) => {
+		if (current.focusGapVerdicts.some((entry) => entry.key === verdict.key)) {
+			return current;
+		}
+		return {
+			...current,
+			focusGapVerdicts: [...current.focusGapVerdicts, verdict].slice(-MAX_FOCUS_GAP_VERDICTS),
+			updatedAt: verdict.at,
+		};
+	});
+}
+
+/** Stores the agent's pre-/post-task estimate. A missing value leaves the bucket unestimated. */
+export async function recordTaskTimeEstimate(
+	repoPath: string,
+	taskId: string,
+	input: { preMs: number | null; postMs: number | null; reason: string | null },
+): Promise<RuntimeTaskTimeRecord> {
+	const clamp = (value: number | null): number | null => {
+		if (value === null || !Number.isFinite(value)) {
+			return null;
+		}
+		return Math.max(0, Math.min(Math.trunc(value), MAX_TIME_ESTIMATE_MS));
+	};
+	return await mutateTaskTimeRecord(repoPath, taskId, (current) => ({
+		...current,
+		estimatedPreMs: clamp(input.preMs) ?? current.estimatedPreMs,
+		estimatedPostMs: clamp(input.postMs) ?? current.estimatedPostMs,
+		estimatedReason: input.reason?.trim() ? input.reason.trim() : current.estimatedReason,
+		updatedAt: Date.now(),
+	}));
+}
+
+/** Stamps when the card first reached Done; the first stamp wins, so it is the completion moment. */
+export async function recordTaskDoneAt(repoPath: string, taskId: string, at: number): Promise<void> {
+	await mutateTaskTimeRecord(repoPath, taskId, (current) =>
+		current.doneAt === null ? { ...current, doneAt: at, updatedAt: at } : current,
+	);
 }
 
 function normalizeManualEntry(input: RuntimeTaskTimeManualInput, at: number): RuntimeTaskTimeManualEntry {

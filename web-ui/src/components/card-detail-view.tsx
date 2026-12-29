@@ -18,6 +18,7 @@ import type { ClineChatActionResult, ForkClineChatMessageOptions } from "@/hooks
 import type { ClineChatMessage } from "@/hooks/use-cline-chat-session";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useTaskSessionResurrect } from "@/hooks/use-task-session-resurrect";
+import { useTaskViewTracking } from "@/hooks/use-task-view-tracking";
 import { ResizableBottomPane } from "@/resize/resizable-bottom-pane";
 import { ResizeHandle } from "@/resize/resize-handle";
 import { useCardDetailLayout } from "@/resize/use-card-detail-layout";
@@ -389,6 +390,10 @@ export function CardDetailView({
 	const isTaskTerminalEnabled = selection.column.id === "in_progress" || selection.column.id === "review";
 	const effectiveTaskAgentId = sessionSummary?.agentId ?? selection.card.agentId ?? selectedAgentId;
 	const showClineAgentChatPanel = isNativeClineAgentSelected(effectiveTaskAgentId);
+	// Focused time: the task's transcript viewer is on screen for this card. The hook lives here
+	// because this is the component that knows the viewer is mounted (see the hook's header for
+	// why window focus is not part of the condition).
+	useTaskViewTracking({ workspaceId: currentProjectId, taskId: selection.card.id, enabled: true });
 	const detailChatStream = useTaskChatStream(showClineAgentChatPanel ? selection.card.id : null);
 	const availablePaths = useMemo(() => {
 		if (!runtimeFiles || runtimeFiles.length === 0) {

@@ -7,6 +7,18 @@ change to this fork prepends an entry here under `## Unreleased` in the same lan
 
 ### Added
 
+- **Time tracking now measures what it promises, and estimates the rest.** Agent time runs from the
+  turn's first model request (`iteration_start`) to the turn end and is mirrored into the durable
+  per-task record — `getTaskTime` takes the maximum of record, live summary and disk, because the
+  dialog used to read a stale `sessions.json` snapshot and therefore showed `0m` for a whole task.
+  Focused user time counts while a task's transcript viewer is open and the tab is visible (window
+  focus is no longer required) and includes the create-task dialog; the gaps between two visits
+  (2 min – 4 h) are inferred as between-turn time, optionally judged by Jev (reject-only). The
+  finalizing `time_tracking_report` call may now also estimate the work before and after the task
+  (`preTask` / `postTask`), grounded in the land's next steps, and the card reaching Done stamps the
+  completion moment. Estimates are labelled and reported apart from the measured total. The
+  sidebar band is one row: `Time`, two chips (`U:` focused, `A:` agent) and `Report`, with the full
+  breakdown behind the tooltip and in the dialog.
 - **Going back to a task no longer re-reads its transcript.** The live chat store is a delta buffer
   (it drops a task's messages the moment nothing observes it), so every re-selection paid the whole
   persisted-history read — seconds and tens of MB of heap for a maxed 1M-token conversation.

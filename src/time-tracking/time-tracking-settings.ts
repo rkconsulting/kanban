@@ -31,6 +31,8 @@ const persistedSettingsSchema = z.object({
 	enabled: z.boolean().optional(),
 	trackUserTime: z.boolean().optional(),
 	measureBeforeTaskTime: z.boolean().optional(),
+	inferBetweenFocus: z.boolean().optional(),
+	judgeFocusGaps: z.boolean().optional(),
 	language: runtimeTimeTrackingLanguageSchema.optional(),
 	style: z.string().optional(),
 	format: z.string().optional(),
@@ -59,6 +61,10 @@ function normalizeSettings(persisted: PersistedTimeTrackingSettings): RuntimeTim
 		enabled: persisted.enabled !== false,
 		trackUserTime: persisted.trackUserTime !== false,
 		measureBeforeTaskTime: persisted.measureBeforeTaskTime !== false,
+		// Inferred gaps are on: they are labelled as estimates and the plain bounds are the rule.
+		inferBetweenFocus: persisted.inferBetweenFocus !== false,
+		// The judge is opt-in: it costs a call per gap and the bounds already decided.
+		judgeFocusGaps: persisted.judgeFocusGaps === true,
 		language,
 		style: persisted.style?.trim().length ? (persisted.style ?? "").trim() : DEFAULT_TIME_TRACKING_STYLE[language],
 		format: persisted.format?.trim().length
@@ -99,6 +105,8 @@ export async function saveTimeTrackingSettings(
 		enabled: patch.enabled ?? current.enabled,
 		trackUserTime: patch.trackUserTime ?? current.trackUserTime,
 		measureBeforeTaskTime: patch.measureBeforeTaskTime ?? current.measureBeforeTaskTime,
+		inferBetweenFocus: patch.inferBetweenFocus ?? current.inferBetweenFocus,
+		judgeFocusGaps: patch.judgeFocusGaps ?? current.judgeFocusGaps,
 		language: patch.language ?? current.language,
 		style: patch.style ?? current.style,
 		format: patch.format ?? current.format,

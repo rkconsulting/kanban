@@ -39,8 +39,14 @@ const SETTINGS = {
 function record(): RuntimeTaskTimeRecord {
 	return {
 		taskId: "task-a",
-		userMs: 0,
-		beforeTaskMs: 0,
+		agentTimeMs: 0,
+		timeFocussedMs: 0,
+		focusSessions: [],
+		focusGapVerdicts: [],
+		estimatedPreMs: null,
+		estimatedPostMs: null,
+		estimatedReason: null,
+		doneAt: null,
 		manual: [],
 		reports: [
 			{

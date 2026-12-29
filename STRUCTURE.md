@@ -2125,29 +2125,42 @@ Key invariants:
 
 ### Task time tracking
 
-- **Agent time lives on the session summary** (`agentTimeMs`), settled at real turn ends only:
-  `cline-turn-timing.ts` arms `turnStartedAt` on dispatch, books the elapsed span and clears it
-  at `run-finished` / `done` / `settleTaskLandCompletion` / terminal `error` / session `ended` /
-  `emitTurnCanceled`, and parks it (settle + re-arm) when a turn stops on a user-attention tool.
-  `clearActiveTurnState` is **not** a turn boundary — the adapter also calls it for a bare
-  session-status event — so timing settled from there would book time for a session that never
-  ran a turn. Contributions are clamped (`MAX_TURN_CONTRIBUTION_MS`), and a summary rebuild
-  carries the total (`session-summary-carry.ts`); a shutdown/restart settles a stale start at
-  `updatedAt`, never at "now", so downtime is not agent time.
-- **User time is a coarse heartbeat**, never summary state: `useTaskViewTracking` samples every
-  15 s and credits a tick only when a card is selected, the tab is visible and the window is
-  focused; a gap larger than one tick is discarded, which is what makes a sleeping machine book
-  nothing (no idle detector, no wake-up handler). The client flushes about once a minute (and on
-  blur / hide / unmount); `time-tracking-api.ts` accumulates in memory and persists coarsely, so a
-  heartbeat never rewrites `sessions.json` or re-broadcasts the board.
-- **Before-task time** is measured by the new-task dialog (`open` → create) and its handlers
-  report the id plus the elapsed time; the dialog also says so in-app, because that is when
-  tracking starts for the card.
+- **Agent time runs from the turn's first model request to the turn end.** `cline-turn-timing.ts`
+  arms `turnStartedAt` on the adapter's `iteration_start` (`armTurnTimingPatch` is a no-op when
+  already armed, so one turn is one clock) and books the elapsed span at `run-finished` / `done` /
+  `settleTaskLandCompletion` / terminal `error` / session `ended` / `emitTurnCanceled` /
+  `recordTaskFailure`; it parks (settle + re-arm on resume) when a turn stops on a user-attention
+  tool. `clearActiveTurnState` is **not** a turn boundary — the adapter also calls it for a bare
+  session-status event. Contributions are clamped (`MAX_TURN_CONTRIBUTION_MS`), a summary rebuild
+  carries the total (`session-summary-carry.ts`), and a shutdown/restart settles a stale start at
+  `updatedAt`, never at "now". The settled increment is mirrored into the durable task record
+  (`emitSummary` → `noteAgentTimeDelta` → `recordTaskAgentTime`, first summary per task seeds the
+  baseline), because `sessions.json` is written from the browser's copy of the board state;
+  `timeTracking.getTaskTime` takes `max(record, live summary, disk)`.
+- **Focused time is the transcript viewer being open.** `useTaskViewTracking` (in `card-detail-view`)
+  samples every 15 s and credits a tick while the tab is visible; `window.blur` does not stop it. A
+  gap larger than one tick is discarded and starts a new session — that is what makes a sleeping
+  machine book nothing (no idle detector, no wake-up handler). The client flushes about once a
+  minute and on hide/unmount; `time-tracking-api.ts` accumulates in memory and persists coarsely, so
+  a heartbeat never rewrites `sessions.json` or re-broadcasts the board. Time in the create-task
+  dialog is measured user time too and rides the same endpoint (`recordTaskViewTime`).
+- **Focus sessions, inferred gaps, estimates.** Heartbeats carry `sessionId` + `sessionStartedAt`,
+  so the record holds bounded `focusSessions` (`{ id, startedAt, endedAt }`).
+  `time-tracking-focus-gaps.ts` counts the gaps between consecutive sessions inside
+  `MIN_INFERRED_GAP_MS` (2 min) .. `MAX_INFERRED_GAP_MS` (4 h); `time-tracking-focus-gap-judge.ts`
+  optionally asks the shared Decisions provider one `noul` per closed gap and may only reject one
+  (verdicts in `focusGapVerdicts`, asked once, `judgeFocusGaps` opt-in). `estimatedPreMs` /
+  `estimatedPostMs` / `estimatedReason` come from the `time_tracking_report` tool's optional
+  `preTask` / `postTask` arguments, grounded in the land's `nextSteps` (read from the last
+  `task_land` message by `time-tracking-finalize-prompt.ts`); the card reaching Done stamps
+  `doneAt` once.
 - **Records are machine-local**: `~/.cline/kanban/time-tracking/<project>-<hash>.json`
   (`KANBAN_TIME_TRACKING_STORE_DIR` overrides the directory), one file per project, `{ tasks }`,
-  written under `lockedFileSystem`. A record holds `userMs`, `beforeTaskMs`, up to 20 manual
-  positions (30-minute steps) and the last five reports; `finalizedAt` is mirrored onto the
-  summary as `timeReportFinalizedAt` so the board knows a task is finalized without a fetch.
+  written under `lockedFileSystem`. A record holds `agentTimeMs`, `timeFocussedMs`, `focusSessions`,
+  `focusGapVerdicts`, the estimates, `doneAt`, up to 20 manual positions (30-minute steps) and the
+  last five reports; `finalizedAt` is mirrored onto the summary as `timeReportFinalizedAt`. Legacy
+  fields (`userMs`, `beforeTaskMs`) are migrated on load into `timeFocussedMs`
+  (`time-tracking-store-migration.ts`).
 - **Finalizing is on demand and is an agent turn**: `timeTracking.finalize` saves the manual
   positions and sends one prompt through `runtime.sendTaskChatMessage`; the agent answers with
   the `time_tracking_report` tool (`src/cline-sdk/time-tracking-tool.ts`), which Kanban executes
@@ -2157,12 +2170,16 @@ Key invariants:
   hours, the layout, decimal separator, "ss" spelling and half-hour rule stay deterministic.
   `readTimeTrackingReportCompletion` keeps the tool's JSON out of the transcript.
 - **The buckets overlap on purpose**: watching the agent work counts on both clocks, so the readout
-  and the report keep agent / user / before-task / manual separate; the between-turn reading span
-  is derived from message timestamps at read time and is reported as an estimate, never added to
-  `totalMs`.
+  and the report keep agent / focused / manual apart, and `totalMs` is that measured sum. The
+  inferred between-session time, the pre-/post-task estimates and the between-turn reading span are
+  estimates: shown with a tilde, summed in `estimatedMs`, never added to `totalMs`.
+- **The sidebar band is one row**: `TaskTimeSection` renders `Time`, two chips (`U:` focused,
+  `A:` agent) and the `Report` button; the full breakdown is the chips' native `title`
+  (`buildTaskTimeBreakdown`) and the dialog (`task-time-dialog.tsx`).
 - Settings (machine-wide, like the memory prompts): `~/.cline/kanban/time-tracking.json` —
-  `enabled`, `trackUserTime`, `measureBeforeTaskTime`, `language` (default `en`), style, number
-  format and the two report prompt templates; edited in Settings → Time tracking.
+  `enabled`, `trackUserTime`, `measureBeforeTaskTime`, `inferBetweenFocus`, `judgeFocusGaps`,
+  `language` (default `en`), style, number format and the two report prompt templates; edited in
+  Settings → Time tracking.
 
 ### Usage accounting (spend and generation speed)
 

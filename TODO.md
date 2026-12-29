@@ -60,6 +60,37 @@ env scoping), Settings → Secrets, and two guides (`docs/fork/secrets-bitwarden
 - [ ] **Rotate `auto-continue.json` keys** — the settings file still accepts plaintext
       `openRouterApiKey` / `typeSafeApiKey` for backwards compatibility. Once every install has a
       binding, drop the fields and migrate a present value into a binding on load.
+## Shipped — time tracking measures what it promises, and estimates the rest
+
+Agent time reads `0m` for a whole task, focused time missed the hours spent with the viewer open
+while a terminal had focus, and nothing counted the "stepped away to deploy" stretches. All three
+are addressed, and the sidebar band now fits on one row.
+
+- [x] **Agent time**: armed on the turn's first `iteration_start` (`armTurnTimingPatch`, no re-arm on
+a later iteration), settled from the same turn ends plus `recordTaskFailure` (which used to leave
+the marker armed), and mirrored into the durable record (`noteAgentTimeDelta` → `recordTaskAgentTime`,
+first summary seeds the baseline). `timeTracking.getTaskTime` takes `max(record, live summary, disk)`
+— the disk read alone was the `0m` bug.
+- [x] **Focused time**: `useTaskViewTracking` moved into `card-detail-view` (enabled = the viewer is
+mounted), counts while the tab is visible and no longer stops on `window.blur`; heartbeats carry
+`sessionId` + `sessionStartedAt`; the create-task dialog rides `recordTaskViewTime` and
+`recordBeforeTaskTime` / `beforeTaskMs` are gone (migrated into `timeFocussedMs`).
+- [x] **Inferred between-turn time**: bounded `focusSessions` on the record,
+`time-tracking-focus-gaps.ts` (2 min – 4 h, `sumInferredGaps`), optional reject-only Jev judge
+(`time-tracking-focus-gap-judge.ts`, verdicts stored once, `judgeFocusGaps` opt-in).
+- [x] **Estimates**: `time_tracking_report` accepts `preTask` / `postTask`, clamped/snapped by
+`readEstimateHours`; the finalize prompt (`time-tracking-finalize-prompt.ts`) carries the land's
+`nextSteps` and the tracked totals incl. the estimates; `doneAt` is stamped once when the card is
+in Done. `estimatedMs` is reported apart from `totalMs`.
+- [x] **UI**: one-row `TaskTimeSection` (`Time`, `U:`/`A:` chips, `Report`), native-`title`
+breakdown (`buildTaskTimeBreakdown`), the dialog lists every bucket with the estimates marked `~`,
+Settings → Time tracking gained `inferBetweenFocus` and `judgeFocusGaps`.
+- [x] Tests: turn-timing (arm once, re-arm after park), adapter iteration_start, store (focus
+sessions, agent delta, verdicts, estimates, doneAt, legacy migration), focus gaps + judge, the
+tool's estimates, the tracking hook (defocused-but-open counts), the breakdown text. Runtime 178
+files / 1732 tests, integration 55 tests, web-ui 141 files / 1017 tests, both typechecks and
+`biome check` clean.
+
 ## Shipped — going back to a task no longer re-reads its transcript
 
 The live chat store is a delta buffer: `chat-message-store.ts` drops a task's messages the moment no
