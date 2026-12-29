@@ -642,14 +642,17 @@ consolidation scheduler / manual job
         -> writes <repo>/.kanban/memory.md (size-capped)
         -> advances the watermark; the raw history stays
    -> compaction when memory exceeds maxBytes   (automatic) / on demand (manual)
-   -> project-memory-commit   one path-limited commit of memory.md for the whole pass
+   -> project-memory-commit   one path-limited commit of memory.md for the whole pass (new commit
+                              every time; it never amends), inside the base-branch sync lock
    -> memory-only-push        push Kanban's own commits, every pass (not only after a commit):
-                              fast-forward, squash into a memory-only origin tip under a lease,
-                              or settle a behind-and-ahead checkout onto origin first
+                              prepare with no lock (fetch, gates, model merge) -> land under the
+                              lock: build the commit in a temporary index off origin, push it,
+                              then move the checkout onto it (origin first, checkout second)
 
 branch sync (`workspace.syncBaseBranch`) holds the same lock
    -> ahead set is all Kanban's?  -> memory-only-push, then report `memory-settled`
    -> otherwise                   -> `diverged` (the user's commits never move)
+   -> a memory settle that declined names its gate (`memorySettleSkipped`) in the message
 
 no work to do
    -> ProjectMemoryJobResult.skipped           why, so the dialog can say so
@@ -677,21 +680,44 @@ Key invariants:
 - Automatic memory is **committed, not just written**. `project-memory-commit` runs once per
   automatic pass and commits only `<repo>/.kanban/memory.md` (`git commit -- <path>`), tagged
   `[UPD] update project memory`, so the user's staged and unstaged work stays exactly as they
-  left it. Because the scheduler fires every few minutes, a run of passes would otherwise stack
-  many commits, so consecutive memory commits are folded into one: when HEAD is itself an unpushed
-  memory commit, the new memory is amended into it (`git commit --amend -- <path>`, a partial amend
-  that leaves any other staged work staged), and only one memory commit ever sits between real work
-  commits. An already-pushed memory commit is never amended, so published history is not rewritten.
-  It skips when git is mid operation (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-*`),
-  when git ignores `.kanban/`, and when the file did not change; `--no-verify` keeps project hooks
-  (test suites, linters) out of a background pass. Hand-edited memory (dialog, `kanban memory …`)
-  stays a normal working-tree change.
+  left it. It always creates a **new** commit: it never amends. Folding a run of memory commits
+  into one memory commit is the push path's job, where the `--force-with-lease` against the exact
+  commit Kanban fetched proves origin's tip is still the memory commit being replaced — an amend
+  in the checkout cannot prove that (a pushed memory commit looks local while the remote-tracking
+  ref is stale) and rewriting a commit that is not Kanban's is how local `main` ends up forked
+  from origin with a twin of a landed commit. The commit takes the base-branch sync lock, so it
+  cannot race the land's fast-forward for the user's index. It skips when git is mid operation
+  (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-*`), when git ignores `.kanban/`, and
+  when the file did not change; `--no-verify` keeps project hooks (test suites, linters) out of a
+  background pass. Hand-edited memory (dialog, `kanban memory …`) stays a normal working-tree
+  change.
 - Kanban **pushes the memory commit it made**, on every pass, not only in the instant after a
   commit: a push that lost a race (a task land pushing the same branch, an offline moment) is
   retried by the next tick, and the branch sync settles a memory-only divergence before it
-  reports one. `memory-push-retry.ts` keeps a short in-memory streak so a push that keeps
-  failing (a protected branch, an expired credential) is reported once instead of retried
-  silently forever.
+  reports one.
+- **Origin first, the user's checkout last.** The memory landing builds its commit in a temporary
+  index (`memory-push-commit.ts`: `read-tree` → `update-index` → `write-tree` → `commit-tree`),
+  pushes it, and only then moves the checkout onto it with one atomic `git reset --hard` — the same
+  plumbing `turn-checkpoints.ts` uses for its checkpoint commits, and the user's index and worktree
+  are not touched before the push. The old order was the opposite (`reset --soft origin/<branch>`
+  then `commit --amend`, then the push), so a rejected push or a runtime that died mid-way left the
+  branch rewritten, the local memory commit gone and the index describing a tree no ref pointed at:
+  a landed commit showing up as staged reverts, repairable only by a hand-run `git reset --hard`.
+  The move is gated (the branch must be the one checked out here, and the only dirty path allowed
+  is the memory file, whose merged content the commit already carries) and never forced; when it
+  cannot be made the push still stands and the sync says so. The model merge runs **outside** the
+  lock, because holding a repo lock across a model call is what made a land report "Could not sync
+  main. Lock file is already being held"; a lock that is still busy after the retry budget is
+  reported as the outcome `lock-busy`, not as a failure.
+- **A declined memory landing names its gate.** `memory-push-skip.ts` owns the reason list (the
+  contract's `runtimeMemoryPushSkipReasonSchema`), the wording and which reasons will not clear
+  themselves; `RuntimeBaseBranchSyncResponse.memorySettleSkipped` and the memory job's
+  `push.skipped` carry it to the land message, the `⇅` control's sync report and the dialog toast. While
+  every gate returned `error: null`, a checkout that could never be settled looked exactly like one
+  with nothing to do: the sync printed a bare "local commits that are not on origin" and
+  `memory-push-retry.ts` — the short in-memory streak behind the give-up report — was reset on
+  every pass, so a stuck state was silent forever. Stuck skips now count toward that streak;
+  `nothing_ahead`, `user_work_ahead`, `lock_busy` and `no_base_ref` do not.
 - The archive has **two feeds**, and it needs both. `onTurnFinished` appends one short entry per
   finished turn (`hookEventName: "agent_end"`, deduped against the SDK's double `run-finished` /
   `done` report) with the status-protocol trailer stripped, which is what a normal task actually
@@ -2086,17 +2112,22 @@ Key invariants:
   what the incoming side changed and a checkout that is behind would stop reading as memory-only),
   `src/memory/project-memory-merge.ts` (model-backed 3-way merge of two memory versions,
   deterministic union as the no-model fallback, compaction when the merge exceeds the size budget),
-  `src/memory/memory-only-push.ts` (the decision ladder + the sync lock) with
-  `src/memory/memory-push-settle.ts` (the three landings: fast-forward push, squash into a
-  memory-only origin tip under a lease, and settling a behind-and-ahead checkout by putting it on
-  origin with `git reset --keep` and committing the merged memory on top), `memory-push-retry.ts`
-  (the failure streak behind the give-up report), and `src/workspace/memory-safe-checkout.ts`
-  (carry a pending `.kanban/memory.md` through a branch move instead of stashing it into a conflict).
+  `src/memory/memory-only-push.ts` (the decision ladder: gates first, then the locks) with
+  `src/memory/memory-push-settle.ts` (`prepareMemoryLanding` decides and merges with no side
+  effects; `applyMemoryLanding` re-reads origin, builds the commit and pushes it) on top of
+  `src/memory/memory-push-commit.ts` (the commit in a temporary index, and the gated atomic move of
+  the checkout onto it), `src/memory/memory-push-skip.ts` (the reason list, its wording, and which
+  reasons will not clear themselves), `memory-push-retry.ts` (the failure streak behind the give-up
+  report), and `src/workspace/memory-safe-checkout.ts` (carry a pending `.kanban/memory.md` through
+  a branch move instead of stashing it into a conflict). Every landing is one of: fast-forward push,
+  fold into a memory-only origin tip under a lease, or settle a behind-and-ahead checkout onto
+  origin — and all three build the commit off `origin/<base>` first and move the checkout last.
   `src/workspace/base-branch-memory-settle.ts` runs the push whenever the ahead set is memory-only
-  (the sync ladder calls it and reports `memory-settled`); the memory pass pushes on **every** tick,
-  so a lost race is retried instead of stranding the commit. `autoRebaseMemoryOnlyDivergence` lets the autosync rebase what could not be
-  settled, and `memorySquashOnOrigin` controls the squash. The merge prompt is editable in
-  Settings -> Memory (`mergePrompt`).
+  (the sync ladder calls it, reports `memory-settled`, and puts the skip reason on the response).
+  The memory pass pushes on **every** tick, so a lost race is retried instead of stranding the
+  commit. `autoRebaseMemoryOnlyDivergence` lets the autosync rebase what could not be settled, and
+  `memorySquashOnOrigin` controls the fold. The merge prompt is editable in Settings -> Memory
+  (`mergePrompt`).
 - A diverged branch that carries **the user's own commits** is the only state Kanban does not
   resolve by itself: it is reconciled by `workspace.reconcileBaseBranch` →
   `base-branch-reconcile.ts`, or left to the `⇅` control. Rebase is the default and merge is an

@@ -3,12 +3,13 @@
 // when *every* local commit is Kanban's, and only a fast-forward unless origin's tip is a
 // memory-only commit too (then the two are squashed under a lease).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { pushMemoryOnlyCommits } from "../../../src/memory/memory-only-push";
+import { applyMemoryLanding, prepareMemoryLanding } from "../../../src/memory/memory-push-settle";
 import { unionMergeMemory } from "../../../src/memory/project-memory-merge";
 import { createGitTestEnv } from "../../utilities/git-env";
 import { createTempDir } from "../../utilities/temp-dir";
@@ -90,6 +91,13 @@ describe("pushMemoryOnlyCommits", () => {
 		git(siblingPath, ["push", "origin", "main"]);
 	};
 
+	/** Origin refuses every push from here on: a protected branch, an expired credential. */
+	const rejectPushes = () => {
+		const hookPath = join(origin, "hooks", "pre-receive");
+		writeFileSync(hookPath, "#!/bin/sh\nexit 1\n");
+		chmodSync(hookPath, 0o755);
+	};
+
 	it("pushes a memory-only commit so the checkout is not left ahead", async () => {
 		commitMemory("- base fact\n- local fact\n");
 
@@ -118,17 +126,7 @@ describe("pushMemoryOnlyCommits", () => {
 		// Origin's tip is now a memory-only commit, and the local memory moves again.
 		commitMemory("- base fact\n- first local fact\n- second local fact\n");
 
-		const result = await pushMemoryOnlyCommits(
-			{ path: repoPath },
-			{
-				mergeMemory: async ({ ours, theirs }) => ({
-					content: `${ours.trimEnd()}\n- merged fact\n${theirs.trim()}\n`,
-					source: "llm" as const,
-					compacted: false,
-					error: null,
-				}),
-			},
-		);
+		const result = await pushMemoryOnlyCommits({ path: repoPath });
 
 		expect(result.pushed).toBe(true);
 		expect(result.squashed).toBe(true);
@@ -137,9 +135,12 @@ describe("pushMemoryOnlyCommits", () => {
 			"[UPD] update project memory",
 			"initial",
 		]);
-		const landed = git(origin, ["show", "main:.kanban/memory.md"]);
-		expect(landed).toContain("second local fact");
-		expect(landed).toContain("merged fact");
+		// The local checkout is level with origin and its memory is the one that was pushed. No
+		// merge runs here: the checkout is not behind, so the local memory already descends from
+		// origin's - merging two versions of one lineage would only cost a model call.
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(git(origin, ["rev-parse", "main"]));
+		expect(git(origin, ["show", "main:.kanban/memory.md"])).toContain("second local fact");
+		expect(git(repoPath, ["status", "--porcelain"])).toBe("");
 	});
 
 	// The reported failure: a memory push that lost the race with a task land leaves the checkout
@@ -202,5 +203,96 @@ describe("pushMemoryOnlyCommits", () => {
 		const memory = git(origin, ["show", "main:.kanban/memory.md"]);
 		expect(memory).toContain("local fact");
 		expect(memory).toContain("remote fact");
+	});
+
+	// The failure the landing used to leave behind: the checkout was moved and the local memory
+	// commit dropped *before* the push, so a rejected push left the branch rewritten and the index
+	// describing a tree no ref pointed at.
+	it("leaves the checkout untouched when the push is rejected", async () => {
+		commitMemory("- base fact\n- local fact\n");
+		pushFromSibling((path) => writeFileSync(join(path, "app.txt"), "app, landed\n"));
+		const headBefore = git(repoPath, ["rev-parse", "HEAD"]);
+		const statusBefore = git(repoPath, ["status", "--porcelain"]);
+		const aheadBefore = git(repoPath, ["rev-list", "--count", "origin/main..HEAD"]);
+		rejectPushes();
+
+		const result = await pushMemoryOnlyCommits({ path: repoPath }, { mergeMemory: mergeByUnion });
+
+		expect(result.pushed).toBe(false);
+		expect(result.skipped).toBe("push_rejected");
+		expect(result.error).toBeTruthy();
+		// Nothing moved: not the branch, not the index, not the memory commit itself.
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(headBefore);
+		expect(git(repoPath, ["status", "--porcelain"])).toBe(statusBefore);
+		expect(git(repoPath, ["rev-list", "--count", "origin/main..HEAD"])).toBe(aheadBefore);
+		expect(git(repoPath, ["log", "-1", "--format=%s"])).toBe("[UPD] update project memory");
+	});
+
+	it("names the gate when the checkout holds uncommitted work of the user's", async () => {
+		commitMemory("- base fact\n- local fact\n");
+		// Staged, exactly as the reported checkout was: the landing used to skip on this with no
+		// reason at all, and the sync then reported a divergence the user could not act on.
+		writeFileSync(join(repoPath, "app.txt"), "app, edited\n", "utf8");
+		git(repoPath, ["add", "app.txt"]);
+		const headBefore = git(repoPath, ["rev-parse", "HEAD"]);
+		const statusBefore = git(repoPath, ["status", "--porcelain"]);
+
+		const result = await pushMemoryOnlyCommits({ path: repoPath }, { mergeMemory: mergeByUnion });
+
+		expect(result.pushed).toBe(false);
+		expect(result.skipped).toBe("user_changes_in_checkout");
+		expect(result.error).toBeNull();
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(headBefore);
+		expect(git(repoPath, ["status", "--porcelain"])).toBe(statusBefore);
+	});
+
+	it("keeps an uncommitted memory edit and lands it with origin's version", async () => {
+		commitMemory("- base fact\n- local fact\n");
+		pushFromSibling(
+			(path) => writeFileSync(join(path, ".kanban", "memory.md"), "- base fact\n- remote fact\n", "utf8"),
+			"[UPD] update project memory",
+		);
+		// A memory write the commit step has not taken yet: dirty in the checkout, not committed.
+		writeFileSync(join(repoPath, ".kanban", "memory.md"), "- base fact\n- local fact\n- fresh fact\n", "utf8");
+
+		const result = await pushMemoryOnlyCommits({ path: repoPath }, { mergeMemory: mergeByUnion });
+
+		expect(result).toMatchObject({ pushed: true, settled: true, skipped: null });
+		const landed = git(origin, ["show", "main:.kanban/memory.md"]);
+		expect(landed).toContain("remote fact");
+		expect(landed).toContain("fresh fact");
+		// The working copy is the merged version the push carried, so the checkout ends clean.
+		expect(git(repoPath, ["status", "--porcelain"])).toBe("");
+	});
+
+	// The plan is decided (and merged) before the lock is taken, so a land can land in between.
+	// Acting on the older plan would replace a commit that is no longer the tip.
+	it("re-decides instead of landing on an origin tip that moved under the merge", async () => {
+		commitMemory("- base fact\n- local fact\n");
+		const remoteSha = git(repoPath, ["rev-parse", "origin/main"]);
+		const headBefore = git(repoPath, ["rev-parse", "HEAD"]);
+		const decision = await prepareMemoryLanding(
+			{
+				path: repoPath,
+				baseRef: "main",
+				remoteRef: "origin/main",
+				remoteSha,
+				squashAllowed: false,
+				mergeNeeded: false,
+			},
+			{ mergeMemory: mergeByUnion },
+		);
+		if (decision.kind !== "land") {
+			throw new Error(`expected a landing plan, got ${decision.reason}`);
+		}
+		// Another task lands before the plan is applied.
+		pushFromSibling((path) => writeFileSync(join(path, "app.txt"), "app, landed\n"));
+		git(repoPath, ["fetch", "origin", "main"]);
+
+		const outcome = await applyMemoryLanding(decision.plan);
+
+		expect(outcome.kind).toBe("origin-moved");
+		expect(git(repoPath, ["rev-parse", "HEAD"])).toBe(headBefore);
+		expect(git(origin, ["log", "--format=%s", "main"]).split("\n")).toEqual(["task work", "initial"]);
 	});
 });

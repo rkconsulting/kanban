@@ -19,9 +19,10 @@
 // reporting a divergence. Anything the user wrote is still never moved - it is reported.
 
 import type { RuntimeBaseBranchSyncResponse } from "../core/api-contract";
-import { lockedFileSystem } from "../fs/locked-file-system";
+import { isLockBusyError, lockedFileSystem } from "../fs/locked-file-system";
 import { isMemoryOnlyAhead } from "../memory/memory-path-scope";
 import type { MemoryPushDeps } from "../memory/memory-push-settle";
+import { describeMemoryPushSkip } from "../memory/memory-push-skip";
 import { invalidateGitRepositoryInfo } from "../state/workspace-state";
 import { settleKanbanMemoryInCheckout } from "./base-branch-memory-settle";
 import {
@@ -64,6 +65,7 @@ export async function syncBaseBranchCheckout(options: {
 		preservedLocalEdits: false,
 		stashRef: null,
 		memoryOnly: false,
+		memorySettleSkipped: null,
 	};
 
 	if (!repoPath) {
@@ -142,6 +144,7 @@ export async function syncBaseBranchCheckout(options: {
 						return settled.response;
 					}
 					memoryPushFailed = settled.failed;
+					state.memorySettleSkipped = settled.skipped;
 				}
 			}
 
@@ -150,10 +153,15 @@ export async function syncBaseBranchCheckout(options: {
 			}
 
 			if (counts.ahead > 0) {
+				// Name what blocked Kanban's own memory commit: without it this reads as a plain
+				// divergence the user has to resolve by hand, and the real blocker is invisible.
+				const blocked = state.memorySettleSkipped
+					? ` Kanban could not settle its own memory commit: ${describeMemoryPushSkip(state.memorySettleSkipped)}.`
+					: "";
 				return buildResponse(
 					state,
 					"diverged",
-					`${baseRef} has ${counts.ahead} local commit(s) that are not on origin, so it cannot be fast-forwarded. Left untouched - rebase or merge it by hand.`,
+					`${baseRef} has ${counts.ahead} local commit(s) that are not on origin, so it cannot be fast-forwarded. Left untouched - rebase or merge it by hand.${blocked}`,
 				);
 			}
 
@@ -207,6 +215,16 @@ export async function syncBaseBranchCheckout(options: {
 				: carried.result;
 		});
 	} catch (error) {
+		// Another Kanban operation (a memory commit or push, a second sync) is moving this checkout.
+		// Nothing was attempted and nothing is wrong - reporting `failed` here is what put "Could not
+		// sync main. Lock file is already being held" on every land that finished during a memory pass.
+		if (isLockBusyError(error)) {
+			return buildResponse(
+				state,
+				"lock-busy",
+				`Another Kanban operation is moving ${baseRef}; the next sync will fast-forward it.`,
+			);
+		}
 		const message = error instanceof Error ? error.message : String(error);
 		return buildResponse(state, "failed", `Could not sync ${baseRef}. ${message}`, message);
 	}

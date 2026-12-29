@@ -60,6 +60,7 @@ function createHarness(completion: string, commitResult: ProjectMemoryCommitResu
 					baseRef: "main",
 					commit: "abc1234",
 					error: null,
+					skipped: null,
 				};
 			},
 		},

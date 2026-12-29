@@ -123,7 +123,7 @@ async function restorePendingMemory(
 		outcome.message = `Memory was merged, but the merge reported: ${merged.error}`;
 	}
 
-	const commit = await (deps.commitMemory ?? commitProjectMemory)(pending.checkoutPath);
+	const commit = await (deps.commitMemory ?? commitProjectMemory)(pending.checkoutPath, { lock: false });
 	outcome.committed = commit.committed;
 	if (commit.committed) {
 		// The reconcile/sync that called us already holds the base-branch sync lock.

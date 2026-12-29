@@ -43,8 +43,14 @@ const MEMORY: RuntimeProjectMemoryResponse = {
 	job: { running: false, lastError: null },
 };
 
-function jobResponse(commit?: RuntimeProjectMemoryCommit): RuntimeProjectMemoryJobResponse {
-	return commit ? { ok: true, processed: 1, commit } : { ok: true, processed: 1 };
+function jobResponse(
+	commit?: RuntimeProjectMemoryCommit,
+	push?: RuntimeProjectMemoryJobResponse["push"],
+): RuntimeProjectMemoryJobResponse {
+	const base: RuntimeProjectMemoryJobResponse = commit
+		? { ok: true, processed: 1, commit }
+		: { ok: true, processed: 1 };
+	return push ? { ...base, push } : base;
 }
 
 function Harness({ onSnapshot }: { onSnapshot: (snapshot: UseProjectMemoryResult) => void }): null {
@@ -226,5 +232,52 @@ describe("useProjectMemory commit feedback", () => {
 		});
 
 		expect(snapshot?.runningJob).toBeNull();
+	});
+
+	// Kanban pushes its own memory commit so it never becomes a divergence in front of the next
+	// fast-forward. A refusal that will not clear itself says why; a race it retries into is quiet.
+	it("warns when its own memory commit could not be pushed", async () => {
+		consolidateProjectMemoryMock.mockResolvedValue(
+			jobResponse(undefined, {
+				pushed: false,
+				settled: false,
+				squashed: false,
+				baseRef: "main",
+				commit: null,
+				error: null,
+				skipped: "user_changes_in_checkout",
+			}),
+		);
+
+		await run();
+
+		expect(showAppToastMock).toHaveBeenCalledWith({
+			intent: "warning",
+			message:
+				"Project memory updated, but Kanban could not push its memory commit: the checkout has uncommitted changes of your own.",
+		});
+	});
+
+	it("stays quiet about a memory push another operation is in the way of", async () => {
+		consolidateProjectMemoryMock.mockResolvedValue(
+			jobResponse(
+				{ committed: true, commit: "abc1234", skipReason: null, error: null },
+				{
+					pushed: false,
+					settled: false,
+					squashed: false,
+					baseRef: "main",
+					commit: null,
+					error: null,
+					skipped: "lock_busy",
+				},
+			),
+		);
+
+		await run();
+
+		const messages = showAppToastMock.mock.calls.map((call) => (call[0] as { message: string }).message);
+		expect(messages.some((message) => message.includes("could not push"))).toBe(false);
+		expect(messages).toContain("Project memory updated and committed.");
 	});
 });

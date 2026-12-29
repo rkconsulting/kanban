@@ -43,6 +43,8 @@ const SILENT_OUTCOMES: ReadonlySet<RuntimeBaseBranchSyncOutcome> = new Set([
 	"not-checked-out",
 	"diverged",
 	"memory-settled",
+	// Another Kanban operation held the repository: nothing was tried and the next sync picks it up.
+	"lock-busy",
 	"reconciled-rebase",
 	"reconciled-merge",
 ]);

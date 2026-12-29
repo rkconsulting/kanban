@@ -10,7 +10,9 @@ import {
 	saveProjectMemorySettings,
 } from "@/runtime/project-memory-query";
 import type {
+	RuntimeMemoryPushSkipReason,
 	RuntimeProjectMemoryCommit,
+	RuntimeProjectMemoryJobResponse,
 	RuntimeProjectMemoryResponse,
 	RuntimeProjectMemorySettings,
 } from "@/runtime/types";
@@ -18,6 +20,7 @@ import { useTrpcQuery } from "@/runtime/use-trpc-query";
 import {
 	describeMemoryJobSkip,
 	describeMemoryJobSuccess,
+	describeMemoryPushSkip,
 	MEMORY_JOB_LABELS,
 	type ProjectMemoryJobKind,
 } from "@/utils/project-memory-job";
@@ -118,6 +121,9 @@ export function useProjectMemory(workspaceId: string | null, enabled: boolean): 
 					showAppToast({ intent: "success", message: describeMemoryJobSuccess(kind, result.processed) });
 					notifyMemoryCommit(result.commit);
 				}
+				// Kanban commits and pushes its own memory; a pass that could not land it says so
+				// instead of leaving the commit sitting locally where every later land trips on it.
+				notifyMemoryPush(result.push);
 				void query.refetch();
 			} catch (jobError) {
 				setError(toMessage(jobError));
@@ -196,4 +202,37 @@ function notifyMemoryCommit(commit: RuntimeProjectMemoryCommit | undefined): voi
 		});
 	}
 	// `no_memory_changes` is silent on purpose: the rewrite produced the same file.
+}
+
+/**
+ * Refusals Kanban retries into on its own: nothing to push, the user's own work ahead of origin,
+ * or another operation holding the repository. Only a stuck one is worth a toast.
+ */
+const TRANSIENT_PUSH_SKIPS: ReadonlySet<RuntimeMemoryPushSkipReason> = new Set([
+	"nothing_ahead",
+	"user_work_ahead",
+	"lock_busy",
+	"no_base_ref",
+]);
+
+/**
+ * Kanban pushes its own memory commit so it never becomes a divergence. A push that failed or
+ * refused for a reason that will not clear itself says so - that commit otherwise sits in the
+ * user's checkout in front of every later fast-forward.
+ */
+function notifyMemoryPush(push: RuntimeProjectMemoryJobResponse["push"]): void {
+	if (!push) {
+		return;
+	}
+	if (push.error) {
+		showAppToast({ intent: "warning", message: `Project memory updated, but pushing it failed: ${push.error}` });
+		return;
+	}
+	if (!push.skipped || TRANSIENT_PUSH_SKIPS.has(push.skipped)) {
+		return;
+	}
+	showAppToast({
+		intent: "warning",
+		message: `Project memory updated, but Kanban could not push its memory commit: ${describeMemoryPushSkip(push.skipped)}.`,
+	});
 }

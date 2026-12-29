@@ -644,6 +644,59 @@ Follow-ups (not shipped):
 - [ ] Promote a skill into another project (today the dialog files into the current project only).
 - [ ] Scheduled/recurring tasks (the SDK's `~/.cline/cron/*.cron.md` specs are the natural base).
 
+## Shipped — the memory landing pushes first, and says why when it cannot
+
+Two checkouts came back from a land dirty and stayed that way: the index describing a tree no ref
+pointed at (a landed commit showing up as ~50 staged reverts) and a local `main` forked from
+origin by a twin of a landed commit with the same blobs and a stolen message. Both came from the
+same order of operations and the same silence: the memory landing moved the user's checkout
+*first* (`reset --soft origin/<branch>` → `commit --amend` → push), amended a commit that was not
+its own from a `@{upstream}` ref that had never been fetched, and then declined with `error: null`
+so the sync printed a bare "local commits that are not on origin" and reset the failure streak.
+
+- [x] `src/memory/memory-push-commit.ts` — the memory commit is built in a temporary
+      `GIT_INDEX_FILE` (`read-tree` → `update-index` → `write-tree` → `commit-tree`, the plumbing
+      `turn-checkpoints.ts` uses) and the checkout is moved afterwards by one atomic
+      `git reset --hard`, gated on the branch being the one checked out here and on the only dirty
+      path being `.kanban/memory.md` (whose merged content the commit carries). `listChangedCheckoutPaths`
+      reads porcelain with `trimStdout: false` — `runGit` trims by default and that ate the leading
+      space of the first line, shifting every path by one character.
+- [x] `src/memory/memory-push-settle.ts` — `prepareMemoryLanding` decides and merges with **no side
+      effects** (the LLM merge runs outside the repo lock); `applyMemoryLanding` re-reads origin,
+      refuses if it moved under the merge, builds and pushes the commit, then moves the checkout.
+      No `reset --soft`, no `commit --amend`; the fold into origin's memory tip is a
+      `--force-with-lease` push of a commit built off `origin^`, not a local rewrite.
+- [x] `src/memory/memory-only-push.ts` — every gate names itself (`memory-push-skip.ts` owns the
+      reason list, which is the contract's `runtimeMemoryPushSkipReasonSchema`); the ahead set must
+      be the memory file alone, not any `.kanban/**` file; a busy lock reports `lock_busy`.
+- [x] `src/memory/memory-push-skip.ts` — reasons, wording, and which of them will not clear
+      themselves; `describeMemoryPushSkip` is what the sync, the land and the dialog say.
+- [x] `src/memory/project-memory-commit.ts` — never amends (removed `shouldAmendHeadCommit`, whose
+      stale-ref check let a published commit look local), takes the base-branch sync lock so it
+      cannot race the land's fast-forward for the user's index, and retries `add` as well as
+      `commit` on an `index.lock`.
+- [x] `src/workspace/base-branch-memory-settle.ts` + `base-branch-sync.ts` + `base-branch-sync-git.ts`
+      — `memorySettleSkipped` on the response and in the diverged message, stuck skips counting
+      toward the streak (`nothing_ahead` / `user_work_ahead` / `lock_busy` / `no_base_ref` are
+      transient), a sync lock budget that outlasts a memory push (600 × 50 ms), and a still-busy
+      lock reported as outcome `lock-busy` instead of `failed` ("Could not sync main. Lock file is
+      already being held" was a land losing its fast-forward to a memory pass).
+- [x] `api-contract.ts` — `memorySettleSkipped` on the sync response, `push.skipped` on the memory
+      job, `runtimeMemoryPushSkipReasonSchema`, outcome `lock-busy`; the web autosync treats
+      `lock-busy` as silent and `useProjectMemory` toasts a stuck push (manual runs only).
+- [x] Tests: `memory-push-commit.test.ts` (the commit leaves the index and worktree untouched; the
+      move refuses a dirty checkout and allows a dirty memory file), 4 new real-git cases in
+      `memory-only-push.test.ts` (a rejected push changes nothing locally, a staged user file is
+      reported as `user_changes_in_checkout`, an uncommitted memory edit is merged and landed, a
+      plan whose origin tip moved re-decides), 3 in `base-branch-sync.integration.test.ts` (the
+      reason in the message, `lock-busy`, the lock budget), the two rewritten
+      `project-memory-commit` cases, and the web push notice.
+- [x] Docs: `AGENTS.md` (four bullets), `STRUCTURE.md` (flow diagram, module list, invariants).
+
+Gates: `npx tsc --noEmit` + `npm --prefix web-ui run typecheck` clean, `test/runtime` +
+`test/utilities` 130 files / 1303 tests, web-ui 120 files / 895 tests, the touched integration
+suites, `biome check` on 751 files (2 pre-existing infos).
+
 ## Shipped — the transcript footer tells the truth, and stops reserving dead space
 
 The line above the composer said "Thinking..." for the entire turn (while the model was called,

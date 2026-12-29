@@ -105,7 +105,9 @@ describe.sequential("runBaseBranchAutosync", () => {
 		expect(checkoutHead()).toBe(before);
 	});
 
-	it("rebases a divergence that is only Kanban's own memory, and reports it", async () => {
+	// Kanban's own memory divergence is the sync's to *settle*: it pushes the memory commit onto
+	// origin and moves the checkout itself, so the ladder no longer has to rebase anything.
+	it("settles a divergence that is only Kanban's own memory", async () => {
 		pushFromOtherMachine("incoming");
 		mkdirSync(join(repoPath, ".kanban"), { recursive: true });
 		writeFileSync(join(repoPath, ".kanban", "memory.md"), "# memory\n", "utf8");
@@ -114,18 +116,38 @@ describe.sequential("runBaseBranchAutosync", () => {
 
 		const result = await runBaseBranchAutosync({ repoPath, baseRef: "main" });
 
-		expect(result.outcome).toBe("reconciled-rebase");
-		expect(result.reconciled).toBe(true);
-		// The memory commit is still there, on top of what origin has.
+		expect(result.outcome).toBe("memory-settled");
+		expect(result.reconciled).toBe(false);
 		expect(git(repoPath, ["log", "-1", "--format=%s"])).toBe("[UPD] update project memory");
+		expect(checkoutHead()).toBe(git(origin, ["rev-parse", "main"]));
+		expect(git(origin, ["show", "main:.kanban/memory.md"])).toBe("# memory");
 	});
 
-	it("keeps the user's divergence when the memory-only rebase setting is off", async () => {
+	// What the ladder's own rebase is still for: a memory-only divergence the settle could not
+	// move, because the user has uncommitted work in the way.
+	it("rebases a memory-only divergence the settle could not move", async () => {
 		pushFromOtherMachine("incoming");
 		mkdirSync(join(repoPath, ".kanban"), { recursive: true });
 		writeFileSync(join(repoPath, ".kanban", "memory.md"), "# memory\n", "utf8");
 		git(repoPath, ["add", "--all"]);
 		git(repoPath, ["commit", "-m", "[UPD] update project memory"]);
+		writeFileSync(join(repoPath, "app.txt"), "app, edited\n", "utf8");
+
+		const result = await runBaseBranchAutosync({ repoPath, baseRef: "main" });
+
+		expect(result.outcome).toBe("reconciled-rebase");
+		expect(result.reconciled).toBe(true);
+		expect(git(repoPath, ["log", "-1", "--format=%s"])).toBe("[UPD] update project memory");
+	});
+
+	it("keeps the divergence when the memory-only rebase setting is off", async () => {
+		pushFromOtherMachine("incoming");
+		mkdirSync(join(repoPath, ".kanban"), { recursive: true });
+		writeFileSync(join(repoPath, ".kanban", "memory.md"), "# memory\n", "utf8");
+		git(repoPath, ["add", "--all"]);
+		git(repoPath, ["commit", "-m", "[UPD] update project memory"]);
+		// Uncommitted work: the settle declines, so the ladder is the one that has to be stopped.
+		writeFileSync(join(repoPath, "app.txt"), "app, edited\n", "utf8");
 		const before = checkoutHead();
 
 		const result = await runBaseBranchAutosync({

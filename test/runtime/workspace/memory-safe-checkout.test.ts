@@ -97,6 +97,7 @@ describe("runWithMemoryCarried", () => {
 					baseRef: "main",
 					commit: null,
 					error: null,
+					skipped: null,
 				}),
 			},
 		});

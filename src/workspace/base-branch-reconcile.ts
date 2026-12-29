@@ -80,6 +80,7 @@ export async function reconcileBaseBranchDivergence(options: {
 		preservedLocalEdits: false,
 		stashRef: null,
 		memoryOnly: false,
+		memorySettleSkipped: null,
 	};
 
 	if (!repoPath) {

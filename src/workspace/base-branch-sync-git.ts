@@ -5,7 +5,7 @@
 
 import { resolve } from "node:path";
 
-import type { RuntimeBaseBranchSyncResponse } from "../core/api-contract";
+import type { RuntimeBaseBranchSyncResponse, RuntimeMemoryPushSkipReason } from "../core/api-contract";
 import type { LockRequest } from "../fs/locked-file-system";
 import { listGitWorktrees, resolveGitCommonDir, runGit } from "./git-utils";
 
@@ -35,6 +35,8 @@ export interface SyncState {
 	stashRef: string | null;
 	/** Set when the local-only commits are all Kanban's own files. */
 	memoryOnly: boolean;
+	/** Why Kanban's own memory commit could not be landed, when it could not be. */
+	memorySettleSkipped: RuntimeMemoryPushSkipReason | null;
 }
 
 export function buildResponse(
@@ -62,6 +64,7 @@ export function buildResponse(
 		preservedLocalEdits: state.preservedLocalEdits,
 		memoryOnly: state.memoryOnly,
 		stashRef: state.stashRef,
+		memorySettleSkipped: state.memorySettleSkipped,
 		// The caller fills this in from the workspace checkout; the sync itself
 		// only knows about the base-ref worktree.
 		summary: null,
@@ -75,12 +78,25 @@ export function matchesAnyPattern(text: string, patterns: readonly string[]): bo
 	return patterns.some((pattern) => normalized.includes(pattern));
 }
 
+// A held sync lock is normally a memory push or a second sync doing its git work, which takes
+// seconds - `pushMemoryOnlyCommits` no longer holds it across a model call. The default budget
+// (200 x 25-50 ms) was shorter than one fetch-plus-push, so a land finishing in that window gave
+// up with "Lock file is already being held" and reported a failure that was nothing of the sort.
+const SYNC_LOCK_RETRIES: NonNullable<LockRequest["retries"]> = {
+	retries: 600,
+	factor: 1,
+	minTimeout: 50,
+	maxTimeout: 100,
+	randomize: false,
+};
+
 export async function getSyncLock(repoPath: string): Promise<LockRequest> {
 	return {
 		path: await resolveGitCommonDir(repoPath),
 		type: "directory",
 		lockfileName: BASE_BRANCH_SYNC_LOCKFILE_NAME,
 		staleMs: BASE_BRANCH_SYNC_LOCK_STALE_MS,
+		retries: SYNC_LOCK_RETRIES,
 	};
 }
 

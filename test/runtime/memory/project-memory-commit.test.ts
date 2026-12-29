@@ -126,23 +126,26 @@ describe("commitProjectMemory", () => {
 		expect(git(repoDir.path, ["log", "-1", "--format=%s"])).toBe("[UPD] update project memory");
 	});
 
-	it("folds a run of memory passes into a single commit", async () => {
+	it("never rewrites an earlier memory commit", async () => {
 		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n");
 		await commitProjectMemory(repoDir.path);
+		const first = git(repoDir.path, ["rev-parse", "HEAD"]);
 
 		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n- two\n");
 		const second = await commitProjectMemory(repoDir.path);
 
 		expect(second.committed).toBe(true);
-		// Amended in place: init + one memory commit, not two memory commits.
-		expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("2");
+		// A new commit every pass: the previous one is never amended, so a commit that is already
+		// on origin cannot be rewritten here. Folding a run of them is the push path's job.
+		expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("3");
+		expect(git(repoDir.path, ["rev-parse", "HEAD~1"])).toBe(first);
 		expect(
 			git(repoDir.path, ["show", "--name-only", "--pretty=format:", "HEAD"]).split("\n").filter(Boolean),
 		).toEqual([".kanban/memory.md"]);
 		expect(git(repoDir.path, ["show", "HEAD:.kanban/memory.md"])).toContain("- two");
 	});
 
-	it("keeps unrelated staged work staged while folding memory", async () => {
+	it("keeps unrelated staged work staged while committing memory", async () => {
 		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n");
 		await commitProjectMemory(repoDir.path);
 		writeFileSync(join(repoDir.path, "README.md"), "# repo (edited)\n");
@@ -151,7 +154,7 @@ describe("commitProjectMemory", () => {
 		await saveProjectMemoryContent(repoDir.path, "# Memory\n\n- one\n- two\n");
 		await commitProjectMemory(repoDir.path);
 
-		expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("2");
+		expect(git(repoDir.path, ["rev-list", "--count", "HEAD"])).toBe("3");
 		expect(
 			git(repoDir.path, ["show", "--name-only", "--pretty=format:", "HEAD"]).split("\n").filter(Boolean),
 		).toEqual([".kanban/memory.md"]);

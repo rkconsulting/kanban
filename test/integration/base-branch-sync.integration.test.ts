@@ -2,10 +2,12 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lockedFileSystem } from "../../src/fs/locked-file-system";
 import { unionMergeMemory } from "../../src/memory/project-memory-merge";
 import { syncBaseBranchCheckout } from "../../src/workspace/base-branch-sync";
+import { getSyncLock } from "../../src/workspace/base-branch-sync-git";
 import { createGitTestEnv } from "../utilities/git-env";
 import { createTempDir } from "../utilities/temp-dir";
 
@@ -262,5 +264,63 @@ describe("syncBaseBranchCheckout", () => {
 		expect(third.message).toContain("3 attempts");
 		expect(third.error).toBeTruthy();
 		expect(git(fixture.taskPath, ["log", "--format=%s", "origin/main"]).split("\n")).toEqual(["task work", "init"]);
+	});
+
+	// The reported checkout: a staged revert of a landed commit disabled Kanban's own memory
+	// landing forever, and the sync said only "local commits that are not on origin".
+	it("names why Kanban's own memory commit could not be settled", async () => {
+		const fixture = createFixture(temp.path);
+		writeFileSync(join(fixture.checkoutPath, ".kanban", "memory.md"), "- base fact\n- local fact\n");
+		git(fixture.checkoutPath, ["add", "-A"]);
+		git(fixture.checkoutPath, ["commit", "-m", "[UPD] update project memory"]);
+		pushFromTask(fixture, (taskPath) => writeFileSync(join(taskPath, "new.txt"), "task\n"));
+		writeFileSync(join(fixture.checkoutPath, "README.md"), "line1\nedited\nline3\n");
+		git(fixture.checkoutPath, ["add", "README.md"]);
+		const headBefore = git(fixture.checkoutPath, ["rev-parse", "HEAD"]);
+		const statusBefore = git(fixture.checkoutPath, ["status", "--porcelain"]);
+
+		const result = await syncBaseBranchCheckout({
+			repoPath: fixture.checkoutPath,
+			baseRef: "main",
+			deps: { mergeMemory: mergeByUnion },
+		});
+
+		expect(result.outcome).toBe("diverged");
+		expect(result.memoryOnly).toBe(true);
+		expect(result.memorySettleSkipped).toBe("user_changes_in_checkout");
+		expect(result.message).toContain("could not settle its own memory commit");
+		expect(result.message).toContain("uncommitted changes");
+		// The user's checkout is exactly as it was found: nothing was moved or rewritten.
+		expect(git(fixture.checkoutPath, ["rev-parse", "HEAD"])).toBe(headBefore);
+		expect(git(fixture.checkoutPath, ["status", "--porcelain"])).toBe(statusBefore);
+	});
+
+	it("reports another operation holding the repository instead of a failure", async () => {
+		const fixture = createFixture(temp.path);
+		const headBefore = git(fixture.checkoutPath, ["rev-parse", "HEAD"]);
+		pushFromTask(fixture, (taskPath) => writeFileSync(join(taskPath, "new.txt"), "task\n"));
+		const busy = Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED" });
+		const spy = vi.spyOn(lockedFileSystem, "withLock").mockRejectedValueOnce(busy);
+		try {
+			const result = await syncBaseBranchCheckout({ repoPath: fixture.checkoutPath, baseRef: "main" });
+
+			expect(result.outcome).toBe("lock-busy");
+			expect(result.ok).toBe(false);
+			expect(result.error).toBeUndefined();
+			expect(result.message).toContain("Another Kanban operation");
+			expect(git(fixture.checkoutPath, ["rev-parse", "HEAD"])).toBe(headBefore);
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it("gives a held sync lock a retry budget that outlasts a memory push", async () => {
+		const fixture = createFixture(temp.path);
+
+		const lock = await getSyncLock(fixture.checkoutPath);
+
+		// The default budget (200 x 25-50 ms) was shorter than one memory commit plus push, so a
+		// land finishing during one gave up with "Lock file is already being held".
+		expect(lock.retries).toMatchObject({ retries: 600 });
 	});
 });

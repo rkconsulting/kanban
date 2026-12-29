@@ -296,12 +296,44 @@ export const runtimeBaseBranchSyncOutcomeSchema = z.enum([
 	"not-checked-out",
 	"conflicted",
 	"failed",
+	/** Another Kanban operation is moving this checkout; nothing was tried and nothing is wrong. */
+	"lock-busy",
 	"reconciled-rebase",
 	"reconciled-merge",
 	"reconcile-blocked",
 	"reconcile-conflicted",
 ]);
 export type RuntimeBaseBranchSyncOutcome = z.infer<typeof runtimeBaseBranchSyncOutcomeSchema>;
+
+/**
+ * Why Kanban could not land its own project-memory commit on `origin/<base>`.
+ *
+ * The landing has many gates, and while every one of them reported nothing the sync fell through
+ * to a bare "local commits that are not on origin" - so a checkout that could never be settled
+ * looked exactly like one with nothing to do. `lock_busy`, `nothing_ahead`, `user_work_ahead` and
+ * `no_base_ref` are races or states Kanban retries into; the rest are a checkout nobody can move
+ * until the user changes something, which is what the retry streak reports.
+ */
+export const runtimeMemoryPushSkipReasonSchema = z.enum([
+	"no_base_ref",
+	"unmerged_index",
+	"nothing_ahead",
+	"user_work_ahead",
+	"fetch_failed",
+	"no_remote",
+	"user_changes_in_checkout",
+	"memory_missing",
+	"merge_empty",
+	"commit_failed",
+	"push_rejected",
+	"checkout_not_on_branch",
+	"checkout_dirty",
+	"checkout_not_moved",
+	"origin_moved",
+	"lock_busy",
+	"error",
+]);
+export type RuntimeMemoryPushSkipReason = z.infer<typeof runtimeMemoryPushSkipReasonSchema>;
 
 export const runtimeBaseBranchSyncRequestSchema = z.object({
 	/** Defaults to the workspace's current branch when omitted. */
@@ -340,6 +372,12 @@ export const runtimeBaseBranchSyncResponseSchema = z.object({
 	memoryOnly: z.boolean(),
 	/** Stash entry holding the user's uncommitted work when it could not be re-applied. */
 	stashRef: z.string().nullable(),
+	/**
+	 * Why Kanban's own project-memory commit could not be landed, when it could not be. Null when
+	 * the memory was settled or there was nothing of Kanban's to settle; set when a memory-only
+	 * divergence stays a divergence, so the caller can say why instead of "not on origin".
+	 */
+	memorySettleSkipped: runtimeMemoryPushSkipReasonSchema.nullable(),
 	/** Fresh home-checkout git summary, so the caller can refresh its state. */
 	summary: runtimeGitSyncSummarySchema.nullable(),
 	message: z.string(),
@@ -3189,12 +3227,14 @@ export const runtimeProjectMemoryJobResponseSchema = z.object({
 	push: z
 		.object({
 			pushed: z.boolean(),
-			/** True when a behind-and-ahead checkout was integrated onto origin first. */
+			/** True when the local checkout now sits on the memory commit Kanban landed. */
 			settled: z.boolean(),
 			squashed: z.boolean(),
 			baseRef: z.string().nullable(),
 			commit: z.string().nullable(),
 			error: z.string().nullable(),
+			/** Why nothing was pushed, so a pass that could not settle memory says so. */
+			skipped: runtimeMemoryPushSkipReasonSchema.nullable(),
 		})
 		.optional(),
 });

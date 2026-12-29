@@ -2,7 +2,7 @@
 //
 // A memory pass that did no work still reports success, so the dialog has to
 // explain the click — otherwise "Consolidate now" / "Compact now" look dead.
-import type { RuntimeProjectMemoryJobSkipReason } from "@/runtime/types";
+import type { RuntimeMemoryPushSkipReason, RuntimeProjectMemoryJobSkipReason } from "@/runtime/types";
 
 export type ProjectMemoryJobKind = "consolidate" | "compact";
 
@@ -38,4 +38,34 @@ export function describeMemoryJobSuccess(kind: ProjectMemoryJobKind, processed: 
 	}
 	const tasks = processed === 1 ? "1 task" : `${processed} tasks`;
 	return `Consolidated ${tasks} of archived activity into project memory.`;
+}
+
+/**
+ * Why Kanban could not push its own memory commit, in the user's words.
+ *
+ * The runtime owns the wording of the failure; this is the dialog's copy for a pass the user just
+ * ran, so a memory commit that could not be settled explains itself instead of just staying local.
+ */
+const PUSH_SKIP_MESSAGES: Record<RuntimeMemoryPushSkipReason, string> = {
+	no_base_ref: "this checkout is not on a branch that tracks a remote",
+	unmerged_index: "the checkout has unresolved conflicts",
+	nothing_ahead: "there is no memory commit to push",
+	user_work_ahead: "the commits ahead of origin are your own work",
+	fetch_failed: "origin could not be fetched",
+	no_remote: "the branch has no origin counterpart yet",
+	user_changes_in_checkout: "the checkout has uncommitted changes of your own",
+	memory_missing: "the memory file could not be read from the checkout",
+	merge_empty: "merging the two memory versions produced nothing usable",
+	commit_failed: "the memory commit could not be created",
+	push_rejected: "the push to origin was rejected",
+	checkout_not_on_branch: "the branch is not checked out in this directory",
+	checkout_dirty: "the checkout has uncommitted changes Kanban will not move over",
+	checkout_not_moved: "the checkout could not be moved onto the pushed commit",
+	origin_moved: "origin moved while the memory was being merged",
+	lock_busy: "another Kanban operation is holding this repository",
+	error: "an unexpected error occurred",
+};
+
+export function describeMemoryPushSkip(reason: RuntimeMemoryPushSkipReason): string {
+	return PUSH_SKIP_MESSAGES[reason];
 }

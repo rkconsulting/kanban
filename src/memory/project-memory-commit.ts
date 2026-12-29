@@ -4,13 +4,21 @@
 // path-limited: unrelated staged or unstaged work in the user's checkout stays
 // exactly as they left it.
 //
-// The scheduler runs every few minutes, so a busy session would otherwise pile up
-// a run of memory commits between real work. When the previous commit is itself a
-// memory update (and it has not been pushed yet), the new memory is folded into it
-// with a partial amend, so there is only ever one memory commit between real ones.
+// The scheduler runs every few minutes, so the commit is taken inside the same repo-level lock
+// the base-branch sync uses: the land's fast-forward and this commit write the user's index, and
+// two writers in the same second is how a land ended up reporting "Lock file is already being
+// held" instead of fast-forwarding.
+//
+// It never amends. Folding a run of memory commits into one is the *push* path's job, where the
+// `--force-with-lease` against the exact commit Kanban fetched proves origin's tip is still the
+// memory commit being replaced. Amending locally cannot prove that: a memory commit that was
+// already pushed looks local while the remote-tracking ref is stale, and rewriting a landed
+// commit is exactly how a checkout ends up forked from origin.
 import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { type GitCommandResult, runGit } from "../workspace/git-utils";
+import { isLockBusyError, lockedFileSystem } from "../fs/locked-file-system";
+import { getSyncLock } from "../workspace/base-branch-sync-git";
+import { type GitCommandResult, type RunGitOptions, runGit } from "../workspace/git-utils";
 import { getProjectMemoryPath } from "./project-memory-paths";
 
 export type ProjectMemoryCommitSkipReason =
@@ -67,81 +75,30 @@ async function isTrackedInHead(workTree: string, memoryPath: string): Promise<bo
 }
 
 /**
- * Run a commit command, retrying once on an `index.lock` race: Kanban polls
- * `git status` on this checkout, which rewrites the index, so a lock is a clash
- * with our own reader rather than a stale lock. `--no-verify` because hooks are
- * arbitrary user code (this repo's pre-commit runs a typecheck and a test suite),
- * and a background memory pass must never pay for or be blocked by them.
+ * Run a git command, retrying once on an `index.lock` race: Kanban polls `git status` on this
+ * checkout, which rewrites the index, so a lock is a clash with our own reader rather than a
+ * stale lock. `--no-verify` belongs to the caller: hooks are arbitrary user code (this repo's
+ * pre-commit runs a typecheck and a test suite), and a background memory pass must never pay for
+ * or be blocked by them.
  *
- * Exported because settling a diverged memory commit commits in the same checkout
- * and hits the same race.
+ * Exported because moving the checkout onto a memory commit hits the same race.
  */
-export async function runCommitWithIndexLockRetry(workTree: string, args: string[]): Promise<GitCommandResult> {
-	let result = await runGit(workTree, args);
+export async function runGitWithIndexLockRetry(
+	workTree: string,
+	args: string[],
+	options: RunGitOptions = {},
+): Promise<GitCommandResult> {
+	let result = await runGit(workTree, args, options);
 	if (!result.ok && /index\.lock/u.test(result.stderr)) {
 		await new Promise((resolve) => setTimeout(resolve, INDEX_LOCK_RETRY_MS));
-		result = await runGit(workTree, args);
+		result = await runGit(workTree, args, options);
 	}
 	return result;
 }
 
-function buildCommitArgs(amend: boolean, memoryPath: string): string[] {
-	const args = ["commit"];
-	if (amend) {
-		args.push("--amend");
-	}
-	args.push("--no-verify", "-m", PROJECT_MEMORY_COMMIT_MESSAGE, "--", memoryPath);
-	return args;
-}
-
-/** Whether HEAD has a parent, so a partial amend has something to amend on top of. */
-async function hasCommitParent(workTree: string): Promise<boolean> {
-	return (await runGit(workTree, ["rev-parse", "--verify", "HEAD~1"])).ok;
-}
-
-/**
- * Whether HEAD is itself a project-memory commit — that is, its only changed file
- * is the memory file. Message-agnostic, so it never folds memory into a real work
- * commit and does not depend on the message text staying constant.
- */
-async function isHeadProjectMemoryCommit(workTree: string, memoryPath: string): Promise<boolean> {
-	const result = await runGit(workTree, ["show", "--name-only", "--pretty=format:", "HEAD"]);
-	if (!result.ok) {
-		return false;
-	}
-	const changed = result.stdout
-		.split("\n")
-		.map((line) => line.trim())
-		.filter(Boolean);
-	return changed.length === 1 && changed[0] === memoryPath;
-}
-
-/**
- * Whether HEAD is already on the upstream branch. Amending a pushed commit would
- * rewrite published history and force a reconcile, so only local-only commits are
- * squashed. No upstream configured means there is nothing published to rewrite.
- */
-async function isHeadCommitPushed(workTree: string): Promise<boolean> {
-	const upstream = await runGit(workTree, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]);
-	if (!upstream.ok || !upstream.stdout) {
-		return false;
-	}
-	return (await runGit(workTree, ["merge-base", "--is-ancestor", "HEAD", upstream.stdout])).ok;
-}
-
-/**
- * Fold the new memory into the previous commit instead of adding another one, so a
- * run of scheduler passes leaves a single memory commit between real work commits.
- * Only safe when HEAD is a memory commit that is not yet pushed.
- */
-async function shouldAmendHeadCommit(workTree: string, memoryPath: string): Promise<boolean> {
-	if (!(await hasCommitParent(workTree))) {
-		return false;
-	}
-	if (!(await isHeadProjectMemoryCommit(workTree, memoryPath))) {
-		return false;
-	}
-	return !(await isHeadCommitPushed(workTree));
+/** A memory commit is always a new commit: see the note at the top of this file. */
+function buildCommitArgs(memoryPath: string): string[] {
+	return ["commit", "--no-verify", "-m", PROJECT_MEMORY_COMMIT_MESSAGE, "--", memoryPath];
 }
 
 async function commitMemoryFile(repoRoot: string): Promise<ProjectMemoryCommitResult> {
@@ -170,7 +127,8 @@ async function commitMemoryFile(repoRoot: string): Promise<ProjectMemoryCommitRe
 		return toSkipped("memory_ignored_by_git");
 	}
 
-	const addResult = await runGit(workTree, ignored ? ["add", "-f", "--", memoryPath] : ["add", "--", memoryPath]);
+	const addArgs = ignored ? ["add", "-f", "--", memoryPath] : ["add", "--", memoryPath];
+	const addResult = await runGitWithIndexLockRetry(workTree, addArgs);
 	if (!addResult.ok) {
 		return toFailure(addResult.error ?? "Failed to stage the project memory file.");
 	}
@@ -182,8 +140,7 @@ async function commitMemoryFile(repoRoot: string): Promise<ProjectMemoryCommitRe
 		return toFailure(diffResult.error ?? "Failed to inspect project memory changes.");
 	}
 
-	const amend = await shouldAmendHeadCommit(workTree, memoryPath);
-	const commitResult = await runCommitWithIndexLockRetry(workTree, buildCommitArgs(amend, memoryPath));
+	const commitResult = await runGitWithIndexLockRetry(workTree, buildCommitArgs(memoryPath));
 	if (!commitResult.ok) {
 		return toFailure(commitResult.error ?? "Failed to commit the project memory file.");
 	}
@@ -197,15 +154,36 @@ async function commitMemoryFile(repoRoot: string): Promise<ProjectMemoryCommitRe
 	};
 }
 
+export interface CommitProjectMemoryOptions {
+	/**
+	 * `false` for a caller that already holds the base-branch sync lock. A file lock is not
+	 * reentrant, so the callers inside that lock must not take it again.
+	 */
+	lock?: boolean;
+}
+
 /**
  * Commit `.kanban/memory.md` for a project. Best-effort and never throws: the
  * memory is already saved, so a checkout that cannot take the commit right now
  * reports why instead of failing the memory pass.
  */
-export async function commitProjectMemory(repoRoot: string): Promise<ProjectMemoryCommitResult> {
+export async function commitProjectMemory(
+	repoRoot: string,
+	options: CommitProjectMemoryOptions = {},
+): Promise<ProjectMemoryCommitResult> {
 	try {
-		return await commitMemoryFile(repoRoot);
+		if (options.lock === false) {
+			return await commitMemoryFile(repoRoot);
+		}
+		const lock = await getSyncLock(repoRoot).catch(() => null);
+		if (!lock) {
+			return await commitMemoryFile(repoRoot);
+		}
+		return await lockedFileSystem.withLock(lock, async () => await commitMemoryFile(repoRoot));
 	} catch (error) {
+		if (isLockBusyError(error)) {
+			return toFailure("Another Kanban operation is moving this checkout; the memory stays uncommitted.");
+		}
 		return toFailure(toMessage(error));
 	}
 }
