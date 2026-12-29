@@ -2173,9 +2173,10 @@ Key invariants:
   and the report keep agent / focused / manual apart, and `totalMs` is that measured sum. The
   inferred between-session time, the pre-/post-task estimates and the between-turn reading span are
   estimates: shown with a tilde, summed in `estimatedMs`, never added to `totalMs`.
-- **The sidebar band is one row**: `TaskTimeSection` renders `Time`, two chips (`U:` focused,
-  `A:` agent) and the `Report` button; the full breakdown is the chips' native `title`
-  (`buildTaskTimeBreakdown`) and the dialog (`task-time-dialog.tsx`).
+- **The sidebar band is one row**: `TaskTimeSection` renders `Task time`, two centred chips (`U:`
+  focused, `A:` agent) and the `Report` button; a chip reads `42m` under an hour and `1h 7m` past
+  it (`utils/format-duration.ts`, exact hours drop the minutes). The full breakdown is the chips'
+  native `title` (`buildTaskTimeBreakdown`) and the dialog (`task-time-dialog.tsx`).
 - Settings (machine-wide, like the memory prompts): `~/.cline/kanban/time-tracking.json` —
   `enabled`, `trackUserTime`, `measureBeforeTaskTime`, `inferBetweenFocus`, `judgeFocusGaps`,
   `language` (default `en`), style, number format and the two report prompt templates; edited in

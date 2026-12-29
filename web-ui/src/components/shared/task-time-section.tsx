@@ -69,15 +69,15 @@ export function TaskTimeSection({ taskId, workspaceId, enabled }: TaskTimeSectio
 		// `shrink-0`: chrome above the card list, like the linked-checkouts band. One row only.
 		<section className="shrink-0 border-b border-border bg-surface-1 px-3 py-1.5" data-testid="task-time-section">
 			<div className="flex items-center gap-2">
-				<div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
+				<div className="flex min-w-0 shrink-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
 					<Clock3 size={12} className="shrink-0" />
-					<span className="truncate">Time</span>
+					<span className="truncate">Task time</span>
 				</div>
 				{isLoading && !data ? (
-					<span className="text-[11px] text-text-tertiary">Loading…</span>
+					<span className="mx-auto text-[11px] text-text-tertiary">Loading…</span>
 				) : (
 					<span
-						className="flex items-center gap-1"
+						className="mx-auto flex items-center gap-1"
 						title={buildTaskTimeBreakdown(data)}
 						data-testid="task-time-pills"
 					>
@@ -85,7 +85,7 @@ export function TaskTimeSection({ taskId, workspaceId, enabled }: TaskTimeSectio
 						<Pill size="compact">A: {formatDuration(agentMs)}</Pill>
 					</span>
 				)}
-				<div className="ml-auto flex items-center gap-2">
+				<div className="flex shrink-0 items-center gap-2">
 					{data?.finalizedAt ? (
 						<span
 							className="text-[11px] text-status-green"
